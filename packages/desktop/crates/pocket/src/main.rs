@@ -9,6 +9,7 @@ mod agent_cli;
 mod app_icon;
 mod automations;
 mod board;
+mod bots;
 mod browser;
 mod capture;
 mod chat;

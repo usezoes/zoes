@@ -98,7 +98,7 @@ pub fn know(worktrees: &mut Worktrees, project: &str, trees: Vec<Worktree>) {
 
 /// The folders of sessions no project held, each listed on its own once, and when each project was last listed that
 /// way, so a `refresh_git` begun before doesn't bring back what it read then.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Lookups {
     asked: HashSet<String>,
     listed: HashMap<String, u64>,
@@ -195,6 +195,7 @@ pub struct GitRefresh {
     pub cadence: GitCadence,
     pub local: LocalReads,
     pub watch: watch::Watch,
+    pub lookups: Lookups,
 }
 
 impl GitRefresh {

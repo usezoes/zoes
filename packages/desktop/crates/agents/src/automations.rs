@@ -61,6 +61,9 @@ pub struct Automation {
     /// The IANA zone a days schedule's clock time is in; empty is pocketd's own.
     #[serde(default)]
     pub time_zone: String,
+    /// The bot whose main chat each run posts into; `folder` is empty then.
+    #[serde(default)]
+    pub bot_id: String,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -141,6 +144,8 @@ pub struct AutomationDraft {
     pub effort: String,
     #[serde(rename = "timeZone", skip_serializing_if = "String::is_empty")]
     pub time_zone: String,
+    #[serde(rename = "botId", skip_serializing_if = "String::is_empty")]
+    pub bot_id: String,
 }
 
 impl AutomationDraft {
@@ -159,7 +164,7 @@ impl AutomationDraft {
         if crate::providers::get(&self.provider).is_none() {
             return Some("Pick an agent");
         }
-        if self.folder.is_empty() {
+        if self.folder.is_empty() && self.bot_id.is_empty() {
             return Some("Pick a folder");
         }
         if !ACCESSES.contains(&self.access.as_str()) {
@@ -252,6 +257,7 @@ mod tests {
             model: String::new(),
             effort: String::new(),
             time_zone: String::new(),
+            bot_id: String::new(),
         }
     }
 

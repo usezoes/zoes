@@ -545,7 +545,7 @@ func TestRecordLeavesStatusAlone(t *testing.T) {
 func TestASubagentsPromptNeitherTitlesTheAgentNorReachesOldClients(t *testing.T) {
 	h := hub.New()
 	plain, _ := h.Subscribe()
-	subs, _ := h.SubscribeSubagents()
+	subs, _ := h.SubscribeTo(hub.Takes{Subagents: true})
 	a := NewRegistry(h).Add("a1", "/w", "claude", fakeDriver{})
 	drain(plain)
 	drain(subs)
@@ -1294,5 +1294,16 @@ func TestSleepChecksTheLiveChatAgainWhenReplacingItsDriver(t *testing.T) {
 	a.SetAccess("edits")
 	if a.TrySleep(s, fakeDriver{}) || !a.TrySleep(a.Summary(), fakeDriver{}) {
 		t.Fatal("only the current launch can sleep")
+	}
+}
+
+func TestAnAnswerReadAfterItsTurnEndedIsInTheRecap(t *testing.T) {
+	a := NewRegistry(hub.New()).Add("a1", "/w", "claude", fakeDriver{})
+	a.Record(timeline.Event{Kind: "user", Text: "fix it"})
+	a.Working()
+	a.TurnEnded(false)
+	a.Record(timeline.Event{Kind: "assistant_text", Text: "Fixed."})
+	if got := a.Summary().Recap.Said; got != "Fixed." {
+		t.Fatalf("said %q", got)
 	}
 }

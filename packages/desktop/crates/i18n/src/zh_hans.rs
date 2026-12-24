@@ -4,6 +4,7 @@
 mod activity;
 mod app;
 mod dictation;
+mod bots;
 mod inbox_board;
 mod pull_requests;
 mod settings;
@@ -14,6 +15,7 @@ pub(crate) fn phrases() -> impl Iterator<Item = (&'static str, &'static str)> {
     [
         activity::PHRASES,
         app::PHRASES,
+        bots::PHRASES,
         dictation::PHRASES,
         inbox_board::PHRASES,
         pull_requests::PHRASES,

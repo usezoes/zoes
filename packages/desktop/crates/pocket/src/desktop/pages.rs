@@ -38,10 +38,12 @@ macro_rules! page_list {
 }
 
 page_list! {
+    OpenHome => Sessions, "Home", "home", |_| true;
     OpenActivity => Activity, "Activity", "radar", |_| true;
     OpenBoard => Board, "Board", "blocks", Agents::board_offered;
     OpenAutomations => Automations, "Automations", "bolt", Agents::automations_offered;
     OpenPullRequests => PullRequests, "Pull requests", "pull-request", |_| true;
+    OpenBots => Bots, "Bots", "bot", Agents::bots_offered;
 }
 
 /// The page an action named `action` goes to.
@@ -62,16 +64,17 @@ pub(crate) fn on_rail(agents: &Agents) -> impl Iterator<Item = &'static Page> + 
 impl Desktop {
     /// Goes to `screen`, as its nav row, rail button or palette entry does.
     pub(crate) fn go_to_screen(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
+        if self.screen == Screen::Bots && !matches!(screen, Screen::Bots | Screen::Sessions) {
+            self.leave_bots(window, cx);
+        }
         match screen {
             Screen::Activity => self.open_activity(window, cx),
             Screen::Board => self.open_board(window, cx),
             Screen::Automations => self.open_automations(window, cx),
             Screen::PullRequests => self.open_triage(window, cx),
             Screen::Settings => self.open_settings(&OpenSettings, window, cx),
-            Screen::Sessions => {
-                self.screen = Screen::Sessions;
-                cx.notify();
-            }
+            Screen::Bots => self.open_bots(window, cx),
+            Screen::Sessions => self.go_home(window, cx),
         }
     }
 
@@ -83,18 +86,19 @@ impl Desktop {
         match screen {
             Screen::Board => self.leave_board(window, cx),
             Screen::Activity => self.leave_activity(cx),
-            Screen::Sessions | Screen::Automations | Screen::PullRequests | Screen::Settings => self.go_to_screen(Screen::Sessions, window, cx),
+            Screen::Sessions => {}
+            Screen::Bots | Screen::Automations | Screen::PullRequests | Screen::Settings => self.go_to_screen(Screen::Sessions, window, cx),
         }
     }
 
-    /// The page on screen's body; `None` for the sessions and Settings, which draw their own.
+    /// The page on screen's body; `None` for the sessions, the bots and Settings, which draw their own.
     pub(crate) fn screen_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         match self.screen {
             Screen::Activity => Some(self.activity_page(cx)),
             Screen::Automations => Some(self.automations_page(cx)),
             Screen::PullRequests => Some(self.triage_page(window, cx)),
             Screen::Board => Some(self.board_page(window, cx)),
-            Screen::Sessions | Screen::Settings => None,
+            Screen::Sessions | Screen::Bots | Screen::Settings => None,
         }
     }
 
@@ -106,6 +110,7 @@ impl Desktop {
             Screen::Automations => self.escape_automations(cx),
             Screen::PullRequests => self.escape_triage(window, cx),
             Screen::Board => self.escape_board(window, cx),
+            Screen::Bots => return self.escape_bots(cx),
             Screen::Sessions => return false,
         }
         true
@@ -117,7 +122,7 @@ impl Desktop {
             Screen::Board => self.board_key(key, window, cx),
             Screen::Activity => self.activity_key(key, window, cx),
             Screen::PullRequests => self.triage_key(key, window, cx),
-            Screen::Sessions | Screen::Automations | Screen::Settings => false,
+            Screen::Sessions | Screen::Bots | Screen::Automations | Screen::Settings => false,
         }
     }
 }
@@ -133,16 +138,17 @@ mod tests {
     }
 
     #[test]
-    fn board_and_automations_show_only_once_pocketd_runs_them() {
-        assert_eq!(screens(&Agents::default()), [Screen::Activity, Screen::PullRequests]);
+    fn board_automations_and_bots_show_only_once_pocketd_runs_them() {
+        assert_eq!(screens(&Agents::default()), [Screen::Sessions, Screen::Activity, Screen::PullRequests]);
         let mut a = Agents::default();
         a.apply(Event::Connected { scopes: vec![], caps: vec!["board.v1".into(), "automations.v1".into()], version: String::new() });
-        assert_eq!(screens(&a), [Screen::Activity, Screen::Board, Screen::Automations, Screen::PullRequests]);
+        a.apply(Event::Bot(agents::bots::BotEvent::List { bots: vec![], done: vec![] }));
+        assert_eq!(screens(&a), [Screen::Sessions, Screen::Activity, Screen::Board, Screen::Automations, Screen::PullRequests, Screen::Bots]);
     }
 
     #[test]
     fn pull_requests_has_its_own_row_and_no_button_on_the_rail() {
-        assert_eq!(on_rail(&Agents::default()).map(|p| p.screen).collect::<Vec<_>>(), [Screen::Activity]);
+        assert_eq!(on_rail(&Agents::default()).map(|p| p.screen).collect::<Vec<_>>(), [Screen::Sessions, Screen::Activity]);
     }
 
     #[test]

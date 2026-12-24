@@ -4,6 +4,7 @@ mod golden;
 
 pub mod app_settings;
 pub mod automations;
+pub mod bots;
 pub mod browser;
 pub mod catalogs;
 pub mod chat_handoff;
@@ -55,7 +56,7 @@ pub use summary::{Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summary, m
 
 use automations::Automations;
 use caps::{
-    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP, REGISTRY_CAP,
+    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOTS_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP, REGISTRY_CAP,
     REMOTE_CONTROL_STATE_CAP, RETITLE_CAP, SANDBOX_CAP, SETTINGS_CAP, SIM_CAP, SUGGEST_CAP, WORKTREES_CAP,
 };
 use delegations::Delegations;
@@ -114,6 +115,7 @@ pub struct Agents {
     pub rewinding: HashMap<String, i64>,
     /// The worktrees each project lists on the sidebar, by the project's key, from its pocketd's `project.list`.
     pub projects: HashMap<String, Vec<worktrees::Tree>>,
+    pub bots: bots::Bots,
     /// What listens under each pocketd's terminals, this Mac's as "" and a host's by its id, from its `ports.list`.
     pub ports: HashMap<String, Vec<ports::Port>>,
 }
@@ -176,6 +178,7 @@ impl Agents {
         self.loaded.retain(|id| host_of_id(id) != Some(source));
         self.delegations.forget(source);
         self.queues.forget(source);
+        self.bots.drop_from(source);
     }
 
     fn clear_connection(&mut self, source: Option<&str>) {
@@ -263,7 +266,11 @@ impl Agents {
             Event::Connected { scopes, caps, version } => {
                 self.clear_connection(source);
                 self.queues.reconnected(source);
-                self.machine_caps.insert(source.unwrap_or_default().into(), caps.into_iter().collect());
+                let host = source.unwrap_or_default();
+                self.machine_caps.insert(host.into(), caps.into_iter().collect());
+                if !self.machine_can(host, BOTS_CAP) {
+                    self.bots.drop_from(host);
+                }
                 if let Some(host) = source {
                     self.down.remove(host);
                 } else {
@@ -300,11 +307,17 @@ impl Agents {
                 self.projects.retain(|path, _| !my_name(path));
                 self.projects.extend(projects.into_iter().map(|p| (p.path, p.worktrees)));
             }
-            Event::Automations { automations, runs } => Arc::make_mut(&mut self.automations).apply(source, automations, runs),
+            Event::Automations { automations, runs } => {
+                let (of_bots, plain): (Vec<_>, Vec<_>) = automations.into_iter().partition(|a| !a.bot_id.is_empty());
+                let (bot_runs, plain_runs) = runs.into_iter().partition(|r| of_bots.iter().any(|a| a.id == r.automation_id));
+                self.bots.automate(source.unwrap_or_default(), of_bots, bot_runs);
+                Arc::make_mut(&mut self.automations).apply(source, plain, plain_runs);
+            }
             Event::Board { tickets, limit, labels } => self.board = Arc::new(Board { tickets, limit, labels }),
             Event::Delegations { agent, items } => self.delegations.replace(&agent, items),
             Event::Delegated { agent, delegation } => self.delegations.update(&agent, delegation),
             Event::Queue { agent, entries } => self.queues.replace(&agent, entries),
+            Event::Bot(event) => self.bots.apply(source.unwrap_or_default(), event),
             Event::Ports(ports) => _ = self.ports.insert(source.unwrap_or_default().to_string(), ports),
             Event::Checkpoints { agent, turns } => self.checkpoints.replace(&agent, turns),
             Event::Checkpoint { agent, turn } => self.checkpoints.update(&agent, turn),
@@ -499,6 +512,11 @@ impl Agents {
     }
 
     /// pocketd keeps the Board and takes its messages.
+    /// Whether any pocketd has listed its bots.
+    pub fn bots_offered(&self) -> bool {
+        self.bots.any()
+    }
+
     pub fn board_offered(&self) -> bool {
         self.local_can(BOARD_CAP)
     }

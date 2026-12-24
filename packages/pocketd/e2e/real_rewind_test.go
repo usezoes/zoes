@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
@@ -27,7 +28,7 @@ func realAgents(h *Harness) {
 		// The agents find their sign-ins under the user's own home; pocketd keeps its state in the harness's.
 		"HOME":              real,
 		"PATH":              strings.Join(path, string(os.PathListSeparator)),
-		"CLAUDE_CONFIG_DIR": filepath.Join(real, ".claude"),
+		"CLAUDE_CONFIG_DIR": cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(real, ".claude")),
 		"CODEX_HOME":        filepath.Join(real, ".codex"),
 	}
 	h.Env = slices.DeleteFunc(h.Env, func(kv string) bool {

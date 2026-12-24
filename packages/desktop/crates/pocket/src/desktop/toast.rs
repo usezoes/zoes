@@ -281,7 +281,7 @@ impl Desktop {
     pub(crate) fn toasts_view(&self, cx: &mut Context<Self>) -> Entity<Toasts> {
         let shown = self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)).map(|w| w.shown()).unwrap_or_default();
         let frame = Frame {
-            over_chat: over_chat(shown.iter().map(|(_, t)| *t), |t| self.chat_shown(t)),
+            over_chat: self.screen == Screen::Bots || over_chat(shown.iter().map(|(_, t)| *t), |t| self.chat_shown(t)),
             over_ask_box: self.screen == Screen::PullRequests && self.github.triage.read(cx).ask_box_shows(),
             deleting: self.removals.label(),
             added: self.chat.read(cx).added().map(|p| self.agent_name(p)),

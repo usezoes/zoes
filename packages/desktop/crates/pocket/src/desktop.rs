@@ -104,6 +104,7 @@ pub struct Desktop {
     pub(crate) terminal: TerminalViewState,
     pub(crate) panels: Entity<Panels>,
     pub(crate) side_panel: SidePanel,
+    pub(crate) bots: crate::bots::Bots,
     pub(crate) browsers: Browsers,
     pub(crate) explorer: Entity<Explorer>,
     pub(crate) git_refresh: ::project::GitRefresh,
@@ -128,7 +129,6 @@ pub struct Desktop {
     pub(crate) delegated: crate::delegated::DelegatedState,
     pub(crate) overlay: Option<Overlay>,
     pub(crate) worktrees: HashMap<String, Vec<git::Worktree>>,
-    pub(crate) tree_lookups: ::project::Lookups,
     pub(crate) worktree: Option<String>,
     pub(crate) confirm: Entity<crate::modals::confirm::ConfirmSheet>,
     pub(crate) row_menu: Option<RowMenu>,
@@ -236,6 +236,7 @@ impl Desktop {
         // The new-session page draws this machine's install, so it redraws with it.
         let agent_cli_subs = [cx.subscribe_in(&agent_cli, window, Self::on_agent_cli_event), cx.observe(&agent_cli, |_, _, cx| cx.notify())];
         let (side_panel, side_panel_subs) = SidePanel::new(&store, window, cx);
+        let (bots, bots_subs) = crate::bots::Bots::new(&store, window, cx);
         let creates_subs = cx.subscribe_in(&creates, window, Self::on_creates_event);
         let terminals = cx.new(|cx| {
             let mut terminals = Terminals::new(crate::terminals::sessions::config(&store.terminal));
@@ -282,6 +283,7 @@ impl Desktop {
         _subs.push(star_subs);
         _subs.extend(agent_cli_subs);
         _subs.extend(side_panel_subs);
+        _subs.extend(bots_subs);
         _subs.push(creates_subs);
         _subs.extend(sidebar_subs);
         _subs.extend(settings_subs);
@@ -351,6 +353,7 @@ impl Desktop {
             terminal: TerminalViewState::new(cx),
             panels,
             side_panel,
+            bots,
             browsers,
             activity,
             handoff,
@@ -371,7 +374,6 @@ impl Desktop {
             delegated: crate::delegated::DelegatedState::new(),
             overlay: None,
             worktrees: HashMap::new(),
-            tree_lookups: ::project::Lookups::default(),
             worktree: None,
             confirm,
             row_menu: None,
@@ -390,6 +392,9 @@ impl Desktop {
     /// Shows an agent's session: its worktree, the tab holding its terminal, and that pane focused. A delegated session has no tab, so it shows in its chat's.
     pub fn focus_agent(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let id = &self.delegated_show(id);
+        if self.open_bot_session(id, window, cx) {
+            return;
+        }
         let Some(term) = self.agents.get(id).map(|a| a.terminal_id.clone()) else { return };
         let Some(tree) = self.terminals.read(cx).sessions.get(&term).and_then(|s| self.place_of(&s.info, cx)) else { return };
         self.show_tree(&tree, cx);
@@ -609,6 +614,7 @@ impl Desktop {
             || self.chats.files.is_some()
             || self.chats.select.read(cx).menu_open()
             || self.side_panel.open_in.read(cx).menu.is_some()
+            || self.bots.menu.is_some()
             || self.activity.read(cx).menu.is_some()
     }
 
@@ -635,12 +641,19 @@ impl Desktop {
         self.chats.files = None;
         self.chats.select.update(cx, |s, _| s.close_menu());
         self.side_panel.open_in.update(cx, |o, _| o.menu = None);
+        self.bots.menu = None;
         open
     }
 
     /// Whether the main view shows panes with no overlay, menu or creating page over them.
     pub(crate) fn panes_on_screen(&self, cx: &App) -> bool {
-        self.session_tree(cx).is_some() && !self.making_page(cx) && self.overlay.is_none() && !self.menu_open(cx)
+        let sessions = self.session_tree(cx).is_some() && !self.making_page(cx);
+        (sessions || self.screen == Screen::Bots) && self.overlay.is_none() && !self.menu_open(cx)
+    }
+
+    /// Whether the main view is one that shows chats: the panes, or the Bots page.
+    pub(crate) fn chats_on_screen(&self, cx: &App) -> bool {
+        self.screen == Screen::Bots || self.screen == Screen::Sessions && !self.new_form.read(cx).shown()
     }
 
     /// The worktree whose panes the main view shows.
@@ -741,6 +754,10 @@ impl Desktop {
                 (panes, new_session) = (true, true);
                 theme::set_image_behind(self.store.appearance.background.is_some());
                 self.new_session_page(window, cx)
+            }
+            None if self.screen == Screen::Bots => {
+                panes = true;
+                self.bots_page(window, cx)
             }
             None => self.screen_view(window, cx).unwrap_or_else(|| self.blank_page(cx)),
         };

@@ -48,6 +48,7 @@ type hint struct {
 	read      int64 // how far a handed-down agent's transcript is in its timeline
 	remotePID int   // process that owned the carried Remote Control link
 	remoteURL string
+	revival   bool   // its agent ended and is started again, as it must last
 	moved     bool   // a switch restarted the agent on another account; it stayed listed throughout
 	resend    string // the prompt a moved agent sends once it settles
 	woken     bool   // the presence it replaces was
@@ -172,10 +173,14 @@ func (d *Daemon) Restore(f state.File, shell string) {
 			d.expect(e, t, "", nil)
 			continue
 		}
-		t, reason := d.reopen(e, shell)
+		resume := d.Resume
+		if e.AgentID != "" && d.lasts(e.AgentID) {
+			resume, e = d.Relaunch, lasting(e)
+		}
+		t, reason := d.reopen(e, shell, resume)
 		switch {
 		case e.AgentID == "":
-		case d.Resume == nil:
+		case resume == nil:
 			d.report(e.AgentID, false, 0, "", "resume_off")
 		default:
 			d.expect(e, t, reason, nil)
@@ -194,14 +199,14 @@ func lastMoved(e state.Terminal) int64 {
 	return e.UpdatedAt
 }
 
-func (d *Daemon) reopen(e state.Terminal, shell string) (*terminal.Terminal, string) {
+func (d *Daemon) reopen(e state.Terminal, shell string, resume func(state.Terminal) (string, []string, string)) (*terminal.Terminal, string) {
 	if st, err := os.Stat(e.LaunchDir); err != nil || !st.IsDir() {
 		log.Printf("restore %s: launch_dir_missing", e.TerminalID)
 		return nil, "launch_dir_missing"
 	}
 	cmd, args, reason, origin := shell, shellenv.LoginArgs(shell), "", ""
-	if e.AgentID != "" && d.Resume != nil {
-		if c, a, r := d.Resume(e); r == "" {
+	if e.AgentID != "" && resume != nil {
+		if c, a, r := resume(e); r == "" {
 			cmd, args, origin = c, a, cmp.Or(e.Origin, "desktop")
 		} else {
 			reason = r
@@ -346,7 +351,7 @@ func (d *Daemon) adopt(pr *presence, driver func(*agent.Agent) agent.Driver) (*h
 		d.finish(h, "wrong_session")
 		return nil, false
 	}
-	revived := fits && h.over
+	revived := fits && (h.over || h.revival)
 	if fits {
 		h.over = false
 		h.pr, h.live = pr, driver(h.a)
@@ -391,7 +396,7 @@ func (d *Daemon) shows(pr *presence) bool {
 
 // resumed settles pr's hint once pr is on the Conversation it was saved with.
 func (d *Daemon) resumed(pr *presence, conversation string) {
-	if h := d.hintOf(pr); h != nil && (conversation == h.saved.ConversationID || h.saved.SwitchingProvider && h.saved.Fresh && conversation != "") {
+	if h := d.hintOf(pr); h != nil && (conversation == h.saved.ConversationID || h.saved.Fresh && conversation != "") {
 		if h.saved.Sleeping && !pr.stream.connected() {
 			// SessionStart can beat the pipe. Keep the sleeping chat until both are ready.
 			go func() {
@@ -461,6 +466,9 @@ func (d *Daemon) finish(h *hint, reason string) {
 	}
 	if reason != "" {
 		h.a.SetAttached(false)
+		if d.lasts(h.a.ID()) {
+			defer d.again(h)
+		}
 	}
 	if h.moved && reason == "" {
 		// Moving keeps the access it had: no restart worth a notice.
@@ -513,7 +521,11 @@ func (d *Daemon) drop(h *hint) {
 		delete(d.restoring, h.saved.TerminalID)
 	}
 	d.mu.Unlock()
-	if listed {
+	switch {
+	case !listed:
+	case d.lasts(h.a.ID()):
+		d.revive(h.a, h.saved)
+	default:
 		d.Agents.Remove(h.a.ID())
 	}
 }

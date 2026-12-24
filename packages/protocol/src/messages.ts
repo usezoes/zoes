@@ -12,6 +12,7 @@ import { AgentModel, LaunchSpec, PhoneAccess, ProviderInfo } from "./launch.js";
 import { Local, LocalId } from "./locals.js";
 import { PortsClient, PortsServer } from "./ports.js";
 import { SettingsClient, SettingsServer } from "./settings.js";
+import { BotsClient, BotsServer } from "./bots.js";
 import { SimClient, SimServer } from "./sim.js";
 import { TerminalClient, TerminalServer } from "./terminal.js";
 import { WorkspaceClient, WorkspaceServer } from "./workspace.js";
@@ -220,6 +221,7 @@ export const ClientMessage = Schema.Union(
   ...TerminalClient,
   ...PortsClient,
   ...SettingsClient,
+  ...BotsClient,
   ...SimClient,
   ...WorkspaceClient,
   ...RegistryClient,
@@ -387,6 +389,7 @@ export const ServerMessage = Schema.Union(
   ...TerminalServer,
   ...PortsServer,
   ...SettingsServer,
+  ...BotsServer,
   ...SimServer,
   ...WorkspaceServer,
   ...RegistryServer,
