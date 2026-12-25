@@ -18,7 +18,8 @@
       "name": "Tally",
       "provider": "codex",
       "access": "ask",
-      "paused": true
+      "paused": true,
+      "queue": true
     }
   ],
   "threads": [

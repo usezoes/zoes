@@ -73,7 +73,7 @@ func Open(db *sql.DB, home string, files func() registry.File) (*Bots, error) {
 }
 
 func load(db *sql.DB) ([]proto.Bot, error) {
-	rows, err := db.Query(`SELECT b.id, b.name, COALESCE(p.path, ''), b.provider, b.model, b.effort, b.access, b.session, b.paused, b.notify_needs, b.notify_done
+	rows, err := db.Query(`SELECT b.id, b.name, COALESCE(p.path, ''), b.provider, b.model, b.effort, b.access, b.session, b.paused, b.notify_needs, b.notify_done, b.queue
 		FROM zoes_bots b LEFT JOIN projects p ON p.id = b.project_id ORDER BY b.created_at, b.rowid`)
 	if err != nil {
 		return nil, err
@@ -82,7 +82,7 @@ func load(db *sql.DB) ([]proto.Bot, error) {
 	var out []proto.Bot
 	for rows.Next() {
 		var x proto.Bot
-		if err := rows.Scan(&x.ID, &x.Name, &x.Project, &x.Provider, &x.Model, &x.Effort, &x.Access, &x.AgentID, &x.Paused, &x.NotifyNeeds, &x.NotifyDone); err != nil {
+		if err := rows.Scan(&x.ID, &x.Name, &x.Project, &x.Provider, &x.Model, &x.Effort, &x.Access, &x.AgentID, &x.Paused, &x.NotifyNeeds, &x.NotifyDone, &x.Queue); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -290,6 +290,9 @@ func (b *Bots) Update(id string, e proto.BotEdit) error {
 	if e.NotifyDone != nil {
 		x.NotifyDone = *e.NotifyDone
 	}
+	if e.Queue != nil {
+		x.Queue = *e.Queue
+	}
 	if x.Name = names.Clip(x.Name); x.Name == "" {
 		return ErrNoName
 	}
@@ -300,8 +303,8 @@ func (b *Bots) Update(id string, e proto.BotEdit) error {
 	if err != nil {
 		return err
 	}
-	return b.change(`UPDATE zoes_bots SET name = ?, project_id = ?, provider = ?, model = ?, effort = ?, access = ?, notify_needs = ?, notify_done = ? WHERE id = ?`,
-		x.Name, project, x.Provider, x.Model, x.Effort, x.Access, x.NotifyNeeds, x.NotifyDone, id)
+	return b.change(`UPDATE zoes_bots SET name = ?, project_id = ?, provider = ?, model = ?, effort = ?, access = ?, notify_needs = ?, notify_done = ?, queue = ? WHERE id = ?`,
+		x.Name, project, x.Provider, x.Model, x.Effort, x.Access, x.NotifyNeeds, x.NotifyDone, x.Queue, id)
 }
 
 // Switched keeps what the main chat agent was switched to in its own settings; "" is unchanged.

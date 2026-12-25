@@ -52,10 +52,10 @@ func lasting(e state.Terminal) state.Terminal {
 	return e
 }
 
-// revive starts a, which must last and whose agent is gone, again under its own ids. It refuses prompts as a
-// restored one does until then.
-func (d *Daemon) revive(a *agent.Agent, e state.Terminal) {
-	h := &hint{a: a, saved: e, started: time.Now(), moved: true, revival: true}
+// revive starts a, which must last and whose agent is gone, again under its own ids, and sends it unheard. It refuses
+// prompts as a restored one does until then.
+func (d *Daemon) revive(a *agent.Agent, e state.Terminal, unheard []agent.Steer) {
+	h := &hint{a: a, saved: e, started: time.Now(), moved: true, revival: true, unheard: unheard}
 	d.mu.Lock()
 	r := d.revivals[a.ID()].next(time.Now())
 	if d.revivals == nil {
@@ -126,7 +126,7 @@ func (d *Daemon) again(h *hint) {
 		listed := d.restoring[h.saved.TerminalID] == h
 		d.mu.Unlock()
 		if listed {
-			d.revive(h.a, h.saved)
+			d.revive(h.a, h.saved, h.unheard)
 		}
 	}
 	if h.saved.SwitchingProvider {

@@ -38,6 +38,12 @@ func (h *Host) botHandoff(a *agent.Agent, p orch.TurnPayload) (*proto.ChatHandof
 	return &proto.ChatHandoff{Provider: b.Provider, Model: b.Model, Context: c.Context, Revision: c.Revision}, nil
 }
 
+func (h *Host) took(a *agent.Agent, p orch.TurnPayload) {
+	if h.Bots != nil {
+		h.Bots.Took(a.ID(), p.Key)
+	}
+}
+
 func (h *Host) handedOff(a *agent.Agent, to proto.ChatHandoff) {
 	if h.Bots == nil {
 		return
@@ -163,8 +169,15 @@ func (h BotSessions) Launch(thread string, s proto.LaunchSpec) error {
 	return nil
 }
 
-func (h BotSessions) Send(session, id, text string) error {
-	r, err := h.engine.Dispatch(orch.NewCommand(bots.SendID(id), orch.CmdMessageSend, session, orch.SendPayload{Text: text, Mode: "steer", Origin: orch.OriginUser}))
+func (h BotSessions) Send(session string, w bots.Word) error {
+	p := orch.SendPayload{Text: w.Text, Mode: "steer", Origin: orch.OriginUser, Steer: orch.SteerSession}
+	if w.User {
+		p.Steer = orch.SteerUser
+	}
+	if w.Queue {
+		p.Mode = "auto"
+	}
+	r, err := h.engine.Dispatch(orch.NewCommand(bots.SendID(w.ID), orch.CmdMessageSend, session, p))
 	if err != nil {
 		return err
 	}

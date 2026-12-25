@@ -70,6 +70,8 @@ type (
 		Origin  string             `json:"origin,omitempty"`
 		Refs    []string           `json:"refs,omitempty"`
 		Sender  string             `json:"sender,omitempty"`
+		// Steer has a message join the turn under way as SteerUser or SteerSession; "" sends it as a prompt.
+		Steer string `json:"steer,omitempty"`
 	}
 	EntryPayload struct {
 		EntryID string `json:"entryId"`
@@ -176,6 +178,7 @@ type (
 		Text    string             `json:"text"`
 		Key     string             `json:"key"`
 		Origin  string             `json:"origin,omitempty"`
+		Steer   string             `json:"steer,omitempty"`
 	}
 	DeliveryPayload struct {
 		TaskIDs  []string           `json:"taskIds"`
@@ -432,6 +435,12 @@ func live(st State) error {
 	return nil
 }
 
+// Whose message a SendPayload's Steer is.
+const (
+	SteerUser    = "user"
+	SteerSession = "session"
+)
+
 const (
 	refSteer     = "steer"
 	refQueueMode = "mode:queue"
@@ -522,7 +531,7 @@ func send(st State, cmd Command, p SendPayload, ids *idSeq) (Decision, error) {
 		d.Effects = append(d.Effects, effect(st.Session.ID, EffInterrupt, nil))
 		d.Events = append(d.Events, Event{st.Session.ID, "turn.restarted", nil})
 	}
-	eff := effect(st.Session.ID, EffTurnStart, TurnPayload{Text: p.Text, Key: cmd.ID, Origin: origin, Handoff: p.Handoff})
+	eff := effect(st.Session.ID, EffTurnStart, TurnPayload{Text: p.Text, Key: cmd.ID, Origin: origin, Handoff: p.Handoff, Steer: p.Steer})
 	// What queued behind this start goes out if no turn came of it, as no turn's end will send it.
 	eff.Then, eff.Else = CmdQueueDrain, CmdQueueDrain
 	d.Effects = append(d.Effects, eff)

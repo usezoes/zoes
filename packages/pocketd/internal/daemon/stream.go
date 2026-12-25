@@ -38,9 +38,8 @@ type stream struct {
 	messages int // messages claude has streamed, to name each block it drafts
 	// Servers whose sign-in went to a browser with no callback to claude, as a claude.ai
 	// connector's does; claude learns it finished only on a reconnect.
-	signIns     map[string]bool
-	reportUsage func(accounts.Usage)
-	limit       accounts.Limit // what claude said it reached, until a turn goes through
+	signIns  map[string]bool
+	steering steering
 }
 
 func newStream() *stream {
@@ -84,6 +83,11 @@ func (s *stream) send(v any) {
 func (s *stream) sendLine(line string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.write(line)
+}
+
+// write is sendLine with mu held.
+func (s *stream) write(line string) {
 	if s.conn != nil && s.conn.Send(ops.Msg{Op: "in", Text: line}) == nil {
 		return
 	}
@@ -301,10 +305,14 @@ type streamLine struct {
 		Type  string `json:"type"`
 		Index int    `json:"index"`
 		Delta struct {
-			Type     string `json:"type"`
-			Text     string `json:"text"`
-			Thinking string `json:"thinking"`
+			Type       string `json:"type"`
+			Text       string `json:"text"`
+			Thinking   string `json:"thinking"`
+			StopReason string `json:"stop_reason"`
 		} `json:"delta"`
+		ContentBlock struct {
+			Type string `json:"type"`
+		} `json:"content_block"`
 	} `json:"event"`
 	ThinkingDisplay string  `json:"thinking_display"`
 	ParentToolUseID *string `json:"parent_tool_use_id"`
@@ -317,6 +325,18 @@ type streamLine struct {
 			SevenDay *rateWindow `json:"seven_day"`
 		} `json:"unifiedWindows"`
 	} `json:"rate_limit_info"`
+	Message struct {
+		Content json.RawMessage `json:"content"`
+	} `json:"message"`
+	// A task_started's.
+	ToolUseID      string `json:"tool_use_id"`
+	IsBackgrounded bool   `json:"is_backgrounded"`
+	// A command_lifecycle's: what became of the prompt sent with that uuid.
+	CommandUUID string `json:"command_uuid"`
+	State       string `json:"state"`
+	// UserMessageUUIDs are the prompts what this line tells of has read.
+	UserMessageUUIDs []string `json:"user_message_uuids"`
+	TerminalReason   string   `json:"terminal_reason"`
 }
 
 // rateWindow is a limit as claude reports it with a reply: the part used, of 1, and when it resets in unix seconds.
@@ -364,7 +384,16 @@ func (d *Daemon) streamLine(pr *presence, text string) {
 		return
 	}
 	s := pr.stream
+	h := s.heard(l)
+	if h.caughtUp {
+		pr.a.TookPrompt()
+	}
+	if len(h.move) > 0 {
+		// Claude answers on the stream this reads.
+		go pr.move(h.move)
+	}
 	switch {
+	case h.goesOn:
 	case l.Type == "control_request":
 		d.canUseTool(pr, l.RequestID, l.Request)
 	case l.Type == "control_response":
@@ -530,7 +559,7 @@ func (c streamDriver) Prompt(text string) error {
 }
 
 // Interrupt stops the turn and the background sub-agents and workflows the chat holds it
-// for. Like Claude's own Stop, it leaves background commands running. It drops
+// for. Like Claude's own Stop, it leaves background commands running, but for those moved there for a message. It drops
 // the prompts sent mid-turn that claude hadn't taken: the chat puts them back
 // in its queue, as a terminal claude hands them back on Esc.
 func (c streamDriver) Interrupt() error { return c.interrupt(true) }
@@ -549,6 +578,14 @@ func (c streamDriver) interrupt(cancelQueued bool) error {
 	}
 	turn := c.a.Stop()
 	ids := c.a.Timeline.LastingAgents()
+	for _, id := range c.pr.movedRunning() {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	if cancelQueued {
+		c.pr.stream.dropSteers()
+	}
 	if !turn && len(ids) == 0 {
 		return nil
 	}

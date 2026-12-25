@@ -1323,3 +1323,17 @@ func TestAConversationThatGivesWayToAnotherIsForgotten(t *testing.T) {
 		t.Fatalf("forgot %q", forgot)
 	}
 }
+
+func TestATurnHeldForACommandThatDidNotMoveEndsOnceItIsLetGo(t *testing.T) {
+	a := NewRegistry(hub.New()).Add("a1", "/w", "claude", fakeDriver{})
+	a.Working()
+	a.Hold([]string{"t1"}, true, time.Hour)
+	a.Hold([]string{"t2"}, true, time.Hour)
+	a.TurnEnded(false)
+	if a.Unhold("t1"); state(a.Summary()) != "working" {
+		t.Fatalf("with one still held: %q", state(a.Summary()))
+	}
+	if a.Unhold("t2"); state(a.Summary()) != "done" {
+		t.Fatalf("with none held: %q", state(a.Summary()))
+	}
+}

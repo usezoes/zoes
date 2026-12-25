@@ -52,6 +52,7 @@ type presence struct {
 	thread     string
 	unfollow   context.CancelFunc
 	asks       map[string]int // open permission requests by permissionKey
+	moved      []string       // calls moved to the background for a message
 	launch     state.Launch
 	hooked     bool // a SessionStart came; a restored Agent has its Conversation before that
 	reported   bool // an OSC 7501 report came: status is theirs, not the hooks'
@@ -530,8 +531,11 @@ func (d *Daemon) endAgent(pr *presence) {
 		info, launch := pr.t.Info(), pr.launched()
 		e := state.Terminal{TerminalID: info.ID, LaunchDir: info.Cwd, Cols: info.Cols, Rows: info.Rows, Provider: pr.provider, AgentID: pr.a.ID(), Launch: &launch, Chat: pr.stream != nil}
 		pr.save(&e)
-		d.revive(pr.a, e)
+		d.revive(pr.a, e, pr.unheard())
 	default:
+		if left := pr.unheard(); len(left) > 0 && d.Unheard != nil {
+			d.Unheard(pr.a.ID(), left)
+		}
 		d.Agents.Remove(pr.a.ID())
 	}
 }

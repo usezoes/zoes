@@ -225,7 +225,7 @@ var serverGolden = map[string]any{
 	"local_list_empty": NewLocalList(nil),
 	"bots_list": NewBotList([]Bot{
 		{ID: "b1", Name: "Scout", Project: "/Users/me/dev/pocket", Provider: "claude", Model: "opus", Effort: "medium", Access: "auto", AgentID: "a1", NotifyNeeds: true, NotifyDone: true},
-		{ID: "b2", Name: "Tally", Provider: "codex", Access: "ask", Paused: true},
+		{ID: "b2", Name: "Tally", Provider: "codex", Access: "ask", Paused: true, Queue: true},
 	}, []BotThread{{ID: "bt1", BotID: "b1", AgentID: "a4", Title: "Uploads stall at 99%", Done: true, CreatedAt: 5}, {ID: "bt2", BotID: "b1", Error: "no git here", Title: "Back skips the settings page", CreatedAt: 6}}),
 	"bots_list_empty": NewBotList(nil, nil),
 	"bots_chat": NewBotChat("ch", "b1", "", []BotMessage{
@@ -236,6 +236,7 @@ var serverGolden = map[string]any{
 		{ID: "m5", Seq: 8, ThreadID: "bt1", Main: true, From: FromBot, Kind: SaysEnded, Error: "out of tokens", At: 9},
 		{ID: "m6", Seq: 9, From: FromAutomation, Kind: SaysText, Title: "Morning digest", Text: "read the new reports", At: 10},
 		{ID: "m7", Seq: 10, From: FromUser, Kind: SaysText, Text: "hello?", Unsent: true, Error: "It is still starting", At: 11},
+		{ID: "m8", Seq: 11, From: FromUser, Kind: SaysText, Text: "and phones?", Queued: true, At: 12},
 	}, true),
 	"bots_chat_empty": NewBotChat("ch", "b1", "bt1", nil, false),
 	"bots_message_ask": NewBotSaid("b1", BotMessage{ID: "ask_r1", Seq: 11, ThreadID: "bt1", Main: true, From: FromBot, Kind: SaysAsk, At: 12, Closed: true,

@@ -372,7 +372,7 @@ func (b *Bots) SendThread(from, id, text string) error {
 		}
 	}
 	sent := make(chan error, 1)
-	go func() { sent <- b.Sessions.Send(t.AgentID, said.ID, text) }()
+	go func() { sent <- b.Sessions.Send(t.AgentID, Word{ID: said.ID, Text: text}) }()
 	select {
 	case err := <-sent:
 		if err != nil {

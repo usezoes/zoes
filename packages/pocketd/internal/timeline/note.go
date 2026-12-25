@@ -12,13 +12,14 @@ func Noted(note, text string) string {
 	return noteStart + "\n" + strings.ReplaceAll(note, noteEnd, "</ zoes-note>") + "\n" + noteEnd + "\n\n" + text
 }
 
-// WithoutNote is a prompt as the agent recorded it, without the note Noted put ahead of it: no one typed that.
+// WithoutNote is a prompt as the agent recorded it, without the notes Noted put ahead of it: no one typed those.
 func WithoutNote(text string) string {
-	if !strings.HasPrefix(text, noteStart) {
-		return text
-	}
-	if _, rest, ok := strings.Cut(text, noteEnd); ok {
-		return strings.TrimLeft(rest, "\n")
+	for strings.HasPrefix(text, noteStart) {
+		_, rest, ok := strings.Cut(text, noteEnd)
+		if !ok {
+			break
+		}
+		text = strings.TrimLeft(rest, "\n")
 	}
 	return text
 }

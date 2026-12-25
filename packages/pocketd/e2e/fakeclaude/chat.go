@@ -26,6 +26,9 @@ import (
 //	slow <text>  reply after 3s, unless interrupted
 //	await <name>  stay in the turn until $HOME/<name> exists, then reply "echo: released"
 //	hang         stay in the turn until interrupted
+//	think <text>  think until a prompt sent as "now" cuts it, which it then goes on with
+//	long <name>  run a command until $HOME/<name> exists, or in the background once asked to move it there
+//	write <name>  write a reply until $HOME/<name> exists
 //	capped <text>  reply, have a Stop hook block twice, then end the turn past its cap
 //	bg <cmd>     run a Bash tool in the background, then go on as slow
 //	agent <d>    start a sub-agent in the background, then go on as slow
@@ -41,6 +44,8 @@ import (
 //	history      reply the prompts the conversation holds before this one, as "echo: a | b"
 //
 // Like claude, a bogus model fails each turn rather than the start.
+type sentPrompt struct{ text, id string }
+
 type chatter struct {
 	s     *session
 	mu    sync.Mutex
@@ -50,6 +55,10 @@ type chatter struct {
 	next  int
 	waits map[string]chan map[string]any
 	stop  chan struct{}
+	now   chan struct{} // a prompt sent as "now" came
+	move  chan string   // calls to move to the background
+	// prompts are those sent and not read.
+	prompts chan sentPrompt
 	// switched holds the models set since the last prompt, which claude writes as /model commands with the next one.
 	switched    []string
 	workflowRun string
@@ -58,7 +67,7 @@ type chatter struct {
 func chat() {
 	s := start()
 	s.entrypoint = "sdk-cli"
-	c := &chatter{s: s, model: "fake-model", mode: "default", out: json.NewEncoder(os.Stdout), waits: map[string]chan map[string]any{}, stop: make(chan struct{}, 1)}
+	c := &chatter{s: s, model: "fake-model", mode: "default", out: json.NewEncoder(os.Stdout), waits: map[string]chan map[string]any{}, stop: make(chan struct{}, 1), now: make(chan struct{}, 16), move: make(chan string, 16), prompts: make(chan sentPrompt, 16)}
 	if i := slices.Index(os.Args, "--model"); i > 0 && i+1 < len(os.Args) {
 		c.model = os.Args[i+1]
 	}
@@ -67,17 +76,24 @@ func chat() {
 	}
 	c.s.hook("SessionStart", map[string]any{"source": c.s.source(), "model": c.model})()
 	note("fake claude ready")
-	prompts := make(chan string, 16)
-	go c.read(prompts)
-	for text := range prompts {
-		c.turn(text)
+	go c.read()
+	for p := range c.prompts {
+		c.took(p)
+		c.turn(p)
 	}
 }
 
 func note(format string, a ...any) { fmt.Fprintf(os.Stderr, format+"\n", a...) }
 
-func (c *chatter) read(prompts chan<- string) {
-	defer close(prompts)
+// took tells that p is read.
+func (c *chatter) took(p sentPrompt) {
+	if p.id != "" {
+		c.send(map[string]any{"type": "command_lifecycle", "command_uuid": p.id, "state": "started"})
+	}
+}
+
+func (c *chatter) read() {
+	defer close(c.prompts)
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(nil, 1<<20)
 	for sc.Scan() {
@@ -85,25 +101,34 @@ func (c *chatter) read(prompts chan<- string) {
 			Type      string `json:"type"`
 			RequestID string `json:"request_id"`
 			Request   struct {
-				Subtype       string         `json:"subtype"`
-				SkipBehaviors bool           `json:"skip_behaviors"`
-				TaskID        string         `json:"task_id"`
-				Model         string         `json:"model"`
-				Mode          string         `json:"mode"`
-				Settings      map[string]any `json:"settings"`
-				Enabled       bool           `json:"enabled"`
+				Subtype  string         `json:"subtype"`
+				TaskID   string         `json:"task_id"`
+				Model    string         `json:"model"`
+				Mode     string         `json:"mode"`
+				Settings map[string]any `json:"settings"`
+				Enabled  bool           `json:"enabled"`
+				Tool     string         `json:"tool_use_id"`
 			} `json:"request"`
 			Response map[string]any `json:"response"`
 			Message  struct {
 				Content string `json:"content"`
 			} `json:"message"`
+			UUID     string `json:"uuid"`
+			Priority string `json:"priority"`
 		}
 		if json.Unmarshal(sc.Bytes(), &l) != nil {
 			continue
 		}
 		switch l.Type {
 		case "user":
-			prompts <- l.Message.Content
+			if l.UUID != "" {
+				c.send(map[string]any{"type": "command_lifecycle", "command_uuid": l.UUID, "state": "queued"})
+			}
+			c.prompts <- sentPrompt{l.Message.Content, l.UUID}
+			if l.Priority == "now" {
+				note("now: %s", l.Message.Content)
+				c.now <- struct{}{}
+			}
 		case "control_response":
 			id, _ := l.Response["request_id"].(string)
 			c.mu.Lock()
@@ -137,6 +162,11 @@ func (c *chatter) read(prompts chan<- string) {
 				}
 			}
 			response := map[string]any{}
+			if l.Request.Subtype == "background_tasks" {
+				note("background_tasks: %s", l.Request.Tool)
+				response["backgrounded"] = true
+				c.move <- l.Request.Tool
+			}
 			if l.Request.Subtype == "initialize" {
 				response["models"] = []map[string]any{{"value": "default", "displayName": "Default"}, {"value": "fake-claude-opus", "displayName": "Fake Opus"}}
 			}
@@ -171,7 +201,8 @@ func (c *chatter) send(v any) {
 	c.out.Encode(v)
 }
 
-func (c *chatter) turn(text string) {
+func (c *chatter) turn(p sentPrompt) {
+	text := p.text
 	c.mu.Lock()
 	model, mode, switched := c.model, c.mode, c.switched
 	c.switched = nil
@@ -190,7 +221,15 @@ func (c *chatter) turn(text string) {
 		c.s.write(user("<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args>" + m + "</command-args>"))
 		c.s.write(user("<local-command-stdout>Set model to `" + m + "`</local-command-stdout>"))
 	}
-	c.s.write(user(text))
+	asked := user(text)
+	if strings.HasPrefix(text, "<task-notification>") {
+		asked["origin"], text = map[string]any{"kind": "task-notification"}, "the command is done"
+	}
+	c.s.write(asked)
+	if p.id != "" || asked["origin"] != nil {
+		// A model call takes longer than pocketd needs to read what it is about.
+		time.Sleep(500 * time.Millisecond)
+	}
 	told, text := cutNote(text)
 	history := c.s.history
 	c.s.history = append(c.s.history, text)
@@ -300,6 +339,17 @@ func (c *chatter) turn(text string) {
 			"seven_day": map[string]any{"utilization": 0.16, "resetsAt": reset, "status": "allowed"},
 		}}})
 		c.reply(model, text)
+	case strings.HasPrefix(text, "steer-think "):
+		if cut := c.think(); cut {
+			return
+		}
+		failed = true
+	case strings.HasPrefix(text, "steer-command "):
+		failed = c.long(model, id, strings.TrimPrefix(text, "steer-command "))
+	case strings.HasPrefix(text, "steer-look "):
+		c.look(model, id, strings.TrimPrefix(text, "steer-look "))
+	case strings.HasPrefix(text, "steer-write "):
+		c.write(model, strings.TrimPrefix(text, "steer-write "))
 	case text == "hang":
 		failed = c.hang()
 	case strings.HasPrefix(text, "mcp-hang "):
@@ -392,6 +442,109 @@ func (c *chatter) narrate(model, note string) {
 	a["thinkingDisplay"] = display
 	c.s.write(a)
 	c.reply(model, "done")
+}
+
+func (c *chatter) event(e map[string]any) {
+	c.send(map[string]any{"type": "stream_event", "session_id": c.s.id, "parent_tool_use_id": nil, "event": e})
+}
+
+func (c *chatter) block(kind string) {
+	c.event(map[string]any{"type": "message_start", "message": map[string]any{}})
+	c.event(map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": kind}})
+	note("writes %s", kind)
+}
+
+// think ends its turn as claude does one a prompt cut, or once interrupted.
+func (c *chatter) think() (cut bool) {
+	c.block("thinking")
+	select {
+	case <-c.stop:
+		c.s.write(user("[Request interrupted by user]"))
+		return false
+	case <-c.now:
+		c.send(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true, "terminal_reason": "aborted_streaming", "session_id": c.s.id})
+		return true
+	}
+}
+
+func (c *chatter) exists(name string) bool {
+	_, err := os.Stat(filepath.Join(os.Getenv("HOME"), name))
+	return err == nil
+}
+
+func (c *chatter) write(model, name string) {
+	c.block("text")
+	for !c.exists(name) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	c.reply(model, "written")
+	c.event(map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": "end_turn"}})
+}
+
+// long runs a command claude waits for. Moved to the background, it lets claude read the prompts sent meanwhile and end
+// the turn, and its end starts a turn of its own.
+func (c *chatter) long(model, id, name string) (failed bool) {
+	call := map[string]any{"type": "tool_use", "id": id, "name": "Bash", "input": map[string]any{"command": name}}
+	c.s.write(assistant(call))
+	c.send(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{call}}, "session_id": c.s.id, "parent_tool_use_id": nil})
+	c.send(map[string]any{"type": "system", "subtype": "task_started", "tool_use_id": id, "is_backgrounded": false})
+	note("runs %s", name)
+	result := func(text string, run map[string]any) {
+		r := toolResult(id, text, false)
+		if run != nil {
+			r["toolUseResult"] = run
+		}
+		c.s.write(r)
+		c.send(map[string]any{"type": "user", "message": r["message"], "session_id": c.s.id, "parent_tool_use_id": nil})
+	}
+	for !c.exists(name) {
+		select {
+		case <-c.stop:
+			c.s.write(user("[Request interrupted by user for tool use]"))
+			return true
+		case <-c.move:
+			result("Command was manually backgrounded by user with ID: bg_"+id+".", map[string]any{"backgroundTaskId": "bg_" + id})
+			go func() {
+				for !c.exists(name) {
+					time.Sleep(20 * time.Millisecond)
+				}
+				c.prompts <- sentPrompt{text: "<task-notification>\n<task-id>bg_" + id + "</task-id>\n<tool-use-id>" + id + "</tool-use-id>\n<status>completed</status>\n<summary>done</summary>\n</task-notification>"}
+			}()
+			p := <-c.prompts
+			c.took(p)
+			c.s.write(map[string]any{"type": "attachment", "attachment": map[string]any{"type": "queued_command", "commandMode": "prompt", "prompt": p.text}})
+			_, text := cutNote(p.text)
+			c.reply(model, text+", while it runs")
+			return false
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	result("done", nil)
+	c.reply(model, "ran "+name)
+	return false
+}
+
+// look runs a tool that can't go on in the background, and reads the prompts sent meanwhile once it ends.
+func (c *chatter) look(model, id, name string) {
+	call := map[string]any{"type": "tool_use", "id": id, "name": "Read", "input": map[string]any{"file_path": name}}
+	c.s.write(assistant(call))
+	c.send(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{call}}, "session_id": c.s.id, "parent_tool_use_id": nil})
+	note("looks at %s", name)
+	for !c.exists(name) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	r := toolResult(id, "seen", false)
+	c.s.write(r)
+	c.send(map[string]any{"type": "user", "message": r["message"], "session_id": c.s.id, "parent_tool_use_id": nil})
+	select {
+	case p := <-c.prompts:
+		c.took(p)
+		c.s.write(map[string]any{"type": "attachment", "attachment": map[string]any{"type": "queued_command", "commandMode": "prompt", "prompt": p.text}})
+		_, text := cutNote(p.text)
+		c.reply(model, text+", too")
+	default:
+		c.reply(model, "looked")
+	}
 }
 
 // hang stays in the turn until interrupted.

@@ -22,6 +22,8 @@ export const Bot = Schema.Struct({
   /** Tell the user when one of its threads needs them, and when one is done. */
   notifyNeeds: Schema.optional(Schema.Boolean),
   notifyDone: Schema.optional(Schema.Boolean),
+  /** The user's messages wait for the end of its turn; absent, they join the turn under way. */
+  queue: Schema.optional(Schema.Boolean),
 });
 export type Bot = typeof Bot.Type;
 
@@ -85,6 +87,8 @@ export const BotMessage = Schema.Struct({
   told: Schema.optional(Schema.Boolean),
   /** A user's message the bot didn't get, for the reason in `error`. */
   unsent: Schema.optional(Schema.Boolean),
+  /** A user's message that waits for the end of the bot's turn. */
+  queued: Schema.optional(Schema.Boolean),
   error: Schema.optional(Schema.String),
   /** Open until `closed`; closed without an answer it went away. */
   ask: Schema.optional(PermissionRequest),
@@ -118,6 +122,7 @@ export const BotsClient = [
     access: Schema.optional(PhoneAccess),
     notifyNeeds: Schema.optional(Schema.Boolean),
     notifyDone: Schema.optional(Schema.Boolean),
+    queue: Schema.optional(Schema.Boolean),
   }),
   verb("bots.pause", { paused: Schema.Boolean }),
   verb("bots.delete", {}),

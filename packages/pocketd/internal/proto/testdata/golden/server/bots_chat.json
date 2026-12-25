@@ -72,6 +72,15 @@
       "at": 11,
       "unsent": true,
       "error": "It is still starting"
+    },
+    {
+      "id": "m8",
+      "seq": 11,
+      "from": "user",
+      "kind": "text",
+      "text": "and phones?",
+      "at": 12,
+      "queued": true
     }
   ],
   "older": true

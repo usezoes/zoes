@@ -70,6 +70,8 @@ type Daemon struct {
 	Arrived func(agentID, terminalID string)
 	// Lasts says an agent must not end: its process is started again under its ids whenever it does.
 	Lasts func(agentID string) bool
+	// Unheard hears the messages an agent that ended for good never read.
+	Unheard func(agentID string, messages []agent.Steer)
 	// Instructions is what a Codex chat is told beyond its own; "" for nothing.
 	Instructions func(agentID string) string
 	// Note is what an agent is told ahead of its next turn, "" for nothing, and told notes that it was.

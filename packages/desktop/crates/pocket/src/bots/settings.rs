@@ -75,9 +75,17 @@ impl Desktop {
             line(icon("laptop", 15., TEXT_2), "Computer", Some("Fixed once a bot is made")).child(value(self.bot_host_name(&bot.id))).into_any_element(),
         ]);
         let tells = boxed([
-            self.notify_line("When it needs me", bot, bot.notify_needs, |on| Edit { notify_needs: Some(on), ..Edit::default() }, cx),
-            self.notify_line("When a thread is done", bot, bot.notify_done, |on| Edit { notify_done: Some(on), ..Edit::default() }, cx),
+            self.toggle_line("When it needs me", None, bot, bot.notify_needs, |on| Edit { notify_needs: Some(on), ..Edit::default() }, cx),
+            self.toggle_line("When a thread is done", None, bot, bot.notify_done, |on| Edit { notify_done: Some(on), ..Edit::default() }, cx),
         ]);
+        let steers = self.toggle_line(
+            "Read my messages right away",
+            Some("Off, they wait until it is done"),
+            bot,
+            !bot.queue,
+            |on| Edit { queue: Some(!on), ..Edit::default() },
+            cx,
+        );
         let (pause_id, delete_id) = (bot.id.clone(), bot.id.clone());
         let pause = small("bot-settings-pause", ui::Variant::Secondary, i18n::t(if bot.paused { "Resume" } else { "Pause" }))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pause_bot(&pause_id, cx)));
@@ -90,6 +98,7 @@ impl Desktop {
             .gap(px(16.))
             .child(who)
             .child(group("Runs on", None, runs, None))
+            .child(group("While it works", None, boxed([steers]), None))
             .child(group("Tell me", None, tells, None))
             .child(div().flex().gap(px(8.)).child(pause).child(delete))
             .into_any_element()
@@ -109,9 +118,9 @@ impl Desktop {
         self.hang_bot_menu(menu, button, 42., true, cx).w_full().into_any_element()
     }
 
-    fn notify_line(&self, title: &'static str, bot: &Bot, on: bool, edit: fn(bool) -> Edit, cx: &mut Context<Self>) -> AnyElement {
+    fn toggle_line(&self, title: &'static str, hint: Option<&str>, bot: &Bot, on: bool, edit: fn(bool) -> Edit, cx: &mut Context<Self>) -> AnyElement {
         let id = bot.id.clone();
-        line(Empty, title, None)
+        line(Empty, title, hint)
             .id(title)
             .cursor_pointer()
             .child(ui::toggle(SharedString::from(format!("toggle-{title}")), on))

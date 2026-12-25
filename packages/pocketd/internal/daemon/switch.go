@@ -369,6 +369,11 @@ func (d *Daemon) restartSaved(pr *presence, e state.Terminal, ok func(proto.Agen
 
 // moved sends a moved agent's resend, once it has settled on its new account.
 func (d *Daemon) moved(h *hint) {
+	for _, m := range h.unheard {
+		if err := h.a.Driver().Prompt(m.Text); err != nil {
+			log.Printf("agent %s: sending a message again: %v", h.a.ID(), err)
+		}
+	}
 	if h.resend == "" {
 		log.Printf("switch %s: on %s", h.a.ID(), storeAccount(h.saved.Account))
 		return

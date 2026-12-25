@@ -136,7 +136,7 @@ const WORK: [number, object | undefined][] = [
   [6000, undefined],
 ];
 
-type Bot = { id: string; name: string; project?: string; provider: string; model?: string; effort?: string; access: string; agentId?: string; paused?: boolean; notifyNeeds?: boolean; notifyDone?: boolean };
+type Bot = { id: string; name: string; project?: string; provider: string; model?: string; effort?: string; access: string; agentId?: string; paused?: boolean; notifyNeeds?: boolean; notifyDone?: boolean; queue?: boolean };
 
 export const botVerbs = (seeded: boolean, project: string, now: number) => {
   let bots: Bot[] = !seeded ? [] : RICH ? rich.BOTS : WORST ? worst.BOTS : [
@@ -147,6 +147,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number) => {
   let threads: any[] = !seeded ? [] : THREADS.map(({ ago, ...t }) => ({ ...t, createdAt: now - ago * MIN }));
   let seq = 0;
   let refused = false;
+  const busy = new Set<string>();
   const messages: any[] = !seeded ? [] : Object.entries(chats())
     .flatMap(([chat, all]) => all.map((m, i) => ({ kind: "text", ...(/^[bw]t-/.test(chat) ? { threadId: chat, botId: "b1", ...(!i && { main: true }) } : { botId: chat }), ...m })))
     .sort((a, b) => b.ago - a.ago)
@@ -226,13 +227,24 @@ export const botVerbs = (seeded: boolean, project: string, now: number) => {
       case "bots.send":
         if (f.text === "refuse this" && !refused) return (refused = true), send({ type: "error", id: f.id, message: "Claude Code is signed out" }), true;
         send({ type: "ack", id: f.id });
-        say(send, f.botId, { id: f.messageId, threadId: f.threadId, from: "user", text: f.text });
+        const chat = f.threadId ?? f.botId;
+        const queued = !!bot!.queue && busy.has(chat);
+        say(send, f.botId, { id: f.messageId, threadId: f.threadId, from: "user", text: f.text, ...(queued && { queued }) });
+        if (queued) return true;
         const reply = () => say(send, f.botId, { threadId: f.threadId, from: "bot", text: "Got it." });
         if (!/take your time/i.test(f.text)) return setTimeout(reply, 600), true;
         const agent = f.threadId ? threads.find((t) => t.id === f.threadId).agentId : bot!.agentId;
         status(agent, "working");
+        busy.add(chat);
         for (const [at, item] of WORK) setTimeout(() => send({ type: "bots.doing", botId: f.botId, threadId: f.threadId, item }), at);
-        setTimeout(() => (reply(), status(agent, "idle")), WORK.at(-1)![0]);
+        setTimeout(() => {
+          reply(), status(agent, "idle"), busy.delete(chat);
+          for (const m of messages.filter((m) => m.queued && (m.threadId ?? m.botId) === chat)) {
+            m.queued = undefined;
+            send({ type: "bots.message", botId: m.botId, message: wire(m) });
+            setTimeout(reply, 600);
+          }
+        }, WORK.at(-1)![0]);
         return true;
       case "bots.steps.get":
         return send({ type: "bots.steps", id: f.id, botId: f.botId, messageId: f.messageId, items: [tool("x1", "Read", { kind: "read", path: "src/upload/queue.ts" }), tool("x2", "Edit", { kind: "edit", path: "src/upload/queue.ts" }), tool("x3", "Bash", { kind: "shell", command: "pnpm test --filter upload" })].map((i, n) => ({ ...i, seq: n + 1, ts: now })) }), true;

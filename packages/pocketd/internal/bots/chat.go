@@ -17,8 +17,8 @@ import (
 type Sessions interface {
 	// Launch starts the session of a thread with its first prompt.
 	Launch(thread string, spec proto.LaunchSpec) error
-	// Send gives session a message of its bot's chat, named id, which joins the turn under way, and waits until it has it.
-	Send(session, id, text string) error
+	// Send gives session a message of its bot's chat, and waits until it has it or keeps it for the turn's end.
+	Send(session string, w Word) error
 	// Wake starts a turn with a word from Zoes, once session has no other.
 	Wake(session, text string) error
 	Stop(session string) error
@@ -28,6 +28,14 @@ type Sessions interface {
 	Ended(session string, turn int64) End
 	// Steps are the tool calls and thoughts between the timeline item and the message before it.
 	Steps(session, item string) []proto.Item
+}
+
+// Word is a message for a session. One sent while it works joins its turn, unless Queue has it wait for the end of that.
+type Word struct {
+	// ID is the message's in the bot's chat.
+	ID, Text string
+	// User is what the user wrote; other words are another session's of the bot.
+	User, Queue bool
 }
 
 // feedEvery is how often text an agent is writing is stored and sent.
@@ -293,7 +301,7 @@ func (b *Bots) Say(bot, thread, id, text string) error {
 	if !had {
 		m = proto.BotMessage{ID: id, ThreadID: thread, From: proto.FromUser, Kind: proto.SaysText, Text: text}
 	}
-	m.Unsent, m.Error = false, ""
+	m.Unsent, m.Error, m.Queued = false, "", x.Queue && busy(b.Sessions.Status(session))
 	err := b.keep(bot, m)
 	b.chats.mu.Unlock()
 	if err != nil {
@@ -307,12 +315,39 @@ func (b *Bots) Say(bot, thread, id, text string) error {
 	if session == "" {
 		err = &orch.Failure{Code: proto.CodeBotUnsent, Message: why}
 	} else {
-		err = b.Sessions.Send(session, id+"-"+newID(""), m.Text)
+		err = b.Sessions.Send(session, Word{ID: id, Text: m.Text, User: true, Queue: x.Queue})
 	}
 	if err != nil {
-		b.amend(bot, id, func(m *proto.BotMessage) { m.Unsent, m.Error = true, err.Error() })
+		b.amend(bot, id, func(m *proto.BotMessage) { m.Unsent, m.Error, m.Queued = true, err.Error(), false })
 	}
 	return err
+}
+
+// Took says the session has the message key names, which waited for its turn's end.
+func (b *Bots) Took(session, key string) {
+	id := messageOf(key)
+	bot := b.ID(session)
+	if m, ok := b.message(bot, id); !ok || !m.Queued {
+		return
+	}
+	if err := b.amend(bot, id, func(m *proto.BotMessage) { m.Queued = false }); err != nil {
+		log.Printf("bot %s: message %s: %v", bot, id, err)
+	}
+}
+
+// Unread says session ended for good before it read the messages keys name.
+func (b *Bots) Unread(session string, keys []string) {
+	bot := b.ID(session)
+	for _, key := range keys {
+		err := b.amend(bot, messageOf(key), func(m *proto.BotMessage) {
+			if m.From == proto.FromUser {
+				m.Unsent, m.Error = true, "It ended before it read this"
+			}
+		})
+		if err != nil {
+			log.Printf("bot %s: %s wasn't read: %v", bot, key, err)
+		}
+	}
 }
 
 // Posted shows a prompt an automation sent to the bot's main chat.
@@ -323,8 +358,15 @@ func (b *Bots) Posted(bot, name, text string) error {
 // PostID is a command id that Refuse lets through, for a prompt Posted shows.
 func PostID() string { return said + newID("post_") }
 
-// SendID is PostID for the message id.
-func SendID(message string) string { return said + message }
+// SendID is PostID for sending the message id, once more each time.
+func SendID(message string) string { return said + message + "/" + newID("") }
+
+// messageOf is the message a SendID is for, or a queue entry made by it; "" for another key.
+func messageOf(key string) string {
+	_, id, _ := strings.Cut(key, said)
+	at := strings.LastIndex(id, "/")
+	return id[:max(at, 0)]
+}
 
 // StopTurn stops the turn of the bot's thread, or of its main chat for "".
 func (b *Bots) StopTurn(bot, thread string) error {

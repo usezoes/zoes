@@ -13,4 +13,7 @@ func TestAPromptReadsBackWithoutTheNoteAheadOfIt(t *testing.T) {
 			t.Errorf("%q, want %q", got, text)
 		}
 	}
+	if got := WithoutNote(Noted("one", Noted("two", "fix it"))); got != "fix it" {
+		t.Errorf("%q behind two notes", got)
+	}
 }

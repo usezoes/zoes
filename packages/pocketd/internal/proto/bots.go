@@ -47,6 +47,8 @@ type Bot struct {
 	// NotifyNeeds and NotifyDone are when the user is told about its threads: one needs them, one is done.
 	NotifyNeeds bool `json:"notifyNeeds,omitempty"`
 	NotifyDone  bool `json:"notifyDone,omitempty"`
+	// Queue has what the user writes while the bot works wait for the turn's end. Without it, that joins the turn.
+	Queue bool `json:"queue,omitempty"`
 }
 
 // NewBot is what bots.create asks for. Purpose becomes the bot's first soul.
@@ -57,7 +59,7 @@ type NewBot struct {
 // BotEdit is what bots.update changes; nil leaves a field as it is.
 type BotEdit struct {
 	Name, Project, Provider, Model, Effort, Access *string
-	NotifyNeeds, NotifyDone                        *bool
+	NotifyNeeds, NotifyDone, Queue                 *bool
 }
 
 // BotVerb is what a bots.* message carries. ID is the bot's, chosen by the client in bots.create so that a retry
@@ -90,7 +92,7 @@ var botVerbs = map[string]verbDecoder{
 		return f.optionalText("name", &e.Name) && (e.Name == nil || *e.Name != "") && f.optionalText("project", &e.Project) &&
 			f.optionalText("provider", &e.Provider) && f.optionalText("model", &e.Model) && f.optionalText("effort", &e.Effort) &&
 			f.optionalText("access", &e.Access) && (e.Access == nil || slices.Contains(PhoneAccesses, *e.Access)) &&
-			f.optionalFlag("notifyNeeds", &e.NotifyNeeds) && f.optionalFlag("notifyDone", &e.NotifyDone)
+			f.optionalFlag("notifyNeeds", &e.NotifyNeeds) && f.optionalFlag("notifyDone", &e.NotifyDone) && f.optionalFlag("queue", &e.Queue)
 	}),
 	"bots.pause":      botVerb(func(f fields, b *BotVerb) bool { return f.get("paused", &b.Paused) }),
 	"bots.delete":     botVerb(func(fields, *BotVerb) bool { return true }),
@@ -212,6 +214,8 @@ type BotMessage struct {
 	// Unsent is a user's message the bot didn't get, for the reason in Error.
 	Unsent bool   `json:"unsent,omitempty"`
 	Error  string `json:"error,omitempty"`
+	// Queued is a user's message that waits for the turn under way to end.
+	Queued bool `json:"queued,omitempty"`
 	// Ask is an ask's question or permission, open until Closed.
 	Ask    *PermissionRequest `json:"ask,omitempty"`
 	Closed bool               `json:"closed,omitempty"`

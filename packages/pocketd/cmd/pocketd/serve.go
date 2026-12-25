@@ -368,6 +368,13 @@ func serve(sock, handed string) error {
 	worktreeNames.SetOfBot(ofBot)
 	d.Arrived, d.Lasts, d.Note = botStore.Arrived, botStore.Lasts, botStore.Note
 	d.Instructions = botStore.InstructionsOf
+	d.Unheard = func(session string, messages []agent.Steer) {
+		keys := make([]string, len(messages))
+		for i, m := range messages {
+			keys[i] = m.Key
+		}
+		botStore.Unread(session, keys)
+	}
 	d.OnPrompt = l.Prompted
 	resume := o.asking(db, l.ResumeCmd)
 	if settings.ResumeAgents() {

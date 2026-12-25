@@ -1,0 +1,21 @@
+# Whether a bot reads what the user writes while it works: the switch in its settings, then a message that waits for the end of its turn.
+fixture sessions
+env FIXTURE_BOTS=1
+click #nav-bots
+wait 1500
+click #Settings
+wait 600
+shot queue-settings
+click 1391 412
+wait 500
+shot queue-settings-off
+click #talk-b1 #input-state
+type Take your time with the upload one
+key enter
+wait 1200
+type And check the tablets
+key enter
+wait 1200
+shot queue-waits
+wait 5500
+shot queue-taken

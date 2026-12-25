@@ -62,6 +62,19 @@ type SendNower interface {
 	SendNow() error
 }
 
+// Steerer is a driver whose agent takes a message into the turn under way.
+type Steerer interface {
+	Steer(Steer) error
+}
+
+type Steer struct {
+	// Key names the message to its sender.
+	Key, Text string
+	// User is a message the user wrote, which is read soon whatever the agent does; another session's waits for the
+	// tools that run.
+	User bool
+}
+
 // SideAsker is a driver that answers a question beside the conversation, leaving it as it was.
 type SideAsker interface {
 	Btw(question string) (string, error)
@@ -713,6 +726,15 @@ func (a *Agent) Prompted() {
 	a.prompted = true
 }
 
+// TookPrompt notes the agent read what was sent: into the turn under way, that starts none of its own.
+func (a *Agent) TookPrompt() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.phase != "idle" && !a.holding {
+		a.prompted = false
+	}
+}
+
 // Starting says whether a prompt was sent whose turn hasn't shown yet.
 func (a *Agent) Starting() bool {
 	a.mu.Lock()
@@ -1093,6 +1115,9 @@ func (a *Agent) record(e timeline.Event) {
 	if e.Kind == "tool_end" && len(a.held) > 0 {
 		delete(a.held, e.ToolUseID)
 		delete(a.held, e.TaskID)
+		if item.Call != nil {
+			delete(a.held, item.Call.ToolUseID)
+		}
 		if a.reg.Sink != nil {
 			a.reg.Sink.Released(a.id, []string{e.ToolUseID, e.TaskID})
 		}
@@ -1182,6 +1207,19 @@ func (a *Agent) Hold(ids []string, waiting bool, cap time.Duration) {
 			}
 			a.heldTimer = time.AfterFunc(cap, func() { a.Hold(nil, false, 0) })
 		}
+		if len(a.held) == 0 && a.holding && a.Timeline.BackgroundAgents() == 0 {
+			a.turnEnded(false)
+		}
+	})
+}
+
+// Unhold ends the wait for one background task.
+func (a *Agent) Unhold(id string) {
+	a.update(true, func() {
+		if !a.held[id] {
+			return
+		}
+		delete(a.held, id)
 		if len(a.held) == 0 && a.holding && a.Timeline.BackgroundAgents() == 0 {
 			a.turnEnded(false)
 		}

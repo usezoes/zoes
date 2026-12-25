@@ -7,6 +7,7 @@ use crate::bots::fold::Fold;
 use crate::bots::logic::Tab;
 use crate::chat::markdown::Open;
 use crate::chat::tool_row::{self, Arg};
+use crate::status::Status;
 use crate::util::now_ms;
 use agents::bot_chat::{From, Message, Says};
 use agents::bots::{Bot, Verb};
@@ -82,6 +83,10 @@ impl Desktop {
         let bubble = ours(near, said).bg(MINE).text_color(ON_MINE);
         let line = div().group(group).w_full().pl(relative(1. - SHARE)).flex().items_end().justify_end().gap(px(6.)).child(copy).child(bubble);
         let text = div().w_full().child(line);
+        if m.queued {
+            let waits = queued_until(self.chat_session(chat).and_then(Status::of));
+            return text.child(div().mt(px(4.)).text_right().text_size(px(12.)).text_color(TEXT_3).child(i18n::t(waits)));
+        }
         if !m.unsent {
             return text;
         }
@@ -203,9 +208,32 @@ impl Desktop {
     }
 }
 
+/// What a message in the queue waits for. A stop leaves it there until the user writes again.
+fn queued_until(status: Option<Status>) -> &'static str {
+    match status {
+        Some(Status::Working | Status::NeedsYou) => "Waits until it is done",
+        _ => "Waits for your next message",
+    }
+}
+
 fn copy(m: &Message) -> Stateful<Div> {
     let text = m.text.clone();
     ui::icon_button_sized(SharedString::from(format!("copy-{}", m.id)), "copy", 24., TEXT_3)
         .tooltip(|window, cx| Tooltip::new(i18n::t("Copy")).build(window, cx))
         .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Status, queued_until};
+
+    #[test]
+    fn a_queued_message_waits_for_the_turns_end_and_after_a_stop_for_the_users_next() {
+        for busy in [Status::Working, Status::NeedsYou] {
+            assert_eq!(queued_until(Some(busy)), "Waits until it is done");
+        }
+        for over in [Some(Status::Done), None] {
+            assert_eq!(queued_until(over), "Waits for your next message");
+        }
+    }
 }

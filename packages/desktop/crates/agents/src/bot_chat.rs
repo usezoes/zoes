@@ -62,6 +62,8 @@ pub struct Message {
     pub told: bool,
     /// A message of the user's the bot didn't get, for the reason in `error`.
     pub unsent: bool,
+    /// A message of the user's that waits for the end of the bot's turn.
+    pub queued: bool,
     pub error: String,
     pub ask: Option<Permission>,
     pub closed: bool,

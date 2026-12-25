@@ -41,6 +41,22 @@ A bot's **thread** is not a session and not a `zoes_thread_*` thread: it has its
 - As the answer is folded, the bot always says the result itself.
 - At most 8 threads of a bot work at once; another start is refused with the reason.
 
+### A message sent while the bot works
+
+It joins the turn under way (`internal/daemon/steer.go`), and the work goes on:
+
+| The bot | What happens to the message |
+|---|---|
+| Claude runs a command or a sub-agent | That moves to the background, and Claude reads the message now. The turn stays open until it ends |
+| Claude thinks or writes a tool call | That model step is cut, and Claude goes on with the message and its task |
+| Claude writes its reply | The message goes in once the reply ends |
+| Claude ends before it read it | It is sent again once the session is back. If it doesn't come back, the message says it wasn't sent |
+| Codex | It goes in with a note that it adds to the work |
+
+A message from another session of the bot moves and cuts nothing. A Stop drops what is unread and ends the commands that moved for a message.
+
+**Read my messages right away** in the bot's Settings turns this off (`queue`): a message then waits for the end of the turn, and says so. After a Stop it waits for the user's next message.
+
 ## 4. Data and wire
 
 Migration 056: `zoes_bot_threads` is rebuilt (`id`, `bot_id`, `session`, `title`, `batch`, `owed`, `outcome`, `error`, `untold`, `done`, `created_at`); `zoes_bot_messages` is new (`seq`, `id`, `bot_id`, `thread_id`, `main`, `author`, `kind`, `text`, `body`, `session`, `item`, `steps`, `state`, `created_at`).

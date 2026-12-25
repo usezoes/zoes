@@ -187,6 +187,7 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 				return nil, err
 			}
 			h.handedOff(a, *p.Handoff)
+			h.took(a, p)
 			began(ctx, a, starts)
 			return map[string]any{"started": true}, nil
 		}
@@ -215,6 +216,7 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 			h.Checkpoints.Forget(a.ID())
 			return nil, err
 		}
+		h.took(a, p)
 		if turnless(a, p.Text) {
 			return map[string]any{"turnless": true}, nil
 		}
@@ -330,7 +332,7 @@ func (h *Host) prompt(ctx context.Context, a *agent.Agent, p orch.TurnPayload) (
 	for {
 		idle, starts := a.Turn() == "idle" || a.Turn() == "done", a.Starts()
 		d := a.Driver()
-		err := d.Prompt(p.Text)
+		err := give(d, p)
 		if t, ok := d.(agent.Turnless); err == nil && idle && !(ok && t.Turnless(p.Text)) {
 			began(ctx, a, starts)
 			started = true
@@ -344,6 +346,13 @@ func (h *Host) prompt(ctx context.Context, a *agent.Agent, p orch.TurnPayload) (
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
+}
+
+func give(d agent.Driver, p orch.TurnPayload) error {
+	if s, ok := d.(agent.Steerer); ok && p.Steer != "" {
+		return s.Steer(agent.Steer{Key: p.Key, Text: p.Text, User: p.Steer == orch.SteerUser})
+	}
+	return d.Prompt(p.Text)
 }
 
 // turnShows is how long a prompt's turn start waits for the agent to say its turn began.

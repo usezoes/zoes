@@ -14,6 +14,8 @@ public struct Bot: Codable, Hashable, Sendable, Identifiable {
     public var paused: Bool?
     public var notifyNeeds: Bool?
     public var notifyDone: Bool?
+    /// The user's messages wait for the end of its turn; nil, they join the turn under way.
+    public var queue: Bool?
 }
 
 /// Every bot in creation order, sent whole on hello and on each change.
@@ -58,6 +60,8 @@ public struct BotMessage: Codable, Hashable, Sendable, Identifiable {
     public var told: Bool?
     /// A user's message the bot didn't get, for the reason in `error`.
     public var unsent: Bool?
+    /// A user's message that waits for the end of the bot's turn.
+    public var queued: Bool?
     public var error: String?
     public var ask: PermissionRequest?
     public var closed: Bool?
@@ -144,6 +148,7 @@ extension ClientMessage {
         public var access: String?
         public var notifyNeeds: Bool?
         public var notifyDone: Bool?
+        public var queue: Bool?
     }
 
     public struct BotPause: Codable, Hashable, Sendable {

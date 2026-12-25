@@ -29,6 +29,8 @@ pub struct Bot {
     pub paused: bool,
     pub notify_needs: bool,
     pub notify_done: bool,
+    /// The user's messages wait for the end of its turn, rather than join the turn under way.
+    pub queue: bool,
 }
 
 /// One piece of a bot's work, with its own chat, session and worktree.
@@ -316,6 +318,8 @@ pub struct Edit {
     pub notify_needs: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notify_done: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub queue: Option<bool>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -510,6 +514,7 @@ mod tests {
             access: Some("ask".into()),
             notify_needs: Some(false),
             notify_done: Some(true),
+            queue: Some(true),
         };
         let new = NewBot {
             name: "Scout".into(),
@@ -570,7 +575,7 @@ mod tests {
         a.apply(Event::Bot(event("bots_chat.json")));
         a.apply(Event::Bot(event("bots_message_ask.json")));
         let count = |a: &Agents, id: &str| a.bots.chat(id).unwrap().messages.len();
-        assert_eq!((count(&a, "b1"), count(&a, "bt1")), (8, 1));
+        assert_eq!((count(&a, "b1"), count(&a, "bt1")), (9, 1));
         assert_eq!((a.bots.wants_older("b1"), a.bots.wants_older("b1")), (Some(4), None));
         let answer = a.bots.chat("bt1").unwrap().messages[0].answer.clone().unwrap();
         assert_eq!(answer.answers["Behind a flag?"], "Yes");

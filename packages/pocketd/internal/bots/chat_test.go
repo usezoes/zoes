@@ -49,11 +49,11 @@ func (a *agents) set(session, status string) {
 	a.status[session] = status
 }
 
-func (a *agents) Send(session, _, text string) error {
+func (a *agents) Send(session string, w Word) error {
 	a.mu.Lock()
 	refuse, late := a.refuse, a.late
 	if refuse == nil {
-		a.sent = append(a.sent, session+": "+text)
+		a.sent = append(a.sent, session+": "+w.Text)
 		a.status[session] = "working"
 	}
 	a.mu.Unlock()
@@ -63,7 +63,7 @@ func (a *agents) Send(session, _, text string) error {
 	return refuse
 }
 
-func (a *agents) Wake(session, text string) error { return a.Send(session, "", text) }
+func (a *agents) Wake(session, text string) error { return a.Send(session, Word{Text: text}) }
 func (a *agents) Stop(session string) error       { return nil }
 func (a *agents) Status(session string) string {
 	a.mu.Lock()
@@ -483,5 +483,49 @@ func TestABotStartsNoMoreThreadsThanMayWorkAtOnce(t *testing.T) {
 		if _, err := a.b.StartThread(bot, w); err == nil {
 			t.Errorf("%+v starts", w)
 		}
+	}
+}
+
+func message(t *testing.T, a *agents, bot, id string) proto.BotMessage {
+	t.Helper()
+	m, ok := a.b.message(bot, id)
+	if !ok {
+		t.Fatalf("no message %s", id)
+	}
+	return m
+}
+
+func TestABotThatQueuesShowsWhatWaitsUntilItIsTaken(t *testing.T) {
+	a, bot, _ := scoutAtWork(t)
+	on := true
+	if err := a.b.Update(bot, proto.BotEdit{Queue: &on}); err != nil {
+		t.Fatal(err)
+	}
+	say := func(id string) proto.BotMessage {
+		if err := a.b.Say(bot, "", id, "on tablets too"); err != nil {
+			t.Fatal(err)
+		}
+		return message(t, a, bot, id)
+	}
+	if say("m1").Queued {
+		t.Fatal("a message to a bot with nothing to do waits")
+	}
+	if !say("m2").Queued {
+		t.Fatal("a message to a bot at work doesn't wait")
+	}
+	a.b.Took("main", "q_"+SendID("m2")+"_1")
+	if message(t, a, bot, "m2").Queued {
+		t.Fatal("a message the bot took still waits")
+	}
+}
+
+func TestAMessageABotEndedBeforeReadingSaysSo(t *testing.T) {
+	a, bot, _ := scoutAtWork(t)
+	if err := a.b.Say(bot, "", "m1", "on tablets too"); err != nil {
+		t.Fatal(err)
+	}
+	a.b.Unread("main", []string{SendID("m1"), "not-one-of-the-chat"})
+	if m := message(t, a, bot, "m1"); !m.Unsent || m.Error == "" {
+		t.Fatalf("%+v", m)
 	}
 }

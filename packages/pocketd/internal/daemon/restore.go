@@ -48,10 +48,10 @@ type hint struct {
 	read      int64 // how far a handed-down agent's transcript is in its timeline
 	remotePID int   // process that owned the carried Remote Control link
 	remoteURL string
-	revival   bool   // its agent ended and is started again, as it must last
-	moved     bool   // a switch restarted the agent on another account; it stayed listed throughout
-	resend    string // the prompt a moved agent sends once it settles
-	woken     bool   // the presence it replaces was
+	revival   bool          // its agent ended and is started again, as it must last
+	moved     bool          // a switch restarted the agent on another account; it stayed listed throughout
+	resend    string        // the prompt a moved agent sends once it settles
+	unheard   []agent.Steer // what the agent that ended had yet to read
 
 	wrongSession  bool // the provider could not resume the saved conversation
 	providerReady chan struct{}
@@ -524,7 +524,7 @@ func (d *Daemon) drop(h *hint) {
 	switch {
 	case !listed:
 	case d.lasts(h.a.ID()):
-		d.revive(h.a, h.saved)
+		d.revive(h.a, h.saved, h.unheard)
 	default:
 		d.Agents.Remove(h.a.ID())
 	}
