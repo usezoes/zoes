@@ -187,6 +187,7 @@ gpui-fast-d3d11 = { path = "vendor/gpui-fast-d3d11" }
 # It also passes a right-click on a link to `on_link_click` while text is selected, so a link menu can open over a selection; upstream has no equivalent.
 # It also gives assistive technology no value for an input over 512 KB, since copying it out every render froze a 50 MB file; upstream has no equivalent.
 # It also keeps the text-selection scope stacks in a `RefCell` inside their global, since writing the global in every draw marks each view that reads it changed; upstream has no equivalent.
+# It also takes a lighter Markdown look for text in a bubble: hollow nested dots, `with_task_box`, `with_compact_code`, `with_even_blocks`, `with_struck` and `with_full_width_tables`; upstream has no equivalent.
 # It also lets gpui-fast retain Markdown text per layout node, so closing a split restores the original line breaks; drop once upstream does.
 # It also shows the text cursor over a whole line with inline code, whose padding and extra height flipped it to an arrow; drop once upstream does.
 # It also opens a link when the pointer slips up to 4px during the click, where any movement counted as a selection and dropped the click; drop once upstream does.

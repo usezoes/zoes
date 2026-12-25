@@ -91,9 +91,19 @@ impl ComposerState {
         } else {
             None
         };
-        let (host, target) = (cx.entity(), voice::Target::Chat(agent.id.clone()));
-        let voice = (!view_only).then(|| voice::control(&host, self, target.clone(), id(format!("chat-mic:{terminal}")), cx.reduce_motion(), cx)).flatten();
-        let hint = (!view_only).then(|| voice::hint(&host, self, &target, cx)).flatten();
+        let voice = (!view_only)
+            .then(|| {
+                voice::control(
+                    &cx.entity(),
+                    &self.voice,
+                    voice::Target::Chat(agent.id.clone()),
+                    voice::Recipient::chat(agent),
+                    id(format!("chat-mic:{terminal}")),
+                    voice::MIC,
+                    cx.reduce_motion(),
+                )
+            })
+            .flatten();
         let attach = (!view_only).then(|| {
             attachments::attach_button(
                 id(format!("chat-attach:{terminal}")),

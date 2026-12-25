@@ -58,6 +58,7 @@ import (
 	"pocketd/internal/names"
 	"pocketd/internal/ops"
 	"pocketd/internal/orch"
+	"pocketd/internal/orchhost"
 	"pocketd/internal/owners"
 	"pocketd/internal/pairing"
 	"pocketd/internal/ports"
@@ -249,9 +250,15 @@ func serve(sock, handed string) error {
 	d.Broker.OnAsk = func(req proto.PermissionRequest) {
 		notifier.Ask(req)
 		o.ask(req)
+		if o.host.Bots != nil {
+			o.host.Bots.Asked(req)
+		}
 	}
-	d.Broker.OnClose = func(req proto.PermissionRequest) {
+	d.Broker.OnClose = func(req proto.PermissionRequest, a broker.Answer) {
 		o.engine.AskClosed(req.AgentID, req.RequestID)
+		if o.host.Bots != nil {
+			o.host.Bots.Answered(req, a)
+		}
 	}
 	var meter idleMeter
 	sims := sim.New(filepath.Join(home, "sim"), d.LoginEnv)
@@ -352,9 +359,10 @@ func serve(sock, handed string) error {
 	if err != nil {
 		return err
 	}
-	botStore.Peers = o.host.Peers
+	botStore.Peers, botStore.Sessions = o.host.Peers, orchhost.BotSessions{Host: o.host}
+	o.sink.OnItem = botStore.Heard
 	l.Bots, o.host.Bots = botStore, botStore
-	d.Agents.Bot, d.Agents.OnForgot = botStore.ID, botStore.Forgot
+	d.Agents.Bot, d.Agents.OnForgot, d.Agents.OnThought = botStore.ID, botStore.Forgot, o.sink.Thought
 	ofBot := func(session string) bool { return botStore.ID(session) != "" }
 	h.OfBot = ofBot
 	worktreeNames.SetOfBot(ofBot)
@@ -628,7 +636,7 @@ func serve(sock, handed string) error {
 	}
 	scheduler.Resume()
 	go scheduler.Run(ctx)
-	go o.run(ctx)
+	go o.run(ctx, d.Broker.Open())
 	go boardScheduler.Run(ctx)
 	phones, err := reach.Listen(cfg.Port, cfg.Listen, ws)
 	if err != nil {

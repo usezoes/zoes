@@ -614,7 +614,7 @@ impl Desktop {
             || self.chats.files.is_some()
             || self.chats.select.read(cx).menu_open()
             || self.side_panel.open_in.read(cx).menu.is_some()
-            || self.bots.menu.is_some()
+            || self.bots.menu_open(cx)
             || self.activity.read(cx).menu.is_some()
     }
 
@@ -641,19 +641,13 @@ impl Desktop {
         self.chats.files = None;
         self.chats.select.update(cx, |s, _| s.close_menu());
         self.side_panel.open_in.update(cx, |o, _| o.menu = None);
-        self.bots.menu = None;
+        self.bots.close_menus(cx);
         open
     }
 
     /// Whether the main view shows panes with no overlay, menu or creating page over them.
     pub(crate) fn panes_on_screen(&self, cx: &App) -> bool {
-        let sessions = self.session_tree(cx).is_some() && !self.making_page(cx);
-        (sessions || self.screen == Screen::Bots) && self.overlay.is_none() && !self.menu_open(cx)
-    }
-
-    /// Whether the main view is one that shows chats: the panes, or the Bots page.
-    pub(crate) fn chats_on_screen(&self, cx: &App) -> bool {
-        self.screen == Screen::Bots || self.screen == Screen::Sessions && !self.new_form.read(cx).shown()
+        self.session_tree(cx).is_some() && !self.making_page(cx) && self.overlay.is_none() && !self.menu_open(cx)
     }
 
     /// The worktree whose panes the main view shows.

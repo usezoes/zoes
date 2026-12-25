@@ -42,7 +42,8 @@ pub fn wants_banner(n: Notifications, status: Status) -> bool {
         }
 }
 
-/// Whether what `bot`'s settings say to tell lets a banner show for its session `a` entering `status`.
+/// Whether what `bot`'s settings say to tell lets a banner show for its session `a` entering `status`. Its main chat
+/// says when a thread it asked for is done.
 fn bot_wants(bot: Option<&Bot>, a: &Summary, status: Status) -> bool {
     bot.is_none_or(|b| match status {
         Status::Done => a.id == b.agent_id || b.notify_done,
@@ -305,6 +306,7 @@ impl Desktop {
         for agent in listed.map(|before| gone(&before, &self.agents.list)).unwrap_or_default() {
             self.chat_closed(&agent, window, cx);
         }
+        self.ask_main_chats();
         self.hand_off_creates(cx);
         self.focus_arrived_chat(window, cx);
         self.refresh_chats(cx);
@@ -350,7 +352,9 @@ impl Desktop {
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
             Event::Cloud(reply) => self.on_cloud(reply, cx),
             Event::Sandbox(reply) => self.on_sandbox(reply, window, cx),
-            Event::Bot(ev) if !matches!(ev, BotEvent::List { .. }) => self.on_bot(ev, window, cx),
+            Event::Bot(
+                ev @ (BotEvent::Created { .. } | BotEvent::CreateFailed { .. } | BotEvent::Failed(_) | BotEvent::Memory { .. } | BotEvent::MemoryChanged(_)),
+            ) => self.on_bot(ev, window, cx),
             ev @ (Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_)) => {
                 self.on_hosts(ev, window, cx)
             }
@@ -553,7 +557,10 @@ impl Desktop {
         let panes = if active { self.visible_panes(cx) } else { Vec::new() };
         if let Some(ids) = self.alerts.view(&panes, &self.agents.list) {
             self.outbox.view(&ids);
-            self.outbox.timelines(&ids);
+            // A bot's chat has messages of its own.
+            if self.screen != Screen::Bots {
+                self.outbox.timelines(&ids);
+            }
             self.delegated_ask(ids);
             self.sync_alerts(cx);
         }

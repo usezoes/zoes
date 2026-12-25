@@ -25,6 +25,8 @@ use std::time::{Duration, Instant};
 
 const START_WITHIN: Duration = Duration::from_secs(30);
 const END_WITHIN: Duration = Duration::from_secs(30);
+/// How wide the mic of a session's composer is.
+pub(crate) const MIC: f32 = 32.;
 const HEAR_EVERY: Duration = Duration::from_millis(200);
 /// pocketd drops a recording nobody asks about for this long.
 const HEAR_WITHIN: Duration = Duration::from_secs(10);
@@ -372,9 +374,50 @@ impl Unwritten {
         self.seen = input;
     }
 
-    fn turn(&mut self, composing: bool) -> Turn {
-        if self.waiting || self.words.is_none() {
-            return Turn::Nothing;
+fn mic(id: ElementId, side: f32, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
+    div()
+        .id(id)
+        .size(px(side))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(FILL_2)
+        .cursor_pointer()
+        .hover(|s| s.bg(SEPARATOR_STRONG))
+        .active(|s| s.bg(FILL_4))
+        .child(icon("mic", if side < 32. { 16. } else { 18. }, TEXT))
+        .tooltip(|window, cx| Tooltip::new("Dictate").build(window, cx))
+        .on_click(press)
+}
+
+fn pill(id: ElementId, pill: Pill, still: bool, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
+    let (rest, hover) = if is_dark() { (0x303030, 0x383838) } else { (0xebebeb, 0xdedede) };
+    div()
+        .id(id)
+        .h(px(28.))
+        .px(px(10.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .rounded(px(14.))
+        .bg(rgb(rest))
+        .cursor_pointer()
+        .hover(move |s| s.bg(rgb(hover)))
+        .tooltip(|window, cx| Tooltip::new("Stop and edit · ⏎").build(window, cx))
+        .on_click(press)
+        .child(ui::own_view(("voice-pill", pill.key(still)), move || content(pill, still)))
+}
+
+/// `voice` is `host`'s own, passed in because the chat box draws this while `host` is being updated. The mic is `side` wide.
+pub(crate) fn control(host: &Entity<ComposerState>, voice: &Voice<Target>, target: Target, to: Recipient, id: ElementId, side: f32, still: bool) -> Option<AnyElement> {
+    let (begin, end, of) = (host.clone(), host.clone(), target.clone());
+    match voice.show(&target) {
+        Show::Hidden => None,
+        Show::Mic => Some(mic(id, side, move |_, window, cx| begin.update(cx, |this, cx| this.dictate(target.clone(), &to, window, cx))).into_any_element()),
+        Show::Pill(shown) => {
+            Some(pill(id, shown, still, move |_, window, cx| _ = end.update(cx, |this, cx| this.stop_dictation(&of, window, cx))).into_any_element())
         }
         if std::mem::take(&mut self.typed) || composing {
             self.waiting = true;
@@ -453,7 +496,13 @@ impl Mic {
 impl Desktop {
     /// Ends the dictation into the New session prompt, keeping its words or not; returns whether there was one, so the key is taken.
     pub(crate) fn leave_prompt_dictation(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let target = Target::Prompt(self.new_form.read(cx).prompt.clone());
+        let prompt = self.new_form.read(cx).prompt.clone();
+        self.leave_dictation_in(&prompt, keep, window, cx)
+    }
+
+    /// Ends the dictation into `input`, keeping its words or not; returns whether there was one.
+    pub(crate) fn leave_dictation_in(&mut self, input: &Entity<TextareaState>, keep: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let target = Target::Prompt(input.clone());
         self.chats.composer.update(cx, |c, cx| c.leave_dictation(&target, keep, window, cx))
     }
 }

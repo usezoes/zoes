@@ -110,7 +110,7 @@ impl Desktop {
             Screen::Automations => self.escape_automations(cx),
             Screen::PullRequests => self.escape_triage(window, cx),
             Screen::Board => self.escape_board(window, cx),
-            Screen::Bots => return self.escape_bots(cx),
+            Screen::Bots => return self.escape_bots(window, cx),
             Screen::Sessions => return false,
         }
         true
@@ -142,13 +142,8 @@ mod tests {
         assert_eq!(screens(&Agents::default()), [Screen::Sessions, Screen::Activity, Screen::PullRequests]);
         let mut a = Agents::default();
         a.apply(Event::Connected { scopes: vec![], caps: vec!["board.v1".into(), "automations.v1".into()], version: String::new() });
-        a.apply(Event::Bot(agents::bots::BotEvent::List { bots: vec![], done: vec![] }));
-        assert_eq!(screens(&a), [Screen::Sessions, Screen::Activity, Screen::Board, Screen::Automations, Screen::PullRequests, Screen::Bots]);
-    }
-
-    #[test]
-    fn pull_requests_has_its_own_row_and_no_button_on_the_rail() {
-        assert_eq!(on_rail(&Agents::default()).map(|p| p.screen).collect::<Vec<_>>(), [Screen::Sessions, Screen::Activity]);
+        a.apply(Event::Bot(agents::bots::BotEvent::List { bots: vec![], threads: vec![] }));
+        assert_eq!(screens(&a), [Screen::Sessions, Screen::Activity, Screen::Board, Screen::Automations, Screen::Bots]);
     }
 
     #[test]
