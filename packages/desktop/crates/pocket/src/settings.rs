@@ -179,7 +179,7 @@ impl Section {
             Section::Notifications => "How agents reach you, by urgency: Needs you, Failed, Done.",
             Section::Keyboard => "Every shortcut, grouped by what it does. Click one to change it.",
             Section::Privacy => {
-                "Crash reports and usage statistics. Both are off unless you turn them on, and Zoes never sends what you type, your code, or anything from your terminals."
+                "Crash reports and usage statistics. You choose whether to send each one, and Zoes never sends what you type, your code, or anything from your terminals."
             }
             Section::Agents => "The agent providers you use, and what a new session starts with.",
             Section::Accounts => "The selected account is where new agents start, per agent on each machine.",

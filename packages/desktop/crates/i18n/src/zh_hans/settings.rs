@@ -110,8 +110,8 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Conventional", "约定式"),
     ("Copy on select", "选中即复制"),
     (
-        "Crash reports and usage statistics. Both are off unless you turn them on, and Zoes never sends what you type, your code, or anything from your terminals.",
-        "崩溃报告和使用统计数据。两者默认关闭，除非你主动开启；Zoes 绝不会发送你输入的内容、你的代码或终端中的任何内容。",
+        "Crash reports and usage statistics. You choose whether to send each one, and Zoes never sends what you type, your code, or anything from your terminals.",
+        "崩溃报告和使用统计数据。是否发送每一项由你决定；Zoes 绝不会发送你输入的内容、你的代码或终端中的任何内容。",
     ),
     ("Create as draft", "创建为草稿"),
     ("Cursor", "光标"),
