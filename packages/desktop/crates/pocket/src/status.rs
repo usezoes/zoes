@@ -180,7 +180,7 @@ impl Rank {
         }
     }
 
-    /// Its status must match the mark `Desktop::tree_frame` draws. A worktree git doesn't list yet has no time, and is the newest.
+    /// Its status must match the mark `Desktop::tree_frame` draws.
     pub fn marked(self, failed: bool, setting: bool, offline: bool) -> Self {
         let status = match self.status {
             _ if failed => Status::Failed,
@@ -188,8 +188,7 @@ impl Rank {
             Status::Working if offline => Status::Idle,
             status => status,
         };
-        let time = |at: i64| if at == 0 && (failed || setting) { i64::MAX } else { at };
-        Self { status, created: time(self.created), at: time(self.at) }
+        Self { status, ..self }
     }
 }
 
@@ -378,7 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn a_row_ranks_by_what_its_mark_shows_and_one_being_made_is_the_newest() {
+    fn a_row_ranks_by_what_its_mark_shows() {
         let working = [card(&Summary { created_at: 5, updated_at: 7, ..agent("t", "working") }, "/w")];
         let rank = |made, cards: &[Card], failed, setting, offline| {
             let r = Rank::new(made, cards).marked(failed, setting, offline);
@@ -387,7 +386,6 @@ mod tests {
         assert_eq!(rank(1, &working, false, false, false), (Status::Working, 5, 7));
         assert_eq!(rank(1, &working, false, false, true), (Status::Idle, 5, 7));
         assert_eq!(rank(1, &working, true, false, false), (Status::Failed, 5, 7));
-        assert_eq!(rank(0, &[], false, true, false), (Status::Working, i64::MAX, i64::MAX));
         assert_eq!(rank(3, &[], false, true, false), (Status::Working, 3, 3));
         assert_eq!(rank(0, &[], false, false, false), (Status::Idle, 0, 0));
     }

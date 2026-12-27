@@ -504,8 +504,12 @@ impl Desktop {
 
     /// `state` of a tree in `p`, as a row shows it: a host that can't be reached has nothing working, so its spinners stop.
     pub(super) fn calm(&self, p: &str, state: Option<ui::State>) -> Option<ui::State> {
-        let unreachable = hosts::split(p).0.is_some_and(|h| !self.fleet.hosts.links.online(h));
+        let unreachable = self.unreachable(p);
         state.filter(|s| !(unreachable && *s == ui::State::Working))
+    }
+
+    pub(super) fn unreachable(&self, p: &str) -> bool {
+        hosts::split(p).0.is_some_and(|h| !self.fleet.hosts.links.online(h))
     }
 
     pub(super) fn tree_cards(&self, project: &str, tree: &str, cx: &App) -> Vec<Card> {

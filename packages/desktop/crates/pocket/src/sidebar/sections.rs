@@ -210,7 +210,7 @@ impl Desktop {
     fn row_rank(&self, p: &str, row: &TreeRow, setups: &HashMap<String, String>, cx: &App) -> Rank {
         let worktree = row.kind == Kind::Worktree;
         let (failed, setting) = (worktree && self.creates.read(cx).failed(&row.key), worktree && setting_up(setups, &row.key));
-        Rank::new(row.made_ms, &self.tree_cards(p, &row.key, cx)).marked(failed, setting, self.checkout_offline(p))
+        Rank::new(row.made_ms, &self.tree_cards(p, &row.key, cx)).marked(failed, setting, self.unreachable(p))
     }
 
     fn merged_trees(&self, id: &str, cx: &App) -> Option<Vec<git::Worktree>> {
