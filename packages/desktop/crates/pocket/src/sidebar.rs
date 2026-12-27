@@ -5,6 +5,7 @@ mod filter;
 pub(crate) mod fold;
 pub(crate) mod header;
 pub(crate) mod host;
+mod jump;
 pub(crate) mod machine_menu;
 pub(crate) mod merged;
 pub(crate) mod open;
@@ -31,6 +32,7 @@ use crate::region;
 use crate::renames::{self, Renames, Slot};
 use crate::sidebar::fold::{Closing, Fold};
 use crate::sidebar::header::{HeaderEvent, ProjectsHeader};
+use crate::sidebar::jump::Jump;
 use crate::sidebar::machine_menu::MachineMenu;
 use crate::sidebar::rail::Rail;
 use crate::sidebar::recency::Recency;
@@ -214,6 +216,7 @@ pub struct Sidebar {
     /// The lead column, between its `lead_stop`s.
     pub(crate) lead: Glide,
     reorder: Reorder,
+    jump: Jump,
     pub(crate) drawer: drawer::Drawer,
 }
 
@@ -244,6 +247,7 @@ impl Sidebar {
             frame: None,
             lead: Glide::default().response(LEAD_RESPONSE),
             reorder: Reorder::default(),
+            jump: Jump::default(),
             drawer: Default::default(),
         }
     }
@@ -351,10 +355,8 @@ impl Desktop {
 
     fn on_sidebar_event(&mut self, _: &Entity<Sidebar>, ev: &SidebarEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            SidebarEvent::SelectTree { project, tree, progress } => {
-                if let Some(tree) = tree.as_ref().filter(|_| *progress) {
-                    self.creates.update(cx, |c, _| c.show_progress(tree));
-                }
+            SidebarEvent::SelectTree { project, tree } => {
+                self.creates.update(cx, |c, _| c.show_progress(tree.as_ref().unwrap_or(project)));
                 self.select_tree(project.clone(), tree.clone(), cx);
             }
             SidebarEvent::NewPlace(project) => self.new_place(project.clone(), window, cx),

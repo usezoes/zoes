@@ -48,7 +48,7 @@ pub use items::{Call, DeliveredPr, Detail, DiffLine, FileDiff, Item};
 pub use link::{Peer, connect, connect_with};
 pub use linklog::LinkLog;
 pub use offered::{Command, McpAction, McpServer, McpStatus};
-pub use outbox::{CreateReply, Decision, Outbox};
+pub use outbox::{Decision, Outbox};
 pub use resend::PromptState;
 pub use summary::{Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summary, model_label, model_name};
 
