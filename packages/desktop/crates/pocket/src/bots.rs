@@ -85,6 +85,7 @@ pub(crate) struct Bots {
     landed: Option<(String, Rc<RefCell<face::Actor>>)>,
     talks: chat::Talks,
     work: work::Work,
+    made: chat::Made,
 }
 
 struct Fields {
@@ -158,6 +159,7 @@ impl Bots {
             landed: None,
             talks: HashMap::new(),
             work: work::Work::default(),
+            made: chat::Made::default(),
         };
         (bots, subs)
     }

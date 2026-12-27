@@ -43,18 +43,33 @@ impl Changed {
 }
 
 /// What git said of a worktree.
-struct Found {
-    base: Option<String>,
+pub(super) struct Found {
+    pub(super) branch: String,
+    pub(super) base: Option<String>,
     files: Vec<Changed>,
 }
 
-fn find(cwd: &str) -> Option<Found> {
+impl Found {
+    /// Each file it changed once, with all of its lines, committed or not.
+    pub(super) fn whole(&self) -> Vec<FileStat> {
+        let mut files: Vec<FileStat> = Vec::new();
+        for Changed { file, .. } in &self.files {
+            match files.iter_mut().find(|f| f.path == file.path) {
+                Some(f) => (f.added, f.removed) = (f.added + file.added, f.removed + file.removed),
+                None => files.push(file.clone()),
+            }
+        }
+        files
+    }
+}
+
+pub(super) fn find(cwd: &str) -> Option<Found> {
     let run = hosts::runner_for(cwd);
     let repo = git::read(&run, cwd, true)?;
     let base = repo.base.clone();
     let committed = base.as_deref().and_then(|b| git::compare::read(&run, cwd, b).ok().flatten()).unwrap_or_default();
     let open = repo.files.iter().map(|f| Changed { file: f.clone(), open: true });
-    Some(Found { base, files: open.chain(committed.into_iter().map(|file| Changed { file, open: false })).collect() })
+    Some(Found { branch: repo.branch.clone(), base, files: open.chain(committed.into_iter().map(|file| Changed { file, open: false })).collect() })
 }
 
 /// A file's diff, and the counts it was read at.
@@ -162,7 +177,7 @@ impl Work {
         if self.tree != tree {
             return;
         }
-        let Some(Found { base, files }) = found else {
+        let Some(Found { base, files, .. }) = found else {
             self.files.get_or_insert_default();
             return;
         };
@@ -207,6 +222,17 @@ impl Desktop {
             return self.prs.stalest(threads.iter().filter_map(|t| t.session).map(|a| a.tree.as_str())).map(str::to_string);
         }
         self.thread_tree(self.chat_session(&self.bot_body_chat()?)?).map(str::to_string)
+    }
+
+    /// The worktree `gh` is asked about first: the one on screen or, in a main chat, that of the thread asked about
+    /// longest ago whose card can still change.
+    pub(crate) fn bot_pr_tree(&self) -> Option<String> {
+        if let Some(tree) = self.bot_tree() {
+            return Some(tree);
+        }
+        let bot = self.bot_shown().filter(|b| self.screen == Screen::Bots && self.bot_body_chat().as_ref() == Some(&b.id))?;
+        let trees = self.agents.bots.threads(&bot.id).filter_map(|t| self.thread_tree(self.agents.get(&t.agent_id)?));
+        self.prs.turn(trees, self.store.general.prs_every(), Instant::now()).map(str::to_string)
     }
 
     pub(super) fn changed_thread(&self, bot: &Bot) -> Option<ThreadNow<'_>> {
@@ -520,6 +546,13 @@ mod tests {
     }
 
     #[test]
+    fn a_file_committed_and_changed_again_counts_once_with_all_its_lines() {
+        let found = Found { branch: String::new(), base: None, files: vec![changed("a.rs", true, 1), changed("b.rs", false, 4), changed("a.rs", false, 2)] };
+        let whole: Vec<(String, usize)> = found.whole().into_iter().map(|f| (f.path, f.added)).collect();
+        assert_eq!(whole, [("a.rs".to_string(), 3), ("b.rs".into(), 4)]);
+    }
+
+    #[test]
     fn a_file_shows_its_lines_once_read_and_only_its_head_when_shut() {
         let files = [changed("a.rs", true, 1), changed("b.rs", true, 1)];
         let shut = HashSet::from(["+b.rs".to_string()]);
@@ -539,13 +572,13 @@ mod tests {
     fn a_diff_is_read_again_once_its_counts_change_and_an_answer_for_another_worktree_is_dropped() {
         let mut work = Work::default();
         work.show("/w/a");
-        work.found("/w/a", Some(Found { base: None, files: vec![changed("a.rs", true, 1)] }));
+        work.found("/w/a", Some(Found { branch: String::new(), base: None, files: vec![changed("a.rs", true, 1)] }));
         assert!(work.unread(0).is_some());
         work.diffs.insert("+a.rs".into(), Diff { stat: (1, 0), lines: vec![], colors: vec![] });
         assert!(work.unread(0).is_none());
-        work.found("/w/a", Some(Found { base: None, files: vec![changed("a.rs", true, 2)] }));
+        work.found("/w/a", Some(Found { branch: String::new(), base: None, files: vec![changed("a.rs", true, 2)] }));
         assert!(work.unread(0).is_some());
-        work.found("/w/b", Some(Found { base: None, files: vec![] }));
+        work.found("/w/b", Some(Found { branch: String::new(), base: None, files: vec![] }));
         assert_eq!(work.files.as_ref().map(Vec::len), Some(1));
     }
 

@@ -54,6 +54,17 @@ impl PullRequests {
         trees.min_by_key(|t| self.by_tree.get(*t).map(|(at, _)| *at).max(self.failed.get(*t).copied()))
     }
 
+    /// The one of `trees` to ask `gh` about next while their PRs are shown together: any never asked about, then one with an
+    /// open PR every `every`, however many there are.
+    pub(crate) fn turn<'a>(&self, trees: impl Iterator<Item = &'a str>, every: Duration, now: Instant) -> Option<&'a str> {
+        let asked = |t: &str| self.by_tree.get(t).map(|(at, _)| *at).max(self.failed.get(t).copied());
+        let open = |t: &str| self.get(t).is_some_and(|pr| pr.state == PrState::Open);
+        let due: Vec<_> = trees.map(|t| (asked(t), t)).filter(|(at, t)| at.is_none() || open(t)).collect();
+        let (oldest, tree) = due.iter().min()?;
+        let newest = due.iter().map(|(at, _)| *at).max().flatten();
+        (oldest.is_none() || newest.is_none_or(|at| now.duration_since(at) >= every)).then_some(*tree)
+    }
+
     /// Records a Settings check of `gh`; a ready one lets PR polling resume at once.
     pub(crate) fn checked(&mut self, status: GhStatus) {
         if matches!(status, GhStatus::Ready { .. }) {
@@ -259,7 +270,7 @@ impl Desktop {
             .chain(self.thread_trees().filter(|t| self.github.accounts.accounts_of(t).is_some()).map(str::to_string))
             .collect();
         trees.sort();
-        let Some(tree) = self.prs.due(self.bot_tree().or_else(|| self.cwd(cx)).as_deref(), self.store.general.prs_every(), &trees, Instant::now()) else {
+        let Some(tree) = self.prs.due(self.bot_pr_tree().or_else(|| self.cwd(cx)).as_deref(), self.store.general.prs_every(), &trees, Instant::now()) else {
             return;
         };
         let started = Instant::now();
@@ -320,6 +331,20 @@ mod tests {
 
     fn trees() -> Vec<String> {
         vec!["/a".into(), "/b".into(), "/c".into()]
+    }
+
+    #[test]
+    fn prs_shown_together_take_turns_at_the_pace_of_one() {
+        let (mut prs, now) = (PullRequests::default(), Instant::now());
+        let turn = |prs: &PullRequests, at| prs.turn(["/a", "/b", "/c"].into_iter(), EVERY, at).map(str::to_string);
+        answer(&mut prs, "/a", Ok(Some(pr(1))), now);
+        answer(&mut prs, "/b", Ok(None), now);
+        assert_eq!(turn(&prs, now).as_deref(), Some("/c"), "never asked about, so at once");
+        answer(&mut prs, "/c", Ok(Some(pr(3))), now + EVERY / 2);
+        assert_eq!(turn(&prs, now + EVERY), None, "another was asked about since");
+        assert_eq!(turn(&prs, now + EVERY * 2).as_deref(), Some("/a"));
+        prs.edit("/a", |pr| pr.state = PrState::Merged);
+        assert_eq!(turn(&prs, now + EVERY * 2).as_deref(), Some("/c"));
     }
 
     #[test]

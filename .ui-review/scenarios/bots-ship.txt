@@ -1,0 +1,37 @@
+# The cards of what threads made: review, a pull request asked for, one approved, one merged. Then a thread's own, light and dark.
+fixture sessions
+env FIXTURE_BOTS=ship
+click #nav-bots
+wait 24000
+shot ship-main
+click #made-merge-bt-dark
+wait 2500
+shot ship-merged
+click #made-create-bt-stall
+wait 300
+shot ship-asked
+wait 9000
+move 900 500
+wait 400
+move 905 505
+wait 600
+shot ship-opened
+scroll #talk-b1 0 900
+wait 700
+shot ship-early
+click #made-approve-bt-tablet
+wait 2500
+shot ship-approved
+click #thread-bt-stall
+wait 1500
+shot ship-opened-thread
+click #thread-bt-crash
+wait 1500
+shot ship-thread
+click #made-review-bt-crash
+wait 1500
+shot ship-review
+dark
+click #thread-bt-dark
+wait 1200
+shot ship-thread-dark

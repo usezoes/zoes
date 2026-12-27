@@ -6,10 +6,50 @@ use gpui_kit::component::input::Textarea;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use std::cell::Cell;
+use std::rc::Rc;
 use theme::*;
 
 /// How wide a button in the box is, and how tall one line of it.
-const SIDE: f32 = 30.;
+const SIDE: f32 = 28.;
+/// From the box's edge to what is in it, and between two things in it.
+const PAD: f32 = 7.;
+const GAP: f32 = 8.;
+const TYPED: f32 = 14.5;
+/// What the field keeps free beside its text: its padding, and room for the caret at a line's end.
+const FIELD_PAD: f32 = 10.;
+const CARET_ROOM: f32 = 10.;
+/// More than one line of any box holds, in bytes, so that a long paste isn't measured.
+const LONG: usize = 1000;
+
+/// Whether `text` needs more than one line `room` wide, so that it gets the box's whole width over the controls. `None`
+/// is a box not drawn yet.
+fn stacks(text: &str, room: Option<f32>, width: impl Fn(&str) -> f32) -> bool {
+    text.contains('\n') || text.len() > LONG || room.is_some_and(|room| width(text) > room)
+}
+
+/// How wide a line of text is between the controls of a box `whole` wide, those after it `after` wide.
+fn room(whole: f32, after: f32, attaches: bool) -> Option<f32> {
+    let before = if attaches { SIDE } else { 0. };
+    (whole > 0.).then_some(whole - 2. * PAD - before - GAP - after - 2. * FIELD_PAD - CARET_ROOM)
+}
+
+/// Has `keep` told how wide what it is laid over is drawn, and the window drawn again when that changes.
+fn measured(boxed: &Rc<Cell<(f32, f32)>>, keep: fn(&mut (f32, f32), f32)) -> impl IntoElement {
+    let boxed = boxed.clone();
+    canvas(
+        move |b, window, _| {
+            let mut now = boxed.get();
+            keep(&mut now, b.size.width.into());
+            if boxed.replace(now) != now {
+                window.request_animation_frame();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
+}
 
 fn round(id: impl Into<ElementId>, tip: &'static str) -> Stateful<Div> {
     ui::control(div().id(id))
@@ -48,8 +88,9 @@ impl Desktop {
             talk.input.update(cx, |s, cx| s.set_placeholder(hint.clone(), window, cx));
             talk.hint = hint;
         }
-        let input = talk.input.clone();
-        let empty = input.read(cx).value().trim().is_empty();
+        let (input, boxed) = (talk.input.clone(), talk.boxed.clone());
+        let said = input.read(cx).value();
+        let empty = said.trim().is_empty();
         let typing = input.read(cx).focus_handle(cx).is_focused(window);
         let target = Target::Prompt(input.clone());
         let host = &self.chats.composer;
@@ -72,20 +113,25 @@ impl Desktop {
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.attach_to_talk(&own, window, cx)))
         });
         // A thread runs on what it was started with.
-        let model = thread.is_empty().then(|| self.bot_model_pill(bot, input.read(cx).focus_handle(cx), cx));
-        let field = Textarea::new(&input).appearance(false).disabled(shut).text_size(px(14.5)).line_height(px(20.));
-        let attaches = attach.is_some();
-        // The field pads its text, more than a line in this box has room for.
-        let pill = crate::chat::composer::frame(typing)
-            .rounded(px(24.))
-            .px(px(9.))
-            .py(px(9.))
-            .flex_row()
-            .items_end()
-            .gap(px(8.))
-            .children(attach)
-            .child(div().flex_1().min_w_0().my(px(-3.)).when(attaches, |d| d.ml(px(-8.))).child(field))
-            .child(div().flex_none().flex().items_center().gap(px(6.)).children(model).children(mic).child(button));
+        // Its pill is taller than the box's other buttons.
+        let model = thread.is_empty().then(|| div().my(px(-1.)).child(self.bot_model_pill(bot, input.read(cx).focus_handle(cx), cx)));
+        let field = Textarea::new(&input).appearance(false).disabled(shut).text_size(px(TYPED)).line_height(px(20.));
+        let (whole, after) = boxed.get();
+        let stacked = stacks(&said, room(whole, after, attach.is_some()), |s| {
+            let run = window.text_style().to_run(s.len());
+            window.text_system().shape_line(s.to_string().into(), px(TYPED), &[run], None).width.into()
+        });
+        let after = div().relative().flex_none().flex().items_center().gap(px(6.)).children(model).children(mic).child(button);
+        let after = after.child(measured(&boxed, |boxed, w| boxed.1 = w));
+        let pill = crate::chat::composer::frame(typing).rounded(px(22.)).p(px(PAD)).child(measured(&boxed, |boxed, w| boxed.0 = w));
+        // The field pads its text, more than this box has room for.
+        let pill = if stacked {
+            let controls = div().flex().items_center().justify_between().child(div().children(attach)).child(after);
+            pill.gap(px(2.)).child(div().mt(px(-6.)).mx(px(-6.)).child(field)).child(controls)
+        } else {
+            let field = div().flex_1().min_w_0().my(px(-4.)).when(attach.is_some(), |d| d.ml(px(-GAP))).child(field);
+            pill.flex_row().items_end().gap(px(GAP)).children(attach).child(field).child(after)
+        };
         div().flex_none().w_full().px(px(10.)).pb(px(10.)).child(pill)
     }
 
@@ -102,7 +148,7 @@ impl Desktop {
         });
     }
 
-    fn takes_words(&self, bot: &Bot) -> bool {
+    pub(super) fn takes_words(&self, bot: &Bot) -> bool {
         !bot.paused && self.bot_online(bot) && !self.agents.observe_only()
     }
 
@@ -184,5 +230,31 @@ impl Desktop {
             self.stop_talk(&chat, cx);
         }
         busy
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LONG, SIDE, room, stacks};
+
+    fn tens(s: &str) -> f32 {
+        s.len() as f32 * 10.
+    }
+
+    #[test]
+    fn text_goes_over_the_controls_once_it_needs_a_second_line() {
+        assert!(!stacks("", Some(50.), tens));
+        assert!(!stacks("fives", Some(50.), tens));
+        assert!(stacks("sixsix", Some(50.), tens));
+        assert!(stacks("a\n", Some(50.), tens));
+        assert!(!stacks("sixsix", None, tens), "a box not drawn yet has room");
+        assert!(stacks(&"a".repeat(LONG + 1), None, |_| panic!("measured")));
+    }
+
+    #[test]
+    fn the_room_for_a_line_is_what_the_controls_leave() {
+        assert_eq!(room(0., 0., true), None);
+        assert_eq!(room(300., 60., false).unwrap() - room(300., 60., true).unwrap(), SIDE);
+        assert_eq!(room(300., 60., true).unwrap() - room(300., 90., true).unwrap(), 30.);
     }
 }

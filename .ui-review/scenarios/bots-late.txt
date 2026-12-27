@@ -1,0 +1,13 @@
+# A question the bot went on without: still open in the main chat and the thread, and answered there.
+fixture sessions
+env FIXTURE_BOTS=1
+env FIXTURE_LATE=1
+click #nav-bots
+wait 1500
+shot late-main
+click #thread-bt-stall
+wait 1000
+shot late-thread
+click #pick-ask-stall-0-1
+wait 1500
+shot late-answered

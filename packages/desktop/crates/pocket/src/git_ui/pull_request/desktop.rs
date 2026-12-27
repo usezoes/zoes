@@ -7,7 +7,7 @@ use crate::git_ui::gh_accounts::Gh;
 use crate::git_ui::pull_requests::PrItem;
 use crate::removal::Asked;
 use crate::util::now_ms;
-use git::github::{self, Check, Note, Pr, PrState, Thread};
+use git::github::{self, Check, Note, Pr, PrState, Review, Thread};
 use gpui_kit::*;
 use std::time::Instant;
 use theme::provider_name;
@@ -195,6 +195,18 @@ impl Desktop {
     /// Runs `gh` in the worktree on screen while the card says `busy`, then `done` with what it printed.
     fn run_gh(&mut self, busy: &'static str, argv: Vec<String>, cx: &mut Context<Self>, done: impl FnOnce(&mut Self, String, &mut Context<Self>) + 'static) {
         let Some(dir) = self.cwd(cx) else { return };
+        self.run_gh_in(dir, busy, argv, cx, done);
+    }
+
+    /// [`Self::run_gh`] in the worktree `dir`.
+    fn run_gh_in(
+        &mut self,
+        dir: String,
+        busy: &'static str,
+        argv: Vec<String>,
+        cx: &mut Context<Self>,
+        done: impl FnOnce(&mut Self, String, &mut Context<Self>) + 'static,
+    ) {
         if !self.pr.update(cx, |p, cx| p.begin_gh(&dir, busy, cx)) {
             return;
         }
@@ -218,15 +230,33 @@ impl Desktop {
 
     /// Merges the PR on screen, then deletes its worktree if the card says to.
     pub(crate) fn merge_pr(&mut self, cx: &mut Context<Self>) {
-        let Some((tree, pr)) = self.shown_pr(cx) else { return };
-        if pr.gate() != github::Gate::Ready {
-            return;
+        if let Some((tree, _)) = self.shown_pr(cx) {
+            self.merge_pr_in(tree, cx);
         }
+    }
+
+    /// Merges the PR of the worktree `tree`, once nothing holds it back.
+    pub(crate) fn merge_pr_in(&mut self, tree: String, cx: &mut Context<Self>) {
+        let Some(pr) = self.prs.get(&tree).filter(|pr| pr.gate() == github::Gate::Ready) else { return };
         let (method, number, base) = (self.pr.read(cx).track.method, pr.number, pr.base.clone());
-        self.run_gh("Merging…", github::merge_argv(number, method), cx, move |d, _, cx| {
+        self.run_gh_in(tree.clone(), "Merging…", github::merge_argv(number, method), cx, move |d, _, cx| {
             d.prs.edit(&tree, |pr| pr.state = PrState::Merged);
             d.prs.expire(&tree, Instant::now());
             d.notify_pr(format!("Merged PR #{number} into {base}"), None, cx);
+        });
+    }
+
+    /// Approves the PR of the worktree `tree` as the account `gh` acts as there.
+    pub(crate) fn approve_pr_in(&mut self, tree: String, cx: &mut Context<Self>) {
+        let Some(me) = self.known_login(&self.gh_in(&tree, cx)) else { return };
+        let Some(number) = self.prs.get(&tree).filter(|pr| pr.approvable_by(&me)).map(|pr| pr.number) else { return };
+        self.run_gh_in(tree.clone(), "Approving…", github::approve_argv(number), cx, move |d, _, cx| {
+            d.prs.edit(&tree, |pr| {
+                pr.reviews.retain(|(who, _)| !who.eq_ignore_ascii_case(&me));
+                pr.reviews.push((me, Review::Approved));
+            });
+            d.prs.expire(&tree, Instant::now());
+            d.poll_prs(cx);
         });
     }
 
@@ -433,10 +463,15 @@ impl Desktop {
 
     /// Who `gh` acts as, as a comment it posts names its author.
     pub(crate) fn login(&self, gh: &Gh) -> String {
+        self.known_login(gh).unwrap_or_else(|| "You".into())
+    }
+
+    /// The account `gh` acts as, once that is known.
+    pub(crate) fn known_login(&self, gh: &Gh) -> Option<String> {
         match (gh.account(), &self.prs.gh) {
-            (Some(account), _) => account.to_string(),
-            (None, Some(Some(github::GhStatus::Ready { login, .. }))) => login.clone(),
-            _ => "You".into(),
+            (Some(account), _) => Some(account.to_string()),
+            (None, Some(Some(github::GhStatus::Ready { login, .. }))) => Some(login.clone()),
+            _ => None,
         }
     }
 

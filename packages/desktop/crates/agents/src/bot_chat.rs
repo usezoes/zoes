@@ -2,7 +2,7 @@
 
 use crate::{Permission, Question};
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Who wrote a message.
 #[derive(Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +66,8 @@ pub struct Message {
     pub queued: bool,
     pub error: String,
     pub ask: Option<Permission>,
+    /// A question the bot went on without an answer to, which still takes one until it is closed.
+    pub late: bool,
     pub closed: bool,
     pub answer: Option<Answer>,
 }
@@ -119,9 +121,9 @@ impl Message {
         self.kind != Says::Unknown && self.from != From::Unknown && !(main && self.from == From::Main)
     }
 
-    /// What it asks, while that waits for the user.
+    /// What it asks, while the bot waits for the user.
     pub fn open_ask(&self) -> Option<&Permission> {
-        self.ask.as_ref().filter(|_| self.kind == Says::Ask && !self.closed)
+        self.ask.as_ref().filter(|_| self.kind == Says::Ask && !self.closed && !self.late)
     }
 }
 
@@ -257,6 +259,17 @@ pub fn rows(messages: &[Message], main: bool) -> Vec<Row> {
     rows
 }
 
+/// The messages that what a thread made is shown under, by id: each thread's last answer in a main chat, for `main`; in a
+/// thread, its agent's last word while nothing came after it.
+pub fn reports(messages: &[Message], main: bool) -> HashSet<String> {
+    if !main {
+        let last = messages.iter().rev().find(|m| m.has_row(false));
+        return last.filter(|m| m.kind == Says::Text && m.from == From::Bot).map(|m| m.id.clone()).into_iter().collect();
+    }
+    let mut threads = HashSet::new();
+    messages.iter().rev().filter(|m| m.answers(true) && threads.insert(m.thread_id.as_str())).map(|m| m.id.clone()).collect()
+}
+
 /// A row's name, the same while the messages around it change.
 pub fn row_id(messages: &[Message], row: Row) -> String {
     match row {
@@ -365,6 +378,18 @@ mod tests {
         assert_eq!((ids(&c), c.older), (vec!["x", "y", "new", "mine"], true));
         c.before(vec![says("w", 6, From::Bot, 0), says("x", 7, From::Bot, 0)], false);
         assert_eq!((ids(&c), c.older), (vec!["w", "x", "y", "new", "mine"], false));
+    }
+
+    #[test]
+    fn what_a_thread_made_goes_under_its_last_answer_or_its_last_word() {
+        let answer = |id: &str, seq, thread: &str| Message { thread_id: thread.into(), ..says(id, seq, From::Bot, 0) };
+        let main = [answer("a1", 1, "a"), answer("b1", 2, "b"), answer("a2", 3, "a"), says("own", 4, From::Bot, 0)];
+        assert_eq!(reports(&main, true), HashSet::from(["b1".to_string(), "a2".into()]));
+
+        let mut thread = vec![answer("x", 1, "a"), answer("y", 2, "a")];
+        assert_eq!(reports(&thread, false), HashSet::from(["y".to_string()]));
+        thread.push(Message { thread_id: "a".into(), ..says("more", 3, From::User, 0) });
+        assert!(reports(&thread, false).is_empty(), "it was given more to do");
     }
 
     #[test]
@@ -500,5 +525,7 @@ mod tests {
         [ask("r1", "t1", true), ask("r2", "t1", false), ask("r3", "", true)].into_iter().for_each(|m| c.put(m));
         assert_eq!(c.asks("t1").map(|p| p.request_id.as_str()), Some("r2"));
         assert!(c.asks("").is_none());
+        c.put(Message { late: true, ..ask("r2", "t1", false) });
+        assert!(c.asks("t1").is_none(), "what is typed is a message of its own once the bot went on");
     }
 }

@@ -1,9 +1,12 @@
 // The bots of FIXTURE_BOTS: who they are, what their chats say, and what the bots.* messages answer.
 import * as rich from "./bots-rich.ts";
+import * as ship from "./bots-ship.ts";
 import * as worst from "./bots-worst.ts";
 
 const WORST = process.env.FIXTURE_BOTS === "worst";
 const RICH = process.env.FIXTURE_BOTS === "rich";
+const SHIP = process.env.FIXTURE_BOTS === "ship";
+const LATE = process.env.FIXTURE_LATE === "1";
 
 const said = (id: string, kind: string, text: string) => ({ id, kind, text });
 const done = (id: string) => ({ id, kind: "result", ok: true, durationMs: 42_000, usage: { inputTokens: 9000, outputTokens: 900 } });
@@ -11,7 +14,7 @@ const tool = (id: string, name: string, detail: object, call: object = { status:
 
 const FOLD: [string, number, number][] = [["src/theme/colors.ts", 24, 6], ["src/theme/use-scheme.ts", 9, 14]];
 
-export const BOT_AGENTS: any[] = RICH ? rich.AGENTS : WORST ? worst.AGENTS : [
+export const BOT_AGENTS: any[] = RICH ? rich.AGENTS : SHIP ? ship.AGENTS : WORST ? worst.AGENTS : [
   {
     id: "scout", botId: "b1", title: "Scout", provider: "claude", model: "opus", repo: "", status: "idle", ago: 2,
     items: [
@@ -29,7 +32,7 @@ export const BOT_AGENTS: any[] = RICH ? rich.AGENTS : WORST ? worst.AGENTS : [
     items: [said("c1", "user", "Opening a note offline crashes the app. Reproduce it, find the cause, fix it with a test."), said("c2", "assistant", "With the network off, `openNote` awaits a fetch that never settles, then reads `note.body` of undefined."), tool("c3", "Edit", { kind: "edit", path: "src/notes/open.ts" }), tool("c4", "Bash", { kind: "shell", command: "pnpm test --filter notes" })],
   },
   {
-    id: "stall", botId: "b1", title: "Uploads stall at 99% on slow networks", provider: "claude", model: "opus", repo: "app-android", branch: "fix/upload-stall", status: "idle", ago: 3, waiting: "question",
+    id: "stall", botId: "b1", title: "Uploads stall at 99% on slow networks", provider: "claude", model: "opus", repo: "app-android", branch: "fix/upload-stall", status: "idle", ago: 3, waiting: LATE ? undefined : "question",
     diff: [["src/upload/queue.ts", 26, 11], ["src/upload/queue.test.ts", 48, 0]],
     items: [said("u1", "user", "Uploads stall at 99% on slow networks. Find where it starts, and fix it with a test."), said("u2", "assistant", "Reproduced.")],
   },
@@ -67,7 +70,7 @@ export const BOT_ASKS: Record<string, any> = WORST ? worst.ASKS : {
 
 const MIN = 60_000;
 /** What was said in each main chat and thread, oldest first, by the bot's or the thread's id. `ago` is minutes. */
-const chats = (): Record<string, any[]> => RICH ? rich.CHATS : WORST ? worst.CHATS : ({
+const chats = (): Record<string, any[]> => RICH ? rich.CHATS : SHIP ? ship.CHATS : WORST ? worst.CHATS : ({
   b1: [
     { from: "automation", ago: 300, title: "Morning bug digest" },
     { from: "bot", ago: 298, steps: 5, text: "Morning! Three new reports overnight:\n\n- **Uploads stall at 99%** on slow networks\n- **Opening a note offline** crashes the app\n- A white flash in dark mode" },
@@ -90,7 +93,8 @@ const chats = (): Record<string, any[]> => RICH ? rich.CHATS : WORST ? worst.CHA
     { from: "bot", ago: 59, text: "No. It waits for a reply that was already dropped." },
     { from: "thread", ago: 30, threadIds: ["bt-crash"], text: "I am changing `src/notes/open.ts`. Leave that file to me." },
     { from: "bot", ago: 4, steps: 7, text: "The fix waits for the server's reply. The new test fails without it and passes with it, **42 of 42**." },
-    { from: "bot", ago: 3, kind: "ask", main: true, ask: BOT_ASKS.stall },
+    { from: "bot", ago: 3, kind: "ask", main: true, ask: BOT_ASKS.stall, ...(LATE && { late: true }) },
+    ...(LATE ? [{ from: "bot", ago: 1, steps: 2, told: true, main: true, text: "You hadn't answered yet, so I put it behind `upload_ack_v2`, which is easy to undo. The pull request waits for your answer." }] : []),
   ],
   "bt-crash": [
     { from: "main", ago: 188, text: "Opening a note offline crashes the app. Reproduce it, find the cause, fix it with a test." },
@@ -115,7 +119,7 @@ const chats = (): Record<string, any[]> => RICH ? rich.CHATS : WORST ? worst.CHA
 });
 
 const thread = (id: string, agentId: string, title: string, ago: number, rest = {}) => ({ id, botId: "b1", agentId, title, ago, ...rest });
-const THREADS: any[] = RICH ? rich.THREADS : WORST ? worst.THREADS : [
+const THREADS: any[] = RICH ? rich.THREADS : SHIP ? ship.THREADS : WORST ? worst.THREADS : [
   thread("bt-stall", "stall", "Uploads stall at 99% on slow networks", 189),
   thread("bt-crash", "crash-offline", "Crash opening a note offline", 189),
   thread("bt-dark", "dark-flicker", "Dark mode flickers at launch", 189),
@@ -129,8 +133,13 @@ const pr = (number: number, title: string, branch: string, state: string, additi
   mergeStateStatus: "CLEAN", headRefName: branch, headRefOid: "0", baseRefName: "main", body: "", author: { login: "me" }, createdAt: new Date(Date.now() - hours * 3_600_000).toISOString(), labels: [], additions, deletions, commits: [], comments: [], reviews: [],
 });
 /** What `gh pr view` prints in the worktree of the thread `id`. */
-export const botPr = (id: string, branch: string) =>
-  ({ "dark-flicker": pr(412, "Read the colour scheme before the first frame", branch, "OPEN", 33, 20, 1), "share-sheet": pr(398, "Keep the image when a note is shared", branch, "MERGED", 12, 3, 26) })[id];
+export const botPr = (id: string, branch: string) => {
+  if (SHIP) {
+    const [number, title, state, additions, deletions, rest] = ship.PRS[id] ?? [];
+    return number && { ...pr(number, title, branch, state, additions, deletions, 2), ...rest };
+  }
+  return ({ "dark-flicker": pr(412, "Read the colour scheme before the first frame", branch, "OPEN", 33, 20, 1), "share-sheet": pr(398, "Keep the image when a note is shared", branch, "MERGED", 12, 3, 26) })[id];
+};
 
 const ISSUE = tool("d2", "Bash", { kind: "shell", command: "gh issue view 1020 --json title,body,state", description: "Read the title, body and status of issue 1020" }, { status: "running" });
 /** What an agent does after "take your time", and how long after the message, in ms; nothing at the end. */
@@ -145,8 +154,9 @@ const WORK: [number, object | undefined][] = [
 
 type Bot = { id: string; name: string; project?: string; provider: string; model?: string; effort?: string; access: string; agentId?: string; paused?: boolean; shape?: string; color?: string; notifyNeeds?: boolean; notifyDone?: boolean; queue?: boolean };
 
-export const botVerbs = (seeded: boolean, project: string, now: number) => {
-  let bots: Bot[] = !seeded ? [] : RICH ? rich.BOTS : WORST ? worst.BOTS : [
+/** `opened` has `gh` know of the pull request of a session from then on. */
+export const botVerbs = (seeded: boolean, project: string, now: number, opened: (agentId: string) => void) => {
+  let bots: Bot[] = !seeded ? [] : RICH ? rich.BOTS : SHIP ? ship.BOTS : WORST ? worst.BOTS : [
     { id: "b1", name: "Scout", project, provider: "claude", model: "opus", access: "auto", agentId: "scout", notifyNeeds: true, notifyDone: true },
     { id: "b2", name: "Tally", provider: "codex", access: "ask", agentId: "tally", notifyNeeds: true, shape: "cloud", color: "green" },
     { id: "b3", name: "Pico", provider: "claude", access: "auto", agentId: "pico", paused: true, notifyNeeds: true, shape: "squircle", color: "blue" },
@@ -179,7 +189,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number) => {
   ];
   const list = () => ({ type: "bots.list", bots, threads });
   /** What agents do as a client connects. */
-  const doing = () => (!seeded || RICH || WORST ? [] : [{ type: "bots.doing", botId: "b1", threadId: "bt-crash", item: ISSUE }]);
+  const doing = () => (!seeded || RICH || WORST || SHIP ? [] : [{ type: "bots.doing", botId: "b1", threadId: "bt-crash", item: ISSUE }]);
   const told = () => ({ type: "automations", automations, runs });
   const wire = ({ botId, ...m }: any) => m;
   const say = (send: (msg: object) => void, botId: string, m: object) => {
@@ -215,6 +225,10 @@ export const botVerbs = (seeded: boolean, project: string, now: number) => {
       for (const m of messages.filter((m) => m.ask?.requestId === f.requestId && !m.closed)) {
         Object.assign(m, { closed: true, answer: { decision, option, message, answers } });
         send({ type: "bots.message", botId: m.botId, message: wire(m) });
+        if (!m.late) continue;
+        const text = Object.entries(answers ?? {}).map(([q, a]) => `> ${q}\n\n${a}`).join("\n\n");
+        say(send, m.botId, { threadId: m.threadId, from: "user", text });
+        setTimeout(() => say(send, m.botId, { threadId: m.threadId, from: "bot", text: "Changed: it is on for everyone now." }), 600);
       }
       return false;
     }
@@ -266,6 +280,16 @@ export const botVerbs = (seeded: boolean, project: string, now: number) => {
         const queued = !!bot!.queue && busy.has(chat);
         say(send, f.botId, { id: f.messageId, threadId: f.threadId, from: "user", text: f.text, ...(queued && { queued }) });
         if (queued) return true;
+        if (SHIP && f.threadId && /open a pull request/i.test(f.text)) {
+          const { agentId } = threads.find((t) => t.id === f.threadId);
+          status(agentId, "working");
+          setTimeout(() => {
+            opened(agentId);
+            say(send, f.botId, { threadId: f.threadId, from: "bot", steps: 2, told: true, main: true, text: "The pull request is open." });
+            status(agentId, "idle");
+          }, 3000);
+          return true;
+        }
         const reply = () => say(send, f.botId, { threadId: f.threadId, from: "bot", text: "Got it." });
         if (!/take your time/i.test(f.text)) return setTimeout(reply, 600), true;
         const agent = f.threadId ? threads.find((t) => t.id === f.threadId).agentId : bot!.agentId;

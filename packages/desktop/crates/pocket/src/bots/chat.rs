@@ -8,6 +8,7 @@ mod doing;
 mod glide;
 mod links;
 mod look;
+mod made;
 mod relay;
 mod typed;
 
@@ -21,7 +22,7 @@ use crate::chat::markdown::Docs;
 use crate::explorer::mermaid::{Diagrams, Resized};
 use crate::status::Status;
 use agents::Summary;
-use agents::bot_chat::{Gap, Message, Picks, Row, row_id, rows};
+use agents::bot_chat::{Gap, Message, Picks, Row, reports, row_id, rows};
 use agents::bots::{Bot, Verb};
 use bubble::Near;
 use doing::Doing;
@@ -45,6 +46,8 @@ const DOING: &str = "doing";
 /// How long a message just sent counts as being worked on before its agent says so.
 const TAKEN_UP: Duration = Duration::from_secs(10);
 
+pub(super) use made::Made;
+
 /// The chats drawn so far, by the bot or the thread each is of.
 pub(super) type Talks = HashMap<String, Talk>;
 
@@ -53,8 +56,12 @@ pub(super) struct Talk {
     input: Entity<TextareaState>,
     /// The placeholder `input` holds, which is only set as it changes.
     hint: String,
+    /// How wide the box it is typed in was drawn, and the controls after the text in it.
+    boxed: Rc<Cell<(f32, f32)>>,
     rows: Vec<Row>,
     ids: Vec<String>,
+    /// The messages with a card under them of what their thread made.
+    reports: HashSet<String>,
     /// The messages' revision when the rows were laid out, and whether the row under them was kept.
     laid: Option<(u64, bool)>,
     list: ListState,
@@ -105,8 +112,10 @@ impl Talk {
         Self {
             input,
             hint: String::new(),
+            boxed: Rc::default(),
             rows: Vec::new(),
             ids: Vec::new(),
+            reports: HashSet::new(),
             laid: None,
             list,
             glide: None,
@@ -144,6 +153,7 @@ impl Talk {
             return;
         }
         self.rows = rows(messages, main);
+        self.reports = reports(messages, main);
         let mut ids: Vec<String> = self.rows.iter().map(|r| row_id(messages, *r)).collect();
         if self.works {
             ids.push(DOING.into());
@@ -371,12 +381,17 @@ impl Desktop {
             Some(Row::Answers { first, last, gap }) => {
                 let held = self.agents.bots.chat(chat).and_then(|c| c.messages.get(first..=last)).unwrap_or_default();
                 let answers: Vec<Message> = held.iter().filter(|m| m.answers(true)).cloned().collect();
-                (room(gap), self.answers(chat, &bot, &answers, cx))
+                let ends = answers.iter().filter(|m| talk.reports.contains(&m.id)).map(|m| m.thread_id.clone()).collect();
+                let said = self.answers(chat, &bot, &answers, cx);
+                (room(gap), self.over_made(said, ends, true, cx))
             }
             Some(Row::Said { ix: at, gap }) => {
                 let Some(m) = self.agents.bots.chat(chat).and_then(|c| c.messages.get(at)).cloned() else { return Empty.into_any_element() };
                 let first = at == 0;
-                (room(gap), self.talk_message(chat, &bot, &thread, &m, Near { over: gap == Gap::Near, under }, first, cx))
+                let main = thread.is_empty();
+                let ends = talk.reports.contains(&m.id).then(|| if main { m.thread_id.clone() } else { thread.clone() }).into_iter().collect();
+                let said = self.talk_message(chat, &bot, &thread, &m, Near { over: gap == Gap::Near, under }, first, cx);
+                (room(gap), self.over_made(said, ends, main, cx))
             }
         };
         div().w_full().relative().top(px(rise)).px(px(SIDE)).pt(px(if ix == 0 { 8. } else { gap })).child(body).into_any_element()
