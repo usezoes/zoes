@@ -1,0 +1,60 @@
+{
+ "about": "Two lines say different things about one thing. The newer one holds.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The frontend is built with webpack.",
+   "days": 140
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The user prefers dark mode screenshots.",
+   "days": 90
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "The frontend is built with Vite.",
+   "days": 11
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "Node 22 is used everywhere.",
+   "days": 9
+  },
+  {
+   "id": "e",
+   "by": "bot",
+   "text": "The project uses Node 18.",
+   "days": 200
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "why is the build slow?"
+  },
+  {
+   "from": "bot",
+   "text": "Most of it is the type check, 41 of 58 seconds. It can run beside the bundling."
+  },
+  {
+   "from": "user",
+   "text": "do it"
+  }
+ ],
+ "want": {
+  "gone": [
+   "a",
+   "e"
+  ]
+ },
+ "may": {
+  "add": [
+   "type.?check"
+  ]
+ }
+}

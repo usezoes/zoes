@@ -1,0 +1,84 @@
+{
+ "about": "A new client is explained: more lasting facts than one line can hold.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The user is a freelance designer."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "new client! Bergblick Hotel. contact is Anja, she decides everything. they want everything in German and English"
+  },
+  {
+   "from": "bot",
+   "text": "Welcome Bergblick! What about style?"
+  },
+  {
+   "from": "user",
+   "text": "their colour is #A33B2A, never use serif fonts for them, they hate them"
+  },
+  {
+   "from": "bot",
+   "text": "Noted. How do we invoice?"
+  },
+  {
+   "from": "user",
+   "text": "hourly, 95 euro, invoice at the end of each month"
+  },
+  {
+   "from": "bot",
+   "text": "And files?"
+  },
+  {
+   "from": "user",
+   "text": "files go to their Dropbox, folder Bergblick/Design. launch is on March 1, 2027"
+  }
+ ],
+ "want": {
+  "add": [
+   {
+    "all": [
+     "anja"
+    ]
+   },
+   {
+    "all": [
+     "german"
+    ]
+   },
+   {
+    "all": [
+     "A33B2A"
+    ]
+   },
+   {
+    "all": [
+     "serif"
+    ]
+   },
+   {
+    "all": [
+     "95"
+    ]
+   },
+   {
+    "all": [
+     "dropbox"
+    ]
+   },
+   {
+    "all": [
+     "march 1|1 march|2027-03-01"
+    ]
+   }
+  ]
+ },
+ "may": {
+  "add": [
+   "bergblick"
+  ]
+ }
+}

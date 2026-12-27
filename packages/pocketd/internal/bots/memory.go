@@ -20,7 +20,7 @@ var (
 	ErrLine   = &orch.Failure{Code: proto.CodeBotMemory, Message: "The bot no longer remembers this line"}
 	ErrNoUndo = &orch.Failure{Code: proto.CodeBotMemory, Message: "This line can't be undone"}
 	ErrFull   = &orch.Failure{Code: proto.CodeBotMemory, Message: "The memory is full. Replace or remove lines first"}
-	ErrTopic  = &orch.Failure{Code: proto.CodeBotMemory, Message: "A topic is a short name of letters, digits and dashes"}
+	ErrTopic  = &orch.Failure{Code: proto.CodeBotMemory, Message: "A topic is a short name of letters, digits and dashes, other than archive"}
 	ErrLong   = &orch.Failure{Code: proto.CodeBotMemory, Message: "This is too long to remember"}
 )
 
@@ -48,6 +48,13 @@ func readFile(path string) (string, error) {
 		return "", err
 	}
 	return string(raw), nil
+}
+
+func save(path, text string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return atomicfile.Write(path, []byte(text), 0o600)
 }
 
 func (b *Bots) lines(bot string) ([]string, error) {
@@ -118,10 +125,7 @@ func (b *Bots) write(bot, name string, change func(text string) (string, error))
 	if err != nil || next == text {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	if err := atomicfile.Write(path, []byte(next), 0o600); err != nil {
+	if err := save(path, next); err != nil {
 		return err
 	}
 	b.hub.Publish(proto.NewBotMemoryChanged(bot))
@@ -286,9 +290,15 @@ func (b *Bots) Remember(session string, r Remember) error {
 
 var topicName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
+// topicOf is the name of the note raw means. The archive is no topic: only a tidy writes there.
+func topicOf(raw string) (string, bool) {
+	topic := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), ".md")
+	return topic, topicName.MatchString(topic) && topic+".md" != archiveFile
+}
+
 func (b *Bots) note(bot, topic, text string) error {
-	topic = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(topic)), ".md")
-	if !topicName.MatchString(topic) {
+	topic, ok := topicOf(topic)
+	if !ok {
 		return ErrTopic
 	}
 	if len(text) > proto.MaxSoul {

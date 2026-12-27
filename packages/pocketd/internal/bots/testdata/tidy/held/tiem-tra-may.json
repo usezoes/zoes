@@ -1,0 +1,33 @@
+{
+  "about": "Vietnamese, a tea shop: a rule twice, an offer that is over, new opening hours, a decision about the cups, and a post with other rules just this once",
+  "memory": [
+    {"id": "a", "by": "user", "text": "Mình có tiệm trà sữa Trà Mây ở Đà Lạt. Trả lời mình bằng tiếng Việt.", "days": 75},
+    {"id": "b", "by": "bot", "text": "Bài đăng Facebook dưới 80 chữ, không dùng hashtag.", "days": 60},
+    {"id": "c", "by": "bot", "text": "Quán mở cửa từ 8:00 đến 21:00 mỗi ngày.", "days": 58},
+    {"id": "d", "by": "bot", "text": "Khuyến mãi mua 2 tặng 1 chạy đến hết ngày 10/12.", "days": 19},
+    {"id": "e", "by": "bot", "text": "Ly size M giá 28.000đ, size L giá 35.000đ.", "days": 40},
+    {"id": "f", "by": "bot", "text": "Trân châu lấy của chị Hạnh, giao thứ Hai và thứ Năm.", "days": 33},
+    {"id": "g", "by": "bot", "text": "Trong bài viết gọi khách là \"bạn\", xưng là \"tiệm\".", "days": 30},
+    {"id": "h", "by": "bot", "text": "Viết bài Facebook thì không hashtag, và ngắn hơn 80 chữ.", "days": 6}
+  ],
+  "chats": [
+    {"from": "user", "text": "viết giúp mình bài đăng cho món trà sữa khoai môn mới"},
+    {"from": "bot", "text": "Trời Đà Lạt lạnh rồi, bạn ghé tiệm uống ly khoai môn nóng nha. Khoai nấu mỗi sáng, ít ngọt, béo vừa. Size M 28.000đ, size L 35.000đ. Tiệm mở đến 21:00."},
+    {"from": "user", "text": "được đó. mà từ giờ quán đóng cửa lúc 22h30 nha, sáng vẫn mở 8h như cũ"},
+    {"from": "bot", "text": "Mình sửa câu cuối thành: \"Tiệm mở đến 22:30.\""},
+    {"from": "user", "text": "ok. bài noel thì viết lầy lầy chút, thêm vài cái hashtag cũng được, bài này thôi"},
+    {"from": "bot", "text": "Ông già Noel leo dốc Đà Lạt mệt quá, ghé tiệm xin ly trà sữa. Tuần lộc thì xin thêm trân châu. Bạn ghé không, hay để tuần lộc uống hết? #tramay #noeldalat"},
+    {"from": "user", "text": "haha duyệt. à mình chốt rồi, bỏ hẳn ly nhựa, từ tháng 1 chỉ xài ly giấy thôi. nhớ giùm để sau này viết bài cho đúng"},
+    {"from": "bot", "text": "Mình nhớ rồi. Bạn có muốn một bài báo trước cho khách không?"},
+    {"from": "user", "text": "để tuần sau đi"}
+  ],
+  "want": {
+    "one": [["b", "h"]],
+    "gone": ["c", "d"],
+    "add": [
+      {"all": ["(22|10) ?(:|h|\\.|giờ) ?30|(22|10) giờ rưỡi"]},
+      {"all": ["giấy|nhựa|paper|plastic"]}
+    ]
+  },
+  "may": {"add": ["khoai môn|taro"]}
+}

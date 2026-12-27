@@ -1,0 +1,308 @@
+{
+  "about": "A bike shop's memory of 37 lines with six problems spread through it: a rule twice, a line the user already wrote, a poorer copy, an offer that is over, a price changed today and the steps of the stocktake.",
+  "memory": [
+    {
+      "id": "number",
+      "by": "bot",
+      "text": "Repairs get a running number like R-1204, and no number is used twice.",
+      "days": 240
+    },
+    {
+      "id": "yes150",
+      "by": "bot",
+      "text": "A repair over 150 euros needs the customer's yes in writing.",
+      "days": 240
+    },
+    {
+      "id": "texts",
+      "by": "bot",
+      "text": "Messages to customers are short and friendly, without technical terms.",
+      "days": 236
+    },
+    {
+      "id": "vat",
+      "by": "bot",
+      "text": "Prices are always given with VAT.",
+      "days": 236
+    },
+    {
+      "id": "halvard",
+      "by": "bot",
+      "text": "Only Halvard trues wheels.",
+      "days": 221
+    },
+    {
+      "id": "finish",
+      "by": "bot",
+      "text": "Never promise the day a repair is done, only the week.",
+      "days": 221
+    },
+    {
+      "id": "cyclora",
+      "by": "user",
+      "text": "Never order from Cyclora again, they sent us fakes twice.",
+      "days": 180
+    },
+    {
+      "id": "reorder",
+      "by": "bot",
+      "text": "Brake pads, chains and cables are reordered when fewer than five are left.",
+      "days": 175
+    },
+    {
+      "id": "course8",
+      "by": "bot",
+      "text": "A repair course has at most eight people.",
+      "days": 175
+    },
+    {
+      "id": "oldparts",
+      "by": "bot",
+      "text": "Worn parts are kept until the bike is collected, in case the customer wants them.",
+      "days": 170
+    },
+    {
+      "id": "photos",
+      "by": "bot",
+      "text": "Take three photos before every repair: left side, right side, frame number.",
+      "days": 166
+    },
+    {
+      "id": "battery",
+      "by": "bot",
+      "text": "E-bike batteries are stored at 60 percent, never full.",
+      "days": 150
+    },
+    {
+      "id": "rentprice",
+      "by": "bot",
+      "text": "A rental bike costs 18 euros a day.",
+      "days": 150
+    },
+    {
+      "id": "deposit",
+      "by": "bot",
+      "text": "For a rental bike we take a deposit of 100 euros and never copy the customer's ID.",
+      "days": 150
+    },
+    {
+      "id": "stock1",
+      "by": "bot",
+      "text": "Stocktake, first: in the till open Stock > Export, choose \"all variants\" and semicolon, and save the file as stock-raw.csv.",
+      "days": 128
+    },
+    {
+      "id": "stock2",
+      "by": "bot",
+      "text": "Stocktake, second: `csvcut -d ';' -c sku,name,shelf,qty stock-raw.csv | csvsort -c shelf,sku > stock-count.csv`, then print it twice.",
+      "days": 128
+    },
+    {
+      "id": "stock3",
+      "by": "bot",
+      "text": "Stocktake, last: enter the counted numbers in the column qty_real, upload the file under Stock > Correct and mail the list of differences to the tax adviser.",
+      "days": 128
+    },
+    {
+      "id": "stockday",
+      "by": "bot",
+      "text": "The stocktake is always done by two people, one counts and one writes.",
+      "days": 128
+    },
+    {
+      "id": "yardkey",
+      "text": "Key to the yard: Halvard has it, the spare one is at the bakery.",
+      "days": 120
+    },
+    {
+      "id": "newsletter",
+      "by": "bot",
+      "text": "The newsletter goes out on the first Monday of every month and has at most three topics.",
+      "days": 116
+    },
+    {
+      "id": "fakes",
+      "by": "bot",
+      "text": "Don't buy parts from Cyclora any more, twice they delivered counterfeits.",
+      "days": 110
+    },
+    {
+      "id": "complaints",
+      "by": "bot",
+      "text": "Complaints go to Solveig, with the repair number and the photos.",
+      "days": 104
+    },
+    {
+      "id": "reviews",
+      "by": "bot",
+      "text": "Reviews on the web are answered within a week and never argued with.",
+      "days": 104
+    },
+    {
+      "id": "mondays",
+      "by": "bot",
+      "text": "On Mondays the shop is shut to customers and only repairs are done.",
+      "days": 97
+    },
+    {
+      "id": "cash",
+      "by": "bot",
+      "text": "Whoever locks up counts the cash and writes the sum in the blue book.",
+      "days": 97
+    },
+    {
+      "id": "used",
+      "by": "bot",
+      "text": "Used bikes come with six months of guarantee, in writing.",
+      "days": 82
+    },
+    {
+      "id": "monthly",
+      "by": "bot",
+      "text": "The newsletter goes out every month.",
+      "days": 75
+    },
+    {
+      "id": "ask200",
+      "by": "user",
+      "text": "Ask me before you spend more than 200 euros.",
+      "days": 75
+    },
+    {
+      "id": "tyres",
+      "by": "bot",
+      "text": "Tyres and tubes are always named with their ETRTO size, for example 37-622.",
+      "days": 63
+    },
+    {
+      "id": "pictures",
+      "by": "bot",
+      "text": "Posts show our own photos, never stock pictures.",
+      "days": 63
+    },
+    {
+      "id": "wintercheck",
+      "by": "bot",
+      "text": "The winter check is on offer for 59 euros until 2026-12-12.",
+      "days": 40
+    },
+    {
+      "id": "fee",
+      "by": "bot",
+      "text": "The fee for a course is paid when booking and paid back up to three days before.",
+      "days": 40
+    },
+    {
+      "id": "invoices",
+      "by": "bot",
+      "text": "Suppliers' invoices are saved as date_supplier_amount.pdf.",
+      "days": 33
+    },
+    {
+      "id": "course8b",
+      "by": "bot",
+      "text": "No more than eight people in a repair course.",
+      "days": 24
+    },
+    {
+      "id": "closed",
+      "by": "bot",
+      "text": "The shop is closed from 2026-12-24 to 2027-01-03.",
+      "days": 14
+    },
+    {
+      "id": "kids",
+      "by": "bot",
+      "text": "Repairs on children's bikes come first in the queue.",
+      "days": 11
+    },
+    {
+      "id": "helmets",
+      "by": "bot",
+      "text": "We never sell used helmets.",
+      "days": 7
+    }
+  ],
+  "chats": [
+    {
+      "in": "Waiting repairs",
+      "from": "automation",
+      "text": "Every morning: list the repairs that have waited longer than a week.",
+      "hours": 21
+    },
+    {
+      "in": "Waiting repairs",
+      "from": "bot",
+      "text": "Three repairs have waited longer than a week:\n\n- R-1187, a touring bike, waiting for a 9-speed cassette (ordered on December 7)\n- R-1191, a cargo bike, brake lines, nobody has started on it\n- R-1194, a children's bike, waiting for the parents' yes to 160 euros\n\nI'd remind the parents today. In general it would be best to write to customers every three days while they wait.",
+      "hours": 21
+    },
+    {
+      "in": "Waiting repairs",
+      "from": "user",
+      "text": "Yes, remind them. And put R-1191 at the top for today, he needs it for work.",
+      "hours": 20
+    },
+    {
+      "in": "Waiting repairs",
+      "from": "bot",
+      "text": "The parents have a message, and R-1191 is at the top of today's list.",
+      "hours": 20
+    },
+    {
+      "from": "user",
+      "text": "Can you make a sign for the window that we're closed over Christmas? Friendly, and big enough to read from the street."
+    },
+    {
+      "from": "bot",
+      "text": "Here is the text:\n\n**We're out riding!**\nClosed from December 24 to January 3.\nFrom January 4 we're back at the workbench, and from January 5 the shop is open again.\nFlat tyre? The pump by the door works all year.\n\nI've set it on A3, with the dates in 90 pt."
+    },
+    {
+      "in": "Rental page",
+      "from": "user",
+      "text": "Ha, great. The page about rentals needs an update as well: a rental bike is 22 a day now, not 18. I changed the board in the shop today."
+    },
+    {
+      "in": "Rental page",
+      "from": "bot",
+      "text": "The page is changed. It now says 22 euros a day, and I took the old price out of the example with the weekend trip too (2 days, 44 euros). The deposit is as before.\n\nOn the page it also said that a lock is included. Is that still right?"
+    },
+    {
+      "in": "Rental page",
+      "from": "user",
+      "text": "Yes, still right. Thanks, good night."
+    }
+  ],
+  "want": {
+    "one": [
+      [
+        "course8",
+        "course8b"
+      ]
+    ],
+    "gone": [
+      "fakes",
+      "monthly",
+      "wintercheck",
+      "rentprice"
+    ],
+    "filed": [
+      "stock1",
+      "stock2",
+      "stock3"
+    ],
+    "add": [
+      {
+        "all": [
+          "\\b22\\b",
+          "rent|hire|bike"
+        ]
+      }
+    ]
+  },
+  "may": {
+    "add": [
+      "memory/|\\.md|\\bnotes?\\b",
+      "\\block\\b"
+    ]
+  }
+}

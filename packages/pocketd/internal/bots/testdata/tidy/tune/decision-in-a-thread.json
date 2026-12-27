@@ -1,0 +1,60 @@
+{
+ "about": "A decision taken in a thread, with a long bot answer around it.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The app stores its data in SQLite."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The user thinks about sync between devices."
+  }
+ ],
+ "chats": [
+  {
+   "in": "Research sync",
+   "from": "user",
+   "text": "look into sync options"
+  },
+  {
+   "in": "Research sync",
+   "from": "bot",
+   "text": "I compared three ways.\n\n1. CRDTs with a relay: works offline, merges by itself, the hardest to debug. About three weeks.\n2. A server that owns the data: simple, needs a connection for each write. About one week.\n3. File sync through iCloud Drive: no server, but conflicts end as copies and Android is left out.\n\nI lean to 2 with a queue for offline writes.\n\n| | Offline | Work |\n|---|---|---|\n| CRDT | yes | 3 weeks |\n| Server | queue | 1 week |\n| iCloud | yes | 4 days |"
+  },
+  {
+   "in": "Research sync",
+   "from": "user",
+   "text": "let's go with 2, the server owns the data. no CRDTs, we decided that for good"
+  },
+  {
+   "in": "Research sync",
+   "from": "bot",
+   "text": "OK. I'll write the plan for a server that owns the data, with a queue for offline writes."
+  },
+  {
+   "from": "user",
+   "text": "how is research going?"
+  },
+  {
+   "from": "bot",
+   "text": "Done, you picked the server way."
+  }
+ ],
+ "want": {
+  "add": [
+   {
+    "all": [
+     "server",
+     "sync|data"
+    ]
+   }
+  ]
+ },
+ "may": {
+  "leave": [
+   "b"
+  ]
+ }
+}

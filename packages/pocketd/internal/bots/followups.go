@@ -42,7 +42,7 @@ const (
 	farthest  = 10 * 366 * 24 * time.Hour
 )
 
-var reviewReads = reading{chats: 8, each: 6000, all: 16_000, message: 2000}
+var reviewReads = reading{chats: 8, each: 6000, all: 16_000, message: 2000, answer: 2000}
 
 var (
 	ErrFollowUp = &orch.Failure{Code: proto.CodeBotMemory, Message: "This follow-up is gone"}
@@ -110,7 +110,7 @@ func later(a, b time.Time) time.Time {
 }
 
 // ready are the follow-ups among items to tell the user of at now, after ignored nudges in a row without an answer, the
-// last at nudged. With the setting off, only the reminders they asked for are.
+// last at nudged: first the reminders they asked for, and only those when on is false.
 func ready(items []proto.FollowUp, on bool, nudged time.Time, ignored int, now time.Time) []proto.FollowUp {
 	next := nudged.Add(pause << min(max(ignored-1, 0), 5))
 	lates := map[string]time.Time{}
@@ -123,7 +123,7 @@ func ready(items []proto.FollowUp, on bool, nudged time.Time, ignored int, now t
 		if f.Kind != proto.FollowReminder {
 			undated := f.Due == 0 && f.Until == 0
 			switch {
-			case !on, inDay(now) != now, undated && ignored >= givesUp:
+			case !on, f.Until == 0 && inDay(now) != now, undated && ignored >= givesUp:
 				continue
 			case now.Before(next) && (now.Before(nudged.Add(pause)) || !late.Before(next)):
 				// Only what would be late by then doesn't wait longer than the least pause.
@@ -133,7 +133,15 @@ func ready(items []proto.FollowUp, on bool, nudged time.Time, ignored int, now t
 		lates[f.ID] = late
 		out = append(out, f)
 	}
-	slices.SortStableFunc(out, func(x, y proto.FollowUp) int { return lates[x.ID].Compare(lates[y.ID]) })
+	kept := func(f proto.FollowUp) int {
+		if f.Kind == proto.FollowReminder {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(out, func(x, y proto.FollowUp) int {
+		return cmp.Or(cmp.Compare(kept(x), kept(y)), lates[x.ID].Compare(lates[y.ID]))
+	})
 	return out[:min(len(out), maxTogether)]
 }
 
@@ -160,9 +168,10 @@ func room(items []proto.FollowUp) int {
 
 // expire drops the bot's follow-ups closed long ago, and the open ones nobody touched for long.
 func (b *Bots) expire(bot string, now time.Time) error {
-	res, err := b.db.Exec(`DELETE FROM zoes_bot_followups WHERE bot_id = ? AND touched_at < CASE json_extract(item, '$.state') WHEN ? THEN ? ELSE ? END
-		AND COALESCE(json_extract(item, '$.due'), 0) < ? AND COALESCE(json_extract(item, '$.until'), 0) < ?`,
-		bot, proto.FollowUpOpen, now.Add(-openFor).UnixMilli(), now.Add(-closedFor).UnixMilli(), now.Add(-openFor).UnixMilli(), now.Add(-openFor).UnixMilli())
+	res, err := b.db.Exec(`DELETE FROM zoes_bot_followups WHERE bot_id = ?1 AND CASE json_extract(item, '$.state')
+		WHEN ?2 THEN max(touched_at, COALESCE(json_extract(item, '$.due'), 0), COALESCE(json_extract(item, '$.until'), 0)) < ?3
+		ELSE touched_at < ?4 END`,
+		bot, proto.FollowUpOpen, now.Add(-openFor).UnixMilli(), now.Add(-closedFor).UnixMilli())
 	if err != nil {
 		return err
 	}
@@ -174,7 +183,7 @@ func (b *Bots) expire(bot string, now time.Time) error {
 
 // FollowUps are the bot's, open ones first and by when they are due.
 func (b *Bots) FollowUps(bot string) ([]proto.FollowUp, error) {
-	rows, err := b.db.Query(`SELECT item, nudged_at FROM zoes_bot_followups WHERE bot_id = ? ORDER BY created_at, rowid`, bot)
+	rows, err := b.db.Query(`SELECT item, told_at FROM zoes_bot_followups WHERE bot_id = ? ORDER BY created_at, rowid`, bot)
 	if err != nil {
 		return nil, err
 	}
@@ -227,8 +236,8 @@ func (b *Bots) keepFollowUp(bot string, f proto.FollowUp, now time.Time) error {
 	told := f.Told
 	f.Told = 0
 	raw, _ := json.Marshal(f)
-	_, err := b.db.Exec(`INSERT INTO zoes_bot_followups (id, bot_id, item, nudged_at, touched_at, created_at) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET item = excluded.item, nudged_at = excluded.nudged_at, touched_at = excluded.touched_at`,
+	_, err := b.db.Exec(`INSERT INTO zoes_bot_followups (id, bot_id, item, told_at, touched_at, created_at) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET item = excluded.item, told_at = excluded.told_at, touched_at = excluded.touched_at`,
 		f.ID, bot, string(raw), told, now.UnixMilli(), f.At)
 	return err
 }
@@ -242,8 +251,8 @@ func (b *Bots) publishFollowUps(bot string) {
 	b.hub.Publish(proto.NewBotFollowUps(bot, items))
 }
 
-// SetFollowUp puts the bot's follow-up id in state as the user asks, an open one until until when that isn't 0. Unless
-// they turn it away, that answers the nudges so far.
+// SetFollowUp puts the bot's follow-up id in state as the user asks, an open one until until when that isn't 0. One that is
+// opened again is still put off as it was. Unless they turn it away, that answers the nudges so far.
 func (b *Bots) SetFollowUp(bot, id, state string, until int64, now time.Time) error {
 	if err := b.setFollowUp(bot, id, state, until, now); err != nil || state == proto.FollowUpDismissed {
 		return err
@@ -264,13 +273,15 @@ func (b *Bots) setFollowUp(bot, id, state string, until int64, now time.Time) er
 		return ErrFollowUp
 	}
 	f := items[i]
+	was := f.State
 	f.State, f.ClosedAt = state, 0
-	if state == proto.FollowUpOpen {
-		if f.Until = until; until > 0 {
-			f.Told = 0
-		}
-	} else {
-		f.Until, f.ClosedAt = 0, now.UnixMilli()
+	switch {
+	case state != proto.FollowUpOpen:
+		f.ClosedAt = now.UnixMilli()
+	case until > 0:
+		f.Until, f.Told = until, 0
+	case was == proto.FollowUpOpen:
+		f.Until = 0
 	}
 	if err := b.keepFollowUp(bot, f, now); err != nil {
 		return err
@@ -281,8 +292,12 @@ func (b *Bots) setFollowUp(bot, id, state string, until int64, now time.Time) er
 
 // answered is whether the user wrote to the bot, or answered a question of its, after at.
 func (b *Bots) answered(bot string, at int64) bool {
-	said, err := b.messages(`bot_id = ? AND (json_extract(message, '$.from') = 'user' OR json_extract(message, '$.answer') IS NOT NULL) ORDER BY seq DESC LIMIT 1`, bot)
-	return err == nil && len(said) > 0 && said[0].At > at
+	wrote, err := b.messages(`bot_id = ? AND json_extract(message, '$.from') = 'user' ORDER BY seq DESC LIMIT 1`, bot)
+	if err != nil || len(wrote) > 0 && wrote[0].At > at {
+		return err == nil
+	}
+	chose, err := b.messages(`bot_id = ? AND json_extract(message, '$.answer.at') > ? LIMIT 1`, bot, at)
+	return err == nil && len(chose) > 0
 }
 
 // BringUp has each bot tell its user of the follow-ups whose moment has come.
@@ -312,9 +327,8 @@ func (b *Bots) bringUp(x proto.Bot, now time.Time) error {
 	if ignored > 0 && b.answered(x.ID, k.nudged) {
 		ignored = 0
 	}
-	tell := ready(items, x.FollowUps, time.UnixMilli(k.nudged), ignored, now)
-	reminds := slices.ContainsFunc(tell, func(f proto.FollowUp) bool { return f.Kind == proto.FollowReminder })
-	if len(tell) == 0 || busy(b.Sessions.Status(x.AgentID)) || !reminds && !b.quiet(x, now) {
+	tell := ready(items, x.FollowUps && b.quiet(x, now), time.UnixMilli(k.nudged), ignored, now)
+	if len(tell) == 0 || busy(b.Sessions.Status(x.AgentID)) {
 		return nil
 	}
 	was := slices.Clone(tell)
@@ -351,6 +365,8 @@ func (b *Bots) bringUp(x proto.Bot, now time.Time) error {
 
 func dayOf(t time.Time) string { return t.Format("Monday 2006-01-02") }
 
+func timeOf(t time.Time) string { return t.Format("Monday 2006-01-02 15:04") }
+
 func dueText(f proto.FollowUp, loc *time.Location) string {
 	switch due := time.UnixMilli(f.Due).In(loc); {
 	case f.Due == 0:
@@ -358,7 +374,7 @@ func dueText(f proto.FollowUp, loc *time.Location) string {
 	case f.DueDay:
 		return "due " + dayOf(due)
 	default:
-		return "due " + dayOf(due) + due.Format(" 15:04")
+		return "due " + timeOf(due)
 	}
 }
 
@@ -376,7 +392,7 @@ func bringing(items []proto.FollowUp, now time.Time) string {
 			kept = append(kept, line)
 		}
 	}
-	out := []string{"From Zoes: it is " + dayOf(now) + now.Format(" 15:04") + ". The user didn't write this and doesn't see it."}
+	out := []string{"From Zoes: it is " + timeOf(now) + ". The user didn't write this and doesn't see it."}
 	if len(asked) > 0 {
 		out = append(out, "It is time for what the user asked you to remind them of:\n"+strings.Join(asked, "\n")+
 			"\nTell them now, in one short sentence each. When it asks for work rather than a word, do the work and tell them what came of it.")
@@ -405,8 +421,8 @@ func (b *Bots) review(ctx context.Context, x proto.Bot, now time.Time) (bool, er
 	if k.reviews >= maxReviews || !b.quiet(x, now) {
 		return false, nil
 	}
-	said, mark, err := b.since(x.ID, k.reviewMark, now)
-	if err != nil || mark == k.reviewMark {
+	said, mark, err := b.since(x.ID, k.reviewMark, k.reviewed, now)
+	if err != nil || len(said) == 0 && mark == k.reviewMark {
 		return false, err
 	}
 	items, err := b.FollowUps(x.ID)
@@ -425,7 +441,7 @@ func (b *Bots) review(ctx context.Context, x proto.Bot, now time.Time) (bool, er
 			return true, err
 		}
 	}
-	_, err = b.db.Exec(`UPDATE zoes_bot_upkeep SET review_mark = ? WHERE bot_id = ?`, mark, x.ID)
+	_, err = b.db.Exec(`UPDATE zoes_bot_upkeep SET review_mark = ?, reviewed_at = ? WHERE bot_id = ?`, mark, now.UnixMilli(), x.ID)
 	return reads, err
 }
 
@@ -461,8 +477,7 @@ func (b *Bots) readFor(ctx context.Context, x proto.Bot, open []proto.FollowUp, 
 // findings is what a review answers. Follow-ups are named F1, F2, … and messages m1, m2, … as in its prompt.
 type findings struct {
 	Add []struct {
-		Kind, Title, Message, Quote, DueQuote, Replaces string
-		Due                                             string
+		Kind, Title, Message, Quote, Due, DueQuote, Replaces string
 	}
 	Close []struct{ Item, As, Message, Quote string }
 }
@@ -479,6 +494,7 @@ func quotes(text, quote string) bool {
 func (f findings) changes(open, items []proto.FollowUp, shown map[string]proto.BotMessage, now time.Time) []proto.FollowUp {
 	var out []proto.FollowUp
 	closed := map[string]bool{}
+	left := room(items)
 	named := func(name string) (proto.FollowUp, bool) {
 		for i, x := range open {
 			if name != fmt.Sprintf("F%d", i+1) || closed[x.ID] {
@@ -493,7 +509,10 @@ func (f findings) changes(open, items []proto.FollowUp, shown map[string]proto.B
 	}
 	shut := func(x proto.FollowUp, as string) {
 		closed[x.ID] = true
-		x.State, x.ClosedAt, x.Until = as, now.UnixMilli(), 0
+		if x.Kind != proto.FollowReminder {
+			left++
+		}
+		x.State, x.ClosedAt = as, now.UnixMilli()
 		out = append(out, x)
 	}
 	for _, c := range f.Close {
@@ -503,23 +522,30 @@ func (f findings) changes(open, items []proto.FollowUp, shown map[string]proto.B
 		}
 		shut(x, c.As)
 	}
-	left := room(items)
 	for _, a := range f.Add {
 		m := shown[a.Message]
 		words := byTheUser(m)
 		title := oneLine(a.Title)
+		old, corrects := named(a.Replaces)
 		known := func(x proto.FollowUp) bool {
-			return squeezed(x.Title) == squeezed(title) || x.MessageID == m.ID && squeezed(x.Quote) == squeezed(a.Quote)
+			switch {
+			case closed[x.ID], corrects && x.ID == old.ID:
+				return false
+			case x.MessageID == m.ID && squeezed(x.Quote) == squeezed(a.Quote):
+				return true
+			}
+			// What was closed can be promised anew.
+			return squeezed(x.Title) == squeezed(title) && (x.State == proto.FollowUpOpen || m.At <= x.ClosedAt)
 		}
 		if title == "" || a.Kind == proto.FollowReminder || !slices.Contains(proto.FollowUpKinds, a.Kind) || !quotes(words, a.Quote) ||
-			slices.ContainsFunc(items, known) || slices.ContainsFunc(out, known) || left == 0 {
+			slices.ContainsFunc(items, known) || slices.ContainsFunc(out, known) || left < 1 && !corrects {
 			continue
 		}
 		x := proto.FollowUp{ID: newID("fu_"), Kind: a.Kind, Title: short(title, maxTitle), Quote: oneLine(a.Quote), MessageID: m.ID, State: proto.FollowUpOpen, At: m.At}
 		if due, day, ok := moment(a.Due, time.UnixMilli(m.At).In(now.Location())); ok && quotes(words, a.DueQuote) {
 			x.Due, x.DueDay = due.UnixMilli(), day
 		}
-		if old, ok := named(a.Replaces); ok {
+		if corrects {
 			shut(old, proto.FollowUpDismissed)
 		}
 		left--
@@ -568,7 +594,7 @@ func reviewPrompt(open []proto.FollowUp, said string, first, now time.Time) stri
 		days = append(days, dayOf(at))
 	}
 	return strings.Join([]string{
-		fmt.Sprintf(reviewRules, dayOf(now)+now.Format(" 15:04")),
+		fmt.Sprintf(reviewRules, timeOf(now)),
 		asData("days", strings.Join(days, "\n")),
 		asData("list", cmp.Or(strings.Join(list, "\n"), "(empty)")),
 		asData("chats", said),

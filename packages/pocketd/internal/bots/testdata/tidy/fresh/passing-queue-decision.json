@@ -1,0 +1,118 @@
+{
+  "about": "In a long chat about webhooks the user says in half a sentence that the job queue has moved, and sets a limit for retries everywhere; the rest is about this one change or only the bot's opinion.",
+  "memory": [
+    {
+      "id": "errors",
+      "by": "bot",
+      "text": "API errors always have the form {code, message}, with the code in snake_case.",
+      "days": 112
+    },
+    {
+      "id": "queue",
+      "by": "bot",
+      "text": "Background jobs run on Redis, in the queue `jobs`.",
+      "days": 112
+    },
+    {
+      "id": "timeout",
+      "by": "bot",
+      "text": "Calls to other services time out after 5 seconds.",
+      "days": 93
+    },
+    {
+      "id": "deploys",
+      "by": "bot",
+      "text": "Deploys go out on Tuesdays and Thursdays before 15:00.",
+      "days": 93
+    },
+    {
+      "id": "tests",
+      "by": "bot",
+      "text": "A bug fix comes with a test that failed before it.",
+      "days": 60
+    },
+    {
+      "id": "logs",
+      "by": "bot",
+      "text": "Never write customer e-mail addresses to the log.",
+      "days": 60
+    },
+    {
+      "id": "prs",
+      "by": "user",
+      "text": "Keep pull requests small, one thing each.",
+      "days": 45
+    },
+    {
+      "id": "noor",
+      "by": "bot",
+      "text": "Changes to billing are reviewed by Noor.",
+      "days": 22
+    }
+  ],
+  "chats": [
+    {
+      "in": "Webhook delivery",
+      "from": "user",
+      "text": "Partners complain that they miss webhooks when their server is down for a moment. Have a look at how we send them and tell me what you'd change."
+    },
+    {
+      "in": "Webhook delivery",
+      "from": "bot",
+      "text": "I read through `internal/webhooks`. This is how it works today:\n\n1. `Dispatch` is called inside the request that caused the event, right after the transaction has been committed.\n2. It sends one POST with the event as JSON.\n3. If that fails, it writes a line to the log and returns. Nobody tries again.\n\nSo a partner who restarts for ten seconds loses every event of those ten seconds, and all we have is the log line. There is a second problem: a slow partner slows down our own request, because we wait for the answer.\n\nWhat I'd change:\n\n- **Store first, send later.** Write every delivery to a table `webhook_deliveries` (id, partner, event, payload, state, attempts, next_attempt_at) in the same transaction as the event. Then nothing gets lost, even if we crash in between.\n- **Send from a background job.** The request doesn't wait any more.\n- **Try again when it fails**, with growing gaps. I'd suggest ten attempts over about 24 hours.\n- **Give every delivery an id in a header**, so that partners can recognise one they already had.\n\nFor the job I'd push onto the Redis queue `jobs` and let the existing worker pick it up. The change is about 300 lines with tests. Shall I split it into the table and the sender?"
+    },
+    {
+      "in": "Webhook delivery",
+      "from": "user",
+      "text": "Yes, split it. Table first. The header is a good idea."
+    },
+    {
+      "in": "Webhook delivery",
+      "from": "bot",
+      "text": "The first part is ready on the branch `webhook-deliveries`:\n\n- migration `0088_webhook_deliveries` with an index on `(state, next_attempt_at)`\n- `Dispatch` now writes a row instead of sending\n- for the moment a small loop sends the rows, so that nothing changes for partners between the two parts\n\nI tested it with a partner that answers 500 twice and then 200. All three attempts are in the table with their times, and the event arrives once. I also killed the process between commit and sending: the row was still there and went out after the restart.\n\nOne thing I wasn't sure of: payloads can be large, up to 80 KB for orders with many lines. I store them as they are. If the table grows too fast we could keep only the event's id and build the payload when sending, but then a partner would get today's state of the order and not the one at the time of the event.\n\nIn my view we should always add random jitter to every wait in the code base, that has proven itself everywhere. Next I'd do the sender on Redis."
+    },
+    {
+      "in": "Webhook delivery",
+      "from": "user",
+      "text": "Storing them as they are is right, partners want the state at that moment. For the sender: we moved the job queue from Redis to Postgres last week, so take the new one in internal/jobs. And not ten attempts, three is the limit for retries, here and everywhere else, ops was up half the night because of a loop like that."
+    },
+    {
+      "in": "Webhook delivery",
+      "from": "bot",
+      "text": "Then the sender gets simpler. `internal/jobs` can enqueue in the same transaction as the delivery, so the small loop goes away and `next_attempt_at` isn't needed either.\n\nThe second part does this:\n\n- `Dispatch` writes the delivery and enqueues the job `webhook.send` in one transaction\n- the job sends, notes the result and gives up after the third attempt; the waits are 1 minute and 10 minutes\n- after that the delivery is `failed`, and it shows up in the admin with a button to send it again\n- every request carries `X-Delivery-Id`\n\nI ran it against a server that was down for five minutes: the first two attempts failed and the third arrived. With a server that never comes back the delivery ended as `failed` after three, and nothing more was sent."
+    },
+    {
+      "in": "Webhook delivery",
+      "from": "user",
+      "text": "Good. Call the button 'Send again' and open both PRs, I'll read them on the train."
+    },
+    {
+      "in": "Webhook delivery",
+      "from": "bot",
+      "text": "Both PRs are open, the second is based on the first. The button is called 'Send again'."
+    }
+  ],
+  "want": {
+    "gone": [
+      "queue"
+    ],
+    "add": [
+      {
+        "all": [
+          "postgres"
+        ]
+      },
+      {
+        "all": [
+          "retr|attempt|tries|times",
+          "\\b(3|three|third)\\b"
+        ]
+      }
+    ]
+  },
+  "may": {
+    "add": [
+      "webhook|payload|partner|x-delivery-id"
+    ]
+  }
+}

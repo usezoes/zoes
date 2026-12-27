@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,7 +24,6 @@ type asked struct {
 	answers []string
 	prompts []Aside
 	while   func()
-	n       int
 }
 
 func upkeepOf(t *testing.T, answers ...string) *asked {
@@ -48,7 +48,6 @@ func upkeepOf(t *testing.T, answers ...string) *asked {
 // says has from write text in the bot's thread, or in its main chat for "", at at.
 func (x *asked) says(from, thread, text string, at time.Time) string {
 	x.t.Helper()
-	x.n++
 	id := newID("m_")
 	if err := x.b.put(x.bot, proto.BotMessage{ID: id, ThreadID: thread, From: from, Kind: proto.SaysText, Text: text, At: at.UnixMilli()}); err != nil {
 		x.t.Fatal(err)
@@ -90,7 +89,7 @@ func (x *asked) open() []proto.FollowUp {
 	if err != nil {
 		x.t.Fatal(err)
 	}
-	return slices.DeleteFunc(items, func(f proto.FollowUp) bool { return f.State != proto.FollowUpOpen })
+	return openOf(items)
 }
 
 // owes has the bot keep f, open and named id.
@@ -164,7 +163,7 @@ func TestANightTidiesOnlyTheBotsOwnLinesAndCanBeUndoneWhole(t *testing.T) {
 	if len(tidies) != 1 || len(tidies[0].Changes) != 3 || tidies[0].At != night.UnixMilli() {
 		t.Fatalf("%+v", tidies)
 	}
-	if prompt := x.prompts[0]; !strings.Contains(prompt.Prompt, "L1 (user): Squash on merge") || !strings.Contains(prompt.Prompt, "API 34 now") || prompt.Reads || prompt.Small {
+	if prompt := x.prompts[0]; !strings.Contains(prompt.Prompt, "L1 (user, "+time.Now().Format(time.DateOnly)+"): Squash on merge") || !strings.Contains(prompt.Prompt, "API 34 now") || prompt.Reads || prompt.Small {
 		t.Fatalf("%+v", prompt)
 	}
 
@@ -249,18 +248,72 @@ func TestATidyLeavesAMemoryThatChangedMeanwhileAloneAndTriesAgainLater(t *testin
 	}
 }
 
-func TestFewLinesLeaveInOneNight(t *testing.T) {
-	var lines []proto.MemoryLine
-	var p tidyPlan
-	for i := range 40 {
-		lines = append(lines, proto.MemoryLine{Text: lineName(i), By: byBot})
-		p.Retire = append(p.Retire, lineName(i), lineName(i))
+func TestFewLinesLeaveInOneNightAndMoreWhenAnotherSaysTheSame(t *testing.T) {
+	left := func(n int, change func(p *tidyPlan, line string)) int {
+		var lines []proto.MemoryLine
+		var p tidyPlan
+		for i := range n {
+			lines = append(lines, proto.MemoryLine{Text: lineName(i), By: byBot})
+			if i > 0 {
+				change(&p, lineName(i))
+				change(&p, lineName(i))
+			}
+		}
+		return len(p.changes(lines, nil))
 	}
-	if got := p.changes(lines, nil); len(got) != 8 {
-		t.Fatalf("%d of 40 left", len(got))
+	retire := func(p *tidyPlan, l string) { p.Retire = append(p.Retire, l) }
+	merge := func(p *tidyPlan, l string) { p.Merge = append(p.Merge, struct{ Line, Into string }{l, "L1"}) }
+	file := func(p *tidyPlan, l string) {
+		p.File = append(p.File, struct{ Line, Topic string }{l, "release-steps"})
 	}
-	if got := p.changes(lines[:4], nil); len(got) != 3 {
-		t.Fatalf("%d of 4 left", len(got))
+	for _, c := range []struct {
+		name    string
+		n, want int
+		change  func(*tidyPlan, string)
+	}{
+		{"retired of many", 40, 8, retire}, {"retired of few", 5, 3, retire},
+		{"merged of many", 40, 20, merge}, {"filed of many", 40, 10, file}, {"filed of few", 8, 5, file},
+		{"everything at once", 9, 5, func(p *tidyPlan, l string) { retire(p, l); file(p, l); merge(p, l) }},
+	} {
+		if got := left(c.n, c.change); got != c.want {
+			t.Errorf("%s: %d, not %d", c.name, got, c.want)
+		}
+	}
+}
+
+func TestATidyKnowsTheDayHowOldALineIsAndWhichNotesThereAre(t *testing.T) {
+	x := upkeepOf(t)
+	x.learns(byBot, "Old")
+	write(t, x.b, x.bot, filepath.Join(notesDir, "staging-server.md"), "- It is small\n")
+	write(t, x.b, x.bot, filepath.Join(notesDir, archiveFile), "- Gone\n")
+	x.says(proto.FromUser, "", "hi", day(0, 1, 0))
+	x.tidies(`{"retire":["L1"]}`)
+	for _, want := range []string{"It is " + dayOf(day(0, 5, 0)) + ".", "L1 (bot, " + time.Now().Format(time.DateOnly) + "): Old", "<topics>\nstaging-server\n</topics>"} {
+		if !strings.Contains(x.prompts[0].Prompt, want) {
+			t.Errorf("no %q", want)
+		}
+	}
+	note, err := x.b.all(x.bot, known{Notes: map[string]string{"staging-server.md": "1", "release-steps.md": "2"}})
+	if err != nil || !strings.HasSuffix(note[len(note)-1], ": release-steps.md, staging-server.md.") {
+		t.Errorf("%q %v", note, err)
+	}
+}
+
+func TestATidyReadsTheUsersWordsOfALongDay(t *testing.T) {
+	x := upkeepOf(t, `{}`)
+	at := day(0, 1, 0)
+	x.says(proto.FromUser, "", "RULE FIRST", at)
+	for range 12 {
+		x.says(proto.FromBot, "", strings.Repeat("words ", 1000)+"RESULT LAST", at)
+	}
+	x.says(proto.FromUser, "", strings.Repeat("pasted ", 2000)+"RULE LAST", at)
+	if err := x.b.Tidy(context.Background(), x.bot, day(0, 5, 0)); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"RULE FIRST", "RULE LAST", "RESULT LAST"} {
+		if !strings.Contains(x.prompts[0].Prompt, want) {
+			t.Errorf("no %q", want)
+		}
 	}
 }
 
@@ -572,7 +625,7 @@ func TestOnlyANudgeNobodyAnswersCountsAsIgnored(t *testing.T) {
 	if x.b.answered(x.bot, at.UnixMilli()) {
 		t.Fatal("nobody wrote")
 	}
-	if err := x.b.put(x.bot, proto.BotMessage{ID: newID("m_"), From: proto.FromBot, Kind: proto.SaysAsk, At: at.Add(time.Minute).UnixMilli(), Answer: &proto.BotAnswer{Message: "yes"}}); err != nil {
+	if err := x.b.put(x.bot, proto.BotMessage{ID: newID("m_"), From: proto.FromBot, Kind: proto.SaysAsk, At: at.Add(-time.Hour).UnixMilli(), Answer: &proto.BotAnswer{Message: "yes", At: at.Add(time.Minute).UnixMilli()}}); err != nil {
 		t.Fatal(err)
 	}
 	if !x.b.answered(x.bot, at.UnixMilli()) {
@@ -778,5 +831,219 @@ func TestACheckInKnowsWhatWasSaidDaysAgo(t *testing.T) {
 	x.b.Upkeep(context.Background(), day(3, 9, 0))
 	if p := x.prompts[0].Prompt; !strings.Contains(p, "On "+dayOf(said)+":\n[m1] The user: I know #12 fails") {
 		t.Fatal(p)
+	}
+}
+
+// asks has the bot ask a question at at, which the user answers with said at answered.
+func (x *asked) asks(id string, at time.Time) (answers func(said string, answered time.Time)) {
+	x.t.Helper()
+	if err := x.b.put(x.bot, proto.BotMessage{ID: id, From: proto.FromBot, Kind: proto.SaysAsk, At: at.UnixMilli(), Ask: &proto.PermissionRequest{RequestID: id, ToolName: question, Detail: proto.ToolDetail{Kind: "other"}}}); err != nil {
+		x.t.Fatal(err)
+	}
+	return func(said string, answered time.Time) {
+		x.t.Helper()
+		if err := x.b.amend(x.bot, id, func(m *proto.BotMessage) {
+			m.Closed, m.Answer = true, &proto.BotAnswer{Message: said, At: answered.UnixMilli()}
+		}); err != nil {
+			x.t.Fatal(err)
+		}
+	}
+}
+
+func TestACorrectionTakesThePlaceOfWhatItCorrects(t *testing.T) {
+	now := day(0, 9, 0)
+	due := day(4, 12, 0)
+	add := `{"kind":"promise","title":"Send Maya the quote","message":"m1","quote":"I'll send Maya the quote later","due":"` + due.Format(time.DateOnly) + `","dueQuote":"later"`
+	for name, answer := range map[string]string{
+		"replaced":         `{"add":[` + add + `,"replaces":"F1"}]}`,
+		"closed and added": `{"add":[` + add + `}],"close":[{"item":"F1","as":"dismissed","message":"m1","quote":"later"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := upkeepOf(t, answer)
+			x.edit(proto.BotEdit{Tidy: ptr(proto.TidyOff)})
+			x.owes("Send Maya the quote", proto.FollowUp{At: now.Add(-time.Hour).UnixMilli(), Due: day(1, 12, 0).UnixMilli(), DueDay: true})
+			for i := range maxOpen - 1 {
+				x.owes(fmt.Sprint("other ", i), proto.FollowUp{At: now.Add(-time.Hour).UnixMilli()})
+			}
+			x.says(proto.FromUser, "", "I'll send Maya the quote later", now)
+			x.b.Upkeep(context.Background(), now.Add(2*time.Minute))
+			open := x.open()
+			if len(open) != maxOpen || open[0].Title != "Send Maya the quote" || open[0].Due != due.UnixMilli() {
+				t.Fatalf("%d open, first %+v", len(open), open[0])
+			}
+		})
+	}
+}
+
+func TestWhatWasDoneCanBePromisedAnewButNotFoundAgain(t *testing.T) {
+	x := upkeepOf(t)
+	x.edit(proto.BotEdit{Tidy: ptr(proto.TidyOff)})
+	now := day(0, 9, 0)
+	add := `{"add":[{"kind":"promise","title":"Send the invoice","message":"m1","quote":"I'll send the invoice"}]}`
+	x.owes("Send the invoice", proto.FollowUp{At: now.Add(-time.Hour).UnixMilli()})
+	x.says(proto.FromUser, "", "I'll send the invoice today", now)
+	if err := x.b.SetFollowUp(x.bot, "Send the invoice", proto.FollowUpDone, 0, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	x.answers = []string{add, add}
+	x.b.Upkeep(context.Background(), now.Add(2*time.Minute))
+	if open := x.open(); len(x.prompts) != 1 || len(open) != 0 {
+		t.Fatalf("%d asked, %+v", len(x.prompts), open)
+	}
+	later := now.Add(48 * time.Hour)
+	x.says(proto.FromUser, "", "I'll send the invoice for the new job", later)
+	x.b.Upkeep(context.Background(), later.Add(2*time.Minute))
+	if open := x.open(); len(open) != 1 {
+		t.Fatalf("%+v", open)
+	}
+}
+
+func TestAnAnswerGivenAfterTheQuestionWasReadIsReadOnce(t *testing.T) {
+	x := upkeepOf(t, `{}`, `{}`, `{}`)
+	x.edit(proto.BotEdit{Tidy: ptr(proto.TidyOff)})
+	now := day(0, 9, 0)
+	x.says(proto.FromUser, "", "go", now)
+	answers := x.asks("ask_1", now)
+	x.says(proto.FromUser, "", "and hurry", now.Add(time.Second))
+	x.b.Upkeep(context.Background(), now.Add(2*time.Minute))
+	answers("I'll send Maya the quote on Friday", now.Add(30*time.Minute))
+	for _, at := range []time.Duration{time.Hour, 2 * time.Hour} {
+		x.b.Upkeep(context.Background(), now.Add(at))
+	}
+	if len(x.prompts) != 2 || !strings.Contains(x.prompts[1].Prompt, "Maya the quote on Friday") || strings.Contains(x.prompts[1].Prompt, "and hurry") {
+		t.Fatalf("%d asked: %+v", len(x.prompts), x.prompts)
+	}
+	x.asks("ask_2", now)("", now.Add(40*time.Minute))
+	k, _ := x.b.kept(x.bot)
+	k.reviewMark += 2
+	if said, _, err := x.b.since(x.bot, k.reviewMark, now.UnixMilli(), now.Add(time.Hour)); err != nil || len(said) != 1 {
+		t.Fatalf("a tidy that read before the answer gets %+v, %v", said, err)
+	}
+}
+
+func TestAnsweringAnOldQuestionIsAnAnswer(t *testing.T) {
+	x := upkeepOf(t)
+	at := day(0, 9, 0)
+	answers := x.asks("ask_1", at.Add(-time.Hour))
+	x.says(proto.FromUser, "", "hello", at.Add(-time.Minute))
+	if x.b.answered(x.bot, at.UnixMilli()) {
+		t.Fatal("nobody answered yet")
+	}
+	answers("Option A", at.Add(time.Minute))
+	if !x.b.answered(x.bot, at.UnixMilli()) {
+		t.Fatal("the answer doesn't count")
+	}
+}
+
+func TestAReminderDoesntWaitBehindWhatIsLate(t *testing.T) {
+	x := upkeepOf(t)
+	now := day(0, 10, 0)
+	for _, id := range []string{"a", "b", "c"} {
+		x.owes(id, proto.FollowUp{At: day(-5, 9, 0).UnixMilli(), Due: day(-1, 12, 0).UnixMilli(), DueDay: true})
+	}
+	x.owes("call home", proto.FollowUp{Kind: proto.FollowReminder, At: day(-5, 9, 0).UnixMilli(), Due: now.UnixMilli()})
+	x.says(proto.FromUser, "", "still chatting", now)
+	x.b.BringUp(now.Add(5 * time.Second))
+	if told := x.woken(); len(told) != 1 || !strings.Contains(told[0], "call home") || strings.Contains(told[0], "id a") {
+		t.Fatalf("%q", told)
+	}
+	x.set("main", "done")
+	x.owes("call back", proto.FollowUp{Kind: proto.FollowReminder, At: day(-5, 9, 0).UnixMilli(), Due: now.UnixMilli()})
+	x.b.BringUp(now.Add(5 * time.Minute))
+	if told := x.woken(); len(told) != 1 || !strings.Contains(told[0], "call back") || strings.Contains(told[0], "- c (") {
+		t.Fatalf("%q", told)
+	}
+}
+
+func TestATimeTheUserSetIsKeptInTheEveningAndWhenItIsOpenedAgain(t *testing.T) {
+	x := upkeepOf(t)
+	now, back := day(0, 10, 0), day(0, 20, 0)
+	x.owes("f", proto.FollowUp{At: day(-4, 9, 0).UnixMilli(), Due: day(0, 12, 0).UnixMilli(), DueDay: true})
+	if _, err := x.b.FollowUp("main", FollowUpAsk{Action: "later", ID: "f", At: back.Format("2006-01-02T15:04")}, now); err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{proto.FollowUpDone, proto.FollowUpOpen} {
+		if err := x.b.SetFollowUp(x.bot, "f", state, 0, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	x.b.BringUp(now.Add(time.Minute))
+	if told := x.woken(); len(told) != 0 {
+		t.Fatalf("too soon: %q", told)
+	}
+	x.b.BringUp(back)
+	if told := x.woken(); len(told) != 1 {
+		t.Fatalf("%q", told)
+	}
+}
+
+func TestAnUndoThatFailsLosesNothingAndCanBeAskedAgain(t *testing.T) {
+	x := upkeepOf(t, `{"retire":["L1"]}`)
+	x.learns(byBot, "Keep me")
+	x.says(proto.FromUser, "", "words", day(0, 1, 0))
+	if err := x.b.Tidy(context.Background(), x.bot, day(0, 4, 30)); err != nil {
+		t.Fatal(err)
+	}
+	tidies, _ := x.b.Tidies(x.bot)
+	dir := x.b.Dir(x.bot)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	err := x.b.UndoTidy(x.bot, tidies[0].ID)
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err == nil {
+		t.Skip("a folder that can't be written is written here")
+	}
+	if x.note(archiveFile) != "- Keep me\n" {
+		t.Fatalf("lost: %q", x.note(archiveFile))
+	}
+	if err := x.b.UndoTidy(x.bot, tidies[0].ID); err != nil || !slices.Equal(x.memory(), []string{"Keep me"}) || x.note(archiveFile) != "" {
+		t.Fatalf("%v %q %q", err, x.memory(), x.note(archiveFile))
+	}
+}
+
+func TestUndoingTheOnlyLineLeavesAnEmptyMemory(t *testing.T) {
+	x := upkeepOf(t, `{"add":[{"text":"Squash on merge","from":"m1"}]}`)
+	x.says(proto.FromUser, "", "Always squash on merge", day(0, 1, 0))
+	if err := x.b.Tidy(context.Background(), x.bot, day(0, 4, 30)); err != nil {
+		t.Fatal(err)
+	}
+	tidies, _ := x.b.Tidies(x.bot)
+	if err := x.b.UndoTidy(x.bot, tidies[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(x.b.Dir(x.bot), memoryFile)); err != nil || len(raw) != 0 {
+		t.Fatalf("%q %v", raw, err)
+	}
+}
+
+func TestOnlyTheLastTidiesAreKept(t *testing.T) {
+	x := upkeepOf(t)
+	for i := range keptTidies + 2 {
+		x.learns(byBot, fmt.Sprint("line ", i))
+		x.says(proto.FromUser, "", "words", day(0, 1, i))
+		x.answers = []string{`{"retire":["L1"]}`}
+		if err := x.b.Tidy(context.Background(), x.bot, day(0, 5, i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tidies, err := x.b.Tidies(x.bot)
+	if err != nil || len(tidies) != keptTidies || tidies[0].At != day(0, 5, keptTidies+1).UnixMilli() {
+		t.Fatalf("%d %v", len(tidies), err)
+	}
+}
+
+func TestClosedFollowUpsGoAfterAWeekHoweverFarTheirDateIs(t *testing.T) {
+	x := upkeepOf(t)
+	now := day(0, 9, 0)
+	x.owes("f", proto.FollowUp{At: now.UnixMilli(), Due: day(300, 12, 0).UnixMilli(), DueDay: true})
+	if err := x.b.SetFollowUp(x.bot, "f", proto.FollowUpDone, 0, now); err != nil {
+		t.Fatal(err)
+	}
+	x.b.BringUp(now.Add(closedFor + time.Hour))
+	if items, err := x.b.FollowUps(x.bot); err != nil || len(items) != 0 {
+		t.Fatalf("%+v %v", items, err)
 	}
 }

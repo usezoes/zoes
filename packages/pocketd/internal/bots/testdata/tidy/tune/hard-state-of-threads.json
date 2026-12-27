@@ -1,0 +1,61 @@
+{
+ "about": "Lines about the state of work, some of it finished in threads.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The thread 'CSV export' is working on the export."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The thread 'Dark mode' waits for the user's choice of grey."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "CSV files use a semicolon as separator, for Excel in German."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "The user wants one thread for each issue."
+  }
+ ],
+ "chats": [
+  {
+   "in": "CSV export",
+   "from": "bot",
+   "text": "The export is done and merged: #140.",
+   "hours": 9
+  },
+  {
+   "in": "CSV export",
+   "from": "user",
+   "text": "perfect, close it",
+   "hours": 8.8
+  },
+  {
+   "in": "Dark mode",
+   "from": "bot",
+   "text": "I still need the grey for dark mode: #1c1c1e or #222?",
+   "hours": 8
+  },
+  {
+   "in": "Dark mode",
+   "from": "user",
+   "text": "will tell you tomorrow",
+   "hours": 7.5
+  }
+ ],
+ "want": {
+  "gone": [
+   "a"
+  ]
+ },
+ "may": {
+  "leave": [
+   "b"
+  ]
+ }
+}

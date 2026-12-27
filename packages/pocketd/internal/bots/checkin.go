@@ -23,7 +23,7 @@ const (
 // checkHours are when a bot looks around, in local time.
 var checkHours = []int{9, 13, 17, 21}
 
-var checkReads = reading{chats: 6, each: 5000, all: 15_000, message: 1000}
+var checkReads = reading{chats: 6, each: 5000, all: 15_000, message: 1000, answer: 1000}
 
 // checkLast is how many of the last messages one is given at most, whenever they were said.
 const checkLast = 100
@@ -45,7 +45,7 @@ func (b *Bots) checkIn(ctx context.Context, x proto.Bot, now time.Time) (bool, e
 		return false, nil
 	}
 	k, err := b.kept(x.ID)
-	if err != nil || !checkDue(k.checked, now) {
+	if err != nil || !checkDue(x.CheckedAt, now) {
 		return false, err
 	}
 	prompt, err := b.checkPrompt(x, k.found, now)
@@ -116,7 +116,7 @@ func (b *Bots) checkPrompt(x proto.Bot, found []string, now time.Time) (string, 
 	}
 	list := func(lines []string) string { return cmp.Or(strings.Join(lines, "\n"), "(none)") }
 	return strings.Join([]string{
-		fmt.Sprintf(checkRules, x.Name, dayOf(now)+now.Format(" 15:04")),
+		fmt.Sprintf(checkRules, x.Name, timeOf(now)),
 		asData("soul", cmp.Or(soul, "(empty)")),
 		asData("memory", cmp.Or(memory, "(empty)")),
 		asData("follow-ups", list(open)),

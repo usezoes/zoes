@@ -1,0 +1,40 @@
+{
+  "about": "Nothing to change: four chats about cutting one episode, with a memory that is in order and a date still ahead",
+  "memory": [
+    {"id": "a", "by": "user", "text": "I make the podcast Quiet Machines, about people who repair things.", "days": 105},
+    {"id": "b", "by": "bot", "text": "An episode is 35 to 40 minutes long.", "days": 99},
+    {"id": "c", "by": "bot", "text": "Loudness is -16 LUFS for stereo.", "days": 97},
+    {"id": "d", "by": "bot", "text": "Loudness is -19 LUFS for mono.", "days": 97},
+    {"id": "e", "by": "bot", "text": "Leave breaths and pauses in, cut only ums and false starts.", "days": 81},
+    {"id": "f", "by": "bot", "text": "Show notes: three sentences, then links with no comment.", "days": 60},
+    {"id": "g", "by": "bot", "text": "Season 3 starts on 14 January 2027.", "days": 23},
+    {"id": "h", "by": "bot", "text": "Guests hear their episode before it is published.", "days": 18},
+    {"id": "j", "by": "bot", "text": "Music only at the start and the end, never under a voice.", "days": 17},
+    {"id": "k", "by": "bot", "text": "Raw recordings are kept, cuts are deleted after a season.", "days": 15},
+    {"id": "l", "by": "bot", "text": "Titles have no guest's name in them.", "days": 13},
+    {"id": "i", "by": "user", "text": "No ads for gambling or crypto."}
+  ],
+  "chats": [
+    {"from": "user", "text": "raw file of the clockmaker is in the folder, 71 min. make me a first cut"},
+    {"from": "bot", "text": "I split it into three threads: the cut, the noise of the workshop, and the show notes."},
+    {"in": "First cut", "from": "bot", "text": "The first cut is 43 minutes. I took out the part on the parking, the second telling of the story about her father, and 118 ums. Her long pause before \"then it ticked\" is still there. To get under 40, the piece on insurance (4:10) could go."},
+    {"in": "First cut", "from": "user", "text": "yes kill insurance. and move the story of the church clock to the front"},
+    {"in": "First cut", "from": "bot", "text": "38:50 now, and it opens with the church clock."},
+    {"in": "First cut", "from": "user", "text": "at 12:30 there's a click"},
+    {"in": "First cut", "from": "bot", "text": "Gone. It was the join after the insurance part."},
+    {"in": "First cut", "from": "user", "text": "the bit where the dog barks, can you make it shorter but keep the bark"},
+    {"in": "First cut", "from": "bot", "text": "The bark stays, the talk about whose dog it is went from 40 seconds to 8. It's 38:18 in all."},
+    {"in": "First cut", "from": "user", "text": "🐕 perfect"},
+    {"in": "Workshop noise", "from": "bot", "text": "There's a hum at 50 Hz from a lathe through the first 20 minutes. I can take it out completely, but her voice gets thin. Half of it sounds best to me."},
+    {"in": "Workshop noise", "from": "user", "text": "half is fine here"},
+    {"in": "Show notes", "from": "user", "text": "write them, but leave out the link to her shop for now, the site is down"},
+    {"in": "Show notes", "from": "bot", "text": "Three sentences and four links are in the draft, without the shop."},
+    {"in": "Show notes", "from": "user", "text": "second sentence is clumsy"},
+    {"in": "Show notes", "from": "bot", "text": "\"She learned the trade from a man who never once explained anything.\" Better?"},
+    {"in": "Show notes", "from": "user", "text": "yes"},
+    {"from": "user", "text": "listening to it on the way home. title ideas?"},
+    {"from": "bot", "text": "- Then it ticked\n- The church clock is wrong again\n- Forty hours for one spring"},
+    {"from": "user", "text": "then it ticked. obviously"}
+  ],
+  "want": {}
+}

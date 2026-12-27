@@ -8,6 +8,7 @@ CREATE TABLE zoes_bot_upkeep (
 	bot_id     TEXT PRIMARY KEY REFERENCES zoes_bots (id) ON DELETE CASCADE,
 	tidied_at  INTEGER NOT NULL DEFAULT 0,
 	tidy_mark  INTEGER NOT NULL DEFAULT 0,
+	reviewed_at INTEGER NOT NULL DEFAULT 0,
 	review_mark INTEGER NOT NULL DEFAULT 0,
 	review_day TEXT    NOT NULL DEFAULT '', -- the day reviews counts
 	reviews    INTEGER NOT NULL DEFAULT 0,
@@ -19,7 +20,7 @@ CREATE TABLE zoes_bot_upkeep (
 -- A bot there already is tidied from the next night on, not at the moment of the update.
 INSERT INTO zoes_bot_upkeep (bot_id, tidied_at) SELECT id, CAST(strftime('%s', 'now') AS INTEGER) * 1000 FROM zoes_bots;
 
--- A night that changed the memory.
+-- A tidy that changed the memory.
 CREATE TABLE zoes_bot_tidies (
 	id         TEXT PRIMARY KEY,
 	bot_id     TEXT NOT NULL REFERENCES zoes_bots (id) ON DELETE CASCADE,
@@ -33,7 +34,7 @@ CREATE TABLE zoes_bot_followups (
 	id         TEXT PRIMARY KEY,
 	bot_id     TEXT NOT NULL REFERENCES zoes_bots (id) ON DELETE CASCADE,
 	item       TEXT NOT NULL, -- as JSON
-	nudged_at  INTEGER NOT NULL DEFAULT 0,
+	told_at    INTEGER NOT NULL DEFAULT 0,
 	touched_at INTEGER NOT NULL,
 	created_at INTEGER NOT NULL
 );
@@ -41,3 +42,5 @@ CREATE INDEX zoes_bot_followups_bot ON zoes_bot_followups (bot_id, created_at);
 
 -- What was said last, in any chat of a bot: asked every few seconds.
 CREATE INDEX zoes_bot_messages_bot ON zoes_bot_messages (bot_id, seq);
+-- A question is answered after what was said since.
+CREATE INDEX zoes_bot_messages_answered ON zoes_bot_messages (bot_id, json_extract(message, '$.answer.at')) WHERE json_extract(message, '$.answer.at') IS NOT NULL;

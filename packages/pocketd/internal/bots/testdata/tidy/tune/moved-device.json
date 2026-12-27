@@ -1,0 +1,50 @@
+{
+ "about": "The user corrects a fact in passing.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The lab tablet runs Android API 28."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The lab tablet's name in adb is lab-tab-01."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "The user tests on a Pixel 8 too."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "the map is blank on the lab tablet again"
+  },
+  {
+   "from": "bot",
+   "text": "On API 28 the map needs the legacy renderer. Want me to switch it on for old devices?"
+  },
+  {
+   "from": "user",
+   "text": "no need, I put the tablet on API 34 this morning, 28 is gone for good. just clear the tile cache"
+  },
+  {
+   "from": "bot",
+   "text": "Cleared. The map draws again."
+  }
+ ],
+ "want": {
+  "gone": [
+   "a"
+  ],
+  "add": [
+   {
+    "all": [
+     "34"
+    ]
+   }
+  ]
+ }
+}

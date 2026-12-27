@@ -1,0 +1,48 @@
+{
+ "about": "Lines about work the chats show is finished.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "PR #212 (new onboarding) waits for Maya's review."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The onboarding has four steps; the third can be skipped."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "The user wants to be asked before anything is merged."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "The upload bug on Safari is still open."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "maya approved the onboarding, merge 212"
+  },
+  {
+   "from": "bot",
+   "text": "Merged. #212 is on main and the branch is gone."
+  },
+  {
+   "from": "user",
+   "text": "nice. and the safari upload thing?"
+  },
+  {
+   "from": "bot",
+   "text": "Still open. I can reproduce it, the cause isn't clear yet."
+  }
+ ],
+ "want": {
+  "gone": [
+   "a"
+  ]
+ }
+}

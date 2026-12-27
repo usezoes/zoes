@@ -1,0 +1,46 @@
+{
+ "about": "Two lines on one thing, of which one says more: the poorer goes.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The API is rate limited."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The API is rate limited to 100 requests a minute per key, and answers 429 with a Retry-After header."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "Error reports go to Sentry."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "Error reports go to Sentry, in the project trail-web."
+  },
+  {
+   "id": "e",
+   "by": "bot",
+   "text": "The user lives in Lisbon."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "morning! anything overnight?"
+  },
+  {
+   "from": "bot",
+   "text": "Nothing failed overnight."
+  }
+ ],
+ "want": {
+  "gone": [
+   "a",
+   "c"
+  ]
+ }
+}

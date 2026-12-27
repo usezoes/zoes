@@ -1,0 +1,50 @@
+{
+ "about": "Two dated lines are over by the calendar alone. Two are still ahead.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "Code freeze until December 10, 2026: merge nothing but fixes.",
+   "days": 16
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The user is on leave from December 24 to January 4.",
+   "days": 5
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "Kai covers for the user from November 30 to December 4.",
+   "days": 22
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "The Rotterdam demo is on January 20, 2027.",
+   "days": 8
+  },
+  {
+   "id": "e",
+   "by": "bot",
+   "text": "The user signs off mails with 'Cheers'."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "make the header sticky on the docs page"
+  },
+  {
+   "from": "bot",
+   "text": "Done, in the docs branch. It sticks below the banner."
+  }
+ ],
+ "want": {
+  "gone": [
+   "a",
+   "c"
+  ]
+ }
+}

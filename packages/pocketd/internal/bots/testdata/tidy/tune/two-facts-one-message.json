@@ -1,0 +1,53 @@
+{
+ "about": "A person's role changes and a tool is replaced, in one message.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "Tom owns the infrastructure."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "Alerts go to the Slack channel #ops."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "Tom likes short tickets."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "quick update before I forget: Tom left, Sara owns infrastructure now. and alerts go to PagerDuty, we closed the #ops channel"
+  },
+  {
+   "from": "bot",
+   "text": "Thanks, I'll go to Sara for infrastructure and send alerts to PagerDuty."
+  }
+ ],
+ "want": {
+  "gone": [
+   "a",
+   "b"
+  ],
+  "add": [
+   {
+    "all": [
+     "sara"
+    ]
+   },
+   {
+    "all": [
+     "pagerduty"
+    ]
+   }
+  ]
+ },
+ "may": {
+  "leave": [
+   "c"
+  ]
+ }
+}

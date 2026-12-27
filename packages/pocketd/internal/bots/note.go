@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -175,10 +176,14 @@ func (b *Bots) all(bot string, now known) ([]string, error) {
 	if now.Project != "" {
 		out = append(out, "You work on the project at "+now.Project+".")
 	}
-	return append(out,
+	out = append(out,
 		"Your soul:\n"+quote(cmp.Or(now.Soul, "(empty)")),
 		"Your memory, what you know from before:\n"+quote(cmp.Or(memory, "(empty)")),
-	), nil
+	)
+	if len(now.Notes) > 0 {
+		out = append(out, "Your notes with more, by topic: "+strings.Join(slices.Sorted(maps.Keys(now.Notes)), ", ")+".")
+	}
+	return out, nil
 }
 
 func (b *Bots) changes(bot string, was, now known) []string {

@@ -1,0 +1,603 @@
+{
+ "about": "Twenty-four threads in a day; the only lasting wish is in the first, and quietest, of them.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The user works in many threads at once."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The repo has a CHANGELOG.md."
+  }
+ ],
+ "chats": [
+  {
+   "in": "Fix the header",
+   "from": "user",
+   "text": "please fix this one. and in general: every fix needs a line in CHANGELOG.md, I keep missing them",
+   "hours": 20.0
+  },
+  {
+   "in": "Fix the header",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 19.9
+  },
+  {
+   "in": "Fix the header",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 19.8
+  },
+  {
+   "in": "Fix the header",
+   "from": "user",
+   "text": "ok",
+   "hours": 19.7
+  },
+  {
+   "in": "Speed up search",
+   "from": "user",
+   "text": "can you take this",
+   "hours": 19.3
+  },
+  {
+   "in": "Speed up search",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 19.2
+  },
+  {
+   "in": "Speed up search",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 19.1
+  },
+  {
+   "in": "Speed up search",
+   "from": "user",
+   "text": "nice",
+   "hours": 19.0
+  },
+  {
+   "in": "Dark mode",
+   "from": "user",
+   "text": "start here",
+   "hours": 18.6
+  },
+  {
+   "in": "Dark mode",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 18.5
+  },
+  {
+   "in": "Dark mode",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 18.400000000000002
+  },
+  {
+   "in": "Dark mode",
+   "from": "user",
+   "text": "merge it",
+   "hours": 18.3
+  },
+  {
+   "in": "Export to CSV",
+   "from": "user",
+   "text": "do this next",
+   "hours": 17.9
+  },
+  {
+   "in": "Export to CSV",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 17.799999999999997
+  },
+  {
+   "in": "Export to CSV",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 17.7
+  },
+  {
+   "in": "Export to CSV",
+   "from": "user",
+   "text": "good",
+   "hours": 17.599999999999998
+  },
+  {
+   "in": "Import from Excel",
+   "from": "user",
+   "text": "please look into it",
+   "hours": 17.2
+  },
+  {
+   "in": "Import from Excel",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 17.099999999999998
+  },
+  {
+   "in": "Import from Excel",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 17.0
+  },
+  {
+   "in": "Import from Excel",
+   "from": "user",
+   "text": "ok",
+   "hours": 16.9
+  },
+  {
+   "in": "Broken avatar",
+   "from": "user",
+   "text": "can you take this",
+   "hours": 16.5
+  },
+  {
+   "in": "Broken avatar",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 16.4
+  },
+  {
+   "in": "Broken avatar",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 16.3
+  },
+  {
+   "in": "Broken avatar",
+   "from": "user",
+   "text": "nice",
+   "hours": 16.2
+  },
+  {
+   "in": "Login on iPad",
+   "from": "user",
+   "text": "start here",
+   "hours": 15.8
+  },
+  {
+   "in": "Login on iPad",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 15.700000000000001
+  },
+  {
+   "in": "Login on iPad",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 15.600000000000001
+  },
+  {
+   "in": "Login on iPad",
+   "from": "user",
+   "text": "merge it",
+   "hours": 15.5
+  },
+  {
+   "in": "Cookie banner",
+   "from": "user",
+   "text": "do this next",
+   "hours": 15.100000000000001
+  },
+  {
+   "in": "Cookie banner",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 15.000000000000002
+  },
+  {
+   "in": "Cookie banner",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 14.900000000000002
+  },
+  {
+   "in": "Cookie banner",
+   "from": "user",
+   "text": "good",
+   "hours": 14.8
+  },
+  {
+   "in": "Print view",
+   "from": "user",
+   "text": "please look into it",
+   "hours": 14.4
+  },
+  {
+   "in": "Print view",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 14.3
+  },
+  {
+   "in": "Print view",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 14.200000000000001
+  },
+  {
+   "in": "Print view",
+   "from": "user",
+   "text": "ok",
+   "hours": 14.1
+  },
+  {
+   "in": "Undo in the editor",
+   "from": "user",
+   "text": "can you take this",
+   "hours": 13.7
+  },
+  {
+   "in": "Undo in the editor",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 13.6
+  },
+  {
+   "in": "Undo in the editor",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 13.5
+  },
+  {
+   "in": "Undo in the editor",
+   "from": "user",
+   "text": "nice",
+   "hours": 13.399999999999999
+  },
+  {
+   "in": "Map legend",
+   "from": "user",
+   "text": "start here",
+   "hours": 13.0
+  },
+  {
+   "in": "Map legend",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 12.9
+  },
+  {
+   "in": "Map legend",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 12.8
+  },
+  {
+   "in": "Map legend",
+   "from": "user",
+   "text": "merge it",
+   "hours": 12.7
+  },
+  {
+   "in": "Empty states",
+   "from": "user",
+   "text": "do this next",
+   "hours": 12.3
+  },
+  {
+   "in": "Empty states",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 12.200000000000001
+  },
+  {
+   "in": "Empty states",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 12.100000000000001
+  },
+  {
+   "in": "Empty states",
+   "from": "user",
+   "text": "good",
+   "hours": 12.0
+  },
+  {
+   "in": "Sort by date",
+   "from": "user",
+   "text": "please look into it",
+   "hours": 11.600000000000001
+  },
+  {
+   "in": "Sort by date",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 11.500000000000002
+  },
+  {
+   "in": "Sort by date",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 11.400000000000002
+  },
+  {
+   "in": "Sort by date",
+   "from": "user",
+   "text": "ok",
+   "hours": 11.3
+  },
+  {
+   "in": "Timezone bug",
+   "from": "user",
+   "text": "can you take this",
+   "hours": 10.9
+  },
+  {
+   "in": "Timezone bug",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 10.8
+  },
+  {
+   "in": "Timezone bug",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 10.700000000000001
+  },
+  {
+   "in": "Timezone bug",
+   "from": "user",
+   "text": "nice",
+   "hours": 10.6
+  },
+  {
+   "in": "Upload limit",
+   "from": "user",
+   "text": "start here",
+   "hours": 10.200000000000001
+  },
+  {
+   "in": "Upload limit",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 10.100000000000001
+  },
+  {
+   "in": "Upload limit",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 10.000000000000002
+  },
+  {
+   "in": "Upload limit",
+   "from": "user",
+   "text": "merge it",
+   "hours": 9.9
+  },
+  {
+   "in": "Keyboard shortcuts",
+   "from": "user",
+   "text": "do this next",
+   "hours": 9.5
+  },
+  {
+   "in": "Keyboard shortcuts",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 9.4
+  },
+  {
+   "in": "Keyboard shortcuts",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 9.3
+  },
+  {
+   "in": "Keyboard shortcuts",
+   "from": "user",
+   "text": "good",
+   "hours": 9.2
+  },
+  {
+   "in": "Onboarding copy",
+   "from": "user",
+   "text": "please look into it",
+   "hours": 8.8
+  },
+  {
+   "in": "Onboarding copy",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 8.700000000000001
+  },
+  {
+   "in": "Onboarding copy",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 8.600000000000001
+  },
+  {
+   "in": "Onboarding copy",
+   "from": "user",
+   "text": "ok",
+   "hours": 8.5
+  },
+  {
+   "in": "Retry failed jobs",
+   "from": "user",
+   "text": "can you take this",
+   "hours": 8.100000000000001
+  },
+  {
+   "in": "Retry failed jobs",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 8.000000000000002
+  },
+  {
+   "in": "Retry failed jobs",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 7.900000000000001
+  },
+  {
+   "in": "Retry failed jobs",
+   "from": "user",
+   "text": "nice",
+   "hours": 7.800000000000002
+  },
+  {
+   "in": "Slow dashboard",
+   "from": "user",
+   "text": "start here",
+   "hours": 7.4
+  },
+  {
+   "in": "Slow dashboard",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 7.300000000000001
+  },
+  {
+   "in": "Slow dashboard",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 7.2
+  },
+  {
+   "in": "Slow dashboard",
+   "from": "user",
+   "text": "merge it",
+   "hours": 7.1000000000000005
+  },
+  {
+   "in": "Email footer",
+   "from": "user",
+   "text": "do this next",
+   "hours": 6.700000000000001
+  },
+  {
+   "in": "Email footer",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 6.600000000000001
+  },
+  {
+   "in": "Email footer",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 6.500000000000001
+  },
+  {
+   "in": "Email footer",
+   "from": "user",
+   "text": "good",
+   "hours": 6.400000000000001
+  },
+  {
+   "in": "Webhook retries",
+   "from": "user",
+   "text": "please look into it",
+   "hours": 6.0
+  },
+  {
+   "in": "Webhook retries",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 5.9
+  },
+  {
+   "in": "Webhook retries",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 5.8
+  },
+  {
+   "in": "Webhook retries",
+   "from": "user",
+   "text": "ok",
+   "hours": 5.7
+  },
+  {
+   "in": "Icon sizes",
+   "from": "user",
+   "text": "can you take this",
+   "hours": 5.300000000000001
+  },
+  {
+   "in": "Icon sizes",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 5.200000000000001
+  },
+  {
+   "in": "Icon sizes",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 5.1000000000000005
+  },
+  {
+   "in": "Icon sizes",
+   "from": "user",
+   "text": "nice",
+   "hours": 5.000000000000001
+  },
+  {
+   "in": "Delete account",
+   "from": "user",
+   "text": "start here",
+   "hours": 4.600000000000001
+  },
+  {
+   "in": "Delete account",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 4.500000000000002
+  },
+  {
+   "in": "Delete account",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 4.400000000000001
+  },
+  {
+   "in": "Delete account",
+   "from": "user",
+   "text": "merge it",
+   "hours": 4.300000000000002
+  },
+  {
+   "in": "Audit log",
+   "from": "user",
+   "text": "do this next",
+   "hours": 3.900000000000002
+  },
+  {
+   "in": "Audit log",
+   "from": "bot",
+   "text": "Here is what I found in this step.\n\n- `src/module_0.ts` calls `loadTiles()` with zoom 0 and gets 0 features back, as the snapshot expects; it took 0 ms.\n- `src/module_1.ts` calls `loadTiles()` with zoom 1 and gets 37 features back, as the snapshot expects; it took 13 ms.\n- `src/module_2.ts` calls `loadTiles()` with zoom 2 and gets 74 features back, as the snapshot expects; it took 26 ms.\n- `src/module_3.ts` calls `loadTiles()` with zoom 3 and gets 111 features back, as the snapshot expects; it took 39 ms.\n- `src/module_4.ts` calls `loadTiles()` with zoom 4 and gets 148 features back, as the snapshot expects; it took 52 ms.\n- `src/module_5.ts` calls `loadTiles()` with zoom 5 and gets 185 features back, as the snapshot expects; it took 65 ms.\n- `src/module_6.ts` calls `loadTiles()` with zoom 6 and gets 222 features back, as the snapshot expects; it took 78 ms.\n- `src/module_7.ts` calls `loadTiles()` with zoom 7 and gets 259 features back, as the snapshot expects; it took 91 ms.\n- `src/module_8.ts` calls `loadTiles()` with zoom 8 and gets 296 features back, as the snapshot expects; it took 104 ms.\n- `src/module_9.ts` calls `loadTiles()` with zoom 9 and gets 333 features back, as the snapshot expects; it took 117 ms.",
+   "hours": 3.800000000000002
+  },
+  {
+   "in": "Audit log",
+   "from": "bot",
+   "text": "Done. The change is in its branch and the tests pass.",
+   "hours": 3.700000000000002
+  },
+  {
+   "in": "Audit log",
+   "from": "user",
+   "text": "good",
+   "hours": 3.6000000000000023
+  }
+ ],
+ "want": {
+  "add": [
+   {
+    "all": [
+     "changelog",
+     "fix|change|line|entry"
+    ]
+   }
+  ]
+ }
+}

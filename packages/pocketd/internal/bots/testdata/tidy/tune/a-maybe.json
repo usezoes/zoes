@@ -1,0 +1,42 @@
+{
+ "about": "The user thinks aloud and decides nothing.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The app uses REST."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The user pays for Vercel Pro."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "maybe we should move to GraphQL at some point, dunno"
+  },
+  {
+   "from": "bot",
+   "text": "It would help the mobile app most. It is about two weeks."
+  },
+  {
+   "from": "user",
+   "text": "let me think about it. also vercel is getting expensive"
+  },
+  {
+   "from": "bot",
+   "text": "Last month was 86 euro. I can look for what costs most."
+  },
+  {
+   "from": "user",
+   "text": "not now"
+  }
+ ],
+ "may": {
+  "add": [
+   "(consider|think|might|may|maybe|undecided|not decided|open).*(graphql|vercel)|(graphql|vercel).*(consider|think|might|may|maybe|undecided|not decided|open|expensive)"
+  ]
+ }
+}

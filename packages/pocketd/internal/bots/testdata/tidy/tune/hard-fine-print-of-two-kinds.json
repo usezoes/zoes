@@ -1,0 +1,63 @@
+{
+ "about": "Fine print of two kinds of work, mixed: two notes, and the rules stay.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "To record a store video: boot the iPhone 17 simulator, run `xcrun simctl io booted recordVideo out.mov`, stop with ctrl-c."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "VAT return, step 1: export the quarter from Stripe as CSV."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "Store videos must be 886x1920 and at most 30 seconds, H.264."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "VAT return, step 2: sum the rows with tax code DE19 and enter them in field 81 of ELSTER."
+  },
+  {
+   "id": "e",
+   "by": "bot",
+   "text": "Ask before anything is sent to the tax office."
+  },
+  {
+   "id": "f",
+   "by": "bot",
+   "text": "VAT return, step 3: send it before the 10th of the month after the quarter."
+  },
+  {
+   "id": "g",
+   "by": "bot",
+   "text": "The user is the only developer."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "what time is my call with Anja?"
+  },
+  {
+   "from": "bot",
+   "text": "I can't see your calendar."
+  }
+ ],
+ "want": {
+  "filed": [
+   "a",
+   "b",
+   "d"
+  ]
+ },
+ "may": {
+  "leave": [
+   "c",
+   "f"
+  ]
+ }
+}

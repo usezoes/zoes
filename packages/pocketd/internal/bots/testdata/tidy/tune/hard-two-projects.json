@@ -1,0 +1,48 @@
+{
+ "about": "The same words about two projects, one of which changed.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "trail-web is deployed on Vercel."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "trail-site is deployed on Vercel."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "trail-web uses pnpm."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "trail-site uses npm."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "moved trail-site over to Cloudflare Pages last night, vercel was too pricey for a static site"
+  },
+  {
+   "from": "bot",
+   "text": "Good. I updated the deploy docs of trail-site."
+  }
+ ],
+ "want": {
+  "gone": [
+   "b"
+  ],
+  "add": [
+   {
+    "all": [
+     "trail-site",
+     "cloudflare"
+    ]
+   }
+  ]
+ }
+}

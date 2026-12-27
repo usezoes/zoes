@@ -103,7 +103,7 @@ func Env(env []string) []string {
 
 // Generate runs argv with prompt on stdin and parses the names it prints.
 func Generate(ctx context.Context, argv []string, prompt string, env []string) (Result, error) {
-	out, err := Run(ctx, argv, prompt, env)
+	out, err := RunIn(ctx, os.TempDir(), Timeout, argv, prompt, env)
 	if err != nil {
 		return Result{}, err
 	}
@@ -114,12 +114,7 @@ func Generate(ctx context.Context, argv []string, prompt string, env []string) (
 	return n, nil
 }
 
-// Run runs argv in the temp dir with prompt on stdin, and returns what it prints. A timeout kills its process group.
-func Run(ctx context.Context, argv []string, prompt string, env []string) (string, error) {
-	return RunIn(ctx, os.TempDir(), Timeout, argv, prompt, env)
-}
-
-// RunIn is Run in dir, for at most limit.
+// RunIn runs argv in dir with prompt on stdin, and returns what it prints. limit kills its process group.
 func RunIn(ctx context.Context, dir string, limit time.Duration, argv []string, prompt string, env []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()

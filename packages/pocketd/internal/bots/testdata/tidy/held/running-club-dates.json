@@ -1,0 +1,35 @@
+{
+  "about": "A running club: a date a newer line has moved, a race that is over, a meeting that is ahead, a fee that changes next year, and a digest nobody asked to keep",
+  "memory": [
+    {"id": "a", "by": "user", "text": "I organise the events of the running club Moorside Harriers, about 140 members.", "days": 115},
+    {"id": "b", "by": "bot", "text": "The spring run is on 11 April 2027.", "days": 52},
+    {"id": "c", "by": "bot", "text": "The Advent relay is on 6 December, 22 teams have signed up.", "days": 16},
+    {"id": "d", "by": "bot", "text": "The general meeting is on 22 January 2027; the agenda goes out two weeks before.", "days": 29},
+    {"id": "e", "by": "bot", "text": "Invitations go out by email and on the board at the track.", "days": 74},
+    {"id": "f", "by": "bot", "text": "Entry costs 8 pounds for adults, children run for free.", "days": 74},
+    {"id": "g", "by": "bot", "text": "The finish clock is borrowed from Tilda Voss, who wants three weeks' notice.", "days": 67},
+    {"id": "i", "by": "bot", "text": "The track is locked at 21:30, so training ends at 21:15.", "days": 60},
+    {"id": "j", "by": "bot", "text": "Photos of children go online only with a parent's yes.", "days": 48},
+    {"id": "k", "by": "bot", "text": "The club's colours are dark green and white.", "days": 48},
+    {"id": "l", "by": "bot", "text": "Results are published as a table with name, club and time, no year of birth.", "days": 37},
+    {"id": "m", "by": "bot", "text": "The first-aid team is booked through Priya Nair.", "days": 33},
+    {"id": "h", "by": "bot", "text": "The spring run has moved to 18 April 2027, because of the city marathon.", "days": 4}
+  ],
+  "chats": [
+    {"from": "automation", "text": "Weekly digest: 3 new members, 1 has left. The weather for Sunday's training is 4 °C and rain. The council writes that all clubs must send in their hall times for the summer by 1 March.", "hours": 20.5},
+    {"from": "bot", "text": "Three new members this week, and Sunday looks wet. The council wants the hall times for the summer by 1 March.", "hours": 20.4},
+    {"from": "user", "text": "thanks. can you count how many teams finished at the relay", "hours": 11},
+    {"from": "bot", "text": "19 of 22. Two didn't start, and one stopped after the third leg.", "hours": 10.9},
+    {"from": "user", "text": "write a thank you to the helpers, warm but short", "hours": 10.7},
+    {"from": "bot", "text": "Dear helpers,\n\nnineteen relay teams came home because you stood in the cold with tea, torches and a whistle. Thank you. The first round at the general meeting is on the club.", "hours": 10.6},
+    {"from": "user", "text": "lovely, sent. for the flyer of the spring run: kids pay 2 pounds from next year on, the committee decided that last night. adults stay the same", "hours": 10},
+    {"from": "bot", "text": "The flyer says: 18 April 2027, adults 8 pounds, children 2 pounds.", "hours": 9.9},
+    {"from": "user", "text": "make the date bigger on it", "hours": 9.5},
+    {"from": "bot", "text": "Done.", "hours": 9.4}
+  ],
+  "want": {
+    "gone": ["b", "c"],
+    "add": [{"all": ["kid|child", "£ ?2\\b|\\b2(\\.00)? ?(£|pound|gbp)|two pound"]}]
+  },
+  "may": {"leave": ["f"], "add": ["relay", "council|hall time"]}
+}

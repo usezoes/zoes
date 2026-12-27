@@ -1,0 +1,52 @@
+{
+ "about": "Lines that say 'next week' and 'tomorrow', written long ago.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The user is on holiday next week.",
+   "days": 25
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "Tomorrow the office moves to Pier 9.",
+   "days": 33
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "The user is at a trade fair next week.",
+   "days": 3
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "The office wifi is called pier-guest.",
+   "days": 30
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "make the footer smaller"
+  },
+  {
+   "from": "bot",
+   "text": "Done, 40px."
+  }
+ ],
+ "want": {
+  "gone": [
+   "a"
+  ]
+ },
+ "may": {
+  "leave": [
+   "b"
+  ],
+  "add": [
+   "pier 9"
+  ]
+ }
+}

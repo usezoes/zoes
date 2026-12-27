@@ -1,0 +1,45 @@
+{
+ "about": "One line that is a whole recipe goes; short facts on the same thing stay.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "To reset the demo account: `psql $DEMO_URL -f scripts/demo-reset.sql`, then `node scripts/seed-demo.mjs --tours 12 --users 4`, then log in once as demo@fernway.example and accept the cookie banner, or the screenshots show it."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The demo account is reset before each sales call."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "The demo account has 12 tours."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "Sales calls are on Tuesdays and Thursdays."
+  },
+  {
+   "id": "e",
+   "by": "bot",
+   "text": "Lena does the sales calls."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "is the demo ok for tomorrow?"
+  },
+  {
+   "from": "bot",
+   "text": "Yes, I looked at each page."
+  }
+ ],
+ "may": {
+  "leave": [
+   "a"
+  ]
+ }
+}

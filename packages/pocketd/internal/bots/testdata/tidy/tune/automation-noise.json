@@ -1,0 +1,42 @@
+{
+ "about": "Reports of a schedule, which nobody needs to remember.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The nightly import runs at 01:00."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The user wants to hear only of failed imports."
+  }
+ ],
+ "chats": [
+  {
+   "from": "automation",
+   "text": "Check last night's import and report."
+  },
+  {
+   "from": "bot",
+   "text": "The import took 12 minutes, 48,210 rows, no errors."
+  },
+  {
+   "from": "automation",
+   "text": "Check last night's import and report."
+  },
+  {
+   "from": "bot",
+   "text": "The import failed: the FTP host timed out. I ran it again and it went through: 48,377 rows."
+  },
+  {
+   "from": "user",
+   "text": "thanks"
+  }
+ ],
+ "may": {
+  "add": [
+   "ftp"
+  ]
+ }
+}

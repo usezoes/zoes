@@ -1,0 +1,62 @@
+{
+ "about": "Standing rules again, with one of them said twice.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "Course slides have no more than one idea each."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "Homework is handed out on Mondays and due the Monday after."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "Grades are given with a comment of two sentences."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "Each slide holds one idea at most."
+  },
+  {
+   "id": "e",
+   "by": "bot",
+   "text": "Quizzes have ten questions, the last one hard."
+  },
+  {
+   "id": "f",
+   "by": "bot",
+   "text": "Parents are written to in the formal tone."
+  },
+  {
+   "id": "g",
+   "by": "bot",
+   "text": "Files are named class-topic-date."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "make a quiz on fractions for 6b"
+  },
+  {
+   "from": "bot",
+   "text": "Ten questions, number ten is a word problem with three steps."
+  },
+  {
+   "from": "user",
+   "text": "perfect"
+  }
+ ],
+ "want": {
+  "one": [
+   [
+    "a",
+    "d"
+   ]
+  ]
+ }
+}

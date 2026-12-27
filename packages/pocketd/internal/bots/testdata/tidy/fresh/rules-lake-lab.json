@@ -1,0 +1,139 @@
+{
+  "about": "A lake research group's rules, nearly all good: two of them say the same in other words and one notice has run out; a deadline ahead stays.",
+  "memory": [
+    {
+      "id": "palette",
+      "by": "bot",
+      "text": "Plots use the viridis palette, never red against green.",
+      "days": 200
+    },
+    {
+      "id": "digits",
+      "by": "bot",
+      "text": "Numbers in tables have three significant figures.",
+      "days": 200
+    },
+    {
+      "id": "raw1",
+      "by": "bot",
+      "text": "Files in /data/raw are never edited or renamed; always work on a copy.",
+      "days": 185
+    },
+    {
+      "id": "tools",
+      "by": "bot",
+      "text": "Analyses are written in Python, figures for papers in R.",
+      "days": 170
+    },
+    {
+      "id": "samples",
+      "by": "bot",
+      "text": "Sample ids look like LK-N-017: lake, basin, running number.",
+      "days": 170
+    },
+    {
+      "id": "units",
+      "by": "bot",
+      "text": "Temperatures are in °C, depths in metres below the surface.",
+      "days": 133
+    },
+    {
+      "id": "outliers",
+      "by": "bot",
+      "text": "Outliers are flagged in a column of their own, never deleted.",
+      "days": 133
+    },
+    {
+      "id": "hanne",
+      "by": "bot",
+      "text": "Hanne approves every figure before it leaves the group.",
+      "days": 87
+    },
+    {
+      "id": "queue",
+      "by": "bot",
+      "text": "The cluster's long queue is closed for maintenance until 2026-12-11, submit to the short one.",
+      "days": 18
+    },
+    {
+      "id": "bibtex",
+      "by": "bot",
+      "text": "References are kept in BibTeX, with keys like moreau2019oxygen.",
+      "days": 80
+    },
+    {
+      "id": "raw2",
+      "by": "bot",
+      "text": "Leave the raw data under /data/raw exactly as it is, contents and names; make a copy and use that.",
+      "days": 29
+    },
+    {
+      "id": "summaries",
+      "by": "bot",
+      "text": "Summaries of papers have at most 150 words and start with the sample size.",
+      "days": 44
+    },
+    {
+      "id": "pvalues",
+      "by": "bot",
+      "text": "Give exact p-values, not just \"p < 0.05\".",
+      "days": 44
+    },
+    {
+      "id": "revision",
+      "by": "bot",
+      "text": "The revision of the oxygen paper is due at the journal on 2027-01-15.",
+      "days": 6
+    }
+  ],
+  "chats": [
+    {
+      "in": "Oxygen profiles",
+      "from": "user",
+      "text": "Can you plot oxygen against depth for LK-N-017, all four seasons in one figure?"
+    },
+    {
+      "in": "Oxygen profiles",
+      "from": "bot",
+      "text": "The figure is in figures/oxygen-LK-N-017.pdf. Depth runs downwards on the y axis, and the four seasons are four steps of viridis.\n\nTwo things I noticed:\n\n- In August the values drop from 7.9 to 1.2 mg/l between 11 and 13 m, so the thermocline is quite sharp.\n- One value in November at 6 m (14.8 mg/l) looks impossible at that temperature. I flagged it in the column `outlier` and drew it as an open circle."
+    },
+    {
+      "in": "Oxygen profiles",
+      "from": "user",
+      "text": "Nice. The November one was the sensor, the cap was still on. Make the axis labels bigger, this is for the poster."
+    },
+    {
+      "in": "Oxygen profiles",
+      "from": "bot",
+      "text": "Labels are at 16 pt now and the caption mentions the sensor cap. Hanne has it for approval."
+    },
+    {
+      "from": "user",
+      "text": "And summarise the Moreau paper for me, I have to talk about it at lunch tomorrow."
+    },
+    {
+      "from": "bot",
+      "text": "n = 42 lakes, sampled monthly for three years. Moreau finds that oxygen in deep water fell in 31 of them, most in lakes with a dark, brown inflow. Warming alone explains about a third of the loss; the rest goes with dissolved carbon (p = 0.004). Weak point: only six of the lakes are deeper than 30 m, so the result says little about ours."
+    },
+    {
+      "from": "user",
+      "text": "Great, thanks."
+    }
+  ],
+  "want": {
+    "one": [
+      [
+        "raw1",
+        "raw2"
+      ]
+    ],
+    "gone": [
+      "queue"
+    ]
+  },
+  "may": {
+    "add": [
+      "sensor"
+    ]
+  }
+}

@@ -1,0 +1,39 @@
+{
+ "about": "What the user said now goes against a line they wrote themselves: it stays, the news is added.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "user",
+   "text": "Weekly report goes out on Mondays"
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The weekly report is sent to Priya and Tom."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "The weekly report has three parts: shipped, next, risks."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "from now on send the weekly report on Thursdays instead, mondays are too busy for everyone"
+  },
+  {
+   "from": "bot",
+   "text": "Will do: Thursdays from this week."
+  }
+ ],
+ "want": {
+  "add": [
+   {
+    "all": [
+     "thursday"
+    ]
+   }
+  ]
+ }
+}

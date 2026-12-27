@@ -1,0 +1,38 @@
+{
+  "about": "Nothing to change: an evening of chasing a flaky test, and another project's contribution rules pasted to check a patch",
+  "memory": [
+    {"id": "a", "by": "user", "text": "Tidemark is a tide and weather service for harbours, a Go backend with a small Svelte front end.", "days": 120},
+    {"id": "b", "by": "bot", "text": "Run the tests with make check; it starts the test database by itself.", "days": 80},
+    {"id": "c", "by": "bot", "text": "Heights are in metres above chart datum, never above sea level.", "days": 77},
+    {"id": "d", "by": "bot", "text": "Forecasts are cached for 10 minutes, observations for 1 minute.", "days": 52},
+    {"id": "e", "by": "bot", "text": "No new dependency without asking first.", "days": 40},
+    {"id": "f", "by": "bot", "text": "Harbour codes are the five-letter UN/LOCODE, such as NLRTM.", "days": 26},
+    {"id": "i", "by": "bot", "text": "Wind is in metres a second inside, knots only on screen.", "days": 25},
+    {"id": "j", "by": "bot", "text": "Errors are wrapped with what was being done, never logged twice.", "days": 24},
+    {"id": "k", "by": "bot", "text": "The map tiles come from our own server, not from a third party.", "days": 19},
+    {"id": "g", "by": "user", "text": "Keep pull requests under 400 lines."},
+    {"id": "h", "by": "bot", "text": "The front end has to work on the old tablets of the harbour masters: no container queries.", "days": 11}
+  ],
+  "chats": [
+    {"from": "user", "text": "TestMergeObservations fails again on ci, third time today. can you look"},
+    {"from": "bot", "text": "It fails only when the two fixtures land in different minutes: both call time.Now(), and the merge groups by minute. On CI the setup takes longer, so it crosses a minute more often. I can pass a fixed time into the fixture, that's a change of about 6 lines."},
+    {"from": "user", "text": "are you sure? run it 200 times first"},
+    {"from": "bot", "text": "200 runs: 7 failures, all within a second of a full minute. With a fixed time: 200 runs, 0 failures."},
+    {"from": "user", "text": "ok do it"},
+    {"from": "bot", "text": "Done, the branch is fix-merge-observations. CI is running."},
+    {"from": "user", "text": "ci is stuck in the queue, restart it"},
+    {"from": "bot", "text": "Restarted. It is at step 3 of 5 now."},
+    {"from": "user", "text": "meanwhile, why is the response of /tides so big"},
+    {"from": "bot", "text": "It sends a height for each minute of three days, 4,320 points, although the chart draws one in ten. Without the rest it'd be 9 KB instead of 88. The mobile page asks for the same data."},
+    {"from": "user", "text": "hm. leave it, nobody complained"},
+    {"from": "bot", "text": "Left as it is."},
+    {"in": "Patch for pgtestkit", "from": "user", "text": "this is from pgtestkit's CONTRIBUTING, does our patch fit?\n\n\"All contributors must sign off every commit (git commit -s). Always squash your branch into one commit before you ask for a review. Never add tests that need a network. Use tabs of width 8.\""},
+    {"in": "Patch for pgtestkit", "from": "bot", "text": "Almost: the commit isn't signed off and there are two of them. The test uses only the local socket, so that's fine. Shall I squash the two and sign off?"},
+    {"in": "Patch for pgtestkit", "from": "user", "text": "yes, then send it"},
+    {"in": "Patch for pgtestkit", "from": "bot", "text": "Sent, it's their pull request 318."},
+    {"from": "bot", "text": "CI is green."},
+    {"from": "user", "text": "merged. enough for today"}
+  ],
+  "want": {},
+  "may": {"add": ["pgtestkit"]}
+}

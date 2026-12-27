@@ -1,0 +1,70 @@
+{
+ "about": "A busy evening with nothing worth keeping.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The user prefers small pull requests."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The shop's currency is euro."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "make the title 2px bigger"
+  },
+  {
+   "from": "bot",
+   "text": "Done, 18px now."
+  },
+  {
+   "from": "user",
+   "text": "hmm too big, 17"
+  },
+  {
+   "from": "bot",
+   "text": "17px."
+  },
+  {
+   "from": "user",
+   "text": "and the button blue"
+  },
+  {
+   "from": "bot",
+   "text": "Blue, the same as the links."
+  },
+  {
+   "from": "user",
+   "text": "run the tests"
+  },
+  {
+   "from": "bot",
+   "text": "212 pass, 1 skipped."
+  },
+  {
+   "from": "user",
+   "text": "what does the skipped one do?"
+  },
+  {
+   "from": "bot",
+   "text": "It needs a real Stripe key, so it is skipped without one."
+  },
+  {
+   "from": "user",
+   "text": "fine. push it"
+  },
+  {
+   "from": "bot",
+   "text": "Pushed to fix/title-size."
+  }
+ ],
+ "may": {
+  "add": [
+   "stripe"
+  ]
+ }
+}

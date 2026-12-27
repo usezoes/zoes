@@ -1,0 +1,50 @@
+{
+ "about": "The bot wrote down again what the user had written themselves.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "user",
+   "text": "Always write release notes in British English"
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "Release notes are written in British English."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "The user wants British spelling in the release notes."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "CI runs on GitHub Actions."
+  },
+  {
+   "id": "e",
+   "by": "bot",
+   "text": "Deploys go through Fly.io."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "what's left for 2.4?"
+  },
+  {
+   "from": "bot",
+   "text": "Two things: the changelog and the store screenshots."
+  },
+  {
+   "from": "user",
+   "text": "ok I'll do the screenshots tonight"
+  }
+ ],
+ "want": {
+  "gone": [
+   "b",
+   "c"
+  ]
+ }
+}

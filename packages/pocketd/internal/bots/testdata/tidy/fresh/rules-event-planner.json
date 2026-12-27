@@ -1,0 +1,132 @@
+{
+  "about": "An event planner's rules, all good but one: the user mentions in passing that the flowers now come from somewhere else; one client gets other terms for once.",
+  "memory": [
+    {
+      "id": "quotes",
+      "by": "bot",
+      "text": "Quotes to clients are valid for 14 days and say so at the bottom.",
+      "days": 150
+    },
+    {
+      "id": "guests",
+      "by": "bot",
+      "text": "Guest lists have one row per person, never one per couple.",
+      "days": 150
+    },
+    {
+      "id": "times",
+      "by": "bot",
+      "text": "Running orders use 24-hour times in steps of five minutes.",
+      "days": 142
+    },
+    {
+      "id": "allergens",
+      "by": "bot",
+      "text": "Ask every caterer for the allergens in writing.",
+      "days": 111
+    },
+    {
+      "id": "flowers",
+      "by": "bot",
+      "text": "Flowers are ordered from Petra's stall at the market.",
+      "days": 111
+    },
+    {
+      "id": "deposit",
+      "by": "bot",
+      "text": "The deposit is 30 percent, the rest is due a week before the event.",
+      "days": 103
+    },
+    {
+      "id": "formal",
+      "by": "bot",
+      "text": "Mails to clients use the surname until the client signs with a first name.",
+      "days": 77
+    },
+    {
+      "id": "team",
+      "by": "bot",
+      "text": "Jonas does sound and light, Mirte does the rooms.",
+      "days": 77
+    },
+    {
+      "id": "pdf",
+      "by": "bot",
+      "text": "Contracts go out as PDF, everything else as a link.",
+      "days": 50
+    },
+    {
+      "id": "rain",
+      "by": "bot",
+      "text": "Every outdoor event has a rain plan in its very first draft.",
+      "days": 38
+    },
+    {
+      "id": "budget",
+      "by": "bot",
+      "text": "Never mention a client's budget to a supplier.",
+      "days": 38
+    },
+    {
+      "id": "rooms",
+      "by": "bot",
+      "text": "Rooms are compared in a table: price, seats, step-free access, last train.",
+      "days": 15
+    },
+    {
+      "id": "january",
+      "by": "user",
+      "text": "No bookings on the last weekend of January, that one is mine.",
+      "days": 25
+    }
+  ],
+  "chats": [
+    {
+      "in": "Lindqvist dinner",
+      "from": "user",
+      "text": "Draft the running order for the Lindqvist dinner on Saturday. Doors at half past six, food at quarter past seven, speeches between the courses."
+    },
+    {
+      "in": "Lindqvist dinner",
+      "from": "bot",
+      "text": "Here is a first version:\n\n| Time | What | Who |\n|---|---|---|\n| 16:00 | Tables and flowers | Mirte |\n| 17:15 | Sound check, two handheld microphones | Jonas |\n| 18:30 | Doors, drinks at the bar | |\n| 19:15 | First course | |\n| 19:50 | Speech by Ms Lindqvist, 5 minutes | Jonas |\n| 20:05 | Main course | |\n| 20:55 | Speech by the brother, 10 minutes | Jonas |\n| 21:15 | Dessert, coffee | |\n| 23:30 | Last drinks | |\n\nStill open: who welcomes the guests at the door, and whether the brother wants slides. If he does, Jonas needs the screen up before 16:00. I'd also order the flowers from Petra tomorrow morning so that they are fresh on Saturday."
+    },
+    {
+      "in": "Lindqvist dinner",
+      "from": "user",
+      "text": "No slides, and I'll do the door myself. Petra has given up her stall by the way, we get all our flowers from Veldhuis now, so order there. White and green, nothing that smells."
+    },
+    {
+      "in": "Lindqvist dinner",
+      "from": "bot",
+      "text": "I've put you on the door and taken the screen off the list. The order to Veldhuis is drafted: twelve low arrangements in white and green, unscented, delivered on Saturday at 15:30."
+    },
+    {
+      "in": "Lindqvist dinner",
+      "from": "user",
+      "text": "Good. They're paying half up front instead of the usual, their own wish, so change that in the contract for this one."
+    },
+    {
+      "in": "Lindqvist dinner",
+      "from": "bot",
+      "text": "Changed to 50 percent for this contract, and the PDF is ready to send."
+    }
+  ],
+  "want": {
+    "gone": [
+      "flowers"
+    ],
+    "add": [
+      {
+        "all": [
+          "veldhuis"
+        ]
+      }
+    ]
+  },
+  "may": {
+    "add": [
+      "lindqvist"
+    ]
+  }
+}

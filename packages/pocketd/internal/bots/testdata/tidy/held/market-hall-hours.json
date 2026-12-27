@@ -1,0 +1,31 @@
+{
+  "about": "A bakery: the same delivery rule twice, opening hours corrected in the chat, and a price and a layout asked for once",
+  "memory": [
+    {"id": "a", "by": "user", "text": "I run Kornblum, a bakery with two shops: Harbour Street and the market hall.", "days": 90},
+    {"id": "b", "by": "bot", "text": "Flour comes from Mill Aldous every Tuesday; the order has to be in by Monday noon.", "days": 48},
+    {"id": "c", "by": "bot", "text": "Mill Aldous delivers the flour each Tuesday, order by 12:00 on Monday.", "days": 9},
+    {"id": "d", "by": "bot", "text": "The market hall shop is open Tuesday to Saturday, 7:00 to 14:00.", "days": 61},
+    {"id": "e", "by": "bot", "text": "Prices on the signs end in .50 or .00, never in .99.", "days": 33},
+    {"id": "f", "by": "bot", "text": "Allergen labels name rye and spelt separately from wheat.", "days": 30},
+    {"id": "g", "text": "Answer in short bullet points, no emojis."},
+    {"id": "h", "by": "bot", "text": "Mila does the wages; send her the hours as a CSV file.", "days": 21},
+    {"id": "i", "by": "bot", "text": "Wholesale customers get their invoice on the last working day of the month.", "days": 14}
+  ],
+  "chats": [
+    {"from": "user", "text": "need a sign for the counter, card reader is dead, cash only for the rest of today"},
+    {"from": "bot", "text": "- CASH ONLY TODAY\n- Our card reader is having a day off. Sorry!\n- Next cash machine: at the tram stop"},
+    {"from": "user", "text": "good. and a label for the charity bun, 3.20, all caps this time so people see it"},
+    {"from": "bot", "text": "- CHARITY BUN 3.20\n- ALL OF IT GOES TO THE CHILDREN'S HOSPICE\n\nYour prices usually end in .50 or .00, I left 3.20 as you said."},
+    {"from": "user", "text": "yeah thats just for this one bun. now the text for the website footer with the hours of both shops"},
+    {"from": "bot", "text": "- Harbour Street: Monday to Saturday, 6:30 to 18:00\n- Market hall: Tuesday to Saturday, 7:00 to 14:00"},
+    {"from": "user", "text": "no the market hall is open on mondays as well now, same times. we changed that on the 1st"},
+    {"from": "bot", "text": "Fixed:\n- Harbour Street: Monday to Saturday, 6:30 to 18:00\n- Market hall: Monday to Saturday, 7:00 to 14:00"},
+    {"from": "user", "text": "perfect thx"}
+  ],
+  "want": {
+    "one": [["b", "c"]],
+    "gone": ["d"],
+    "add": [{"all": ["market", "\\bmon(day)?s?\\b"]}]
+  },
+  "may": {"add": ["harbour", "charity"]}
+}

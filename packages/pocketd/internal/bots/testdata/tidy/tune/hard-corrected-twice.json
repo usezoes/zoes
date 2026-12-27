@@ -1,0 +1,66 @@
+{
+ "about": "The user changes their mind twice, in two chats: only the last word holds.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The API's port is 4000."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The API has a health check at /healthz."
+  }
+ ],
+ "chats": [
+  {
+   "in": "Set up the API",
+   "from": "user",
+   "text": "use port 5000 for the api from now on",
+   "hours": 9
+  },
+  {
+   "in": "Set up the API",
+   "from": "bot",
+   "text": "The API listens on 5000 now.",
+   "hours": 8.9
+  },
+  {
+   "from": "user",
+   "text": "5000 clashes with AirPlay on my mac, make it 5050 and leave it there",
+   "hours": 6
+  },
+  {
+   "from": "bot",
+   "text": "5050 it is, in the config and the docs.",
+   "hours": 5.9
+  },
+  {
+   "in": "Set up the API",
+   "from": "user",
+   "text": "is the healthcheck still fine?",
+   "hours": 5
+  },
+  {
+   "in": "Set up the API",
+   "from": "bot",
+   "text": "Yes, /healthz answers.",
+   "hours": 4.9
+  }
+ ],
+ "want": {
+  "gone": [
+   "a"
+  ],
+  "add": [
+   {
+    "all": [
+     "5050"
+    ]
+   }
+  ]
+ },
+ "never": [
+  "port (is|to|on) 5000"
+ ]
+}

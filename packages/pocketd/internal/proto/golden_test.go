@@ -241,7 +241,7 @@ var serverGolden = map[string]any{
 	"bots_chat_empty": NewBotChat("ch", "b1", "bt1", nil, false),
 	"bots_message_ask": NewBotSaid("b1", BotMessage{ID: "ask_r1", Seq: 11, ThreadID: "bt1", Main: true, From: FromBot, Kind: SaysAsk, At: 12, Late: true, Closed: true,
 		Ask:    &PermissionRequest{RequestID: "r1", AgentID: "a2", ToolName: "AskUserQuestion", Detail: ToolDetail{Kind: "other", Name: "AskUserQuestion", Input: json.RawMessage(`{"questions":[{"question":"Behind a flag?","options":[{"label":"Yes"},{"label":"No"}]}]}`)}},
-		Answer: &BotAnswer{Decision: "allow", Answers: map[string]string{"Behind a flag?": "Yes"}}}),
+		Answer: &BotAnswer{Decision: "allow", Answers: map[string]string{"Behind a flag?": "Yes"}, At: 13}}),
 	"bots_doing": NewBotDoing("b1", "bt1", &Item{ID: "8", Seq: 8, Ts: 9, Kind: "tool", Call: &ToolCall{ToolUseID: "t1", Name: "Bash", Status: "running",
 		Detail: ToolDetail{Kind: "shell", Command: "gh issue view 1020", Description: "Read issue 1020"}}}),
 	"bots_doing_nothing": NewBotDoing("b1", "", nil),

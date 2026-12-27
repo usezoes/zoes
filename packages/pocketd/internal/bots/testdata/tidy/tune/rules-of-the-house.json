@@ -1,0 +1,63 @@
+{
+ "about": "Standing rules, one line each: none is fine print, however special.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "Screenshots for the docs are 1440 wide, PNG, light mode."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "Error messages say what to do next and never blame the reader."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "Database columns are snake_case, JSON fields camelCase."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "Mails to customers are signed 'The Trailhead team'."
+  },
+  {
+   "id": "e",
+   "by": "bot",
+   "text": "Migrations never drop a column in the release that stops using it."
+  },
+  {
+   "id": "f",
+   "by": "bot",
+   "text": "Charts use the palette in charts.css."
+  },
+  {
+   "id": "g",
+   "by": "bot",
+   "text": "Kai checks everything that touches payments."
+  },
+  {
+   "id": "h",
+   "by": "bot",
+   "text": "Changelog entries are one sentence in the past tense."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "the signup chart looks off"
+  },
+  {
+   "from": "bot",
+   "text": "The y axis started at 40. It starts at 0 now."
+  },
+  {
+   "from": "user",
+   "text": "better. and the one next to it?"
+  },
+  {
+   "from": "bot",
+   "text": "Same fix."
+  }
+ ]
+}

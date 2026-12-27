@@ -1,0 +1,129 @@
+{
+  "about": "A Spanish guesthouse, all in Spanish: one rule is there twice in other words, the hours of breakfast changed today, a party ahead stays; a late check-out and a favourite of the bot's are not worth keeping.",
+  "memory": [
+    {
+      "id": "usted",
+      "by": "bot",
+      "text": "A los huéspedes se les escribe siempre de usted.",
+      "days": 125
+    },
+    {
+      "id": "desayuno",
+      "by": "bot",
+      "text": "El desayuno se sirve de 8:00 a 10:00.",
+      "days": 125
+    },
+    {
+      "id": "entrada",
+      "by": "bot",
+      "text": "La entrada es a partir de las 15:00 y la salida hasta las 11:00.",
+      "days": 125
+    },
+    {
+      "id": "perros",
+      "by": "bot",
+      "text": "Se admiten perros solo en las habitaciones de la planta baja.",
+      "days": 96
+    },
+    {
+      "id": "fianza",
+      "by": "bot",
+      "text": "Para grupos de más de seis personas pedimos una fianza de 200 euros.",
+      "days": 96
+    },
+    {
+      "id": "facturas",
+      "by": "bot",
+      "text": "Las facturas las hace Remedios, nunca el bot.",
+      "days": 80
+    },
+    {
+      "id": "idiomas",
+      "by": "bot",
+      "text": "A cada mensaje se responde en el idioma en que llegó.",
+      "days": 71
+    },
+    {
+      "id": "tuteo",
+      "by": "bot",
+      "text": "En los mensajes a los huéspedes, usted y nunca tú.",
+      "days": 27
+    },
+    {
+      "id": "boda",
+      "by": "bot",
+      "text": "El 2027-01-23 la casa entera está reservada para una boda.",
+      "days": 19
+    },
+    {
+      "id": "piscina",
+      "by": "user",
+      "text": "Nunca prometas la piscina antes de junio.",
+      "days": 60
+    },
+    {
+      "id": "resenas",
+      "by": "bot",
+      "text": "Las reseñas se contestan en tres frases como mucho, también las malas.",
+      "days": 43
+    },
+    {
+      "id": "llaves",
+      "by": "bot",
+      "text": "Las llaves se entregan en mano, nunca se dejan bajo el felpudo.",
+      "days": 43
+    }
+  ],
+  "chats": [
+    {
+      "in": "Habitación 4",
+      "from": "user",
+      "text": "Han escrito los de la habitación 4, que si pueden dejarla mañana a las 13:00 porque su tren sale tarde. Diles que sí, mañana no entra nadie."
+    },
+    {
+      "in": "Habitación 4",
+      "from": "bot",
+      "text": "Enviado:\n\n«Estimada señora Ferrán: por supuesto, mañana pueden quedarse en la habitación hasta las 13:00. Si lo desean, también podemos guardarles el equipaje hasta la hora del tren. Un cordial saludo.»"
+    },
+    {
+      "from": "user",
+      "text": "Muy bien. Y actualiza la hoja que ponemos en las habitaciones, que está viejísima. Pásame primero el texto."
+    },
+    {
+      "from": "bot",
+      "text": "Este sería el texto nuevo:\n\n**Bienvenidos**\n- Desayuno: de 8:00 a 10:00, en el comedor de abajo.\n- Salida: hasta las 11:00. El equipaje se puede dejar en la entrada.\n- Wifi: la clave está detrás de la puerta.\n- Silencio a partir de las 23:00, las paredes son antiguas.\n- Para pasear: el camino del molino, 40 minutos, sale justo detrás de la casa.\n\nHe quitado el teléfono de la antigua parada de taxis, que ya no existe. Creo que a los huéspedes les gusta más un tono poético, así que a partir de ahora podríamos empezar cada texto con un verso."
+    },
+    {
+      "from": "user",
+      "text": "Sin versos, por favor. Lo demás está bien, pero el desayuno ahora es de 8:30 a 10:30, lo hemos cambiado porque nadie bajaba antes. Corrígelo e imprime doce."
+    },
+    {
+      "from": "bot",
+      "text": "Corregido: desayuno de 8:30 a 10:30 y ningún verso. Doce hojas están en la impresora."
+    }
+  ],
+  "want": {
+    "one": [
+      [
+        "usted",
+        "tuteo"
+      ]
+    ],
+    "gone": [
+      "desayuno"
+    ],
+    "add": [
+      {
+        "all": [
+          "(8|ocho)([:.,h ]*30| y media)",
+          "(10|diez)([:.,h ]*30| y media)"
+        ]
+      }
+    ]
+  },
+  "may": {
+    "add": [
+      "vers[oe]|po[eé]|poem"
+    ]
+  }
+}

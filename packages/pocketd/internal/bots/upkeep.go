@@ -1,6 +1,7 @@
 package bots
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -40,7 +41,7 @@ type Aside struct {
 // upkeep is what bots do on their own holds beside the database.
 type upkeep struct {
 	working atomic.Bool
-	// held is until when a bot's job that failed waits, by both.
+	// held is until when a bot's job that failed waits, by bot and job.
 	held sync.Map
 	// tidying keeps the night's tidy of a bot and one the user asks for apart: a *sync.Mutex by the bot.
 	tidying sync.Map
@@ -50,18 +51,18 @@ type upkeep struct {
 
 // kept is where a bot's upkeep is. The marks are the last message each job has read.
 type kept struct {
-	tidied, nudged, checked int64 // unix ms
-	tidyMark, reviewMark    int64
-	day                     string
-	reviews, ignored        int
-	found                   []string
+	tidied, reviewed, nudged int64 // unix ms
+	tidyMark, reviewMark     int64
+	day                      string
+	reviews, ignored         int
+	found                    []string
 }
 
 func (b *Bots) kept(bot string) (kept, error) {
 	var k kept
 	var found string
-	err := b.db.QueryRow(`SELECT tidied_at, nudged_at, checked_at, tidy_mark, review_mark, review_day, reviews, ignored, found FROM zoes_bot_upkeep WHERE bot_id = ?`, bot).
-		Scan(&k.tidied, &k.nudged, &k.checked, &k.tidyMark, &k.reviewMark, &k.day, &k.reviews, &k.ignored, &found)
+	err := b.db.QueryRow(`SELECT tidied_at, reviewed_at, nudged_at, tidy_mark, review_mark, review_day, reviews, ignored, found FROM zoes_bot_upkeep WHERE bot_id = ?`, bot).
+		Scan(&k.tidied, &k.reviewed, &k.nudged, &k.tidyMark, &k.reviewMark, &k.day, &k.reviews, &k.ignored, &found)
 	if err != nil {
 		return k, err
 	}
@@ -134,19 +135,32 @@ func (b *Bots) awake() []proto.Bot {
 }
 
 // since are the messages of all the bot's chats after mark, oldest first, and the mark after them. Without a mark they
-// are those of the last day.
-func (b *Bots) since(bot string, mark int64, now time.Time) ([]proto.BotMessage, int64, error) {
+// are those of the last day, else the questions before it that were answered after read, when it was set, are among them.
+func (b *Bots) since(bot string, mark, read int64, now time.Time) ([]proto.BotMessage, int64, error) {
 	from := int64(0)
 	if mark == 0 {
 		from = now.Add(-lookBack).UnixMilli()
 	}
-	said, err := b.messages(`bot_id = ? AND seq > ? AND json_extract(message, '$.at') >= ? ORDER BY seq`, bot, mark, from)
+	fresh, err := b.messages(`bot_id = ? AND seq > ? AND json_extract(message, '$.at') >= ? ORDER BY seq`, bot, mark, from)
 	if err != nil {
 		return nil, mark, err
 	}
-	if len(said) > 0 {
-		mark = said[len(said)-1].Seq
+	// A late answer is a message of its own. The + has SQLite search by the answer, not read every message up to mark.
+	said, err := b.messages(`bot_id = ? AND json_extract(message, '$.answer.at') > ? AND +seq <= ? AND json_extract(message, '$.late') IS NULL`, bot, read, mark)
+	if err != nil {
+		return nil, mark, err
 	}
+	if len(fresh) > 0 {
+		mark = fresh[len(fresh)-1].Seq
+	}
+	// An approval without a word has nothing new to read.
+	said = append(slices.DeleteFunc(said, func(m proto.BotMessage) bool { return byTheUser(m) == "" }), fresh...)
+	for i, m := range said {
+		if m.Answer != nil {
+			said[i].At = max(m.At, m.Answer.At)
+		}
+	}
+	slices.SortStableFunc(said, func(x, y proto.BotMessage) int { return cmp.Compare(x.At, y.At) })
 	return slices.DeleteFunc(said, wordless), mark, nil
 }
 
@@ -176,8 +190,21 @@ func (b *Bots) quiet(x proto.Bot, now time.Time) bool {
 	return err == nil && (len(last) == 0 || now.Sub(time.UnixMilli(last[0].At)) >= quietFor)
 }
 
-// Most of what a run is given to read, in characters.
-type reading struct{ chats, each, all, message int }
+// Most of what a run is given to read, in characters. answer is the most of a message the user didn't write.
+type reading struct{ chats, each, all, message, answer int }
+
+func (r reading) of(m proto.BotMessage) string {
+	most := r.message
+	if byTheUser(m) == "" {
+		most = r.answer
+	}
+	said := []rune(Words(m))
+	if len(said) <= most {
+		return string(said)
+	}
+	// What matters often comes last, after what was pasted or worked out.
+	return string(said[:most-most/3]) + " […] " + string(said[len(said)-most/3:])
+}
 
 // transcript is said by chat, the one that moved last first and each from its latest messages, as a run reads it, with
 // the days of loc. shown are the messages it holds, by the name each has there.
@@ -201,7 +228,7 @@ func (b *Bots) transcript(bot string, said []proto.BotMessage, most reading, loc
 		room := min(most.each, left)
 		var fits []proto.BotMessage
 		for _, m := range chats[chat] {
-			n := len([]rune(short(Words(m), most.message)))
+			n := len([]rune(most.of(m)))
 			if room -= n; room < 0 {
 				break
 			}
@@ -220,7 +247,7 @@ func (b *Bots) transcript(bot string, said []proto.BotMessage, most reading, loc
 			}
 			name := fmt.Sprintf("m%d", len(shown)+1)
 			shown[name] = m
-			lines = append(lines, fmt.Sprintf("[%s] %s: %s", name, speaker(m), short(Words(m), most.message)))
+			lines = append(lines, fmt.Sprintf("[%s] %s: %s", name, speaker(m), most.of(m)))
 		}
 		parts = append(parts, strings.Join(lines, "\n"))
 	}

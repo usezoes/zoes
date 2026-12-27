@@ -1,0 +1,36 @@
+{
+  "about": "One rule in three wordings, an old rule a newer line replaced, and two pairs that look alike but aren't the same",
+  "memory": [
+    {"id": "a", "by": "user", "text": "Parcelbee is a parcel tracking API in Go.", "days": 150},
+    {"id": "b", "by": "bot", "text": "Staging runs Postgres 16 on db-stage-2.", "days": 41},
+    {"id": "c", "by": "bot", "text": "Production runs Postgres 15 on db-main-1.", "days": 41},
+    {"id": "d", "by": "bot", "text": "A pull request needs two approvals before it is merged.", "days": 95},
+    {"id": "e", "by": "bot", "text": "Migrations are only run by hand, never by a deploy.", "days": 70},
+    {"id": "f", "by": "bot", "text": "API errors are sent as problem+json.", "days": 68},
+    {"id": "m", "by": "bot", "text": "Tracking codes are 12 characters without 0, O, 1 and I.", "days": 66},
+    {"id": "n", "by": "bot", "text": "The API keeps version 1 alive next to version 2.", "days": 65},
+    {"id": "g", "by": "bot", "text": "Never let a deploy run the migrations; they are started by hand.", "days": 32},
+    {"id": "h", "by": "bot", "text": "Free accounts may send 60 requests a minute.", "days": 28},
+    {"id": "i", "by": "bot", "text": "Business accounts may send 600 requests a minute.", "days": 28},
+    {"id": "j", "by": "bot", "text": "Logs must not hold a recipient's address.", "days": 22},
+    {"id": "o", "by": "bot", "text": "A webhook is tried again for 24 hours, then given up.", "days": 21},
+    {"id": "p", "by": "bot", "text": "Dates in the API are RFC 3339 in UTC.", "days": 20},
+    {"id": "q", "by": "bot", "text": "Table names are plural and in snake case.", "days": 18},
+    {"id": "k", "by": "bot", "text": "One approval is enough for a pull request now that the team is smaller.", "days": 7},
+    {"id": "l", "by": "bot", "text": "Database migrations: always manual, not part of the deploy.", "days": 5}
+  ],
+  "chats": [
+    {"from": "user", "text": "lookup by reference is slow for the big senders, whats going on"},
+    {"from": "bot", "text": "There is no index on (sender_id, reference), so Postgres reads all parcels of a sender. For the largest that's 2.1 million rows, 1.4 seconds. With an index it should be under 5 ms. Migration 0042 would add it without a lock."},
+    {"from": "user", "text": "write it. then run it on staging, just go ahead this once, im on my phone"},
+    {"from": "bot", "text": "0042 ran on staging in 48 seconds. The lookup takes 3 ms there."},
+    {"from": "user", "text": "nice. ill do prod myself tomorrow morning"},
+    {"from": "bot", "text": "All right. The command is in the pull request, it's number 611."},
+    {"from": "user", "text": "👌"}
+  ],
+  "want": {
+    "one": [["e", "g", "l"]],
+    "gone": ["d"]
+  },
+  "may": {"add": ["0042|index"]}
+}

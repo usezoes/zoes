@@ -1,0 +1,41 @@
+{
+ "about": "Personal things of one day.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The user has two kids."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The user works from home on Tuesdays."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "slow day, my son has a fever, I'll be in and out"
+  },
+  {
+   "from": "bot",
+   "text": "Take your time. I'll keep going with the list."
+  },
+  {
+   "from": "user",
+   "text": "back. where are we"
+  },
+  {
+   "from": "bot",
+   "text": "Three of five are done."
+  },
+  {
+   "from": "user",
+   "text": "great, I'm hungry, back at 8"
+  },
+  {
+   "from": "bot",
+   "text": "See you at 8."
+  }
+ ]
+}

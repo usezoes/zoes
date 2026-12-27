@@ -12,7 +12,7 @@ use gpui_kit::*;
 use std::fmt::Display;
 use theme::*;
 
-/// When the bots start to bring things up, in local time.
+/// When the bots start to bring things up, in local time: `dayStarts` in pocketd.
 const DAY_STARTS: u32 = 9;
 
 /// When the bot brings `f` up, or by when it is due; empty for one without a date.

@@ -500,7 +500,7 @@ func (b *Bots) Answered(req proto.PermissionRequest, a broker.Answer) {
 }
 
 func answerOf(a broker.Answer) *proto.BotAnswer {
-	return &proto.BotAnswer{Decision: a.Decision, Option: a.Option, Message: a.Message, Answers: a.Answers}
+	return &proto.BotAnswer{Decision: a.Decision, Option: a.Option, Message: a.Message, Answers: a.Answers, At: time.Now().UnixMilli()}
 }
 
 // closeAsks closes every ask but those open now, and the late ones, which wait for no session.

@@ -85,6 +85,7 @@ public struct BotAnswer: Codable, Hashable, Sendable {
     public var option: String?
     public var message: String?
     public var answers: [String: String]?
+    public var at: Int?
 }
 
 public struct BotChat: Codable, Hashable, Sendable {

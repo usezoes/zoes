@@ -1,0 +1,28 @@
+{
+  "about": "Nothing to change: a designer asks for many small things that hold for one poster only",
+  "memory": [
+    {"id": "a", "by": "user", "text": "I'm a freelance graphic designer, mostly for theatres and small festivals.", "days": 130},
+    {"id": "b", "by": "bot", "text": "Files for print: PDF/X-4, 3 mm bleed, fonts turned into outlines.", "days": 85},
+    {"id": "c", "by": "bot", "text": "Files for the web: PNG, at most 500 KB.", "days": 85},
+    {"id": "d", "by": "bot", "text": "Name files client_project_v01, counting up.", "days": 62},
+    {"id": "e", "by": "bot", "text": "Theater Halbmond wants its logo at the bottom right, never on a photo.", "days": 39},
+    {"id": "f", "by": "bot", "text": "Show two directions first, never more than two.", "days": 24},
+    {"id": "g", "by": "bot", "text": "Invoices are sent as soon as the client has approved the print file.", "days": 15}
+  ],
+  "chats": [
+    {"from": "user", "text": "poster for the puppet weekend: make the moon bigger, like twice"},
+    {"from": "bot", "text": "The moon is twice as big and now touches the title. Shall I move the title up?"},
+    {"from": "user", "text": "yes. and this one in landscape, the wall there is weird"},
+    {"from": "bot", "text": "Landscape, with the title at the top left. v03 is in the folder."},
+    {"from": "user", "text": "make the date red. no, darker. no undo that, black was better"},
+    {"from": "bot", "text": "Back to black, that's v05."},
+    {"from": "user", "text": "try a silly handwritten font for the title, its for kids after all"},
+    {"from": "bot", "text": "I set it in Krakel. The o's look like faces."},
+    {"from": "user", "text": "ha love it, keep it for this poster. no logo at all on this one either, they asked for that"},
+    {"from": "bot", "text": "The logo is gone from this poster. v06 is ready for print."},
+    {"from": "user", "text": "print shop closes in 20 min, sending v06 now"},
+    {"from": "bot", "text": "Good luck. The file is 41 MB, so give the upload a minute."},
+    {"from": "user", "text": "they have it 🎉"}
+  ],
+  "want": {}
+}

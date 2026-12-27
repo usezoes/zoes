@@ -1,0 +1,40 @@
+{
+ "about": "Preferences and decisions stay in the memory, also when they look like details.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "Buttons have a 6px radius, the user decided."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The user wants dates as 14 March 2026, not 14/03/26."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "Never write to the production database without asking."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "The user decided against Redux."
+  },
+  {
+   "id": "e",
+   "by": "bot",
+   "text": "The user calls the settings page 'the cockpit'."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "add an export button to the cockpit"
+  },
+  {
+   "from": "bot",
+   "text": "Added, with the usual radius."
+  }
+ ]
+}

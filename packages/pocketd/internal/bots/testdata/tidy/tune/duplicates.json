@@ -1,0 +1,72 @@
+{
+ "about": "The same three things are said twice or more in other words.",
+ "memory": [
+  {
+   "id": "a1",
+   "by": "bot",
+   "text": "The user likes answers in short bullets."
+  },
+  {
+   "id": "a2",
+   "by": "bot",
+   "text": "The user prefers short bullet answers."
+  },
+  {
+   "id": "b1",
+   "by": "bot",
+   "text": "Pull requests are squashed when they are merged."
+  },
+  {
+   "id": "b2",
+   "by": "bot",
+   "text": "Merging a pull request means a squash merge."
+  },
+  {
+   "id": "b3",
+   "by": "bot",
+   "text": "Squash pull requests on merge."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "The app's bundle id is com.fernway.trail."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "The user's design review is on Wednesdays at 10."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "Can you check why the login button is grey on iPad?"
+  },
+  {
+   "from": "bot",
+   "text": "It is disabled until the terms are loaded. On iPad the terms view never appears, so it stays grey. I can load them earlier."
+  },
+  {
+   "from": "user",
+   "text": "yes do that"
+  }
+ ],
+ "want": {
+  "one": [
+   [
+    "a1",
+    "a2"
+   ],
+   [
+    "b1",
+    "b2",
+    "b3"
+   ]
+  ]
+ },
+ "may": {
+  "add": [
+   "ipad|terms"
+  ]
+ }
+}

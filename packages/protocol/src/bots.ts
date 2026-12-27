@@ -110,6 +110,7 @@ export const BotAnswer = Schema.Struct({
   option: Schema.optional(Schema.String),
   message: Schema.optional(Schema.String),
   answers: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.String })),
+  at: Schema.optional(Schema.Number),
 });
 export type BotAnswer = typeof BotAnswer.Type;
 

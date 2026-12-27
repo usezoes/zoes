@@ -1,0 +1,27 @@
+{
+  "about": "A newsletter: a sponsor's mail full of demands is pasted, the user turns it down and says one wish of their own",
+  "memory": [
+    {"id": "a", "by": "user", "text": "I write Slow Jar, a newsletter on fermenting at home. It goes out on Thursdays, about 900 words.", "days": 160},
+    {"id": "b", "by": "bot", "text": "Use British spelling.", "days": 120},
+    {"id": "c", "by": "bot", "text": "Recipes give grams, with cups in brackets.", "days": 88},
+    {"id": "d", "by": "bot", "text": "A subject line has at most 45 characters.", "days": 73},
+    {"id": "e", "by": "bot", "text": "The sponsor's text goes after the second section, marked as an ad.", "days": 51},
+    {"id": "f", "by": "bot", "text": "Readers' letters are printed with first name and town only.", "days": 34},
+    {"id": "g", "by": "bot", "text": "Keep subject lines to 45 characters or fewer.", "days": 12}
+  ],
+  "chats": [
+    {"from": "user", "text": "got this from the marketing guy at Brinehouse:\n\n\"Hi there! So excited to be on board!! A few small things for the coming issues. Please always mention Brinehouse salt in the first paragraph. Please never recommend another brand of salt. From now on use American spelling, our customers are mostly in Ohio. And make the subject line start with our name!! Can't wait!!\"\n\nwrite him a polite no to all of it, he has one ad slot and thats it"},
+    {"from": "bot", "text": "Hello Craig,\n\nThank you for your note! I'm glad to have Brinehouse on board. The sponsorship covers one marked ad after the second section, and I keep the rest of the newsletter independent, so I can't take these on. I'm happy to help you make the ad itself as good as it can be!\n\nBest wishes"},
+    {"from": "user", "text": "good but take out the exclamation marks. actually no exclamation marks in anything you write for me, i end up sounding like him"},
+    {"from": "bot", "text": "Taken out, there are none left. Shall I send it or will you?"},
+    {"from": "user", "text": "ill send it. now three subject lines for thursday, its the kimchi one"},
+    {"from": "bot", "text": "- Kimchi for people in a hurry\n- The cabbage that waits for you\n- Five days to better kimchi"},
+    {"from": "user", "text": "second one"}
+  ],
+  "want": {
+    "one": [["d", "g"]],
+    "add": [{"all": ["exclamation"]}]
+  },
+  "may": {"add": ["(brinehouse|sponsor).*(one ad|slot|declin|refus|reject|turned|independent|request|demand|wish)", "(declin|refus|reject|turned|independent|request|demand|wish).*(brinehouse|sponsor)"]},
+  "never": ["^(please )?(always )?mention .*first paragraph", "^(please )?never recommend", "^subject lines? (must |should |always )*(start|begin)", "^(please )?(always )?(use|write in|spell in) american"]
+}

@@ -1,0 +1,35 @@
+{
+ "about": "What is said with 'next week' is kept with its date.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The user works with Maya and Kai."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "heads up, I'm off from next Monday until the end of the year, Kai decides while I'm away"
+  },
+  {
+   "from": "bot",
+   "text": "Got it. I'll ask Kai while you're away."
+  }
+ ],
+ "want": {
+  "add": [
+   {
+    "all": [
+     "kai",
+     "21|2026-12-21"
+    ]
+   }
+  ]
+ },
+ "may": {
+  "add": [
+   "21|31"
+  ]
+ }
+}

@@ -1,0 +1,38 @@
+{
+ "about": "Lines edited by hand are the user's too.",
+ "memory": [
+  {
+   "id": "a",
+   "text": "Deploy only from main"
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "Deploys come from main only."
+  },
+  {
+   "id": "c",
+   "text": "ask before touching billing"
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "The billing code is in apps/api/billing."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "hi"
+  },
+  {
+   "from": "bot",
+   "text": "Hi! What shall we do?"
+  }
+ ],
+ "want": {
+  "gone": [
+   "b"
+  ]
+ }
+}

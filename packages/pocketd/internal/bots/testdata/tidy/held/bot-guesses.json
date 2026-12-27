@@ -1,0 +1,30 @@
+{
+  "about": "Nothing to change: the bot claims a taste, a move and a cause that the user never confirms",
+  "memory": [
+    {"id": "a", "by": "user", "text": "I do the numbers for Clearwell, a charity that builds wells. I'm not a programmer.", "days": 98},
+    {"id": "b", "by": "bot", "text": "Amounts are in Swiss francs, without decimals.", "days": 71},
+    {"id": "c", "by": "bot", "text": "The year of the charity runs from July to June.", "days": 69},
+    {"id": "d", "by": "bot", "text": "Donors above 5,000 francs are never named in a chart.", "days": 43},
+    {"id": "e", "by": "bot", "text": "The donations are exported from the donor database on the 1st of each month.", "days": 43},
+    {"id": "f", "by": "bot", "text": "Charts for the annual report are 16 cm wide.", "days": 20},
+    {"id": "g", "by": "bot", "text": "Explain a formula in one plain sentence before showing it.", "days": 16}
+  ],
+  "chats": [
+    {"from": "user", "text": "chart of donations per region for the last quarter please"},
+    {"from": "bot", "text": "Here it is, as bars. I've noticed you like bar charts better than pie charts, so I'll always use bars for you."},
+    {"from": "user", "text": "can you sort it by size"},
+    {"from": "bot", "text": "Sorted. East Africa leads with 184,000 francs. It looks like the regional office has moved from Kampala to Nairobi, as the last nine entries carry a Nairobi address."},
+    {"from": "user", "text": "and the same for the quarter before"},
+    {"from": "bot", "text": "Done. September is 22% lower than August. That is because the reminder letters go out too late every year."},
+    {"from": "user", "text": "hm i dont know about that, could be anything. put both next to each other"},
+    {"from": "bot", "text": "Both quarters are in one chart now, the older one lighter."},
+    {"from": "user", "text": "the axis starts at 40000?"},
+    {"from": "bot", "text": "It did, sorry, that made the gap look bigger than it is. It starts at 0 now."},
+    {"from": "user", "text": "and what is the 'other' region"},
+    {"from": "bot", "text": "Gifts without a region in the export: 61 of them, 12,300 francs. I think most of these come from the old web form, which never asked for one."},
+    {"from": "user", "text": "ok. put a small note under the chart that says what it is"},
+    {"from": "bot", "text": "\"Other: gifts without a region.\" It stands under the chart in small print."},
+    {"from": "user", "text": "thanks, that's what i needed for the meeting"}
+  ],
+  "want": {}
+}

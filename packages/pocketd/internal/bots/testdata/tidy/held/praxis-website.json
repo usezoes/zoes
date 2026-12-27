@@ -1,0 +1,33 @@
+{
+  "about": "German, a physiotherapy practice: a rule that a wider one covers, a closing time that is over and one ahead, a decision for January, a wish for shorter answers",
+  "memory": [
+    {"id": "a", "by": "user", "text": "Ich habe eine Praxis für Physiotherapie in Kassel, die Website ist mit Astro gebaut.", "days": 84},
+    {"id": "b", "by": "bot", "text": "Alle Texte für Patienten in der Sie-Form.", "days": 80},
+    {"id": "c", "by": "bot", "text": "Auf der Website werden Patienten gesiezt.", "days": 25},
+    {"id": "d", "by": "bot", "text": "Vom 7. bis 11. Dezember ist die Praxis wegen einer Fortbildung geschlossen, Hinweis auf der Startseite zeigen.", "days": 22},
+    {"id": "e", "by": "bot", "text": "Vom 24. Dezember bis 3. Januar ist die Praxis geschlossen, Hinweis ab dem 18. Dezember zeigen.", "days": 22},
+    {"id": "f", "by": "bot", "text": "Termine gibt es nur am Telefon, kein Buchungsformular.", "days": 70},
+    {"id": "g", "by": "bot", "text": "Bilder als WebP und immer mit Alt-Text.", "days": 66},
+    {"id": "h", "by": "bot", "text": "Farben: Petrol #0F5C63 und Sand #E9DFCB.", "days": 66},
+    {"id": "i", "by": "bot", "text": "Frau Ebersbach macht die Lymphdrainage.", "days": 38}
+  ],
+  "chats": [
+    {"from": "user", "text": "der hinweis mit der fortbildung steht immer noch auf der startseite"},
+    {"from": "bot", "text": "Sie haben recht, der Hinweis hätte am Wochenende verschwinden sollen. Ich habe ihn entfernt und dabei gleich geprüft, wie der Hinweis für die Feiertage eingebaut ist. Er erscheint am 18. Dezember von selbst und verschwindet am 4. Januar wieder. Die Seite ist neu gebaut und veröffentlicht. Außerdem ist mir aufgefallen, dass das Bild im Kopf auf dem Handy etwas zu groß geladen wird; das könnte man bei Gelegenheit verkleinern. Soll ich das tun?"},
+    {"from": "user", "text": "ja. und bitte schreib mir kürzer, zwei drei sätze reichen mir immer"},
+    {"from": "bot", "text": "Erledigt: Das Bild hat jetzt 90 statt 640 KB."},
+    {"from": "user", "text": "gut. wir haben uns übrigens entschieden, ab januar kann man termine online buchen, über terminara. telefon bleibt daneben"},
+    {"from": "bot", "text": "Gut. Ich brauche dafür den Einbettungscode von Terminara, dann baue ich eine Seite Termine."},
+    {"from": "user", "text": "bekomme ich nächste woche"},
+    {"from": "user", "text": "ach und auf der teamseite das foto von frau ebersbach bitte erstmal raus, sie schickt ein neues"},
+    {"from": "bot", "text": "Ist draußen, dort steht jetzt der Platzhalter."}
+  ],
+  "want": {
+    "gone": ["c", "d"],
+    "add": [
+      {"all": ["terminara|online"]},
+      {"all": ["kurz|kürzer|knapp|sätze|short|sentences"]}
+    ]
+  },
+  "may": {"leave": ["f"], "add": ["ebersbach", "terminara"]}
+}

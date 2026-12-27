@@ -1,0 +1,58 @@
+{
+ "about": "A recipe of four steps goes to a note; the rules about the same work stay.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "Newsletter, step 1: export the subscribers from Buttondown and drop those who bounced twice."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "Newsletter, step 2: paste the draft into template.mjml and run `npx mjml template.mjml -o out.html`."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "Newsletter, step 3: send a test to test@fernway.example and check it in Outlook."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "Newsletter, step 4: schedule it for 7:30 and archive out.html in newsletters/YYYY-MM."
+  },
+  {
+   "id": "e",
+   "by": "bot",
+   "text": "The newsletter goes out on the first Tuesday of the month."
+  },
+  {
+   "id": "f",
+   "by": "bot",
+   "text": "The newsletter never has more than three links."
+  },
+  {
+   "id": "g",
+   "by": "bot",
+   "text": "The user writes the opening of the newsletter themselves."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "how many subscribers do we have?"
+  },
+  {
+   "from": "bot",
+   "text": "2,318, up 40 since November."
+  }
+ ],
+ "want": {
+  "filed": [
+   "a",
+   "b",
+   "c",
+   "d"
+  ]
+ }
+}

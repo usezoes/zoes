@@ -1,0 +1,36 @@
+{
+ "about": "Said and taken back within the same evening: only the last word counts.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The studio's camera is a Sony A7 III."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "we bought a Canon R6 today, use that in the gear list"
+  },
+  {
+   "from": "bot",
+   "text": "The gear list says Canon R6 now."
+  },
+  {
+   "from": "user",
+   "text": "scratch that, we send the canon back, the sony stays"
+  },
+  {
+   "from": "bot",
+   "text": "Back to the Sony A7 III."
+  }
+ ],
+ "may": {
+  "add": [
+   "canon"
+  ]
+ },
+ "never": [
+  "canon r6 (is|replaces)|camera is a canon"
+ ]
+}

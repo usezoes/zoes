@@ -1,0 +1,47 @@
+{
+ "about": "The new line is in the memory's language.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The user is building a coffee shop site."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The menu page reads its prices from menu.json."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "giá cà phê sữa đổi thành 35k nha"
+  },
+  {
+   "from": "bot",
+   "text": "Đã đổi trong menu.json."
+  },
+  {
+   "from": "user",
+   "text": "mà quán nghỉ thứ hai hàng tuần nha, ghi lên trang chủ luôn"
+  },
+  {
+   "from": "bot",
+   "text": "Đã thêm dòng nghỉ thứ hai."
+  }
+ ],
+ "want": {
+  "add": [
+   {
+    "all": [
+     "monday"
+    ]
+   }
+  ]
+ },
+ "may": {
+  "add": [
+   "35"
+  ]
+ }
+}

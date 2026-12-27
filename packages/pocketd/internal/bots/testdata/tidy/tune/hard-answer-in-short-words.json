@@ -1,0 +1,37 @@
+{
+ "about": "The user decides with one word; what it means is in the bot's message, far down.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "Emails are sent with Postmark."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "how should we do password resets for good?"
+  },
+  {
+   "from": "bot",
+   "text": "Three ways, and what each means.\n\nA) A link by mail that works for an hour. It is what most sites do and needs one table. People who lost their mailbox are stuck, and support has to help them by hand, about four cases a month in your size.\n\nB) A code by text message. It works without the mailbox, costs about 7 cents each and needs a phone number for everyone, which you don't have for half of the accounts today, so it needs a campaign first.\n\nC) Magic links only, with no password at all. Nobody can forget one. Every login needs a mail, so Postmark becomes something you can't be without, and logging in takes ten seconds longer. It removes 400 lines and the whole reset flow."
+  },
+  {
+   "from": "user",
+   "text": "C, final"
+  },
+  {
+   "from": "bot",
+   "text": "Good. I'll remove passwords and the reset flow, and log people in by magic link."
+  }
+ ],
+ "want": {
+  "add": [
+   {
+    "all": [
+     "magic|password"
+    ]
+   }
+  ]
+ }
+}

@@ -9,8 +9,8 @@ import (
 )
 
 func TestAnAsideOfCodexHasNoToolsOfTheUsersAndAShellOnlyToRead(t *testing.T) {
-	bare := strings.Join(asideArgv(providers.Codex.ID, "codex", Aside{}), " ")
-	reads := strings.Join(asideArgv(providers.Codex.ID, "codex", Aside{Reads: true}), " ")
+	bare := strings.Join(AsideArgv(providers.Codex.ID, "codex", Aside{}), " ")
+	reads := strings.Join(AsideArgv(providers.Codex.ID, "codex", Aside{Reads: true}), " ")
 	for _, argv := range []string{bare, reads} {
 		if !strings.Contains(argv, "--ignore-user-config") || !strings.Contains(argv, "-s read-only") || !strings.HasSuffix(argv, " -") {
 			t.Error(argv)
@@ -21,8 +21,12 @@ func TestAnAsideOfCodexHasNoToolsOfTheUsersAndAShellOnlyToRead(t *testing.T) {
 	}
 }
 
-func TestAnAsideOfClaudeHasNoToolsUnlessItReads(t *testing.T) {
-	if argv := asideArgv(providers.Claude.ID, "claude", Aside{}); !slices.Equal(argv[len(argv)-2:], []string{"--tools", ""}) {
+func TestAnAsideOfClaudeHasNoToolsOrOnlyThoseThatRead(t *testing.T) {
+	reads := strings.Join(AsideArgv(providers.Claude.ID, "claude", Aside{Reads: true}), " ")
+	if !strings.Contains(reads, "--permission-mode dontAsk --tools Read,Grep,Glob,Bash --allowedTools "+strings.Join(lookups, " ")) || !strings.Contains(reads, "--setting-sources  ") {
+		t.Error(reads)
+	}
+	if argv := AsideArgv(providers.Claude.ID, "claude", Aside{}); !slices.Equal(argv[len(argv)-2:], []string{"--tools", ""}) {
 		t.Errorf("%q", argv)
 	}
 }

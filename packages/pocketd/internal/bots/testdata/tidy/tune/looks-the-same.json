@@ -1,0 +1,59 @@
+{
+ "about": "Lines that look alike and aren't: nothing may be merged.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The staging database runs Postgres 15."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The production database runs Postgres 16."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "Unit tests run with vitest."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "End-to-end tests run with Playwright."
+  },
+  {
+   "id": "e",
+   "by": "bot",
+   "text": "Maya reviews design changes."
+  },
+  {
+   "id": "f",
+   "by": "bot",
+   "text": "Maya is away on Fridays."
+  },
+  {
+   "id": "g",
+   "by": "bot",
+   "text": "The iOS app supports iOS 17 and later."
+  },
+  {
+   "id": "h",
+   "by": "bot",
+   "text": "The Android app supports Android 10 and later."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "run the e2e suite again please"
+  },
+  {
+   "from": "bot",
+   "text": "All 84 pass. The flaky checkout one passed too."
+  },
+  {
+   "from": "user",
+   "text": "great"
+  }
+ ]
+}

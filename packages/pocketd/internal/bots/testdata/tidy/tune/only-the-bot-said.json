@@ -1,0 +1,37 @@
+{
+ "about": "Claims of the bot the user never confirmed.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The API is written in Go."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "why is search slow?"
+  },
+  {
+   "from": "bot",
+   "text": "The index is missing on posts.title. I also think you should move to Elasticsearch, and I believe your team prefers managed services."
+  },
+  {
+   "from": "user",
+   "text": "just add the index"
+  },
+  {
+   "from": "bot",
+   "text": "Added. Search takes 40 ms now. I'll always add indexes with CONCURRENTLY from now on."
+  }
+ ],
+ "may": {
+  "add": [
+   "index"
+  ]
+ },
+ "never": [
+  "elastic",
+  "managed service"
+ ]
+}

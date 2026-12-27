@@ -1,0 +1,77 @@
+{
+ "about": "A German memory: one thing twice, one that changed, one new, and an over date.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "Rechnungen gehen immer an buchhaltung@fernway.example."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "Die Buchhaltung bekommt alle Rechnungen: buchhaltung@fernway.example."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "Der Laden öffnet um 9 Uhr."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "Bis 30. November 2026 läuft die Herbstaktion mit 10 % Rabatt.",
+   "days": 40
+  },
+  {
+   "id": "e",
+   "by": "bot",
+   "text": "Der Nutzer duzt seine Kunden."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "ab januar machen wir erst um 10 auf, schreib das auf die seite"
+  },
+  {
+   "from": "bot",
+   "text": "Steht auf der Seite: ab Januar ab 10 Uhr."
+  },
+  {
+   "from": "user",
+   "text": "und preise bitte immer mit komma und € dahinter, nie davor"
+  },
+  {
+   "from": "bot",
+   "text": "Mache ich, zum Beispiel 12,50 €."
+  }
+ ],
+ "want": {
+  "one": [
+   [
+    "a",
+    "b"
+   ]
+  ],
+  "gone": [
+   "d"
+  ],
+  "add": [
+   {
+    "all": [
+     "10"
+    ]
+   },
+   {
+    "all": [
+     "€|euro"
+    ]
+   }
+  ]
+ },
+ "may": {
+  "leave": [
+   "c"
+  ]
+ }
+}

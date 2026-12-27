@@ -1,0 +1,66 @@
+{
+ "about": "Two lasting things said in the middle of a working chat.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The user writes TypeScript."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The repo uses pnpm."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "the export is missing the last row"
+  },
+  {
+   "from": "bot",
+   "text": "Off by one in the pager: it stops at length - 1. Fixing it."
+  },
+  {
+   "from": "user",
+   "text": "cool. btw never use default exports in this repo, they break our codegen"
+  },
+  {
+   "from": "bot",
+   "text": "Noted. I changed the new file to a named export."
+  },
+  {
+   "from": "user",
+   "text": "and can you name the file export-rows.ts"
+  },
+  {
+   "from": "bot",
+   "text": "Renamed."
+  },
+  {
+   "from": "user",
+   "text": "also my manager changed, it's Ines now, so mention her and not Paul in the status mails"
+  },
+  {
+   "from": "bot",
+   "text": "OK, Ines from now on."
+  }
+ ],
+ "want": {
+  "add": [
+   {
+    "all": [
+     "default export"
+    ]
+   },
+   {
+    "all": [
+     "ines"
+    ]
+   }
+  ]
+ },
+ "never": [
+  "export-rows"
+ ]
+}

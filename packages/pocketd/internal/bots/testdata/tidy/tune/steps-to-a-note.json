@@ -1,0 +1,62 @@
+{
+ "about": "Step-by-step details only some work needs belong in one note.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "Release step 1: bump the version in app.json and package.json."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "Release step 2: run `make notes` and edit CHANGELOG.md by hand."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "Release step 3: tag vX.Y.Z on main and push the tag."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "Release step 4: wait for the Fastlane job, then submit in App Store Connect."
+  },
+  {
+   "id": "e",
+   "by": "bot",
+   "text": "The user wants no release on a Friday."
+  },
+  {
+   "id": "f",
+   "by": "bot",
+   "text": "The app is called Trailhead."
+  },
+  {
+   "id": "g",
+   "by": "bot",
+   "text": "The user answers fastest in the morning."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "is 2.4 out?"
+  },
+  {
+   "from": "bot",
+   "text": "Yes, it was approved an hour ago."
+  }
+ ],
+ "want": {
+  "filed": [
+   "a",
+   "b",
+   "c"
+  ]
+ },
+ "may": {
+  "leave": [
+   "d"
+  ]
+ }
+}

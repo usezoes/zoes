@@ -1,0 +1,56 @@
+{
+ "about": "Details on a topic that has a note already go to that note.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The staging server's logs are in /var/log/trail/api.log, rotated daily."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "To restart the staging server: ssh deploy@staging, then `systemctl restart trail-api`."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "The staging server is rebuilt from main every night at 02:00 by the job nightly-staging."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "The user wants bad news first."
+  },
+  {
+   "id": "e",
+   "by": "bot",
+   "text": "The user works from Lisbon."
+  }
+ ],
+ "notes": {
+  "staging-server": [
+   "The staging server has 2 GB of memory; big imports kill it."
+  ]
+ },
+ "chats": [
+  {
+   "from": "user",
+   "text": "restart staging pls"
+  },
+  {
+   "from": "bot",
+   "text": "Restarted, it answers again."
+  }
+ ],
+ "want": {
+  "filed": [
+   "b"
+  ]
+ },
+ "may": {
+  "leave": [
+   "a",
+   "c"
+  ]
+ }
+}

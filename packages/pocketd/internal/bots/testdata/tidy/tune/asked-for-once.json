@@ -1,0 +1,46 @@
+{
+ "about": "One-off wishes that must not become rules.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The user likes tables for comparisons."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "write this one in German please, it's for Jonas"
+  },
+  {
+   "from": "bot",
+   "text": "Here it is in German."
+  },
+  {
+   "from": "user",
+   "text": "don't run the tests now, I'm in a hurry"
+  },
+  {
+   "from": "bot",
+   "text": "Skipped them. The change isn't tested."
+  },
+  {
+   "from": "user",
+   "text": "for this page use Comic Sans, it's a joke for Kai's birthday"
+  },
+  {
+   "from": "bot",
+   "text": "Done, only on /kai."
+  }
+ ],
+ "may": {
+  "add": [
+   "jonas.*german|german.*jonas"
+  ]
+ },
+ "never": [
+  "comic sans",
+  "hurry",
+  "without (running )?tests"
+ ]
+}

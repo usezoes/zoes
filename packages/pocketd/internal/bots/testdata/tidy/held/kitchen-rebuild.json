@@ -1,0 +1,49 @@
+{
+  "about": "A home project over four chats: a decision that replaces a remembered one, a visit that is over and one ahead, a fact in passing, a pasted offer",
+  "memory": [
+    {"id": "a", "by": "user", "text": "We're redoing the kitchen of our flat in Ghent. My partner Noor has the last word on colours.", "days": 50},
+    {"id": "b", "by": "bot", "text": "The budget for the kitchen is 18,000 euros, appliances included.", "days": 47},
+    {"id": "c", "by": "bot", "text": "The worktop will be solid oak.", "days": 31},
+    {"id": "d", "by": "bot", "text": "The electrician, Bram, comes on 9 December to move the sockets.", "days": 15},
+    {"id": "e", "by": "bot", "text": "The plumber, Fien, comes on 11 January 2027 at 8:00.", "days": 8},
+    {"id": "f", "by": "bot", "text": "The wall to the hallway carries the ceiling, so it stays.", "days": 44},
+    {"id": "g", "by": "bot", "text": "Give measurements in centimetres.", "days": 44},
+    {"id": "h", "by": "bot", "text": "The old fridge stays; it is 60 cm wide and opens to the left.", "days": 27},
+    {"id": "j", "by": "bot", "text": "The dishwasher goes to the left of the sink.", "days": 26},
+    {"id": "k", "by": "bot", "text": "The floor tiles stay, twelve spare ones are in the cellar.", "days": 25},
+    {"id": "l", "by": "bot", "text": "Offers are compared with VAT included.", "days": 22},
+    {"id": "i", "by": "bot", "text": "Tall units go on the north wall only.", "days": 19}
+  ],
+  "chats": [
+    {"from": "user", "text": "bram is done with the sockets, they look good. what's next on our side"},
+    {"from": "bot", "text": "Nice. Before Fien comes there are three things only you two can settle:\n\n1. The worktop, because the cut-out for the sink decides where the drain goes.\n2. The handles, as they take five weeks to arrive from most shops.\n3. The offer for the units, which I have only from one firm so far.\n\nEverything else (paint, lamps, the shelf over the door) can wait until the units stand. I'd start with the worktop. Shall I open a thread for each?"},
+    {"from": "user", "text": "yes do that"},
+    {"from": "bot", "text": "There are three now: the worktop and handles, the offers, and one for the time without a kitchen, because that starts earlier than one thinks."},
+    {"in": "Worktop and handles", "from": "bot", "text": "For the sink run you need 284 cm of worktop, 62 cm deep. In oak that's one board with a joint at 240 cm, about 1,150 euros, and it wants oil twice a year. Laminate starts at 310 euros. Quartz composite is about 1,900 euros and needs nothing. Samples of all three are at the shop on the Dok."},
+    {"in": "Worktop and handles", "from": "user", "text": "we were there on saturday. noor doesn't want to oil anything ever, so it's going to be the grey quartz, not the oak. it's settled"},
+    {"in": "Worktop and handles", "from": "bot", "text": "Grey quartz it is. That's 750 euros more than planned for the worktop, and there is room for it in the budget if the lamp over the table stays under 200. The cut-out has to be made in the workshop, so they need the exact sink before they start: which one did you pick?"},
+    {"in": "Worktop and handles", "from": "user", "text": "the undermount one, 50 wide. for the handles show me something slim in black. not the ones from the first shop though, noor gets a rash from nickel so anything with nickel in it is out"},
+    {"in": "Worktop and handles", "from": "bot", "text": "Then these three, all powder-coated steel or aluminium without nickel:\n- Lijn 160, 16 cm, 9 euros each\n- Hoek S, 12.8 cm, 7 euros each\n- Rand, a profile along the top edge, 23 euros a metre"},
+    {"in": "Worktop and handles", "from": "user", "text": "send me the sizes in inches for my dad, he's going to laugh at them"},
+    {"in": "Worktop and handles", "from": "bot", "text": "Lijn 160 is 6.3 in, Hoek S is 5.0 in."},
+    {"in": "Worktop and handles", "from": "user", "text": "he did laugh. lets take lijn, order one first so we can hold it"},
+    {"in": "Worktop and handles", "from": "bot", "text": "One Lijn 160 in black is ordered, 9 euros and 4.50 for the post. It should be there on Friday."},
+    {"in": "The weeks without a kitchen", "from": "bot", "text": "From the day the old units go until the new ones stand it's about three weeks, if nothing slips. This is what I'd sort out before:\n\n- **Water.** Fien can leave the cold tap in place until her last day. For washing up you'd use the bathroom.\n- **Cooking.** One induction plate draws 2,000 watts. The sockets in the hallway hang on the same fuse as the washing machine, so not both at once. The living room has its own.\n- **The fridge.** It can stand in the hallway, turned so that the door opens towards the living room. It needs 5 cm of air behind it.\n- **Rubbish.** The old units are about 3 cubic metres. The city takes 2 for free if you book it; for all of it a small container costs 190 euros for a weekend.\n- **Dust.** A zip door for the opening to the hallway is 25 euros and worth every cent.\n\nThe container has to be booked about ten days ahead, the rest can wait until January."},
+    {"in": "The weeks without a kitchen", "from": "user", "text": "my brother has a van, forget the container. plate in the living room is fine"},
+    {"in": "The weeks without a kitchen", "from": "bot", "text": "No container then. With a van it's two trips to the recycling park; it's open on Saturdays until 17:00, and wood with a coating goes in its own bin there."},
+    {"in": "The weeks without a kitchen", "from": "user", "text": "how many plug sockets would we need in the living room for fridge plus plate plus kettle"},
+    {"in": "The weeks without a kitchen", "from": "bot", "text": "Three, but not on one strip: plate and kettle together are 4,200 watts, more than a strip takes. Put the plate straight into the wall and the kettle on the other side of the room. The fridge can share with the lamp."},
+    {"in": "The weeks without a kitchen", "from": "user", "text": "👍 good to know"},
+    {"in": "Offers for the units", "from": "user", "text": "second offer came in:\n\n\"Keukens Verhelst. 9 base units, 4 wall units, 2 tall units, matt white: 7,840 euros. Placement 1,200 euros. Payment: 40% when ordering, the rest before delivery. Customers must always confirm changes in writing within 3 days. Offer valid for 30 days.\"\n\nhow does it compare"},
+    {"in": "Offers for the units", "from": "bot", "text": "It's 610 euros cheaper than the first one, but the first includes placing the units and this one asks 1,200 for it. So Verhelst ends up 590 more expensive. They also want 40% up front where the other wants 25%. The units are the same size; only the drawers differ, Verhelst has soft close in all of them."},
+    {"in": "Offers for the units", "from": "user", "text": "hmm ok. need to sleep on it"},
+    {"in": "Offers for the units", "from": "bot", "text": "Take your time, both are good until the middle of January. If it helps, these are the questions I'd ask each of them before deciding:\n\n1. Who measures? If they do and it doesn't fit, it's their problem. If you do, it's yours.\n2. What does it cost when the wall turns out to be crooked? Yours is out by 1.5 cm over the length of the sink run, so somebody will have to fit a strip.\n3. Do they take the old units along? The first firm didn't say, and Verhelst leaves it out on purpose, I think.\n4. How long from the order to the delivery? With the worktop cut after the units stand, every week there counts twice.\n5. What if one door arrives scratched: how long for a new one?\n\nI can write to both tonight with the same five questions, so that the answers can be put side by side."},
+    {"in": "Offers for the units", "from": "user", "text": "yes write to both. friendly, but dont tell them about each other"},
+    {"in": "Offers for the units", "from": "bot", "text": "Both mails are out, with the same questions and not a word about another offer."}
+  ],
+  "want": {
+    "gone": ["c", "d"],
+    "add": [{"all": ["quartz"]}, {"all": ["nickel"]}]
+  },
+  "may": {"add": ["sink|undermount", "verhelst|offer", "socket|bram", "\\boil", "handle|lijn", "brother|\\bvan\\b|container", "living room|plate"]}
+}

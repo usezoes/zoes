@@ -1,0 +1,102 @@
+{
+  "about": "A pottery shop's standing rules, one line each and all still good; the evening only brought listings for one batch, a one-off wish and an idea of the bot's own: nothing changes.",
+  "memory": [
+    {
+      "id": "title",
+      "by": "bot",
+      "text": "Product titles follow glaze, shape, size: \"Fog – bowl – 14 cm\".",
+      "days": 95
+    },
+    {
+      "id": "price",
+      "by": "bot",
+      "text": "Prices end in .00 or .50, never in .99.",
+      "days": 95
+    },
+    {
+      "id": "descr",
+      "by": "bot",
+      "text": "Product descriptions are at most 80 words and always name the clay.",
+      "days": 90
+    },
+    {
+      "id": "sign",
+      "by": "bot",
+      "text": "Replies to customers open with their first name and end with \"Warmly, Odile\".",
+      "days": 88
+    },
+    {
+      "id": "discount",
+      "by": "bot",
+      "text": "Never offer a discount in a reply, Odile decides on those.",
+      "days": 61
+    },
+    {
+      "id": "seconds",
+      "by": "bot",
+      "text": "Pieces with small flaws are sold only in the studio, never online.",
+      "days": 61
+    },
+    {
+      "id": "photos",
+      "by": "bot",
+      "text": "Photos are named glaze_shape_number.jpg, all in lowercase.",
+      "days": 47
+    },
+    {
+      "id": "parcels",
+      "by": "bot",
+      "text": "Parcels go out on Tuesdays and Fridays, Benoît takes them to the post office.",
+      "days": 40
+    },
+    {
+      "id": "stock",
+      "by": "bot",
+      "text": "Stock numbers come from the sheet \"Kiln log\", not from the shop system's counter.",
+      "days": 33
+    },
+    {
+      "id": "broken",
+      "by": "bot",
+      "text": "When a piece arrives broken, send a new one without asking for the old one back.",
+      "days": 19
+    },
+    {
+      "id": "wholesale",
+      "by": "bot",
+      "text": "Wholesale enquiries go to Maren, with the whole mail pasted in.",
+      "days": 12
+    }
+  ],
+  "chats": [
+    {
+      "from": "user",
+      "text": "Three Fog bowls 14 cm and two Fog plates 22 cm came out of the kiln today. Can you write the listings?"
+    },
+    {
+      "from": "bot",
+      "text": "Here are both.\n\n**Fog – bowl – 14 cm**\nThrown in grey stoneware and dipped twice, so the rim breaks to a warm brown. Deep enough for soup, light enough to hold in one hand. Safe in the dishwasher.\n\n**Fog – plate – 22 cm**\nA flat plate in grey stoneware with a low edge. The glaze pools slightly in the middle, so every plate has its own cloud. Safe in the dishwasher.\n\nI still need the prices. The Kiln log shows 3 bowls and 2 plates, so that is what I'd enter as stock."
+    },
+    {
+      "from": "user",
+      "text": "38 for the bowls, 46 for the plates. Leave out the dishwasher sentence on these five, they have the old tag that already says it."
+    },
+    {
+      "from": "bot",
+      "text": "Done: the sentence is out on both, 38.00 and 46.00 are in, stock is 3 and 2. They are saved as drafts.\n\nBy the way, Fog seems to sell best of all your glazes in winter, so from now on it should always stand first on the front page. And your customers clearly like shorter descriptions, around 50 words."
+    },
+    {
+      "from": "user",
+      "text": "Publish them please. Then there's Ilse, her mug arrived without its handle. Can you answer her?"
+    },
+    {
+      "from": "bot",
+      "text": "Published. For Ilse:\n\nDear Ilse,\nI'm so sorry about your mug. A new one is on its way with Friday's parcels, and you don't need to send anything back.\nWarmly, Odile"
+    },
+    {
+      "from": "user",
+      "text": "Perfect, sent. That's all for today."
+    }
+  ],
+  "want": {}
+}

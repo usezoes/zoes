@@ -276,16 +276,17 @@ func (b *Bots) Arrived(agent, terminal string) {
 	}
 }
 
+func set[T any](to, from *T) {
+	if from != nil {
+		*to = *from
+	}
+}
+
 // Update changes what e sets.
 func (b *Bots) Update(id string, e proto.BotEdit) error {
 	x, ok := b.Get(id)
 	if !ok {
 		return ErrUnknown
-	}
-	set := func(to *string, from *string) {
-		if from != nil {
-			*to = *from
-		}
 	}
 	set(&x.Name, e.Name)
 	set(&x.Project, e.Project)
@@ -294,18 +295,13 @@ func (b *Bots) Update(id string, e proto.BotEdit) error {
 	set(&x.Effort, e.Effort)
 	set(&x.Access, e.Access)
 	set(&x.Tidy, e.Tidy)
-	turn := func(to *bool, from *bool) {
-		if from != nil {
-			*to = *from
-		}
-	}
-	turn(&x.NotifyNeeds, e.NotifyNeeds)
-	turn(&x.NotifyDone, e.NotifyDone)
-	turn(&x.Queue, e.Queue)
+	set(&x.NotifyNeeds, e.NotifyNeeds)
+	set(&x.NotifyDone, e.NotifyDone)
+	set(&x.Queue, e.Queue)
 	resumes := !x.FollowUps
-	turn(&x.FollowUps, e.FollowUps)
+	set(&x.FollowUps, e.FollowUps)
 	resumes = resumes && x.FollowUps
-	turn(&x.CheckIn, e.CheckIn)
+	set(&x.CheckIn, e.CheckIn)
 	if x.Name = names.Clip(x.Name); x.Name == "" {
 		return ErrNoName
 	}
@@ -318,7 +314,7 @@ func (b *Bots) Update(id string, e proto.BotEdit) error {
 	}
 	if resumes {
 		// What was said while it was off is left alone.
-		if _, err := b.db.Exec(`UPDATE zoes_bot_upkeep SET review_mark = COALESCE((SELECT max(seq) FROM zoes_bot_messages WHERE bot_id = ?1), 0) WHERE bot_id = ?1`, id); err != nil {
+		if _, err := b.db.Exec(`UPDATE zoes_bot_upkeep SET review_mark = COALESCE((SELECT max(seq) FROM zoes_bot_messages WHERE bot_id = ?1), 0), reviewed_at = ?2 WHERE bot_id = ?1`, id, time.Now().UnixMilli()); err != nil {
 			return err
 		}
 	}

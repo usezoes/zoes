@@ -1,4 +1,4 @@
-//! The nights a bot tidied its memory, on its Memory page.
+//! The times a bot tidied its memory, on its Memory page.
 
 use super::page::small;
 use super::panel::{boxed, group};

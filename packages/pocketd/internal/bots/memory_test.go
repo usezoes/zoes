@@ -114,7 +114,7 @@ func TestATopicNoteStaysInItsFolder(t *testing.T) {
 	if got := read(t, b, bot, "memory/release.md"); got != "long\n" {
 		t.Fatalf("%q", got)
 	}
-	for _, topic := range []string{"../SOUL", "a/b", "", ".."} {
+	for _, topic := range []string{"../SOUL", "a/b", "", "..", "Archive.md"} {
 		if err := b.Remember("a1", Remember{Action: "note", Topic: topic, Text: "x"}); !errors.Is(err, ErrTopic) {
 			t.Errorf("%q: %v", topic, err)
 		}

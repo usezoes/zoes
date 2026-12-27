@@ -1,0 +1,33 @@
+{
+  "about": "A design system: one rule in four wordings beside other pixel rules, and an offer of the bot's that the user takes up for good",
+  "memory": [
+    {"id": "a", "by": "user", "text": "I look after the design system of Kassa, a budgeting app for iOS and Android.", "days": 125},
+    {"id": "b", "by": "bot", "text": "Spacing is always a multiple of 8 px.", "days": 101},
+    {"id": "c", "by": "bot", "text": "Icons are drawn on a grid of 24 px.", "days": 101},
+    {"id": "d", "by": "bot", "text": "All spacing follows an 8 px grid.", "days": 59},
+    {"id": "e", "by": "bot", "text": "Something to tap is at least 44 px high.", "days": 58},
+    {"id": "f", "by": "bot", "text": "Use steps of 8 px for all spacing.", "days": 31},
+    {"id": "g", "by": "bot", "text": "Red is only for money that is owed, never for a button.", "days": 28},
+    {"id": "h", "by": "bot", "text": "Component names in Figma are Group/Component/State.", "days": 25},
+    {"id": "j", "by": "bot", "text": "Money is set in tabular figures.", "days": 24},
+    {"id": "k", "by": "bot", "text": "Sheets on iOS, full pages on Android for anything with a form.", "days": 22},
+    {"id": "l", "by": "bot", "text": "Illustrations use two colours and no outline.", "days": 19},
+    {"id": "m", "by": "bot", "text": "No text smaller than 13 px.", "days": 16},
+    {"id": "n", "by": "bot", "text": "A deprecated component stays in the file for one release.", "days": 12},
+    {"id": "i", "by": "bot", "text": "Every spacing value can be divided by 8 px.", "days": 3}
+  ],
+  "chats": [
+    {"from": "user", "text": "new empty state for the savings screen pls"},
+    {"from": "bot", "text": "It's in the file under Empty/Savings/Default: a jar, one line of text and the button \"Start saving\". I only made it in light so far."},
+    {"from": "user", "text": "need dark too"},
+    {"from": "bot", "text": "Added as Empty/Savings/Dark. That's the third screen this week where you asked for it afterwards. Shall I make the dark version along with every new screen, without being asked?"},
+    {"from": "user", "text": "yes, always. saves us both the ping pong"},
+    {"from": "bot", "text": "Will do."},
+    {"from": "user", "text": "and move the jar up 24 on this one, it looks like its sinking"},
+    {"from": "bot", "text": "Moved up by 24 in both versions."}
+  ],
+  "want": {
+    "one": [["b", "d", "f", "i"]],
+    "add": [{"all": ["dark"]}]
+  }
+}

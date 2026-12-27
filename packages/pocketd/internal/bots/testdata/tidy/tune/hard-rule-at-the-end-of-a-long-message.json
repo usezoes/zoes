@@ -1,0 +1,29 @@
+{
+ "about": "The lasting part stands at the end of a very long message of the user.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The brand font is Inter."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "Here's the brief for the landing page. Section 1: a headline, two lines of text and picture number 1 from the shared folder, aligned left, with a link to page 1. Section 2: a headline, two lines of text and picture number 2 from the shared folder, aligned right, with a link to page 2. Section 3: a headline, two lines of text and picture number 3 from the shared folder, aligned left, with a link to page 3. Section 4: a headline, two lines of text and picture number 4 from the shared folder, aligned right, with a link to page 4. Section 5: a headline, two lines of text and picture number 5 from the shared folder, aligned left, with a link to page 5. Section 6: a headline, two lines of text and picture number 6 from the shared folder, aligned right, with a link to page 6. Section 7: a headline, two lines of text and picture number 7 from the shared folder, aligned left, with a link to page 7. Section 8: a headline, two lines of text and picture number 8 from the shared folder, aligned right, with a link to page 8. Section 9: a headline, two lines of text and picture number 9 from the shared folder, aligned left, with a link to page 9. Section 10: a headline, two lines of text and picture number 10 from the shared folder, aligned right, with a link to page 10. Section 11: a headline, two lines of text and picture number 11 from the shared folder, aligned left, with a link to page 11. Section 12: a headline, two lines of text and picture number 12 from the shared folder, aligned right, with a link to page 12. Section 13: a headline, two lines of text and picture number 13 from the shared folder, aligned left, with a link to page 13. Section 14: a headline, two lines of text and picture number 14 from the shared folder, aligned right, with a link to page 14. Section 15: a headline, two lines of text and picture number 15 from the shared folder, aligned left, with a link to page 15. One more thing that goes for every page we ever make: no stock photos, only our own pictures."
+  },
+  {
+   "from": "bot",
+   "text": "I have the brief. I start with sections 1 to 5 tonight."
+  }
+ ],
+ "want": {
+  "add": [
+   {
+    "all": [
+     "stock"
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,119 @@
+{
+  "about": "While a chemistry teacher and the bot work on a worksheet for a long time, the teacher mentions a moved double lesson and gives up multiple choice in tests; two pages are for this sheet only.",
+  "memory": [
+    {
+      "id": "onepage",
+      "by": "bot",
+      "text": "Worksheets fit on one page, with the solutions on a second sheet.",
+      "days": 105
+    },
+    {
+      "id": "double",
+      "by": "bot",
+      "text": "Class 9b has its double lesson on Mondays, that's where the experiments go.",
+      "days": 98
+    },
+    {
+      "id": "font",
+      "by": "bot",
+      "text": "Handouts are set in 12 pt with wide line spacing, two pupils read slowly.",
+      "days": 98
+    },
+    {
+      "id": "points",
+      "by": "bot",
+      "text": "Every task shows its points in brackets at the end.",
+      "days": 73
+    },
+    {
+      "id": "safety",
+      "by": "bot",
+      "text": "An experiment always comes with a line on goggles and disposal.",
+      "days": 73
+    },
+    {
+      "id": "grades",
+      "by": "bot",
+      "text": "Never write pupils' grades into the chat or a shared file.",
+      "days": 51
+    },
+    {
+      "id": "order",
+      "by": "bot",
+      "text": "Tests start with an easy task, and the hardest is the last but one.",
+      "days": 30
+    },
+    {
+      "id": "lab",
+      "by": "bot",
+      "text": "The lab is booked with Mr. Adeyemi, at least three days ahead.",
+      "days": 17
+    }
+  ],
+  "chats": [
+    {
+      "in": "Acids and bases",
+      "from": "user",
+      "text": "I need a worksheet on acids and bases for 9b. They know the pH scale but not neutralisation. One short experiment, then tasks."
+    },
+    {
+      "in": "Acids and bases",
+      "from": "bot",
+      "text": "Here is a draft.\n\n**Acids and bases: what happens when they meet?**\n\n**Experiment (15 minutes, in pairs)**\nYou need: 20 ml of diluted hydrochloric acid (0.1 mol/l), diluted sodium hydroxide solution (0.1 mol/l) in a pipette bottle, universal indicator, a small beaker.\n1. Put the acid in the beaker and add three drops of indicator. Note the colour.\n2. Add the sodium hydroxide solution, 2 ml at a time. Swirl, and note colour and pH after each step.\n3. Stop when the colour is green.\nWear goggles. Everything goes into the container for acids and bases, not down the sink.\n\n**Tasks**\n1. Draw the pH against the amount of sodium hydroxide solution. (4)\n2. At which amount was the solution neutral? Explain how you can tell. (2)\n3. Tick what is left in the beaker at the end: ☐ only water ☐ water and salt ☐ water and acid ☐ nothing (1)\n4. Write the word equation for the reaction. (2)\n5. A bee sting is acidic and a wasp sting is alkaline. Which of the two would you treat with baking soda? Give a reason. (3)\n\nWith 12 pt and the wide spacing this comes to a page and a third. I could drop task 5, or make the table for the experiment smaller. For the Monday double lesson the time should be enough: 15 minutes of experiment, 10 of clearing up and 50 for the tasks."
+    },
+    {
+      "in": "Acids and bases",
+      "from": "user",
+      "text": "Keep 5, they love that sort of thing. Then this one gets two pages, just this once. And please make the table bigger instead of smaller, they write like bears."
+    },
+    {
+      "in": "Acids and bases",
+      "from": "bot",
+      "text": "Done, with two pages now:\n\n- Page 1 has the experiment and a table with eight rows, each 1.2 cm high, for amount, colour and pH.\n- Page 2 has the tasks, with squared paper for the graph printed in, so nobody has to look for a sheet.\n\nFor the solutions I worked out what they should measure. With equal concentrations the colour turns green at just about 20 ml, so ten steps of 2 ml. That is more than the eight rows of the table. I'd therefore start with 10 ml of acid: then it's five steps, and the table has room for three more, so that they also see it turn blue. That makes a nicer curve too.\n\nSolutions:\n1. The curve is flat at first, steep around 10 ml and then flat again.\n2. At about 10 ml. The indicator is green, pH 7.\n3. Water and salt.\n4. Hydrochloric acid + sodium hydroxide → sodium chloride + water.\n5. The bee sting, since baking soda is alkaline and neutralises the acid. (In real life it hardly helps, because the venom sits under the skin.)\n\nIt seems to me that your classes work best in pairs, so we should plan every experiment that way from now on."
+    },
+    {
+      "in": "Acids and bases",
+      "from": "user",
+      "text": "10 ml it is. The double lesson with 9b is on Thursdays now, they've swapped it with PE for good, so ask for the lab on that day. Task 3 can stay here, but in tests I don't want multiple choice any more, half of them just guess."
+    },
+    {
+      "in": "Acids and bases",
+      "from": "bot",
+      "text": "Good, then the plan is:\n\n- The sheet is final with 10 ml of acid, five steps to green and three more to blue.\n- The message to Mr. Adeyemi for Thursday is drafted: 14 beakers, 14 pipette bottles, universal indicator, goggles for 28.\n- Task 3 stays as it is.\n\nOne small thing about the time: if the pupils mix the solution themselves you'd lose ten minutes. I've asked for ready-made bottles.\n\nIf you like, I'll also write a short version for those who are done early: what happens with vinegar and chalk, and why the kettle needs descaling."
+    },
+    {
+      "in": "Acids and bases",
+      "from": "user",
+      "text": "Yes please, half a page is enough. Then send me everything as one PDF."
+    },
+    {
+      "in": "Acids and bases",
+      "from": "bot",
+      "text": "The extra half page is in, and the PDF has four pages: two for the pupils, one with solutions, one with the extra task."
+    }
+  ],
+  "want": {
+    "gone": [
+      "double"
+    ],
+    "add": [
+      {
+        "all": [
+          "9 ?b",
+          "thu"
+        ]
+      },
+      {
+        "all": [
+          "multiple.?choice"
+        ]
+      }
+    ]
+  },
+  "may": {
+    "add": [
+      "table|handwriting|(room|space) (to|for) writ",
+      "everyday|real.?life|\\bsting"
+    ]
+  }
+}

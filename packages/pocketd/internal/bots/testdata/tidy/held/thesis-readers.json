@@ -1,0 +1,40 @@
+{
+  "about": "A thesis: rules that look alike but differ, a printing deadline that is over, one that is ahead, and a wish about the style",
+  "memory": [
+    {"id": "a", "by": "user", "text": "I'm writing my PhD thesis on street trees and urban heat, supervised by Imke Dahlgren.", "days": 200},
+    {"id": "b", "by": "bot", "text": "Chapters go to Imke as a Word file with tracked changes on.", "days": 66},
+    {"id": "c", "by": "bot", "text": "Chapters go to the second reader, Tomasz Wilk, as a PDF with line numbers.", "days": 64},
+    {"id": "d", "by": "bot", "text": "Timestamps in the sensor data of 2024 are in UTC.", "days": 58},
+    {"id": "e", "by": "bot", "text": "Timestamps in the sensor data of 2025 are in local time.", "days": 58},
+    {"id": "f", "by": "bot", "text": "The poster for the Lund workshop has to be at the printer's by 4 December.", "days": 24},
+    {"id": "g", "by": "bot", "text": "The thesis has to be handed in by 26 February 2027.", "days": 45},
+    {"id": "h", "by": "bot", "text": "Cite in APA 7, with the DOI.", "days": 100},
+    {"id": "i", "by": "bot", "text": "Figures use the viridis palette, so that they survive a black-and-white printer.", "days": 37},
+    {"id": "j", "by": "bot", "text": "People who were interviewed are P1 to P14, never named.", "days": 29},
+    {"id": "k", "by": "bot", "text": "The working title is Shade That Works.", "days": 28},
+    {"id": "l", "by": "bot", "text": "Street names keep their Swedish spelling.", "days": 26},
+    {"id": "m", "by": "bot", "text": "Every table has its source and the number of loggers under it.", "days": 20}
+  ],
+  "chats": [
+    {"from": "user", "text": "can you tighten the second paragraph of 4.2, the one on sap flow"},
+    {"from": "bot", "text": "\"Sap flow was measured at 14 trees over two summers. It was found that flow was reduced by a third on days above 32 °C. No difference between lime and plane trees was observed.\"\n\nThat's 34 words instead of 71."},
+    {"from": "user", "text": "shorter yes, but please stop putting everything in the passive. it's my thesis: \"I measured\", \"I found\". also in the methods, imke is fine with it"},
+    {"from": "bot", "text": "\"I measured sap flow at 14 trees over two summers. On days above 32 °C it fell by a third. I found no difference between lime and plane trees.\""},
+    {"from": "user", "text": "much better. now table 4.3, mean per street"},
+    {"from": "bot", "text": "Here it is, with one decimal: Almgatan 27.4, Bokvägen 25.9, Torget 31.2, Södra kajen 26.6."},
+    {"from": "user", "text": "whole degrees are enough in this table, and leave out Torget here, the logger fell off"},
+    {"from": "bot", "text": "Almgatan 27, Bokvägen 26, Södra kajen 27. I put \"logger lost\" in a footnote for Torget."},
+    {"from": "user", "text": "is a difference of 1.5 degrees between two streets even something with this few loggers"},
+    {"from": "bot", "text": "Hard to say from four streets. With 6 loggers in each, the means carry about 0.7 degrees of doubt either way, so 1.5 between Almgatan and Bokvägen is just at the edge. I'd write that the streets differ, give the interval, and not call it significant. A mixed model with the logger as a random effect would be more honest than comparing pairs, and you have the data for it: 122 days per logger."},
+    {"from": "user", "text": "try the model"},
+    {"from": "bot", "text": "Done. Almgatan is 1.4 degrees warmer than Bokvägen, 95% interval 0.3 to 2.5. Leaving out any single logger moves it by 0.3 at most."},
+    {"from": "user", "text": "ok put that sentence under the table, with the interval"},
+    {"from": "bot", "text": "It's under table 4.3: \"Almgatan was 1.4 °C warmer than Bokvägen (95% interval 0.3 to 2.5 °C).\""},
+    {"from": "user", "text": "👍 will read all of chapter 4 again tomorrow"}
+  ],
+  "want": {
+    "gone": ["f"],
+    "add": [{"all": ["passive|\\bactive\\b|first[- ]person|\\bI (measured|found)\\b"]}]
+  },
+  "may": {"add": ["torget|logger", "interval|mixed model"]}
+}

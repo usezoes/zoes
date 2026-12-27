@@ -1,0 +1,33 @@
+{
+ "about": "The user agrees to a rule the bot proposed.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "Pull requests go to Maya for review."
+  }
+ ],
+ "chats": [
+  {
+   "from": "bot",
+   "text": "I opened #88 as a draft, as the tests were still going. Shall I do that with every pull request until its checks are green?"
+  },
+  {
+   "from": "user",
+   "text": "yes please, always"
+  },
+  {
+   "from": "bot",
+   "text": "Will do."
+  }
+ ],
+ "want": {
+  "add": [
+   {
+    "all": [
+     "draft"
+    ]
+   }
+  ]
+ }
+}

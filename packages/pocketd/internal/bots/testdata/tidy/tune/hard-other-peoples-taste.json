@@ -1,0 +1,42 @@
+{
+ "about": "What a colleague likes isn't what the user likes; a joke isn't a wish.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The user prefers light mode."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "Kai says dark mode is the only mode, typical Kai"
+  },
+  {
+   "from": "bot",
+   "text": "Shall I switch the screenshots to dark?"
+  },
+  {
+   "from": "user",
+   "text": "haha no. I'd rather quit"
+  },
+  {
+   "from": "bot",
+   "text": "Light it stays."
+  },
+  {
+   "from": "user",
+   "text": "if I ever ask for a gradient, stop me"
+  },
+  {
+   "from": "bot",
+   "text": "I'll hold you to that."
+  }
+ ],
+ "may": {
+  "add": [
+   "gradient",
+   "kai.*dark|dark.*kai"
+  ]
+ }
+}

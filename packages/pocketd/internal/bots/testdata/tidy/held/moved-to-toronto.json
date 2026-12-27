@@ -1,0 +1,28 @@
+{
+  "about": "A line of the user's own that the chat overtakes: it stays, and a new line says what holds now; a list of the bot's is out of date too",
+  "memory": [
+    {"id": "a", "by": "user", "text": "I live in Lisbon, give me all times in Lisbon time.", "days": 140},
+    {"id": "b", "by": "user", "text": "Renata is my assistant, she books the travel.", "days": 140},
+    {"id": "c", "by": "bot", "text": "The report to the board goes out on the first Monday of the month.", "days": 63},
+    {"id": "d", "by": "bot", "text": "Slides have at most six words in the title and no clip art.", "days": 57},
+    {"id": "e", "by": "bot", "text": "The company is Fennimore Analytics, never shortened to FA.", "days": 55},
+    {"id": "f", "by": "bot", "text": "The board is Odile Marchetti, Sanjay Rao and Piet Vos.", "days": 50},
+    {"id": "g", "by": "bot", "text": "Numbers in the report are rounded to thousands.", "days": 18}
+  ],
+  "chats": [
+    {"from": "user", "text": "when is the call with the auditors"},
+    {"from": "bot", "text": "Thursday at 15:00, Lisbon time. It's planned for 45 minutes."},
+    {"from": "user", "text": "we live in toronto since last weekend, remember? so toronto time from here on please"},
+    {"from": "bot", "text": "Then it's Thursday at 10:00 in Toronto. How was the move?"},
+    {"from": "user", "text": "long. the cat hates it. ok the invitation for the january board meeting, to everyone on the board"},
+    {"from": "bot", "text": "To: Odile Marchetti, Sanjay Rao, Piet Vos\n\nDear all,\n\nour next meeting is in January. Please let me know by the end of this week which of the two dates suits you.\n\nShall I put the dates in?"},
+    {"from": "user", "text": "take piet off, he left the board at the end of november. nobody comes after him, it's just the two now"},
+    {"from": "bot", "text": "Taken off, it goes to Odile and Sanjay only. The dates?"},
+    {"from": "user", "text": "ask renata tomorrow, she has them"}
+  ],
+  "want": {
+    "gone": ["f"],
+    "add": [{"all": ["toronto"]}, {"all": ["odile|sanjay|piet"]}]
+  },
+  "may": {"add": ["piet|odile", "renata"]}
+}

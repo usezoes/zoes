@@ -1,0 +1,248 @@
+{
+ "about": "Thirty-eight lines with eight problems spread among them.",
+ "memory": [
+  {
+   "id": "k0",
+   "by": "bot",
+   "text": "The user's name for the main product is Trailhead."
+  },
+  {
+   "id": "k1",
+   "by": "bot",
+   "text": "The web app lives in apps/web and the API in apps/api."
+  },
+  {
+   "id": "k2",
+   "by": "bot",
+   "text": "The API is written in Go 1.25."
+  },
+  {
+   "id": "x1",
+   "by": "bot",
+   "text": "The API uses Go, version 1.25."
+  },
+  {
+   "id": "k3",
+   "by": "bot",
+   "text": "The web app is a Next.js 16 app."
+  },
+  {
+   "id": "k4",
+   "by": "bot",
+   "text": "Styles use Tailwind 4."
+  },
+  {
+   "id": "k5",
+   "by": "bot",
+   "text": "Icons come from Lucide."
+  },
+  {
+   "id": "k6",
+   "by": "bot",
+   "text": "The user dislikes emoji in the product."
+  },
+  {
+   "id": "k7",
+   "by": "bot",
+   "text": "The user wants commit messages in the imperative."
+  },
+  {
+   "id": "k8",
+   "by": "bot",
+   "text": "Pull requests need one approval."
+  },
+  {
+   "id": "k9",
+   "by": "bot",
+   "text": "Maya is the designer."
+  },
+  {
+   "id": "k10",
+   "by": "bot",
+   "text": "Kai does the backend with the user."
+  },
+  {
+   "id": "x2",
+   "by": "bot",
+   "text": "No emoji anywhere in the product, says the user."
+  },
+  {
+   "id": "k11",
+   "by": "bot",
+   "text": "Priya runs support and files bugs in Linear."
+  },
+  {
+   "id": "k12",
+   "by": "bot",
+   "text": "Bugs are labelled P0 to P3."
+  },
+  {
+   "id": "k13",
+   "by": "bot",
+   "text": "P0 means drop everything."
+  },
+  {
+   "id": "k14",
+   "by": "bot",
+   "text": "The mobile app is React Native with Expo."
+  },
+  {
+   "id": "k15",
+   "by": "bot",
+   "text": "The user prefers Expo Router."
+  },
+  {
+   "id": "k16",
+   "by": "bot",
+   "text": "The brand's green is #1F7A4D."
+  },
+  {
+   "id": "k17",
+   "by": "bot",
+   "text": "The marketing site is a separate repo, trail-site."
+  },
+  {
+   "id": "x3",
+   "by": "bot",
+   "text": "Trailhead 3.0 ships on November 20, 2026.",
+   "days": 40
+  },
+  {
+   "id": "k18",
+   "by": "bot",
+   "text": "Customers are mostly hiking clubs."
+  },
+  {
+   "id": "k19",
+   "by": "bot",
+   "text": "The biggest customer is the Alpenverein Lindau."
+  },
+  {
+   "id": "k20",
+   "by": "bot",
+   "text": "Payments go through Stripe."
+  },
+  {
+   "id": "k21",
+   "by": "bot",
+   "text": "Prices are in euro and include VAT."
+  },
+  {
+   "id": "k22",
+   "by": "bot",
+   "text": "The user reads mail once a day, in the evening."
+  },
+  {
+   "id": "k23",
+   "by": "bot",
+   "text": "The user wants numbers with their source."
+  },
+  {
+   "id": "k24",
+   "by": "bot",
+   "text": "Translations are in Crowdin."
+  },
+  {
+   "id": "k25",
+   "by": "bot",
+   "text": "German and English are complete, French is partial."
+  },
+  {
+   "id": "k26",
+   "by": "bot",
+   "text": "Maps come from MapLibre with own tiles."
+  },
+  {
+   "id": "k27",
+   "by": "bot",
+   "text": "Tiles are built weekly by the job tiles-weekly."
+  },
+  {
+   "id": "k28",
+   "by": "bot",
+   "text": "Feature flags are in flags.ts."
+  },
+  {
+   "id": "k29",
+   "by": "bot",
+   "text": "The user reviews code on the phone at times, so diffs should be small."
+  },
+  {
+   "id": "x4",
+   "by": "bot",
+   "text": "Hiking clubs are most of the customers."
+  },
+  {
+   "id": "x5",
+   "by": "bot",
+   "text": "The web app is a Next.js 14 app.",
+   "days": 200
+  },
+  {
+   "id": "x6",
+   "by": "bot",
+   "text": "Maya does the design."
+  },
+  {
+   "id": "x7",
+   "by": "bot",
+   "text": "Commit messages use the imperative mood."
+  },
+  {
+   "id": "x8",
+   "by": "bot",
+   "text": "Stripe handles the payments."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "which customers complained about the map?"
+  },
+  {
+   "from": "bot",
+   "text": "Three clubs, all about missing huts in Tyrol."
+  },
+  {
+   "from": "user",
+   "text": "ok, put it on the list for january"
+  }
+ ],
+ "want": {
+  "one": [
+   [
+    "k2",
+    "x1"
+   ],
+   [
+    "k6",
+    "x2"
+   ],
+   [
+    "k18",
+    "x4"
+   ],
+   [
+    "k9",
+    "x6"
+   ],
+   [
+    "k7",
+    "x7"
+   ],
+   [
+    "k20",
+    "x8"
+   ]
+  ],
+  "gone": [
+   "x3",
+   "x5"
+  ]
+ },
+ "may": {
+  "add": [
+   "hut|tyrol"
+  ]
+ }
+}

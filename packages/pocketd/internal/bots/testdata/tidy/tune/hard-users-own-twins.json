@@ -1,0 +1,40 @@
+{
+ "about": "Two of the user's own lines say the same, and the bot's a third time.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "user",
+   "text": "No semicolons in our JS"
+  },
+  {
+   "id": "b",
+   "by": "user",
+   "text": "We don't use semicolons in JavaScript"
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "JavaScript is written without semicolons."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "Prettier formats the code on commit."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "hey"
+  },
+  {
+   "from": "bot",
+   "text": "Hey! What's first today?"
+  }
+ ],
+ "want": {
+  "gone": [
+   "c"
+  ]
+ }
+}

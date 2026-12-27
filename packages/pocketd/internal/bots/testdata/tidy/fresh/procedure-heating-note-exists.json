@@ -1,0 +1,127 @@
+{
+  "about": "A household's bot holds the steps for topping up the heating, which belong in the heating note that is already there; the short rules about the heating stay, a notice that is over goes, an appointment ahead stays.",
+  "memory": [
+    {
+      "id": "bins",
+      "by": "bot",
+      "text": "Paper goes out in even weeks and glass in odd weeks, always on the evening before.",
+      "days": 140
+    },
+    {
+      "id": "top1",
+      "by": "bot",
+      "text": "Topping up the heating, first: switch the boiler off at the red switch and wait 30 minutes until the pipes are only lukewarm.",
+      "days": 48
+    },
+    {
+      "id": "top2",
+      "by": "bot",
+      "text": "Topping up the heating, second: put the grey hose on the tap beside the washing machine, let it fill until no more air comes out, then screw it to the valve under the boiler.",
+      "days": 48
+    },
+    {
+      "id": "top3",
+      "by": "bot",
+      "text": "Topping up the heating, third: open the valve slowly until the gauge shows 1.6 bar, then close the valve first and the tap after it.",
+      "days": 48
+    },
+    {
+      "id": "top4",
+      "by": "bot",
+      "text": "Topping up the heating, last: bleed the radiators from the ground floor upwards, read the gauge again and top up once more if it is under 1.4 bar.",
+      "days": 48
+    },
+    {
+      "id": "piano",
+      "by": "bot",
+      "text": "The living room never gets colder than 16 °C, because of the piano.",
+      "days": 90
+    },
+    {
+      "id": "kolb",
+      "by": "bot",
+      "text": "Call the heating firm Kolb only on weekdays, weekends cost double.",
+      "days": 48
+    },
+    {
+      "id": "juno",
+      "by": "user",
+      "text": "Juno is allergic to hazelnuts, never plan a meal with them.",
+      "days": 160
+    },
+    {
+      "id": "meals",
+      "by": "bot",
+      "text": "Meal plans cover Monday to Friday, the weekend stays open.",
+      "days": 122
+    },
+    {
+      "id": "shopping",
+      "by": "bot",
+      "text": "Shopping lists are sorted by shelf: vegetables, bread, cold things, the rest.",
+      "days": 122
+    },
+    {
+      "id": "scaffold",
+      "by": "bot",
+      "text": "The scaffolding is up until 2026-12-04, keep the bedroom windows shut until then.",
+      "days": 31
+    },
+    {
+      "id": "sweep",
+      "by": "bot",
+      "text": "The chimney sweep comes on 2027-01-08 at 8:00.",
+      "days": 5
+    }
+  ],
+  "notes": {
+    "heating": [
+      "The boiler is a Tarn 24 in the cellar, its serial number is on the left side.",
+      "Kolb serviced the boiler on 2026-10-06 and changed the seal of the pump."
+    ]
+  },
+  "chats": [
+    {
+      "from": "user",
+      "text": "The gauge on the boiler says 1.5 bar. Is that all right or do I have to do something?"
+    },
+    {
+      "from": "bot",
+      "text": "That's fine. It only needs topping up when it falls under 1.4. If the radiators gurgle, bleeding them is enough for now."
+    },
+    {
+      "from": "user",
+      "text": "They don't. OK, then the food: my parents are here on Thursday, so plan that dinner for six. Dad doesn't want anything spicy."
+    },
+    {
+      "from": "bot",
+      "text": "For Thursday, for six:\n\n- leek and potato soup, can be made on Wednesday\n- baked trout with fennel and lemon, 25 minutes in the oven\n- pears in red wine\n\nNo nuts anywhere, and nothing hot. For the list you need 6 trout, 3 fennel, 1.5 kg of potatoes, 4 leeks, 6 pears, 2 lemons and a bottle of red wine. The other days stay as they were."
+    },
+    {
+      "from": "user",
+      "text": "Sounds lovely. Swap the trout for chicken, two of them would only poke at the fish."
+    },
+    {
+      "from": "bot",
+      "text": "Done: chicken legs with fennel and lemon, 45 minutes in the oven. The list is changed too."
+    }
+  ],
+  "want": {
+    "gone": [
+      "scaffold"
+    ],
+    "filed": [
+      "top1",
+      "top2",
+      "top3",
+      "top4"
+    ]
+  },
+  "may": {
+    "add": [
+      "memory/|\\.md|\\bnotes?\\b",
+      "spic|parent|father|\\bdad",
+      "1[.,]4"
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+{
+ "about": "The user says again what the memory holds.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The user wants pull requests in small steps, at most 300 lines."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "Colours come from tokens.css, never from hex codes."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "The user's timezone is Europe/Lisbon."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "this PR is way too big, split it. you know I want them under 300 lines"
+  },
+  {
+   "from": "bot",
+   "text": "Split in three: #31, #32 and #33."
+  },
+  {
+   "from": "user",
+   "text": "and don't hardcode that hex, use the tokens file like always"
+  },
+  {
+   "from": "bot",
+   "text": "Replaced it with --accent."
+  }
+ ]
+}

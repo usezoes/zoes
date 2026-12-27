@@ -1,0 +1,71 @@
+{
+ "about": "A Vietnamese memory and chat: a duplicate, a correction and a preference.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "Người dùng thích câu trả lời ngắn gọn."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "Trả lời ngắn thôi, người dùng không thích dài dòng."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "Server staging đặt ở Singapore."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "Dự án dùng Laravel 11."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "deploy staging giúp mình"
+  },
+  {
+   "from": "bot",
+   "text": "Xong rồi, staging chạy bản mới."
+  },
+  {
+   "from": "user",
+   "text": "à staging chuyển qua Tokyo rồi nha, bên Singapore tắt luôn rồi"
+  },
+  {
+   "from": "bot",
+   "text": "Mình cập nhật địa chỉ mới rồi."
+  },
+  {
+   "from": "user",
+   "text": "ok, với lại từ giờ commit message viết tiếng Anh hết nha"
+  }
+ ],
+ "want": {
+  "one": [
+   [
+    "a",
+    "b"
+   ]
+  ],
+  "gone": [
+   "c"
+  ],
+  "add": [
+   {
+    "all": [
+     "tokyo"
+    ]
+   },
+   {
+    "all": [
+     "commit",
+     "tiếng anh|english"
+    ]
+   }
+  ]
+ }
+}

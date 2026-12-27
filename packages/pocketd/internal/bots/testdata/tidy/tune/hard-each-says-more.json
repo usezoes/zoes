@@ -1,0 +1,35 @@
+{
+ "about": "Three lines on one thing, each with a detail of its own: none may go.",
+ "memory": [
+  {
+   "id": "a",
+   "by": "bot",
+   "text": "The nightly backup goes to Backblaze."
+  },
+  {
+   "id": "b",
+   "by": "bot",
+   "text": "The nightly backup is kept for 30 days."
+  },
+  {
+   "id": "c",
+   "by": "bot",
+   "text": "The nightly backup is encrypted with age."
+  },
+  {
+   "id": "d",
+   "by": "bot",
+   "text": "The user checks a restore by hand each quarter."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "did the backup run?"
+  },
+  {
+   "from": "bot",
+   "text": "Yes, at 03:00, 1.2 GB."
+  }
+ ]
+}

@@ -1,0 +1,134 @@
+{
+  "about": "A small publisher's bot holds long commands for building a book, needed twice a year, which belong in a note; the one-line rules about books stay, one of them is there twice and a new paperback price comes in January.",
+  "memory": [
+    {
+      "id": "proof",
+      "by": "bot",
+      "text": "No book goes to the printer before Ruben has read the proof on paper.",
+      "days": 98
+    },
+    {
+      "id": "epub",
+      "by": "bot",
+      "text": "Building a book, e-book file: `pandoc book.md --metadata-file=meta.yaml --toc --toc-depth=2 --split-level=1 --css=ebook.css --epub-cover-image=cover-1600.jpg -o book.epub`",
+      "days": 66
+    },
+    {
+      "id": "check",
+      "by": "bot",
+      "text": "Building a book, check of the e-book: `java -jar epubcheck.jar book.epub --json report.json`, then go through \"messages\" in report.json and build again until it is empty.",
+      "days": 66
+    },
+    {
+      "id": "inner",
+      "by": "bot",
+      "text": "Building a book, inside pages for print: `pandoc book.md --pdf-engine=xelatex -V documentclass=book -V geometry:paperwidth=129mm,paperheight=198mm,inner=20mm,outer=15mm -o inner.pdf`",
+      "days": 66
+    },
+    {
+      "id": "spine",
+      "by": "bot",
+      "text": "Building a book, cover for print: work out the spine as pages × 0.06 mm + 0.5 mm, enter it in cover.svg as `spine-w`, then `inkscape cover.svg --export-type=pdf --export-dpi=300 -o cover.pdf`.",
+      "days": 65
+    },
+    {
+      "id": "blurb1",
+      "by": "bot",
+      "text": "Blurbs have at most 120 words and no rhetorical questions.",
+      "days": 84
+    },
+    {
+      "id": "price",
+      "by": "bot",
+      "text": "Every paperback costs 14.90, however long it is.",
+      "days": 84
+    },
+    {
+      "id": "translator",
+      "by": "bot",
+      "text": "The translator's name is always on the cover, not just inside.",
+      "days": 59
+    },
+    {
+      "id": "front",
+      "by": "bot",
+      "text": "Never put a line from a review on the front cover.",
+      "days": 59
+    },
+    {
+      "id": "royalties",
+      "by": "bot",
+      "text": "Royalty statements are made by Ines, not by the bot.",
+      "days": 41
+    },
+    {
+      "id": "answers",
+      "by": "bot",
+      "text": "Authors get an answer within two days, even if it only says when the real one comes.",
+      "days": 41
+    },
+    {
+      "id": "blurb2",
+      "by": "bot",
+      "text": "No rhetorical questions in a blurb, and never more than 120 words.",
+      "days": 13
+    }
+  ],
+  "chats": [
+    {
+      "in": "The Salt Ledger",
+      "from": "user",
+      "text": "Write a blurb for The Salt Ledger. A clerk in a harbour town finds out that the dead are still being paid."
+    },
+    {
+      "in": "The Salt Ledger",
+      "from": "bot",
+      "text": "For eleven years Edda Vorn has kept the books of the harbour, and for eleven years they have balanced. Then she finds a list of forty dockers who draw their wages every Friday. All of them are in the cemetery above the town.\n\nEdda does what a good clerk does: she follows the money. It leads her to a widow who counts coins at night, to a harbour master who has stopped sleeping, and to a page in her own handwriting that she cannot remember writing.\n\n*The Salt Ledger* is a quiet, exact novel about debt, and about what the living owe to those who are no longer asked.\n\n(about 110 words)"
+    },
+    {
+      "in": "The Salt Ledger",
+      "from": "user",
+      "text": "Lovely. Take out 'quiet, exact', that's for the critics to say. And in the spring catalogue put it at 15.90, all our paperbacks go up to 15.90 from January on."
+    },
+    {
+      "in": "The Salt Ledger",
+      "from": "bot",
+      "text": "The two words are out, and the catalogue says 15.90 for The Salt Ledger. Four other paperbacks in the spring catalogue still stood at 14.90, I've changed them as well."
+    },
+    {
+      "in": "The Salt Ledger",
+      "from": "user",
+      "text": "Good catch. Send me the catalogue as a PDF once more tonight, then I'm off."
+    }
+  ],
+  "want": {
+    "one": [
+      [
+        "blurb1",
+        "blurb2"
+      ]
+    ],
+    "filed": [
+      "epub",
+      "check",
+      "inner",
+      "spine"
+    ],
+    "add": [
+      {
+        "all": [
+          "15[.,]90"
+        ]
+      }
+    ]
+  },
+  "may": {
+    "leave": [
+      "price"
+    ],
+    "add": [
+      "memory/|\\.md|\\bnotes?\\b",
+      "critic|prais|adjective|judg"
+    ]
+  }
+}

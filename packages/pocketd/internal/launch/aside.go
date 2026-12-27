@@ -39,7 +39,7 @@ func (l *Launcher) Aside(ctx context.Context, a *agent.Agent, x Aside) (string, 
 	if !ok {
 		return "", ErrNoAside
 	}
-	argv := asideArgv(a.Provider(), exe, x)
+	argv := AsideArgv(a.Provider(), exe, x)
 	if argv == nil {
 		return "", ErrNoAside
 	}
@@ -49,7 +49,8 @@ func (l *Launcher) Aside(ctx context.Context, a *agent.Agent, x Aside) (string, 
 	return naming.RunIn(ctx, cmp.Or(x.Dir, os.TempDir()), x.Limit, argv, x.Prompt, env)
 }
 
-func asideArgv(provider, exe string, x Aside) []string {
+// AsideArgv is the command of x on provider at exe, with the prompt on its stdin; nil for one that has no such run.
+func AsideArgv(provider, exe string, x Aside) []string {
 	argv := naming.CommandOn(provider, exe, x.Model)
 	if x.Small {
 		argv = naming.Command(provider, exe)
@@ -69,10 +70,10 @@ func asideArgv(provider, exe string, x Aside) []string {
 		}
 		return slices.Insert(argv, 2, flags...)
 	}
-	// The user's hooks mustn't take it for a session, nor --resume list it. What it reads is untrusted text, so it gets
-	// no tool it could be talked into using.
+	// The user's hooks mustn't take it for a session, nor --resume list it.
 	argv = append(argv, "--no-session-persistence", "--settings", `{"disableAllHooks":true}`)
 	if !x.Reads {
+		// What it reads is untrusted text, which could talk it into using one.
 		return append(argv, "--tools", "")
 	}
 	// The user's own settings may allow more than reading.

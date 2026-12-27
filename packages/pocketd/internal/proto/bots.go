@@ -53,7 +53,7 @@ type Bot struct {
 	// Shape and Color are how its mascot looks, by the clients' own names; "" is their default.
 	Shape string `json:"shape,omitempty"`
 	Color string `json:"color,omitempty"`
-	// Tidy is how often it tidies its memory, one of Tidies.
+	// Tidy is how often it tidies its memory, one of TidyChoices.
 	Tidy string `json:"tidy"`
 	// FollowUps has it pick up what the user promises and waits for, and bring it up.
 	FollowUps bool `json:"followUps,omitempty"`
@@ -69,7 +69,7 @@ const (
 	TidyOff   = "off"
 )
 
-var Tidies = []string{TidyNight, TidyWeek, TidyOff}
+var TidyChoices = []string{TidyNight, TidyWeek, TidyOff}
 
 // NewBot is what bots.create asks for. Purpose becomes the bot's first soul. GreetIn is the language, as a BCP 47 tag,
 // the bot greets its user in; one made without it waits to be spoken to.
@@ -121,7 +121,7 @@ var botVerbs = map[string]verbDecoder{
 			f.optionalText("provider", &e.Provider) && f.optionalText("model", &e.Model) && f.optionalText("effort", &e.Effort) &&
 			f.optionalText("access", &e.Access) && (e.Access == nil || slices.Contains(PhoneAccesses, *e.Access)) &&
 			f.optionalFlag("notifyNeeds", &e.NotifyNeeds) && f.optionalFlag("notifyDone", &e.NotifyDone) && f.optionalFlag("queue", &e.Queue) &&
-			f.optionalText("tidy", &e.Tidy) && (e.Tidy == nil || slices.Contains(Tidies, *e.Tidy)) &&
+			f.optionalText("tidy", &e.Tidy) && (e.Tidy == nil || slices.Contains(TidyChoices, *e.Tidy)) &&
 			f.optionalFlag("followUps", &e.FollowUps) && f.optionalFlag("checkIn", &e.CheckIn)
 	}),
 	"bots.pause":      botVerb(func(f fields, b *BotVerb) bool { return f.get("paused", &b.Paused) }),
@@ -266,6 +266,7 @@ type BotAnswer struct {
 	Option   string            `json:"option,omitempty"`
 	Message  string            `json:"message,omitempty"`
 	Answers  map[string]string `json:"answers,omitempty"`
+	At       int64             `json:"at,omitempty"` // unix ms
 }
 
 // BotChat answers bots.chat.get, oldest message first.
@@ -354,7 +355,7 @@ type BotMemory struct {
 	BotID string       `json:"botId"`
 	Soul  string       `json:"soul"`
 	Lines []MemoryLine `json:"lines"`
-	// Tidies are the last nights that changed the memory, newest first.
+	// Tidies are the last times that changed the memory, newest first.
 	Tidies []BotTidy `json:"tidies"`
 }
 

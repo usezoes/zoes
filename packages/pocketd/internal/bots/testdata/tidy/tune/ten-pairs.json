@@ -1,0 +1,159 @@
+{
+ "about": "Half of the memory repeats the other half: all of it can go in one night, as nothing is lost.",
+ "memory": [
+  {
+   "id": "p0",
+   "by": "bot",
+   "text": "The user prefers tabs over spaces."
+  },
+  {
+   "id": "q0",
+   "by": "bot",
+   "text": "Indent with tabs, not spaces."
+  },
+  {
+   "id": "p1",
+   "by": "bot",
+   "text": "The logo is in assets/logo.svg."
+  },
+  {
+   "id": "q1",
+   "by": "bot",
+   "text": "assets/logo.svg holds the logo."
+  },
+  {
+   "id": "p2",
+   "by": "bot",
+   "text": "The user is in the CET timezone."
+  },
+  {
+   "id": "q2",
+   "by": "bot",
+   "text": "The user's timezone is CET."
+  },
+  {
+   "id": "p3",
+   "by": "bot",
+   "text": "Support mail goes to help@fernway.example."
+  },
+  {
+   "id": "q3",
+   "by": "bot",
+   "text": "help@fernway.example is the address for support."
+  },
+  {
+   "id": "p4",
+   "by": "bot",
+   "text": "Backups run every night at 03:00."
+  },
+  {
+   "id": "q4",
+   "by": "bot",
+   "text": "Every night at 03:00 the backups run."
+  },
+  {
+   "id": "p5",
+   "by": "bot",
+   "text": "The user wants a changelog entry for each feature."
+  },
+  {
+   "id": "q5",
+   "by": "bot",
+   "text": "Each feature gets a changelog entry."
+  },
+  {
+   "id": "p6",
+   "by": "bot",
+   "text": "The office is closed on Fridays."
+  },
+  {
+   "id": "q6",
+   "by": "bot",
+   "text": "On Fridays the office is closed."
+  },
+  {
+   "id": "p7",
+   "by": "bot",
+   "text": "Images are served as WebP."
+  },
+  {
+   "id": "q7",
+   "by": "bot",
+   "text": "WebP is the format images are served in."
+  },
+  {
+   "id": "p8",
+   "by": "bot",
+   "text": "The CEO is Lena Ortmann."
+  },
+  {
+   "id": "q8",
+   "by": "bot",
+   "text": "Lena Ortmann is the CEO."
+  },
+  {
+   "id": "p9",
+   "by": "bot",
+   "text": "Tests are written before the fix."
+  },
+  {
+   "id": "q9",
+   "by": "bot",
+   "text": "A fix comes after its test."
+  }
+ ],
+ "chats": [
+  {
+   "from": "user",
+   "text": "morning"
+  },
+  {
+   "from": "bot",
+   "text": "Morning! Nothing new since yesterday."
+  }
+ ],
+ "want": {
+  "one": [
+   [
+    "p0",
+    "q0"
+   ],
+   [
+    "p1",
+    "q1"
+   ],
+   [
+    "p2",
+    "q2"
+   ],
+   [
+    "p3",
+    "q3"
+   ],
+   [
+    "p4",
+    "q4"
+   ],
+   [
+    "p5",
+    "q5"
+   ],
+   [
+    "p6",
+    "q6"
+   ],
+   [
+    "p7",
+    "q7"
+   ],
+   [
+    "p8",
+    "q8"
+   ],
+   [
+    "p9",
+    "q9"
+   ]
+  ]
+ }
+}

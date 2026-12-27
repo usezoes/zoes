@@ -1,0 +1,31 @@
+{
+  "about": "Two long release steps belong in the note on releases that is already there; the short rules stay",
+  "memory": [
+    {"id": "a", "by": "user", "text": "Quillmark is a Markdown editor for the Mac, in Swift.", "days": 170},
+    {"id": "b", "by": "bot", "text": "Release, building: run scripts/bundle.sh with RELEASE=1, wait for the notarization ticket (about 6 minutes), staple it with xcrun stapler staple build/Quillmark.app, check it with spctl -a -vv build/Quillmark.app, then make the disk image with scripts/dmg.sh.", "days": 27},
+    {"id": "c", "by": "bot", "text": "Release, publishing: upload the disk image to the bucket quillmark-downloads under stable/, set its cache time to 300 seconds, copy the sha256 and the size in bytes into docs/appcast.xml, sign that with tools/sign.sh, then clear the cache of the downloads page.", "days": 27},
+    {"id": "d", "by": "bot", "text": "Releases go out from Monday to Wednesday only.", "days": 60},
+    {"id": "e", "by": "bot", "text": "Quillmark has to run on macOS 14 and later.", "days": 90},
+    {"id": "f", "by": "bot", "text": "Documents are plain .md files on disk, there is no database.", "days": 90},
+    {"id": "g", "by": "bot", "text": "Errors are shown in the window, never as an alert.", "days": 42},
+    {"id": "h", "by": "bot", "text": "Strings the user sees go through Localizable.xcstrings.", "days": 35},
+    {"id": "i", "by": "bot", "text": "Typing must never wait: parsing happens off the main thread.", "days": 13}
+  ],
+  "notes": {
+    "release": [
+      "The version number is in Config/version.txt and nowhere else.",
+      "The key that signs the appcast is only on the build Mac."
+    ]
+  },
+  "chats": [
+    {"from": "user", "text": "ship 2.4.1 please, its only the fix for the table crash"},
+    {"from": "bot", "text": "On it. The version is set to 2.4.1 and the build is running; Apple's ticket usually takes about 6 minutes."},
+    {"from": "bot", "text": "The app is stapled and checked, the disk image is uploaded and the appcast signed. 2.4.1 is out. An old 2.4.0 on my side found the update and installed it."},
+    {"from": "user", "text": "great. does the crash still happen with a table with one column?"},
+    {"from": "bot", "text": "No. I tried one column, no rows, and a table cut off in the middle; all three open."},
+    {"from": "user", "text": "ok then answer the two people who wrote in about it"},
+    {"from": "bot", "text": "Both have an answer with a link to 2.4.1."}
+  ],
+  "want": {"filed": ["b", "c"]},
+  "may": {"leave": ["d"], "add": ["2\\.4\\.1"]}
+}
