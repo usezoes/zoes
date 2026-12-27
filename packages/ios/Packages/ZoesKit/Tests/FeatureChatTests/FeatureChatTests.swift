@@ -326,3 +326,32 @@ func theBrowserNamesTheSite() throws {
 private final class Reads {
     var count = 0
 }
+
+@MainActor
+@Test func aListFlickedToItsEndFollowsOnceItRests() {
+    let scroll = ScrollState()
+    scroll.userMoves(true)
+    scroll.laidOut(distance: 2)
+    #expect(!scroll.following)
+    scroll.userMoves(false)
+    #expect(scroll.following)
+}
+
+@MainActor
+@Test func aListLeftAboveItsEndStaysThere() {
+    let scroll = ScrollState()
+    scroll.userMoves(true)
+    scroll.laidOut(distance: 3)
+    scroll.userMoves(false)
+    #expect(!scroll.following)
+}
+
+@MainActor
+@Test func aParkedListStaysPutThroughAScrollToItsEnd() {
+    let scroll = ScrollState()
+    scroll.parked = true
+    scroll.userMoves(true)
+    scroll.laidOut(distance: 0)
+    scroll.userMoves(false)
+    #expect(!scroll.following)
+}
