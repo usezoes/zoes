@@ -18,7 +18,6 @@ struct PullRequestCard: View {
     let newPr: NewPr
     let now: Int
     let checksOpen: Bool
-    let descriptionOpen: Bool
 
     @State private var fixing: FixRequest?
     /// Delete after merging, once the reader has set it; until then the cleanup's default.
@@ -29,7 +28,7 @@ struct PullRequestCard: View {
     init(
         store: GitHubStore, model: TreePullRequest, pr: PullRequest, mac: PrMac = PrMac(), cleanup: WorktreeCleanup? = nil,
         deleteTree: (@MainActor () -> Void)? = nil, fix: FixContext = FixContext(), newPr: NewPr = NewPr(), now: Int = Int(Date().timeIntervalSince1970),
-        checksOpen: Bool = false, descriptionOpen: Bool = false
+        checksOpen: Bool = false
     ) {
         self.store = store
         self.model = model
@@ -41,7 +40,6 @@ struct PullRequestCard: View {
         self.newPr = newPr
         self.now = now
         self.checksOpen = checksOpen
-        self.descriptionOpen = descriptionOpen
         _method = AppStorage(wrappedValue: .squash, "github.mergeMethod.\(PullRequestText.repo(pr.url) ?? "")")
     }
 
@@ -49,8 +47,7 @@ struct PullRequestCard: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
                 PrHeader(
-                    pr: pr, branch: newPr.branch, target: fix.target, now: now, markReady: markReady, checksOpen: checksOpen,
-                    descriptionOpen: descriptionOpen)
+                    pr: pr, branch: newPr.branch, target: fix.target, now: now, markReady: markReady, checksOpen: checksOpen)
                 if pr.state == "OPEN", pr.gate == .conflicts { ConflictCard(base: PullRequestText.baseBranch(pr.base), resolve: resolve, offline: mac.offline) }
                 if pr.state == "OPEN" { callout }
                 if pr.state == "OPEN" || !pr.threads.isEmpty {

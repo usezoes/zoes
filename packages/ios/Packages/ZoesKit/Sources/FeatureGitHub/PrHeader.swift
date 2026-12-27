@@ -16,16 +16,14 @@ struct PrHeader: View {
     let markReady: (() -> Void)?
     @State private var checksOpen: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
-    let descriptionOpen: Bool
 
-    init(pr: PullRequest, branch: String?, target: ChatTarget, now: Int, markReady: (() -> Void)?, checksOpen: Bool = false, descriptionOpen: Bool = false) {
+    init(pr: PullRequest, branch: String?, target: ChatTarget, now: Int, markReady: (() -> Void)?, checksOpen: Bool = false) {
         self.pr = pr
         self.branch = branch
         self.target = target
         self.now = now
         self.markReady = markReady
         _checksOpen = State(initialValue: checksOpen)
-        self.descriptionOpen = descriptionOpen
     }
 
     var body: some View {
@@ -34,7 +32,7 @@ struct PrHeader: View {
             byline.padding(.top, 10)
             properties.padding(.top, 14)
             if let body = pr.body?.trimmingCharacters(in: .whitespacesAndNewlines), !body.isEmpty {
-                PrDescription(body, url: pr.url, head: pr.head, open: descriptionOpen).padding(.top, 14).padding(.horizontal, 2)
+                PrDescription(body, url: pr.url, head: pr.head).padding(.top, 14).padding(.horizontal, 2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

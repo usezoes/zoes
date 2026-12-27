@@ -135,13 +135,6 @@ struct PullRequestTextTests {
         #expect(PullRequestText.reviewers(pr()).isEmpty)
     }
 
-    @Test("a description is cut only when it is taller than the cut")
-    func descriptionCut() {
-        #expect(PrDescription.overflows(full: 300, limit: 132))
-        #expect(!PrDescription.overflows(full: 132, limit: 132))
-        #expect(!PrDescription.overflows(full: 60, limit: 132))
-    }
-
     @Test("the comments row counts what is unresolved")
     func commentsValue() {
         #expect(PullRequestText.commentsValue([]) == "None yet")
@@ -431,7 +424,7 @@ struct GitHubGalleryTests {
         #expect(names.contains("github-threads-all-dark") && names.contains("github-pr-loading-dark"))
         #expect((1...13).allSatisfy { names.contains("d11.\($0)") })
         #expect((15...19).allSatisfy { names.contains("d11.\($0)") })
-        #expect(names.contains("github-pr-merge-failed-dark") && names.contains("github-pr-long-description-open"))
+        #expect(names.contains("github-pr-merge-failed-dark") && names.contains("github-pr-long-description"))
     }
 }
 

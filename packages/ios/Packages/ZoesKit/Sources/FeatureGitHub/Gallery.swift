@@ -42,11 +42,8 @@ public enum GitHubGallery {
             }),
             ("pr-list-signed-out", { list(GhPrs(items: Sample.pullRequests, problem: .signedOut)) }),
         ]
-        let open = ("pr-long-description-open", { @MainActor in pr(.init(tree: tree, pr: longPr), newPr: wallet, cleanup: wcleanup, fix: wfix, descriptionOpen: true) })
         return screens.flatMap { name, view in
             [GalleryScene("github-\(name)", view: view), GalleryScene("github-\(name)-dark", dark: true, view: view)]
-        } + [false, true].map { dark in
-            GalleryScene("github-\(open.0)\(dark ? "-dark" : "")", size: CGSize(width: 393, height: 1500), dark: dark, view: open.1)
         } + designScenes
     }
 
@@ -82,7 +79,7 @@ public enum GitHubGallery {
             ("11.10", { list(GhPrs(items: []), name: "Ferry") }),
         ]
         return frames.map { id, view in GalleryScene("d\(id)", view: view) }
-            + [GalleryScene("d11.19", size: CGSize(width: 393, height: 1500), view: { pr(.init(tree: tree, pr: longPr), newPr: wallet, cleanup: cleanup, fix: wfix, descriptionOpen: true) })]
+            + [GalleryScene("d11.19", size: CGSize(width: 393, height: 1500), view: { pr(.init(tree: tree, pr: longPr), newPr: wallet, cleanup: cleanup, fix: wfix) })]
     }
 
     private static func thread(_ id: String, _ path: String, _ line: Int, _ hunk: String, _ body: String, resolved: Bool = false) -> ReviewThread {
@@ -207,7 +204,7 @@ public enum GitHubGallery {
     /// `answer` is nil while the Mac hasn't said anything yet.
     @MainActor private static func pr(
         _ answer: GhPr?, mac: PrMac = PrMac(), newPr: NewPr = NewPr(), cleanup: WorktreeCleanup? = nil, fix: FixContext = fix,
-        checksOpen: Bool = false, descriptionOpen: Bool = false, merging: Bool = false, mergeError: String? = nil
+        checksOpen: Bool = false, merging: Bool = false, mergeError: String? = nil
     ) -> AnyView {
         let store = GitHubStore()
         if let answer { store.show(answer.tree, answer, merging: merging, mergeError: mergeError) }
@@ -215,7 +212,7 @@ public enum GitHubGallery {
         return framed(NavigationStack {
             PullRequestScreen(
                 store: store, tree: answer?.tree ?? Sample.tree, mac: mac, newPr: newPr, cleanup: cleanup, deleteTree: delete, fix: fix, every: nil,
-                checksOpen: checksOpen, descriptionOpen: descriptionOpen, now: Sample.now / 1000)
+                checksOpen: checksOpen, now: Sample.now / 1000)
         })
     }
 
