@@ -11,6 +11,8 @@ package final class SessionLaunch {
 
     package init() {}
 
+    isolated deinit { active?.form.stopWatching() }
+
     package func keep(_ route: Route?) {
         if active?.route != route { active = nil }
     }

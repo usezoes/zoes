@@ -549,14 +549,15 @@ struct NewSessionProjectTests {
         #expect(show(HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)).draft.prompt.isEmpty)
     }
 
-    @Test("a fold leaves the started agent for its form until the route closes")
-    func foldingDuringLaunch() {
-        let launch = SessionLaunch()
+    @Test("a fold leaves the started agent for its form until the route or window closes", arguments: [false, true])
+    func foldingDuringLaunch(closeWindow: Bool) {
+        var launch: SessionLaunch? = SessionLaunch()
         let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
         let workspace = host.workspace
         let route = Route.newSession(mac: host.mac, project: nil)
         let draft = NewSessionDraft(project: "/p", place: .newWorktree)
-        let form = launch.resume(LaunchForm(host: host, draft: draft, images: nil), for: route)
+        let form = LaunchForm(host: host, draft: draft, images: nil)
+        _ = launch?.resume(form, for: route)
         let plan = LaunchPlan(spec: .init(project: "/p", checkout: .worktree("/p"), provider: .claude, access: .edits, plan: false))
         workspace.add(plan, requestId: "r", title: "", place: nil)
         form.requestId = "r"
@@ -566,7 +567,7 @@ struct NewSessionProjectTests {
         form.stopWatching(unlessKeptBy: launch)
         #expect(workspace.takeStarted().isEmpty)
         #expect(workspace.creations["r"]?.agentId == "a-working")
-        launch.keep(nil)
+        if closeWindow { launch = nil } else { launch?.keep(nil) }
         #expect(workspace.takeStarted().map(\.agentId) == ["a-working"])
     }
 
