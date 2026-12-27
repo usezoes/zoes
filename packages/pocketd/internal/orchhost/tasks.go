@@ -129,7 +129,7 @@ func (h *Host) taskMachine(ctx context.Context, p orch.LaunchPayload, source ses
 	if err != nil {
 		return m, reading, false, err
 	}
-	m = sharework.Machine{ID: id, Online: true, Allowed: allowed, SignedIn: signed || p.Env != "auto", Project: projectErr == nil, HighPressure: reading.Mem.Pressure == "high", Free: reading.Mem.Total - min(used, reading.Mem.Total), CPU: h.Tasks.Observe(id, reading), Limit: settings.Limit, Running: running}
+	m = sharework.Machine{ID: id, Online: true, Allowed: allowed, SignedIn: signed || p.Env != "auto", Project: projectErr == nil, HighPressure: reading.Mem.Pressure == "high", Free: reading.Mem.Total - min(used, reading.Mem.Total), CPU: h.Tasks.Observe(id, reading), Limit: settings.Limit, Running: running, HighestAccess: policy.HighestAccess}
 	return m, reading, true, nil
 }
 

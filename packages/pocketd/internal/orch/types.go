@@ -202,11 +202,22 @@ type Delegation struct {
 	SettledAt       int64       `json:"settledAt,omitempty"`
 	PR              proto.PRRef `json:"pr,omitzero"`
 	// Diff is what the worker changed on its branch, once settled.
-	Diff proto.WorkDiff `json:"diff,omitzero"`
+	Diff                 proto.WorkDiff `json:"diff,omitzero"`
+	SteppedDownByMachine bool           `json:"steppedDownByMachine,omitempty"`
 }
 
 func (d Delegation) Terminal() bool {
 	return d.Status == TaskCompleted || d.Status == TaskFailed || d.Status == TaskCancelled
+}
+
+func (d *Delegation) takeMachineAccess(access string) {
+	if access == "" {
+		return
+	}
+	if Broader(d.Access, access) {
+		d.SteppedDown, d.SteppedDownByMachine = access, true
+	}
+	d.Access = access
 }
 
 func (d Delegation) Running() bool { return d.Status == TaskStarting || d.Status == TaskWorking }
