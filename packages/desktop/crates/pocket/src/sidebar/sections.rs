@@ -195,11 +195,14 @@ impl Desktop {
     }
 
     /// The project's rows in the order the sidebar lists them.
-    fn listed_rows(&self, id: &str, setups: &HashMap<String, String>, cx: &App) -> Vec<(String, TreeRow)> {
+    fn listed_rows(&self, id: &str, cx: &App) -> Vec<(String, TreeRow)> {
         let mut rows = self.project_rows(id, cx);
         match self.store.sidebar.sort {
             SessionSort::Manual if self.by_recency() => self.sidebar.read(cx).recency.sort(&mut rows, |(_, r)| Key::Tree(r.key.clone())),
-            by => status::sort_rows(&mut rows, by, |(c, r)| self.row_rank(c, r, setups, cx)),
+            by => {
+                let setups = self.creates.read(cx).setups(&self.terminals.read(cx).setups);
+                status::sort_rows(&mut rows, by, |(c, r)| self.row_rank(c, r, &setups, cx));
+            }
         }
         rows
     }
@@ -245,7 +248,7 @@ impl Desktop {
                 None
             } else {
                 let trees: Vec<(String, String)> =
-                    self.project_rows(p, cx).into_iter().filter(|(c, r)| !self.tree_pinned(c, &r.key)).map(|(_, r)| (r.key, r.label)).collect();
+                    self.listed_rows(p, cx).into_iter().filter(|(c, r)| !self.tree_pinned(c, &r.key)).map(|(_, r)| (r.key, r.label)).collect();
                 Some(shown(query, &self.repo_name(p), &trees)?)
             };
             Some(Block { ix, project: p.clone(), only, named: !query.is_empty() && matches(&self.repo_name(p), query) })
@@ -476,7 +479,7 @@ impl Desktop {
         let drawn = sidebar.closing.drawn(&Fold::Project(p.to_string()), open);
         let preview = git && !drawn && sidebar.preview.path.as_deref() == Some(p);
         let rows = if drawn || preview {
-            self.listed_rows(p, &setups, cx)
+            self.listed_rows(p, cx)
                 .iter()
                 .filter(|(c, r)| only.is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(c, &r.key))
                 .map(|(c, row)| self.tree_frame(c, row, current.as_deref(), &setups, None, cx))

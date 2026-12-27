@@ -17,6 +17,14 @@ shot rail-name
 slow-pan #aside-tree:*fix-ota-resume 0 -80
 wait 2000
 shot rail-name-dragged
+click #aside-filter
+type fix
+wait 500
+shot rail-name-filtered
+key down
+wait 300
+shot rail-name-filtered-down
+click #aside-filter-close
 key cmd-,
 click #settings-section-15
 click #session-sort
