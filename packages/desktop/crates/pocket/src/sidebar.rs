@@ -15,6 +15,7 @@ mod recency;
 pub(crate) mod rename;
 mod reorder;
 mod row_age;
+mod row_details;
 pub(crate) mod row_menu;
 mod scratch;
 pub(crate) mod sections;
@@ -38,6 +39,7 @@ use crate::sidebar::rail::Rail;
 use crate::sidebar::recency::Recency;
 use crate::sidebar::rename::Rename;
 use crate::sidebar::reorder::Reorder;
+use crate::sidebar::row_details::RowDetails;
 use crate::sidebar::sections::{Kind, Organize, TreeRow};
 use crate::sidebar::sessions::SessionList;
 use crate::sidebar::tree_card::Hover;
@@ -600,6 +602,7 @@ impl Desktop {
             state,
             mark,
             pr,
+            under: None,
             diff: None,
             age: None,
             lit,
@@ -620,7 +623,8 @@ impl Desktop {
                 };
                 let diff = self.repos.get(key).filter(|r| !r.files.is_empty()).map(|r| r.totals);
                 let age = row_age::row_age(&cards, state, crate::util::now_ms());
-                TreeFrame { diff, sub, age, ..base(row.label.clone(), state, mark, self.pr_mark(key), self.agents.names_offered(), true, true) }
+                let RowDetails { under, diff, age } = RowDetails::new(self.store.sidebar.details, &row.label, &row.tip, &cards, diff, age);
+                TreeFrame { under, diff, sub, age, ..base(row.label.clone(), state, mark, self.pr_mark(key), self.agents.names_offered(), true, true) }
             }
             Kind::Own | Kind::Local => {
                 let own = row.kind == Kind::Own;
@@ -633,7 +637,8 @@ impl Desktop {
                     sub => (self.local_name(key), sub),
                 };
                 let age = row_age::row_age(&cards, state, crate::util::now_ms());
-                TreeFrame { sub, age, ..base(label, state, RowMark::Status, self.pr_mark(key).filter(|_| own), renames, pins || renames, own) }
+                let RowDetails { under, age, .. } = RowDetails::new(self.store.sidebar.details, &label, &row.tip, &cards, None, age);
+                TreeFrame { under, sub, age, ..base(label, state, RowMark::Status, self.pr_mark(key).filter(|_| own), renames, pins || renames, own) }
             }
         }
     }
@@ -649,6 +654,19 @@ fn with_sub(label: AnyElement, sub: Option<String>, editing: bool) -> AnyElement
             .min_w_0()
             .child(div().min_w_0().truncate().when(editing, |d| d.flex_1()).child(label))
             .child(div().flex_none().text_size(px(12.)).text_color(TEXT_3).child(sub))
+            .into_any_element(),
+        None => label,
+    }
+}
+
+fn with_under(label: AnyElement, under: Option<String>) -> AnyElement {
+    match under {
+        Some(under) => div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .child(div().min_w_0().line_height(px(18.)).truncate().child(label))
+            .child(div().min_w_0().line_height(px(15.)).truncate().text_size(px(11.)).font_weight(FontWeight::NORMAL).text_color(TEXT_3).child(under))
             .into_any_element(),
         None => label,
     }

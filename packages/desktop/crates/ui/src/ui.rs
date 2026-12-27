@@ -654,6 +654,7 @@ const ROW_GAP: f32 = 7.;
 const ROW_MARK_SIZE: f32 = 20.;
 pub const SIDEBAR_LABEL_X: f32 = ROW_PAD + ROW_MARK_SIZE + ROW_GAP;
 pub const SIDEBAR_ROW_H: f32 = 32.;
+pub const SIDEBAR_TWO_LINE_ROW_H: f32 = 44.;
 pub const SIDEBAR_ROW_TEXT: f32 = 13.;
 pub const SIDEBAR_META_TEXT: f32 = 12.;
 

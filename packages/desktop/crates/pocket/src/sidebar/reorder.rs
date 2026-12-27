@@ -104,7 +104,7 @@ fn lay(s: Section, f: &AsideFrame) -> Lay {
         Section::Pinned => {
             let item = |i: &PinnedItem| match i {
                 PinnedItem::Project(p) => p.size(),
-                PinnedItem::Tree { row, .. } => Size { bare: if row.is_some() { ui::SIDEBAR_ROW_H } else { 0. }, pad: 0. },
+                PinnedItem::Tree { row, .. } => Size { bare: row.as_ref().map_or(0., |r| r.height()), pad: 0. },
             };
             Lay { rows: b.pinned.iter().flat_map(|p| &p.items).map(item).collect(), placeholder: 0. }
         }

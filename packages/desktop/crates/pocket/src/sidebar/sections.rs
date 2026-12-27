@@ -8,6 +8,7 @@ use crate::sidebar::fold::Fold;
 use crate::sidebar::header::{HeaderFrame, ProjectsHeader};
 use crate::sidebar::recency::Key;
 use crate::sidebar::rename::rename_field;
+use crate::sidebar::row_details::RowDetails;
 use crate::sidebar::{ProjectRow, Sidebar, rolled, rolled_state, tree_label, tree_place};
 use crate::status::{Card, Status};
 use gpui_kit::component::input::InputState;
@@ -332,6 +333,8 @@ impl Desktop {
         let cards = self.calm_cards(p, cx);
         let name = self.repo_name(p);
         let selected = self.screen == Screen::Sessions && self.project.as_deref().is_some_and(|c| self.aside.merges.id_of(c) == p);
+        let age = super::row_age::row_age(&cards, rolled_state(&cards), crate::util::now_ms());
+        let RowDetails { under, age, .. } = RowDetails::new(self.store.sidebar.details, &name, "", &cards, None, age);
         TreeFrame {
             project: p.to_string(),
             key: p.to_string(),
@@ -345,8 +348,9 @@ impl Desktop {
             state: rolled_state(&cards),
             mark: RowMark::Status,
             pr: None,
+            under,
             diff: None,
-            age: super::row_age::row_age(&cards, rolled_state(&cards), crate::util::now_ms()),
+            age,
             was: None,
             lit: self.sidebar.read(cx).lit(cx, p, Some(p)),
             renames: false,

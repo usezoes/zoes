@@ -4,7 +4,7 @@ use super::reorder::{DragRow, List, Size};
 use super::row_menu::{MenuEvent, MenuFrame, menu_button, open_on_right_click};
 use super::sections::{Section, emoji_mark, lane_name, section_head};
 use super::tree_card::{self, WAIT};
-use super::{Kind, Sidebar, done_name, row_name, with_sub};
+use super::{Kind, Sidebar, done_name, row_name, with_sub, with_under};
 use crate::desktop::chrome::{Column, RailToggle, RowMenu, drag_area, id, seam_grip};
 use crate::desktop::chrome::{HEADER, TOGGLE};
 use crate::inbox::{Inbox, hung};
@@ -101,6 +101,7 @@ pub(crate) struct TreeFrame {
     pub(crate) state: Option<ui::State>,
     pub(crate) mark: RowMark,
     pub(crate) pr: Option<(&'static str, Token)>,
+    pub(crate) under: Option<String>,
     pub(crate) diff: Option<(usize, usize)>,
     /// How long ago its sessions last moved, as "5m". In the frame as text, so the row redraws when it changes.
     pub(crate) age: Option<String>,
@@ -388,7 +389,7 @@ impl Sidebar {
         };
         let key = f.key.as_str();
         let mark = Self::tree_mark(f);
-        let label = with_sub(self.name(f, rf, cx), f.sub.clone(), self.renaming(key));
+        let label = with_under(with_sub(self.name(f, rf, cx), f.sub.clone(), self.renaming(key)), f.under.clone());
         let open = rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on(key);
         let button = menu_button(key, menu.clone(), rf.menu.as_ref(), f.renames, Self::send, cx);
         let age = f.age.clone().map(|age| div().flex_none().text_size(px(ui::SIDEBAR_META_TEXT)).text_color(TEXT_3).child(age).into_any_element());
@@ -406,6 +407,7 @@ impl Sidebar {
         let glyph = if worktree { WORKTREE_ICON } else { LOCAL_ICON };
         let (target, path, renames, kind) = (f.project.clone(), f.key.clone(), f.renames, f.kind);
         let row = ui::worktree_row(id(format!("aside-tree:{key}")), glyph, label, f.selected, mark)
+            .h(px(f.height()))
             .children(trail)
             .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                 // The rename input sits inside the row; its clicks must not restart or leave it.
@@ -475,7 +477,7 @@ impl Sidebar {
         let inline = if p.preview { &[][..] } else { &p.rows[..] };
         let out: Vec<AnyElement> = inline.iter().enumerate().map(|(ix, r)| self.placed(self.tree_row(r, Some(ix), path, rf, cx), &trees, ix)).collect();
         let bottom = if ends_box { 0. } else { ROWS_PAD };
-        let height = if out.is_empty() { 0. } else { rows_height(out.len()) + bottom };
+        let height = if out.is_empty() { 0. } else { rows_height(inline) + bottom };
         let rows = fold::springing(
             id(format!("aside-fold:{path}")),
             p.open,
@@ -535,7 +537,7 @@ impl Sidebar {
         let head = ui::section_head(("aside-lane", at), mark, name, l.open, None, false)
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::ToggleLane(lane))));
         let rows: Vec<AnyElement> = l.rows.iter().map(|r| self.tree_row(r, None, "", rf, cx)).collect();
-        let height = if rows.is_empty() { 0. } else { 2. + fold::stacked(vec![ui::SIDEBAR_ROW_H; rows.len()], 1.) };
+        let height = if rows.is_empty() { 0. } else { 2. + fold::stacked(l.rows.iter().map(TreeFrame::height), 1.) };
         let body = div().flex().flex_col().gap(px(1.)).when(!rows.is_empty(), |d| d.pt(px(2.))).children(rows);
         ui::group_box()
             .id(("aside-lane-box", at))
@@ -560,11 +562,11 @@ impl Sidebar {
                 .map(|(at, item)| match item {
                     PinnedItem::Project(b) => self.project_block(b, at, Some(at) == last, rf, cx),
                     PinnedItem::Tree { key, row } => {
+                        let height = row.as_ref().map(|r| r.height());
                         let row = row.as_ref().map(|r| self.tree_row(r, None, "", rf, cx));
-                        let open = row.is_some();
-                        let height = if open { ui::SIDEBAR_ROW_H } else { 0. };
-                        let row = fold::springing(id(format!("aside-pin-fold:{key}")), open, ui::SIDEBAR_ROW_H, div().children(row)).into_any_element();
-                        (self.placed(row, &List::Projects(Section::Pinned), at), height)
+                        let shut = height.unwrap_or(ui::SIDEBAR_ROW_H);
+                        let row = fold::springing(id(format!("aside-pin-fold:{key}")), height.is_some(), shut, div().children(row)).into_any_element();
+                        (self.placed(row, &List::Projects(Section::Pinned), at), height.unwrap_or(0.))
                     }
                 })
                 .collect();
@@ -969,15 +971,21 @@ const SECTION_GAP: f32 = 1.;
 /// The pad under a project's open rows, which the last block in a box drops.
 const ROWS_PAD: f32 = 6.;
 
-/// The height of a project's open rows: top pad, rows, gaps between them. They are fixed-height, so nothing is measured.
-fn rows_height(rows: usize) -> f32 {
-    1. + fold::stacked(vec![ui::SIDEBAR_ROW_H; rows], 1.)
+/// The height of a project's open rows: top pad, rows, gaps between them.
+fn rows_height(rows: &[TreeFrame]) -> f32 {
+    1. + fold::stacked(rows.iter().map(TreeFrame::height), 1.)
+}
+
+impl TreeFrame {
+    pub(super) fn height(&self) -> f32 {
+        if self.under.is_some() { ui::SIDEBAR_TWO_LINE_ROW_H } else { ui::SIDEBAR_ROW_H }
+    }
 }
 
 impl ProjectFrame {
     pub(super) fn size(&self) -> Size {
         if self.open && !self.rows.is_empty() {
-            Size { bare: ui::SIDEBAR_ROW_H + rows_height(self.rows.len()), pad: ROWS_PAD }
+            Size { bare: ui::SIDEBAR_ROW_H + rows_height(&self.rows), pad: ROWS_PAD }
         } else {
             Size { bare: ui::SIDEBAR_ROW_H, pad: 0. }
         }
