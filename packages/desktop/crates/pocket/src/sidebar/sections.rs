@@ -6,14 +6,16 @@ use crate::sidebar::aside::{
 use crate::sidebar::filter::FIELD_H;
 use crate::sidebar::fold::Fold;
 use crate::sidebar::header::{HeaderFrame, ProjectsHeader};
-use crate::sidebar::recency::Key;
+use crate::sidebar::recency::{Key, made_ms};
 use crate::sidebar::rename::rename_field;
 use crate::sidebar::row_details::RowDetails;
-use crate::sidebar::{ProjectRow, Sidebar, rolled, rolled_state, tree_label, tree_place};
-use crate::status::{Card, Status};
+use crate::sidebar::{ProjectRow, Sidebar, rolled, rolled_state, setting_up, tree_label, tree_place};
+use crate::status::{self, Card, Rank, Status};
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
+use std::collections::HashMap;
 use std::time::Instant;
+use store::prefs::sidebar::SessionSort;
 use store::sections::{GroupBy, Lane, Pin, Sort};
 
 #[derive(Default)]
@@ -78,6 +80,7 @@ pub(crate) struct TreeRow {
     pub(crate) kind: Kind,
     /// Its place among its project's rows.
     pub(crate) ix: usize,
+    pub(crate) made_ms: i64,
 }
 
 pub(super) fn matches(text: &str, query: &str) -> bool {
@@ -159,12 +162,19 @@ impl Desktop {
         let tip = trees.iter().find(|w| w.main).map(tree_place).unwrap_or_default();
         let mut rows = Vec::new();
         if self.in_use(&main, cx) {
-            rows.push(TreeRow { label: self.local_name(&main), key: main, tip: tip.clone(), kind: Kind::Own, ix: 0 });
+            rows.push(TreeRow { label: self.local_name(&main), key: main, tip: tip.clone(), kind: Kind::Own, ix: 0, made_ms: 0 });
         }
-        rows.extend(self.agents.locals_in(p).map(|l| TreeRow { key: l.id.clone(), label: self.local_name(&l.id), tip: tip.clone(), kind: Kind::Local, ix: 0 }));
+        rows.extend(self.agents.locals_in(p).map(|l| TreeRow {
+            key: l.id.clone(),
+            label: self.local_name(&l.id),
+            tip: tip.clone(),
+            kind: Kind::Local,
+            ix: 0,
+            made_ms: 0,
+        }));
         rows.extend(trees.iter().filter(|w| !w.main).map(|w| {
             let (label, tip) = tree_label(w, &self.agents);
-            TreeRow { key: w.path.clone(), label, tip, kind: Kind::Worktree, ix: 0 }
+            TreeRow { key: w.path.clone(), label, tip, kind: Kind::Worktree, ix: 0, made_ms: made_ms(w.created) }
         }));
         rows
     }
@@ -185,12 +195,18 @@ impl Desktop {
     }
 
     /// The project's rows in the order the sidebar lists them.
-    fn listed_rows(&self, id: &str, cx: &App) -> Vec<(String, TreeRow)> {
+    fn listed_rows(&self, id: &str, setups: &HashMap<String, String>, cx: &App) -> Vec<(String, TreeRow)> {
         let mut rows = self.project_rows(id, cx);
-        if self.by_recency() {
-            self.sidebar.read(cx).recency.sort(&mut rows, |(_, r)| Key::Tree(r.key.clone()));
+        match self.store.sidebar.sort {
+            SessionSort::Manual if self.by_recency() => self.sidebar.read(cx).recency.sort(&mut rows, |(_, r)| Key::Tree(r.key.clone())),
+            by => status::sort_rows(&mut rows, by, |(c, r)| self.row_rank(c, r, setups, cx)),
         }
         rows
+    }
+
+    fn row_rank(&self, p: &str, row: &TreeRow, setups: &HashMap<String, String>, cx: &App) -> Rank {
+        let (failed, setting) = (self.creates.read(cx).failed(&row.key), setting_up(setups, &row.key));
+        Rank::new(&row.label, row.made_ms, &self.tree_cards(p, &row.key, cx)).marked(failed, setting, self.checkout_offline(p))
     }
 
     fn merged_trees(&self, id: &str, cx: &App) -> Option<Vec<git::Worktree>> {
@@ -229,7 +245,7 @@ impl Desktop {
                 None
             } else {
                 let trees: Vec<(String, String)> =
-                    self.listed_rows(p, cx).into_iter().filter(|(c, r)| !self.tree_pinned(c, &r.key)).map(|(_, r)| (r.key, r.label)).collect();
+                    self.project_rows(p, cx).into_iter().filter(|(c, r)| !self.tree_pinned(c, &r.key)).map(|(_, r)| (r.key, r.label)).collect();
                 Some(shown(query, &self.repo_name(p), &trees)?)
             };
             Some(Block { ix, project: p.clone(), only, named: !query.is_empty() && matches(&self.repo_name(p), query) })
@@ -460,7 +476,7 @@ impl Desktop {
         let drawn = sidebar.closing.drawn(&Fold::Project(p.to_string()), open);
         let preview = git && !drawn && sidebar.preview.path.as_deref() == Some(p);
         let rows = if drawn || preview {
-            self.listed_rows(p, cx)
+            self.listed_rows(p, &setups, cx)
                 .iter()
                 .filter(|(c, r)| only.is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(c, &r.key))
                 .map(|(c, row)| self.tree_frame(c, row, current.as_deref(), &setups, None, cx))

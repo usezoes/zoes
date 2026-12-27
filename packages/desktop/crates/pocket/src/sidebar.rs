@@ -55,7 +55,7 @@ use gpui_kit::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use store::prefs::sidebar::Pages;
+use store::prefs::sidebar::{Pages, SessionSort};
 use theme::*;
 
 pub(crate) struct State {
@@ -467,6 +467,10 @@ impl Desktop {
         recency::orders(self.store.sidebar.pages, self.store.sections.sort)
     }
 
+    pub(super) fn trees_by_hand(&self) -> bool {
+        self.store.sidebar.sort == SessionSort::Manual && !self.by_recency()
+    }
+
     pub(super) fn rail_width(&self) -> f32 {
         if self.has_rail() { RAIL } else { 0. }
     }
@@ -536,6 +540,7 @@ impl Desktop {
             toggle: title.toggle,
             pages,
             by_recency: self.by_recency(),
+            trees_by_hand: self.trees_by_hand(),
             rule: title.rule,
             head_pad: crate::desktop::chrome::aside_head_pad(HAS_LIGHTS, self.has_rail(), self.store.appearance.zoom_factor()),
             tools: self

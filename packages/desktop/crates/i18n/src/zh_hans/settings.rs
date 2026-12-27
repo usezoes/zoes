@@ -225,6 +225,10 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
         "智能体运行所在的机器，可通过登录或 SSH 连接。每台机器在侧边栏中对应一个空间。",
     ),
     ("Manage them in Machines and Phone & Remote", "在“机器”和“手机与远程”中管理"),
+    (
+        "Manual keeps the order you drag sessions into. Status puts Needs you and Failed first",
+        "“手动”会保留你拖动会话后的顺序。“状态”会把“需要你”和“失败”排在最前",
+    ),
     ("Missed runs", "错过的运行"),
     ("Model", "模型"),
     ("Most recent agent", "最近的智能体"),
@@ -355,7 +359,6 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Starts in a project that hasn't picked one, and in new agent tabs", "用于尚未选择的项目，以及新的智能体标签页"),
     ("Startup & background", "启动与后台"),
     ("Status", "状态"),
-    ("Status puts Needs you and Failed first", "“状态”会把“需要你”和“失败”排在最前"),
     ("Stay awake after agents stop", "智能体停止后保持唤醒"),
     ("Stay in the background", "留在后台运行"),
     ("Stops idle sleep; the display can still turn off", "阻止空闲睡眠；显示器仍可关闭"),

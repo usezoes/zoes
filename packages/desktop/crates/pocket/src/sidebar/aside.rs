@@ -215,6 +215,7 @@ pub(crate) struct AsideFrame {
     pub(crate) pages: Option<Entity<Rail>>,
     /// Rows are listed by recency, so dragging one doesn't reorder them.
     pub(crate) by_recency: bool,
+    pub(crate) trees_by_hand: bool,
     /// The title bar's rule, gone from the drawer's top strip where the traffic lights hold it.
     pub(crate) rule: bool,
     /// The title bar's left padding: past the traffic lights and the toggle, or close to the edge where the rail holds the toggle.
@@ -424,7 +425,7 @@ impl Sidebar {
             .when(f.lit, |row| row.bg(FILL_3))
             .when(f.machine.as_ref().is_some_and(|m| m.offline), |row| row.opacity(0.5))
             .when(f.menus, |row| row.on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx)));
-        let row = match at.filter(|_| !rf.by_recency && f.sub.is_none() && !self.renaming(key)) {
+        let row = match at.filter(|_| rf.trees_by_hand && f.sub.is_none() && !self.renaming(key)) {
             Some(ix) => self.holds(row, List::Trees(list.to_string()), ix, true, cx),
             None => row,
         };
