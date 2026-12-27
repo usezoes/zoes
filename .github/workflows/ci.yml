@@ -345,3 +345,37 @@ jobs:
         run: |
           mbx clippy -p web --features cef --all-targets -- -D warnings
           mbx test -p web --features cef
+
+  # Same runner, target and linker as the Windows release in release-desktop.yml, but the dev profile.
+  desktop-windows:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-zig
+
+      - name: Rust target
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          cargo install --locked cargo-zigbuild
+
+      - name: Ghostty
+        run: scripts/build-ghostty.sh windows-amd64
+
+      - name: Build
+        working-directory: packages/desktop
+        run: cargo zigbuild --workspace --target x86_64-pc-windows-gnu
+
+      - name: Clippy
+        working-directory: packages/desktop
+        run: cargo-zigbuild clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+
+      - name: Test
+        working-directory: packages/desktop
+        run: cargo-zigbuild test --workspace --target x86_64-pc-windows-gnu
