@@ -123,7 +123,7 @@ impl Desktop {
         });
         let after = div().relative().flex_none().flex().items_center().gap(px(6.)).children(model).children(mic).child(button);
         let after = after.child(measured(&boxed, |boxed, w| boxed.1 = w));
-        let pill = crate::chat::composer::frame(typing).rounded(px(22.)).p(px(PAD)).child(measured(&boxed, |boxed, w| boxed.0 = w));
+        let pill = crate::chat::composer::frame(typing).border(px(0.5)).rounded(px(22.)).p(px(PAD)).child(measured(&boxed, |boxed, w| boxed.0 = w));
         // The field pads its text, more than this box has room for.
         let pill = if stacked {
             let controls = div().flex().items_center().justify_between().child(div().children(attach)).child(after);

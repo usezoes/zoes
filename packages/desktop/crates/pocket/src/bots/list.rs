@@ -1,4 +1,4 @@
-use super::face::{Act, Looks, face, mascot};
+use super::face::{Act, Looks, Stir, face, mascot, posing};
 use super::logic::{Line, Phase, line};
 use super::menu::{Menu, more_button};
 use crate::desktop::Desktop;
@@ -13,6 +13,12 @@ use gpui_kit::*;
 use store::bots::Folder;
 use theme::*;
 use workspace::tree::Axis;
+
+/// How clear the face and name of a bot that is paused or offline are.
+const AWAY: f32 = 0.5;
+/// How many faces a folded folder shows, and how large.
+const STACKED: usize = 4;
+const STACKED_FACE: f32 = 18.;
 
 /// A bot dragged by its row, drawn at the pointer.
 #[derive(Clone)]
@@ -46,7 +52,8 @@ pub(super) struct Row {
     when: String,
     line: Line,
     unread: bool,
-    wants_you: bool,
+    /// It or one of its threads is at work, whatever else its line says.
+    works: bool,
 }
 
 impl Row {
@@ -54,78 +61,129 @@ impl Row {
         let chat = d.agents.get(&bot.agent_id);
         let threads = d.bot_threads(bot);
         let phases: Vec<Phase> = threads.iter().map(|t| t.phase).collect();
-        let waiting = threads.iter().find(|t| t.phase == Phase::Needs).map(|t| t.thread.agent_id.as_str());
         let status = chat.and_then(Status::of);
-        let asking = chat.filter(|_| status == Some(Status::NeedsYou)).map(|a| a.id.as_str()).or(waiting);
-        let ask = asking.and_then(|id| d.agents.pending.iter().find(|p| p.agent_id == id)).map(|p| match p.questions().first() {
+        let own = chat.filter(|_| status == Some(Status::NeedsYou)).map(|a| a.id.as_str());
+        let waiting = threads.iter().filter(|t| t.phase == Phase::Needs).map(|t| t.thread.agent_id.as_str());
+        let asked = own.into_iter().chain(waiting).find_map(|id| d.agents.pending.iter().find(|p| p.agent_id == id));
+        let ask = asked.map(|p| match p.questions().first() {
             Some(q) => q.question.clone(),
             None => p.ask(),
         });
         let last = d.agents.bots.chat(&bot.id).and_then(|c| c.last_said());
-        let line = line(d.bot_online(bot), bot.paused, status, last, &phases, ask);
+        let line = line(d.bot_online(bot), bot.paused, status, chat.map_or("", |a| &a.error), last, &phases, ask);
         let latest = threads.iter().map(|t| t.moved_at()).chain(chat.map(|a| a.updated_at)).max().unwrap_or_default();
+        let works = status == Some(Status::Working) || phases.contains(&Phase::Working);
         Self {
             id: bot.id.clone(),
             name: bot.name.clone(),
             looks: Looks::of(bot),
-            act: act(&line, status == Some(Status::Failed), status == Some(Status::Done)),
+            act: act(&line, status == Some(Status::Failed), works, status == Some(Status::Done)),
             when: ago(latest, now),
             unread: status == Some(Status::Done),
-            wants_you: matches!(line, Line::Asks(_) | Line::Need(_)),
+            works,
             line,
+        }
+    }
+
+    /// Whether it does nothing until someone brings it back.
+    fn away(&self) -> bool {
+        matches!(self.line, Line::Offline | Line::Paused)
+    }
+
+    fn stir(&self, pointed: bool) -> Stir {
+        match pointed {
+            true => Stir::Pointed,
+            false if self.works && !self.away() => Stir::Works,
+            false => Stir::None,
         }
     }
 }
 
+/// Notes in `at` that the pointer is `over` the row or card `key`, or no more; true if that is news.
+fn point(at: &mut Option<SharedString>, key: &SharedString, over: bool) -> bool {
+    // The row it went to may have said so before the one it left.
+    if over == (at.as_ref() == Some(key)) {
+        return false;
+    }
+    *at = over.then(|| key.clone());
+    true
+}
+
 /// How a bot looks while its row says `line`.
-fn act(line: &Line, failed: bool, unread: bool) -> Act {
+fn act(line: &Line, failed: bool, works: bool, unread: bool) -> Act {
     match line {
         Line::Offline | Line::Paused => Act::Asleep,
+        Line::Asks(..) | Line::Need(_) => Act::Asking,
         _ if failed => Act::Sad,
-        Line::Asks(_) | Line::Need(_) => Act::Asking,
-        Line::Replying | Line::Running(_) => Act::Busy,
+        _ if works => Act::Busy,
         _ if unread => Act::Glad,
         _ => Act::Rest,
     }
 }
 
-fn says(row: &Row, host: impl Fn() -> String) -> Div {
-    let text = |s: String| div().truncate().child(s);
-    let marked = |dot: Token, s: String| div().flex().items_center().gap(px(7.)).child(ui::dot(6., dot)).child(text(s));
+/// The faces a folded folder shows of the bots in it, those that need the user first.
+fn stacked<'a>(held: &[&'a Row]) -> Vec<&'a Row> {
+    let mut rows = held.to_vec();
+    rows.sort_by_key(|r| [Act::Asking, Act::Sad, Act::Busy, Act::Glad].iter().position(|a| *a == r.act).unwrap_or(usize::MAX));
+    rows.truncate(STACKED);
+    rows
+}
+
+fn says(row: &Row, host: impl Fn() -> String) -> String {
+    let many = |one: &str, more: &str, n: usize| if n == 1 { i18n::t(one).to_string() } else { i18n::tf(more, &[&n.to_string()]) };
     match &row.line {
-        Line::Offline => text(i18n::tf("{} is offline", &[&host()])),
-        Line::Paused => text(i18n::t("Paused").into()),
-        Line::Asks(ask) => text(i18n::tf("Needs your input: {}", &[ask])),
-        Line::Need(1) => marked(WAITING_DOT, i18n::t("1 thread needs you").into()).text_color(WAITING_TEXT),
-        Line::Need(n) => marked(WAITING_DOT, i18n::tf("{} threads need you", &[&n.to_string()])).text_color(WAITING_TEXT),
-        Line::Replying => marked(WORKING, i18n::t("Replying…").into()),
-        Line::Running(1) => marked(WORKING, i18n::t("1 thread working").into()),
-        Line::Running(n) => marked(WORKING, i18n::tf("{} threads working", &[&n.to_string()])),
-        Line::You(asked) => text(i18n::tf("You: {}", &[asked])),
-        Line::Said(said) if said.is_empty() => text(i18n::t("No messages yet").into()),
-        Line::Said(said) => text(said.clone()),
+        Line::Offline => i18n::tf("{} is offline", &[&host()]),
+        Line::Paused => i18n::t("Paused").into(),
+        Line::Asks(text, _) | Line::Failed(text) => text.clone(),
+        Line::Need(n) => many("1 thread needs you", "{} threads need you", *n),
+        Line::Running(n) => many("1 thread working", "{} threads working", *n),
+        Line::You(asked) => i18n::tf("You: {}", &[asked]),
+        Line::Said(said) if said.is_empty() => i18n::t("No messages yet").into(),
+        Line::Said(said) => said.clone(),
     }
 }
 
-/// The name and time over the line of what the bot is at.
-fn two_lines(row: &Row, hides_time: Option<SharedString>, host: impl Fn() -> String) -> Div {
+/// The name and time over the line of what the bot is at. `more` is the group whose hover puts a button in the time's
+/// place, and whether that button is there now.
+fn two_lines(row: &Row, more: Option<(SharedString, bool)>, host: impl Fn() -> String) -> Div {
     let time = div().flex_none().text_size(px(11.5)).text_color(TEXT_4).child(row.when.clone());
-    let name = div().flex_1().min_w_0().truncate().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(row.name.clone());
+    let weight = if row.unread { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM };
+    let name = div().flex_1().min_w_0().truncate().text_size(px(13.5)).font_weight(weight).text_color(TEXT).child(row.name.clone());
+    let ink = match row.line {
+        Line::Asks(..) | Line::Need(_) => TEXT,
+        Line::Failed(_) => FAILED_TEXT,
+        _ if row.unread => TEXT_BODY,
+        _ => TEXT_3,
+    };
+    let waiting = match row.line {
+        Line::Asks(_, n) if n > 1 => {
+            Some(div().flex_none().text_size(px(11.5)).font_weight(FontWeight::SEMIBOLD).text_color(WAITING_TEXT).child(n.to_string()))
+        }
+        _ => None,
+    };
     div()
         .flex_1()
         .min_w_0()
         .flex()
         .flex_col()
         .gap(px(2.))
-        .child(div().flex().items_center().gap(px(8.)).child(name).child(time.when_some(hides_time, |d, group| d.group_hover(group, |s| s.invisible()))))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(name.when(row.away(), |d| d.opacity(AWAY)))
+                .child(time.when_some(more, |d, (group, shown)| d.when(shown, |d| d.invisible()).group_hover(group, |s| s.invisible()))),
+        )
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap(px(8.))
                 .text_size(px(12.5))
-                .text_color(TEXT_3)
-                .child(div().flex_1().min_w_0().child(says(row, host)))
+                .text_color(ink)
+                .child(div().flex_1().min_w_0().truncate().child(says(row, host)))
+                .children(waiting)
                 .when(row.unread, |d| d.child(ui::dot(7., ACCENT_FILL))),
         )
 }
@@ -174,9 +232,9 @@ impl Desktop {
             .pb(px(14.))
             .flex()
             .flex_col()
-            .gap(px(6.))
+            .gap(px(12.))
+            .when(!loose.is_empty(), |d| d.child(div().flex_none().flex().flex_col().gap(px(1.)).children(loose)))
             .children(listed)
-            .child(div().flex().flex_col().flex_grow(1.).px(px(2.)).children(loose))
             .when(rows.is_empty(), |d| d.child(div().absolute().top(px(8.)).left(px(10.)).text_size(px(12.5)).text_color(TEXT_3).child(i18n::t("No bots yet"))))
             .relative()
             .on_drop(cx.listener(|this, d: &DragBot, _, cx| {
@@ -214,23 +272,20 @@ impl Desktop {
             }))
     }
 
-    fn bots_list_buttons(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+    fn bots_list_buttons(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let tipped = |b: Stateful<Div>, tip: &'static str| b.tooltip(move |window, cx| Tooltip::new(i18n::t(tip)).build(window, cx));
-        let some = self.agents.bots.iter().next().is_some();
-        let mut buttons = Vec::new();
-        if some {
-            let grid =
-                ui::icon_button("bots-all", "layout-grid").when(self.bots.all, |d| d.bg(FILL_3)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.bots.all = !this.bots.all;
-                    this.focus_bot_body(window, cx);
-                }));
-            buttons.push(tipped(grid, "All bots"));
-            let folder = ui::icon_button("bots-folder", "folder-plus")
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_folder_dialog(None, None, window, cx)));
-            buttons.push(tipped(folder, "New folder"));
+        let new = ui::icon_button("bots-new", "plus");
+        if self.agents.bots.iter().next().is_none() {
+            return vec![tipped(new, "New bot").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_bot(window, cx))).into_any_element()];
         }
-        buttons.push(tipped(ui::icon_button("bots-new", "plus").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_bot(window, cx))), "New bot"));
-        buttons
+        let grid =
+            ui::icon_button("bots-all", "layout-grid").when(self.bots.all, |d| d.bg(FILL_3)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                (this.bots.all, this.bots.hovered) = (!this.bots.all, None);
+                this.focus_bot_body(window, cx);
+            }));
+        let adding = self.bots.menu == Some(Menu::Add);
+        let new = tipped(new, "New").when(adding, |d| d.bg(FILL_3));
+        vec![tipped(grid, "All bots").into_any_element(), self.hang_bot_menu(Menu::Add, new, 32., true, cx).into_any_element()]
     }
 
     fn folder_section(&self, f: &Folder, held: &[&Row], shown: Option<&str>, cx: &mut Context<Self>) -> Div {
@@ -238,28 +293,28 @@ impl Desktop {
         let group = SharedString::from(format!("bots-folder-{id}"));
         let open = !f.folded;
         let menu = Menu::Folder(id);
-        let more = more_button(("folder-more", id as usize), group.clone(), self.bots.menu.as_ref() == Some(&menu));
-        let count = div()
+        let open_here = self.bots.menu.as_ref() == Some(&menu);
+        let more = more_button(("folder-more", id as usize), group.clone(), open_here);
+        let faces = div()
             .flex()
-            .items_center()
-            .gap(px(8.))
+            .flex_none()
+            .when(open_here, |d| d.invisible())
             .group_hover(group.clone(), |s| s.invisible())
-            .when(held.iter().any(|r| r.wants_you), |d| d.child(ui::dot(7., WAITING_DOT)))
-            .child(div().text_size(px(12.)).text_color(TEXT_3).child(held.len().to_string()));
+            .children(stacked(held).into_iter().map(|r| div().when(r.away(), |d| d.opacity(AWAY)).child(posing(r.looks, r.act, STACKED_FACE))));
         let head = div()
             .id(("folder", id as usize))
-            .h(px(34.))
-            .px(px(11.))
+            .h(px(28.))
+            .px(px(8.))
             .flex()
             .items_center()
-            .gap(px(9.))
-            .rounded(px(10.))
+            .gap(px(5.))
+            .rounded(px(8.))
             .cursor_pointer()
-            .child(icon(if open { "folder-open" } else { "folder-fill" }, 16., rgba(f.color)))
-            .child(div().min_w_0().truncate().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(f.name.clone()))
-            .child(icon(if open { "chevron-down" } else { "chevron-right" }, 13., TEXT_3))
-            .child(div().flex_1())
-            .when(!open, |d| d.child(count))
+            .text_color(TEXT_3)
+            .hover(|s| s.bg(FILL_1).text_color(TEXT))
+            .child(icon(if open { "chevron-down" } else { "chevron-right" }, 12., TEXT_3))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).font_weight(FontWeight::MEDIUM).child(f.name.clone()))
+            .when(!open, |d| d.child(faces))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.store.bots.toggle_folder(id);
                 this.save_soon(cx);
@@ -267,16 +322,15 @@ impl Desktop {
             }))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.bot_menu_at(Menu::Folder(id), e.position, cx)));
         let head =
-            div().group(group).relative().child(head).child(div().absolute().top(px(5.)).right(px(5.)).child(self.hang_bot_menu(menu, more, 28., true, cx)));
+            div().group(group).relative().child(head).child(div().absolute().top(px(2.)).right(px(4.)).child(self.hang_bot_menu(menu, more, 28., true, cx)));
         let rows: Vec<AnyElement> = if open { held.iter().map(|r| self.bot_row(r, shown == Some(&r.id), cx).into_any_element()).collect() } else { Vec::new() };
-        let hint = div().px(px(12.)).pt(px(4.)).pb(px(12.)).text_size(px(12.)).text_color(TEXT_4).child(i18n::t("Drag bots here"));
+        let hint = div().pl(px(25.)).pr(px(8.)).pt(px(4.)).pb(px(8.)).text_size(px(12.)).text_color(TEXT_4).child(i18n::t("Drag bots here"));
         div()
             .flex_none()
-            .p(px(2.))
             .flex()
             .flex_col()
-            .rounded(px(12.))
-            .bg(FILL_1)
+            .gap(px(1.))
+            .rounded(px(10.))
             .child(head)
             .when(open && held.is_empty(), |d| d.child(hint))
             .children(rows)
@@ -290,8 +344,10 @@ impl Desktop {
 
     fn bot_row(&self, row: &Row, on: bool, cx: &mut Context<Self>) -> Div {
         let group = SharedString::from(format!("bot-row-{}", row.id));
+        let hover = Self::stirs(group.clone(), cx);
         let menu = Menu::Bot(row.id.clone());
-        let more = more_button(SharedString::from(format!("bot-more-{}", row.id)), group.clone(), self.bots.menu.as_ref() == Some(&menu));
+        let open_here = self.bots.menu.as_ref().is_some_and(|m| m.home() == menu);
+        let more = more_button(SharedString::from(format!("bot-more-{}", row.id)), group.clone(), open_here);
         let (open, context, before) = (row.id.clone(), row.id.clone(), row.id.clone());
         let body = div()
             .id(SharedString::from(format!("bot-{}", row.id)))
@@ -305,8 +361,9 @@ impl Desktop {
             .cursor_pointer()
             .when(on, |d| d.bg(FILL_3))
             .when(!on, |d| d.hover(|s| s.bg(FILL_2)))
-            .child(self.row_face(row, 32., cx))
-            .child(two_lines(row, Some(group.clone()), || self.bot_host_name(&row.id)))
+            .on_hover(hover)
+            .child(self.row_face(row, &group, 32., cx))
+            .child(two_lines(row, Some((group.clone(), open_here)), || self.bot_host_name(&row.id)))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_bot(&open, window, cx)))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.bot_menu_at(Menu::Bot(context.clone()), e.position, cx)))
             .on_drag(DragBot { id: row.id.clone(), name: row.name.clone(), looks: row.looks }, |d, _, _, cx| cx.new(|_| d.clone()))
@@ -325,8 +382,19 @@ impl Desktop {
             .child(div().absolute().top(px(4.)).right(px(4.)).child(self.hang_bot_menu(menu, more, 28., true, cx)))
     }
 
-    fn row_face(&self, row: &Row, side: f32, cx: &App) -> impl IntoElement + use<> {
-        mascot(format!("face-{}", row.id), row.looks, row.act, side, cx.reduce_motion() || self.capturing)
+    /// The mascot of the row or card `key`, which stirs while the pointer is on that.
+    fn row_face(&self, row: &Row, key: &SharedString, side: f32, cx: &App) -> Div {
+        let stir = row.stir(self.bots.hovered.as_ref() == Some(key));
+        let face = mascot(format!("face-{}", row.id), row.looks, row.act, side, cx.reduce_motion() || self.capturing).stir(stir);
+        div().flex_none().when(row.away(), |d| d.opacity(AWAY)).child(face)
+    }
+
+    fn stirs(key: SharedString, cx: &mut Context<Self>) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+        cx.listener(move |this, over: &bool, _, cx| {
+            if point(&mut this.bots.hovered, &key, *over) {
+                cx.notify();
+            }
+        })
     }
 
     /// The name of the computer `bot` runs on.
@@ -365,8 +433,9 @@ impl Desktop {
 
     fn bot_card(&self, row: &Row, cx: &mut Context<Self>) -> Stateful<Div> {
         let (open, context) = (row.id.clone(), row.id.clone());
+        let key = SharedString::from(format!("bot-card-{}", row.id));
         div()
-            .id(SharedString::from(format!("bot-card-{}", row.id)))
+            .id(key.clone())
             .flex_grow(1.)
             .flex_basis(px(270.))
             .max_w(px(460.))
@@ -382,7 +451,8 @@ impl Desktop {
             .border_color(SEPARATOR_STRONG)
             .cursor_pointer()
             .hover(|s| s.bg(FILL_2))
-            .child(self.row_face(row, 44., cx))
+            .on_hover(Self::stirs(key.clone(), cx))
+            .child(self.row_face(row, &key, 44., cx))
             .child(two_lines(row, None, || self.bot_host_name(&row.id)))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_bot(&open, window, cx)))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.bot_menu_at(Menu::Bot(context.clone()), e.position, cx)))
@@ -391,15 +461,57 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Act, Line, act};
+    use super::super::face::Looks;
+    use super::{Act, Line, Row, Stir, act, point, stacked};
+
+    fn row(id: &str, act: Act) -> Row {
+        Row {
+            id: id.into(),
+            name: String::new(),
+            looks: Looks::named("", ""),
+            act,
+            when: String::new(),
+            line: Line::Said(String::new()),
+            unread: false,
+            works: false,
+        }
+    }
+
+    #[test]
+    fn a_folded_folder_shows_who_needs_the_user_first_and_no_more_than_fit() {
+        let rows = [row("rest", Act::Rest), row("glad", Act::Glad), row("off", Act::Asleep), row("busy", Act::Busy), row("asks", Act::Asking)];
+        let ids: Vec<&str> = stacked(&rows.iter().collect::<Vec<_>>()).iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["asks", "busy", "glad", "rest"]);
+    }
 
     #[test]
     fn a_bots_face_says_what_its_row_does_most_urgent_first() {
-        assert_eq!(act(&Line::Paused, true, true), Act::Asleep);
-        assert_eq!(act(&Line::Need(1), true, false), Act::Sad);
-        assert_eq!(act(&Line::Asks("Which?".into()), false, true), Act::Asking);
-        assert_eq!(act(&Line::Running(2), false, true), Act::Busy);
-        assert_eq!(act(&Line::Said("Done".into()), false, true), Act::Glad);
-        assert_eq!(act(&Line::Said("Done".into()), false, false), Act::Rest);
+        assert_eq!(act(&Line::Paused, true, true, true), Act::Asleep);
+        assert_eq!(act(&Line::Need(1), true, true, false), Act::Asking);
+        assert_eq!(act(&Line::Failed("No space left".into()), true, true, true), Act::Sad);
+        assert_eq!(act(&Line::Asks("Which?".into(), 1), false, true, true), Act::Asking);
+        assert_eq!(act(&Line::Said("On it".into()), false, true, true), Act::Busy);
+        assert_eq!(act(&Line::Said("Done".into()), false, false, true), Act::Glad);
+        assert_eq!(act(&Line::Said("Done".into()), false, false, false), Act::Rest);
+    }
+
+    #[test]
+    fn a_bot_moves_under_the_pointer_and_while_it_works_unless_it_is_away() {
+        let idle = row("a", Act::Rest);
+        let works = Row { works: true, ..row("a", Act::Asking) };
+        let paused = Row { line: Line::Paused, works: true, ..row("a", Act::Asleep) };
+        assert_eq!([&idle, &works, &paused].map(|r| r.stir(false)), [Stir::None, Stir::Works, Stir::None]);
+        assert_eq!([&idle, &works, &paused].map(|r| r.stir(true)), [Stir::Pointed; 3]);
+    }
+
+    #[test]
+    fn the_row_the_pointer_left_does_not_undo_the_one_it_went_to() {
+        let (a, b) = ("a".into(), "b".into());
+        let mut at = None;
+        assert!(point(&mut at, &a, true) && !point(&mut at, &a, true));
+        assert!(point(&mut at, &b, true) && !point(&mut at, &a, false));
+        assert_eq!(at.as_ref(), Some(&b));
+        assert!(point(&mut at, &b, false));
+        assert_eq!(at, None);
     }
 }

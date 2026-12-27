@@ -66,6 +66,10 @@ pub(crate) struct Bots {
     pub(crate) menu: Option<Menu>,
     /// Where the menu was asked for with a right click; `None` hangs it from its button.
     menu_at: Option<Point<Pixels>>,
+    /// Shuts the bot menu's flyout once the pointer has left its row for long enough.
+    flyout: Option<Task<()>>,
+    /// The row or card under the pointer, whose mascot stirs.
+    hovered: Option<SharedString>,
     /// The menu of the models the bot on screen can run.
     models: Entity<Composer>,
     pub(crate) dialog: Option<Dialog>,
@@ -150,6 +154,8 @@ impl Bots {
             glide: Glide::from(if store.bots.side_shut { 0. } else { 1. }).response(panel::RESPONSE),
             menu: None,
             menu_at: None,
+            flyout: None,
+            hovered: None,
             models,
             dialog: None,
             fields,
@@ -279,6 +285,7 @@ impl Desktop {
         self.close_menus(cx);
         self.new_form.update(cx, |f, cx| f.set_shown(false, cx));
         self.screen = Screen::Bots;
+        self.bots.hovered = None;
         self.focus_bot_body(window, cx);
     }
 
@@ -387,6 +394,7 @@ impl Desktop {
         self.close_menus(cx);
         self.new_form.update(cx, |f, cx| f.set_shown(false, cx));
         self.screen = Screen::Bots;
+        self.bots.hovered = None;
         self.pick_bot(&bot.id);
         match thread {
             Some(thread) => self.open_thread(&thread, window, cx),

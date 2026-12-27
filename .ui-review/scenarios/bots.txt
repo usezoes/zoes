@@ -29,6 +29,8 @@ click #bot-b3
 wait 1000
 shot bots-paused
 click #bots-new
+wait 300
+click #bot-new
 wait 600
 type Echo
 click #bot-shape-4

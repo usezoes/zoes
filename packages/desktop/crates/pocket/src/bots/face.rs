@@ -3,7 +3,7 @@
 mod acting;
 mod bloub;
 
-pub(super) use acting::{Act, Actor};
+pub(super) use acting::{Act, Actor, Stir};
 
 use acting::{Frame, Spot};
 use agents::bots::Bot;
@@ -142,11 +142,12 @@ pub(super) struct Mascot {
     act: Act,
     side: f32,
     still: bool,
+    stir: Stir,
     from: Option<Rc<RefCell<Actor>>>,
 }
 
 pub(super) fn mascot(id: impl Into<SharedString>, looks: Looks, act: Act, side: f32, still: bool) -> Mascot {
-    Mascot { id: id.into(), looks, act, side, still, from: None }
+    Mascot { id: id.into(), looks, act, side, still, stir: Stir::None, from: None }
 }
 
 impl Mascot {
@@ -154,11 +155,15 @@ impl Mascot {
     pub(super) fn from(self, actor: Option<Rc<RefCell<Actor>>>) -> Self {
         Self { from: actor, ..self }
     }
+
+    pub(super) fn stir(self, stir: Stir) -> Self {
+        Self { stir, ..self }
+    }
 }
 
 impl RenderOnce for Mascot {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, looks, act, side, still, from } = self;
+        let Self { id, looks, act, side, still, stir, from } = self;
         let room = div().size(px(side)).flex_none();
         if still {
             return room.child(posing(looks, act, side));
@@ -169,7 +174,10 @@ impl RenderOnce for Mascot {
             Stage { actor, looks, side }
         });
         stage.update(cx, |s, _| {
-            s.actor.borrow_mut().play(looks, act, clock());
+            let mut actor = s.actor.borrow_mut();
+            actor.play(looks, act, clock());
+            actor.stir(stir, clock());
+            drop(actor);
             (s.looks, s.side) = (looks, side);
         });
         room.child(stage)

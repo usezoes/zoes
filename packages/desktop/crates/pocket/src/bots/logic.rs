@@ -155,10 +155,12 @@ pub(crate) fn bot_session<'a>(list: &'a [Summary], id: &str) -> Option<&'a Summa
 pub(crate) enum Line {
     Offline,
     Paused,
-    /// Its one thread that needs the user asks this.
-    Asks(String),
+    /// What the first chat that waits for the user asks, its own before its threads', and how many need the user.
+    Asks(String, usize),
+    /// So many threads need the user, and none asks anything.
     Need(usize),
-    Replying,
+    /// Its last turn ended in this error.
+    Failed(String),
     Running(usize),
     You(String),
     Said(String),
@@ -169,16 +171,16 @@ fn plain(line: &str) -> String {
     line.trim_start_matches(['#', '>', ' ']).trim_start_matches("- ").replace("**", "").replace('`', "")
 }
 
-/// `status` is the main chat's and `last` what was said in it last, `phases` its threads' and `ask` what the first waiting one asks.
-pub(crate) fn line(online: bool, paused: bool, status: Option<Status>, last: Option<&Message>, phases: &[Phase], ask: Option<String>) -> Line {
+/// `status` is the main chat's, `error` what ended it and `last` what was said in it last, `phases` its threads' and `ask` what the first of all these that waits asks.
+pub(crate) fn line(online: bool, paused: bool, status: Option<Status>, error: &str, last: Option<&Message>, phases: &[Phase], ask: Option<String>) -> Line {
     let need = phases.iter().filter(|p| p.wants_you()).count();
     let running = phases.iter().filter(|p| **p == Phase::Working).count();
     match (online, paused, need, ask) {
         (false, ..) => Line::Offline,
         (_, true, ..) => Line::Paused,
-        (_, _, 0 | 1, Some(ask)) => Line::Asks(ask),
+        (.., Some(ask)) => Line::Asks(crate::util::first_line(&ask), need + usize::from(status == Some(Status::NeedsYou))),
         (_, _, 1.., _) => Line::Need(need),
-        _ if status == Some(Status::Working) => Line::Replying,
+        _ if status == Some(Status::Failed) && !error.trim().is_empty() => Line::Failed(crate::util::first_line(error)),
         _ if running > 0 => Line::Running(running),
         _ => match last {
             Some(m) if m.from == From::User => Line::You(crate::util::first_line(&m.text)),
@@ -382,17 +384,22 @@ mod tests {
         let said = |from, text: &str| Message { from, text: text.into(), ..Default::default() };
         let last = said(From::Bot, "\nFixed it.\nMore");
         let all = [Phase::Needs, Phase::Failed, Phase::Working];
-        let row = |online, paused, phases: &[Phase], ask: Option<&str>| line(online, paused, idle, Some(&last), phases, ask.map(str::to_string));
+        let row = |online, paused, phases: &[Phase], ask: Option<&str>| line(online, paused, idle, "", Some(&last), phases, ask.map(str::to_string));
         assert_eq!(row(false, true, &all, None), Line::Offline);
         assert_eq!(row(true, true, &all, None), Line::Paused);
-        assert_eq!(row(true, false, &[Phase::Needs, Phase::Working], Some("Which one?")), Line::Asks("Which one?".into()));
-        assert_eq!(row(true, false, &all, Some("Which one?")), Line::Need(2));
-        assert_eq!(line(true, false, Some(Status::Working), Some(&last), &[Phase::Working], None), Line::Replying);
+        assert_eq!(row(true, false, &[Phase::Needs, Phase::Working], Some("Which one?")), Line::Asks("Which one?".into(), 1));
+        assert_eq!(row(true, false, &all, Some("Which one?\nOr both?")), Line::Asks("Which one?".into(), 2));
+        let own = |phases: &[Phase]| line(true, false, Some(Status::NeedsYou), "", Some(&last), phases, Some("Merge it?".into()));
+        assert_eq!([own(&[]), own(&all)], [Line::Asks("Merge it?".into(), 1), Line::Asks("Merge it?".into(), 3)]);
+        assert_eq!(row(true, false, &all, None), Line::Need(2));
+        let failed = |error| line(true, false, Some(Status::Failed), error, Some(&last), &[], None);
+        assert_eq!([failed("No space left"), failed(" ")], [Line::Failed("No space left".into()), Line::Said("Fixed it.".into())]);
+        assert_eq!(line(true, false, Some(Status::Working), "", Some(&last), &[], None), Line::Said("Fixed it.".into()));
         assert_eq!(row(true, false, &[Phase::Working], None), Line::Running(1));
         assert_eq!(row(true, false, &[], None), Line::Said("Fixed it.".into()));
-        assert_eq!(line(true, false, idle, Some(&said(From::Bot, "## **Yes**, `main` #2")), &[], None), Line::Said("Yes, main #2".into()));
-        assert_eq!(line(true, false, idle, Some(&said(From::User, "Look")), &[], None), Line::You("Look".into()));
-        assert_eq!(line(true, false, None, None, &[], None), Line::Said(String::new()));
+        assert_eq!(line(true, false, idle, "", Some(&said(From::Bot, "## **Yes**, `main` #2")), &[], None), Line::Said("Yes, main #2".into()));
+        assert_eq!(line(true, false, idle, "", Some(&said(From::User, "Look")), &[], None), Line::You("Look".into()));
+        assert_eq!(line(true, false, None, "", None, &[], None), Line::Said(String::new()));
     }
 
     #[test]

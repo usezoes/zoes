@@ -14,6 +14,9 @@ const HOLD: f64 = 1.4;
 /// How far a mascot at work grows and shrinks, and how long a breath takes.
 const BREATH: f32 = 0.03;
 const BREATHES: f64 = 2.6;
+/// How high one hops when the pointer comes to it, and how long that takes.
+const HOP: f32 = 0.18;
+const HOPS: f64 = 0.36;
 /// The badge of one that waits: where it sits on the edge, its radius, how far it pops past that and the gap cut around it.
 const BADGE_AT: f32 = -42.;
 const BADGE: f32 = 0.15;
@@ -47,6 +50,17 @@ pub(in crate::bots) enum Act {
     Running,
     Editing,
     Delegating,
+}
+
+/// What keeps one moving whatever its act.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::bots) enum Stir {
+    #[default]
+    None,
+    /// It works on something besides what its act says.
+    Works,
+    /// The pointer is over it.
+    Pointed,
 }
 
 impl Act {
@@ -103,6 +117,8 @@ struct Pose {
     breath: f32,
     /// How much it looks about.
     life: f32,
+    /// How far off the ground it is.
+    lift: f32,
 }
 
 fn mix(a: f32, b: f32, t: f32) -> f32 {
@@ -126,15 +142,16 @@ fn out(t: f64) -> f32 {
 }
 
 impl Pose {
-    /// `act` once it has settled, `t` seconds in, by a mascot `clock` seconds into its life.
-    fn of(shape: usize, act: Act, t: f64, clock: f64) -> Self {
+    /// `act` once it has settled, `t` seconds in and `stirred` seconds into `stir`, by a mascot `clock` seconds into its life.
+    fn of(shape: usize, act: Act, t: f64, stir: Stir, stirred: f64, clock: f64) -> Self {
         let shape = &SHAPES[shape];
+        let looks = if act == Act::Rest && stir == Stir::Pointed { ATTENTIVE } else { act.face() };
         let (face, fit) = match act {
             Act::Busy => {
                 let (was, now, k) = roaming(clock);
                 (mix_face(&FACES[was], &FACES[now], k), mix_spot(shape.fits[was], shape.fits[now], k))
             }
-            _ => (FACES[act.face()], shape.fits[act.face()]),
+            _ => (FACES[looks], shape.fits[looks]),
         };
         let pop = (t / 0.45).clamp(0., 1.) as f32;
         let badge = BADGE * (1. + BADGE_POP * (pop * std::f32::consts::PI).sin() * (1. - pop * 0.35));
@@ -144,8 +161,9 @@ impl Pose {
             fit,
             aside: f32::from(act == Act::Thinking),
             badge: if act == Act::Asking { badge } else { 0. },
-            breath: if act == Act::Busy || act.step() { BREATH } else { 0. },
-            life: f32::from(act.moves()),
+            breath: if act == Act::Busy || act.step() || stir != Stir::None { BREATH } else { 0. },
+            life: f32::from(act.moves() || stir != Stir::None),
+            lift: if stir == Stir::Pointed { HOP * ((stirred / HOPS).clamp(0., 1.) * std::f64::consts::PI).sin() as f32 } else { 0. },
         }
     }
 
@@ -158,6 +176,7 @@ impl Pose {
             badge: mix(self.badge, to.badge, t),
             breath: mix(self.breath, to.breath, t),
             life: mix(self.life, to.life, t),
+            lift: mix(self.lift, to.lift, t),
         }
     }
 }
@@ -180,6 +199,8 @@ pub(in crate::bots) struct Actor {
     shape: usize,
     act: Act,
     since: f64,
+    stir: Stir,
+    stirred: f64,
     was: Pose,
     /// What it does once the step before was seen for long enough.
     next: Option<Act>,
@@ -191,7 +212,7 @@ impl Actor {
     /// One that has been at `act` for long.
     pub(super) fn new(shape: usize, act: Act, now: f64, ahead: f64) -> Self {
         let since = now - 60.;
-        Self { shape, act, since, was: Pose::of(shape, act, 60., now + ahead), next: None, ahead }
+        Self { shape, act, since, stir: Stir::None, stirred: since, was: Pose::of(shape, act, 60., Stir::None, 60., now + ahead), next: None, ahead }
     }
 
     pub(super) fn turn(&mut self, shape: usize, act: Act, now: f64) {
@@ -204,6 +225,14 @@ impl Actor {
             self.next = Some(act);
         } else {
             self.begin(shape, act, now);
+        }
+    }
+
+    pub(super) fn stir(&mut self, stir: Stir, now: f64) {
+        if stir != self.stir {
+            self.catch_up(now);
+            self.was = self.pose(now);
+            (self.stir, self.stirred) = (stir, now);
         }
     }
 
@@ -220,14 +249,19 @@ impl Actor {
         }
     }
 
+    /// When it last began something else.
+    fn turned(&self) -> f64 {
+        self.since.max(self.stirred)
+    }
+
     /// Whether it will look the same from `now` on.
     pub(super) fn settled(&self, now: f64) -> bool {
-        !self.act.moves() && now - self.since > 0.6
+        !self.act.moves() && self.stir == Stir::None && now - self.turned() > 0.6
     }
 
     fn pose(&self, now: f64) -> Pose {
-        let t = now - self.since;
-        self.was.mixed(&Pose::of(self.shape, self.act, t, now + self.ahead), out(t / self.act.morph()))
+        let to = Pose::of(self.shape, self.act, now - self.since, self.stir, now - self.stirred, now + self.ahead);
+        self.was.mixed(&to, out((now - self.turned()) / self.act.morph()))
     }
 
     pub(super) fn frame(&mut self, now: f64) -> Frame {
@@ -240,7 +274,7 @@ impl Actor {
 
 /// `act` as a still picture.
 pub(super) fn still(shape: usize, act: Act) -> Frame {
-    let pose = Pose { life: 0., breath: 0., ..Pose::of(shape, act, 60., 0.) };
+    let pose = Pose { life: 0., breath: 0., ..Pose::of(shape, act, 60., Stir::None, 60., 0.) };
     drawn(&pose, 0., 1.)
 }
 
@@ -265,7 +299,7 @@ fn drawn(pose: &Pose, clock: f64, lid: f32) -> Frame {
     let drift = (noise(clock, 7.9, 1.9) * 0.006 * life, noise(clock, 5.3, 0.3) * 0.007 * life);
     let taller = 1. + (clock / 3.4 * TAU).sin() as f32 * 0.005 * life;
     let size = (1. + pose.breath * (clock / BREATHES * TAU).sin() as f32) * mix(1., ASIDE_SIZE, pose.aside);
-    let middle = (drift.0 + ASIDE.0 * pose.aside, drift.1 + ASIDE.1 * pose.aside);
+    let middle = (drift.0 + ASIDE.0 * pose.aside, drift.1 + ASIDE.1 * pose.aside - pose.lift);
     let place = |(x, y): Spot| (x * size + middle.0, y * size + middle.1);
 
     let towards = BADGE_AT.to_radians();
@@ -452,7 +486,7 @@ fn roaming(clock: f64) -> (usize, usize, f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Act, Actor, FACES, Frame, HOLD, SHAPES, Spot, edge, met, middle, roaming, seat, still};
+    use super::{Act, Actor, FACES, Frame, HOLD, Pose, SHAPES, Spot, Stir, edge, met, middle, roaming, seat, still};
 
     fn shape(name: &str) -> usize {
         SHAPES.iter().position(|s| s.name == name).unwrap()
@@ -548,6 +582,63 @@ mod tests {
         assert!(!bot.settled(500.));
         bot.turn(0, Act::Glad, 500.);
         assert!(!bot.settled(500.3) && bot.settled(501.));
+    }
+
+    #[test]
+    fn one_the_pointer_comes_to_hops_and_looks_up_then_settles_as_it_was() {
+        let mut bot = Actor::new(0, Act::Rest, 0., 0.);
+        let was = bot.frame(10.);
+        bot.stir(Stir::Pointed, 10.);
+        assert!(near(middle(&bot.frame(10.).body), middle(&was.body), 0.001), "it starts from where it is");
+        assert!(middle(&bot.frame(10.18).body).1 < middle(&was.body).1 - 0.05, "it is off the ground");
+        assert!(!bot.settled(100.));
+        let eye = |f: &Frame| middle(&f.eyes[0]);
+        assert!(!near(eye(&bot.frame(12.)), eye(&was), 0.1), "it looks up");
+        bot.stir(Stir::None, 12.);
+        assert!(bot.settled(13.) && near(eye(&bot.frame(13.)), eye(&was), 0.001));
+    }
+
+    #[test]
+    fn whatever_it_does_it_moves_under_the_pointer_and_keeps_its_face() {
+        for act in [Act::Asleep, Act::Sad, Act::Asking, Act::Glad, Act::Busy] {
+            let mut bot = Actor::new(0, act, 0., 0.);
+            let still = middle(&bot.frame(10.).body).1;
+            bot.stir(Stir::Pointed, 10.);
+            assert!(middle(&bot.frame(10.18).body).1 < still - 0.1, "{act:?} hops");
+            assert_eq!(bot.frame(12.).badge.is_some(), act == Act::Asking);
+        }
+        let fit = |act, stir| Pose::of(0, act, 60., stir, 60., 0.).fit;
+        assert!([Act::Asleep, Act::Sad, Act::Asking].into_iter().all(|act| fit(act, Stir::Pointed) == fit(act, Stir::None)));
+    }
+
+    #[test]
+    fn the_pointer_coming_or_going_does_not_pop_the_badge_again() {
+        let mut bot = Actor::new(0, Act::Asking, 0., 0.);
+        let badge = |f: Frame| f.badge.unwrap().1;
+        let was = badge(bot.frame(10.));
+        for (stir, from) in [(Stir::Pointed, 10.), (Stir::None, 20.)] {
+            bot.stir(stir, from);
+            assert!((0..20).all(|i| (badge(bot.frame(from + f64::from(i) * 0.05)) - was).abs() < was * 0.05), "it only breathes");
+        }
+    }
+
+    #[test]
+    fn one_that_turns_to_something_else_under_the_pointer_does_not_hop_again() {
+        let mut bot = Actor::new(0, Act::Busy, 0., 0.);
+        bot.stir(Stir::Pointed, 10.);
+        bot.turn(0, Act::Glad, 20.);
+        assert!((0..20).all(|i| middle(&bot.frame(20. + f64::from(i) * 0.05).body).1 > -0.05));
+    }
+
+    #[test]
+    fn one_that_asks_while_it_works_keeps_moving_without_a_hop() {
+        let mut bot = Actor::new(0, Act::Asking, 0., 0.);
+        bot.stir(Stir::Works, 10.);
+        assert!(!bot.settled(100.));
+        let frames: Vec<Frame> = (0..40).map(|i| bot.frame(10. + f64::from(i) * 0.1)).collect();
+        assert!(frames.iter().all(|f| f.badge.is_some() && middle(&f.body).1.abs() < 0.05));
+        let xs = frames.iter().map(|f| middle(&f.eyes[0]).0);
+        assert!(xs.clone().fold(f32::MIN, f32::max) - xs.fold(f32::MAX, f32::min) > 0.02, "it looks about");
     }
 
     #[test]

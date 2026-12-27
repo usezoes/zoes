@@ -606,8 +606,8 @@ fn empty_pane() -> Div {
 
 const STRIP_PAD: f32 = 6.;
 const STRIP_RULE: f32 = 1.;
-/// Centering the tab above the bottom rule takes half its thickness off the top inset.
-const TAB_INSET: f32 = STRIP_PAD - STRIP_RULE / 2.;
+/// How far the first tab is from the top and the left. Centering it above the bottom rule takes half the rule's thickness off.
+pub(crate) const TAB_INSET: f32 = STRIP_PAD - STRIP_RULE / 2.;
 
 /// Whether the strip of a pane `width` px wide shows only its active tab's label, the rest as icons.
 fn compact(width: f32) -> bool {

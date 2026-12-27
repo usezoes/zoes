@@ -4,6 +4,7 @@ use super::menu::Menu;
 use super::threads::mark;
 use crate::desktop::chrome::drag_area;
 use crate::desktop::{Desktop, caption};
+use crate::panels::TAB_INSET;
 use crate::panels::strip::close_over;
 use agents::bots::Bot;
 use gpui_kit::component::tooltip::Tooltip;
@@ -79,7 +80,7 @@ impl Desktop {
     }
 
     fn bot_strip(&self, bot: &Bot, tabs: &Tabs, cx: &mut Context<Self>) -> Div {
-        let (pad, toggle) = self.bar_start(12., cx);
+        let (pad, toggle) = self.bar_start(TAB_INSET, cx);
         let items: Vec<AnyElement> = tabs.iter().enumerate().map(|(i, t)| self.bot_tab(i, t, t == tabs.at(), bot, cx).into_any_element()).collect();
         let open = self.bots.menu == Some(Menu::NewTab);
         let plus = ui::icon_button_sized("bot-new-tab", "plus", 24., TEXT_2)

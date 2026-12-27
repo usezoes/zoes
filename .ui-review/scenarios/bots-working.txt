@@ -66,6 +66,8 @@ wait 1500
 shot work-from-far
 wait 400
 click #bots-new
+wait 300
+click #bot-new
 wait 600
 type Echo
 click #bot-dialog-go
