@@ -24,37 +24,47 @@ struct WelcomeView: View {
     ]
 
     var body: some View {
+        GeometryReader { screen in
+            ScrollView {
+                content(height: screen.size.height)
+                    .frame(maxWidth: 560, minHeight: screen.size.height)
+                    .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .modifier(WelcomeDither(on: cloud == nil || scheme == .light))
+        .screenBackground()
+        #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+
+    private func content(height: CGFloat) -> some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
-                Mascot(.waiting, size: 120).padding(.top, -12)
-                Text("Zoes").textStyle(.largeTitle).foregroundStyle(Palette.text.color).padding(.top, 18)
+                Mascot(.waiting, size: min(120, height / 7))
+                Text("Zoes").textStyle(.largeTitle).foregroundStyle(Palette.text.color).padding(.top, Space.s)
                 Text("Watch and drive the coding agents on your \(cloud == nil ? "machine" : "machines"), from your iPhone")
                     .textStyle(.body).foregroundStyle(Palette.text2.color).multilineTextAlignment(.center).frame(maxWidth: 290).padding(.top, Space.s)
             }
             .padding(.horizontal, 32)
-            .fromScreenTop(110)
             GroupCard(cloud == nil ? Self.points : Self.cloudPoints, separatorInset: 52) { point in
-                if cloud == nil {
-                    GroupRow(point.title, leading: { RowIcon(point.icon) }, trailing: { EmptyView() })
-                } else {
-                    HStack(spacing: Space.m) {
-                        RowIcon(point.icon)
-                        Text(point.title).font(Typography.rowTitle).foregroundStyle(Palette.text.color).fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, Space.m).padding(.vertical, Space.s).frame(minHeight: RowHeight.single)
+                HStack(spacing: Space.m) {
+                    RowIcon(point.icon)
+                    Text(point.title).font(Typography.rowTitle).foregroundStyle(Palette.text.color)
+                    Spacer(minLength: 0)
                 }
+                .padding(.horizontal, Space.m).padding(.vertical, Space.s).frame(minHeight: RowHeight.single)
             }
             .padding(.horizontal, Space.l)
-            .padding(.top, 28)
+            .padding(.top, Space.l)
             Spacer(minLength: Space.l)
-            Group { if let cloud { signIn(cloud) } else { actions } }.fromScreenBottom(34)
+            Group { if let cloud { signIn(cloud) } else { actions } }
+                .buttonBorderShape(.roundedRectangle(radius: Radius.card))
+                .controlSize(.large)
+                .tint(Palette.text.color)
         }
-        .frame(maxWidth: 560)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(WelcomeDither(on: cloud == nil || scheme == .light))
-        .screenBackground()
-        .hidesNavigationBar()
+        .padding(.vertical, Space.m)
     }
 
     private var actions: some View {
@@ -66,12 +76,14 @@ struct WelcomeView: View {
                 model.path.append(.scan)
             } label: {
                 Label { Text("Scan pairing code") } icon: { Icon.qr.image(size: 18) }
+                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.action(.primary, fullWidth: true))
+            .buttonStyle(.borderedProminent)
             Button { model.path.append(.enter) } label: {
                 Label { Text("Enter code instead") } icon: { Icon.keyboard.image(size: 18) }
+                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.action(.secondary, fullWidth: true))
+            .buttonStyle(.bordered)
             GetTailscale()
                 .padding(.top, 6)
         }
@@ -92,15 +104,18 @@ extension WelcomeView {
                     }
                 } label: {
                     Label { Text("Continue with \(provider.title)") } icon: { BrandLogo(provider.rawValue) }
+                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.action(.secondary, fullWidth: true))
+                .buttonStyle(.bordered)
                 .disabled(cloud.state == .signingIn)
             }
             if let failure = cloud.failure { Text(failure).textStyle(.meta).foregroundStyle(Palette.red.color) }
             Text("New here? Signing in creates your account.")
                 .textStyle(.meta).foregroundStyle(Palette.text2.color).multilineTextAlignment(.center).padding(.top, 2)
-            Button("Pair with a QR code instead") { model.path.append(.scan) }
-                .buttonStyle(.plain).font(Typography.rowTitle).foregroundStyle(Palette.accent.color).padding(.top, Space.s)
+            Button { model.path.append(.scan) } label: {
+                Text("Pair with a QR code instead").font(Typography.rowTitle).foregroundStyle(Palette.accent.color).hitTarget()
+            }
+            .buttonStyle(.plain)
         }
         .padding(.horizontal, Space.l)
     }

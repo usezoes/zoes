@@ -35,12 +35,12 @@ struct ScopePicker: View {
         } label: {
             HStack(spacing: 6) {
                 ProjectIcon(face, size: 24)
-                Text(name).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text.color).lineLimit(1)
+                Text(name).font(.subheadline.weight(.medium)).foregroundStyle(Palette.text.color).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.text2.color)
             }
             .padding(.leading, 6)
             .padding(.trailing, Space.m)
-            .frame(height: 36)
+            .frame(minHeight: 36)
             .glass(in: Capsule(), interactive: true)
             .hitTarget()
         }

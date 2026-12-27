@@ -108,14 +108,26 @@ struct HomeView: View {
     }
 
     private func title(_ built: HomeList.Built) -> some View {
-        HStack(spacing: Space.s) {
-            Text("Sessions").textStyle(.largeTitle).foregroundStyle(Palette.text.color).lineLimit(1).minimumScaleFactor(0.5).layoutPriority(1)
-            Spacer(minLength: 0)
-            ScopePicker(name: scopeName(built), face: scopeFace(built), picked: scope, choices: { scopeChoices(built) }, pick: { scope = $0 })
-            ChoiceMenu(icon: .more, label: "Session options") {
-                if let section = section(built) { projectMenu(section) }
-                Menu("Sort worktree sessions") { ChoiceButtons(sortChoices) }
-                if !automationChoices.isEmpty { Section { ChoiceButtons(automationChoices) } }
+        let picker = ScopePicker(name: scopeName(built), face: scopeFace(built), picked: scope, choices: { scopeChoices(built) }, pick: { scope = $0 })
+        let options = ChoiceMenu(icon: .more, label: "Session options") {
+            if let section = section(built) { projectMenu(section) }
+            Menu("Sort worktree sessions") { ChoiceButtons(sortChoices) }
+            if !automationChoices.isEmpty { Section { ChoiceButtons(automationChoices) } }
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.s) {
+                LargeTitle("Sessions")
+                Spacer(minLength: 0)
+                picker
+                options
+            }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                HStack {
+                    LargeTitle("Sessions").lineLimit(1).minimumScaleFactor(0.5)
+                    Spacer()
+                    options
+                }
+                picker
             }
         }
     }

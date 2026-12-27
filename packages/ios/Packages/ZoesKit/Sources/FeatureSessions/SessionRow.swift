@@ -49,7 +49,6 @@ struct SessionRow: View {
         }
         .padding(.horizontal, FlatRow.margin)
         .padding(.vertical, Space.m)
-        .opacity(stale == nil ? 1 : 0.55)
         .accessibilityElement(children: .combine)
     }
 
