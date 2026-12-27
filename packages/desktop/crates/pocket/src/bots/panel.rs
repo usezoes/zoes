@@ -1,5 +1,5 @@
 use super::Page;
-use crate::desktop::chrome::CARD_RADIUS;
+use crate::desktop::chrome::{CARD_RADIUS, drag_area};
 use crate::desktop::{Desktop, caption};
 use crate::panels::CHAT_MIN_W;
 use agents::bots::Bot;
@@ -105,7 +105,6 @@ impl Desktop {
                 .w(px(CARD_W))
                 .h_full()
                 .flex_none()
-                .ml(px(GAP))
                 .flex()
                 .flex_col()
                 .overflow_hidden()
@@ -121,7 +120,8 @@ impl Desktop {
                 .rounded(px(CARD_RADIUS))
                 .child(bar)
                 .child(body);
-        let dock = div().id("bot-panel").w(px(dock)).h_full().flex_none().flex().overflow_hidden().child(card);
+        let gap = caption::drag_space(drag_area(div().w(px(GAP)).h_full().flex_none()));
+        let dock = div().id("bot-panel").w(px(dock)).h_full().flex_none().flex().overflow_hidden().child(gap).child(card);
         Some(dock.when(floats, |d| d.absolute().top_0().right_0().occlude()).into_any_element())
     }
 

@@ -31,6 +31,9 @@ pub struct Bot {
     pub notify_done: bool,
     /// The user's messages wait for the end of its turn, rather than join the turn under way.
     pub queue: bool,
+    /// How its mascot looks, by name; empty for the usual one.
+    pub shape: String,
+    pub color: String,
 }
 
 /// One piece of a bot's work, with its own chat, session and worktree.
@@ -76,6 +79,8 @@ pub struct Memory {
 pub struct Hold {
     /// `None` until its first list.
     pub list: Option<Vec<Bot>>,
+    /// The bots asked for that it doesn't list yet.
+    made: Vec<Bot>,
     pub threads: Vec<Thread>,
     /// What was said, by the bot whose main chat or the thread it was said in.
     chats: HashMap<String, Chat>,
@@ -87,6 +92,12 @@ pub struct Hold {
     pub automations: Arc<Automations>,
 }
 
+impl Hold {
+    fn bots(&self) -> impl Iterator<Item = &Bot> {
+        self.list.iter().flatten().chain(&self.made)
+    }
+}
+
 /// Every pocketd's bots, this Mac's under "" and a host's under its id.
 #[derive(Default)]
 pub struct Bots(BTreeMap<String, Hold>);
@@ -96,7 +107,8 @@ impl Bots {
         let hold = self.0.entry(source.into()).or_default();
         match event {
             BotEvent::List { bots, threads } => {
-                hold.chats.retain(|id, _| bots.iter().any(|b| b.id == *id) || threads.iter().any(|t| t.id == *id));
+                hold.made.retain(|b| bots.iter().all(|listed| listed.id != b.id));
+                hold.chats.retain(|id, _| bots.iter().chain(&hold.made).any(|b| b.id == *id) || threads.iter().any(|t| t.id == *id));
                 (hold.list, hold.threads) = (Some(bots), threads);
             }
             BotEvent::Chat { chat, messages, older, earlier } => {
@@ -132,6 +144,18 @@ impl Bots {
         }
     }
 
+    /// Shows `bot`, just asked of `source`, with a chat nothing was said in, until its pocketd lists it.
+    pub fn making(&mut self, source: &str, bot: Bot) {
+        let hold = self.0.entry(source.into()).or_default();
+        hold.chats.insert(bot.id.clone(), Chat { loaded: true, asked: true, ..Chat::default() });
+        hold.made.push(bot);
+    }
+
+    /// Takes back the bot `id`, which couldn't be made.
+    pub fn unmake(&mut self, id: &str) {
+        self.0.values_mut().for_each(|h| h.made.retain(|b| b.id != id));
+    }
+
     /// `source`'s link opened again, and may have missed what was said meanwhile.
     pub(crate) fn relinked(&mut self, source: &str) {
         let Some(hold) = self.0.get_mut(source) else { return };
@@ -143,7 +167,7 @@ impl Bots {
     }
 
     fn hold_of(&mut self, chat: &str) -> Option<&mut Hold> {
-        self.0.values_mut().find(|h| h.list.iter().flatten().any(|b| b.id == chat) || h.threads.iter().any(|t| t.id == chat))
+        self.0.values_mut().find(|h| h.bots().any(|b| b.id == chat) || h.threads.iter().any(|t| t.id == chat))
     }
 
     /// The main chat of the bot `id`, or the thread `id`, once it was asked for.
@@ -203,7 +227,7 @@ impl Bots {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Bot> {
-        self.0.values().flat_map(|h| h.list.iter().flatten())
+        self.0.values().flat_map(Hold::bots)
     }
 
     pub fn get(&self, id: &str) -> Option<&Bot> {
@@ -296,6 +320,11 @@ pub struct NewBot {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub effort: String,
     pub access: String,
+    pub shape: String,
+    pub color: String,
+    /// The language to speak first in, as a BCP 47 tag; empty for a bot that waits to be spoken to.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub greet_in: String,
 }
 
 /// What `bots.update` changes; `None` leaves a field as it is.
@@ -485,6 +514,7 @@ mod tests {
         let BotEvent::List { bots, threads } = event("bots_list.json") else { panic!("no list") };
         assert_eq!((bots[0].name.as_str(), bots[0].agent_id.as_str(), bots[0].notify_needs), ("Scout", "a1", true));
         assert_eq!((bots[1].project.as_str(), bots[1].paused), ("", true));
+        assert_eq!((bots[0].shape.as_str(), bots[0].color.as_str(), bots[1].color.as_str()), ("cloud", "green", ""));
         assert_eq!((threads[0].agent_id.as_str(), threads[0].done, threads[1].error.as_str()), ("a4", true, "no git here"));
         assert_eq!(event("bots_created.json"), BotEvent::Created { bot: "b1".into(), agent: "a1".into() });
         let BotEvent::Memory { memory, .. } = event("bots_memory.json") else { panic!("no memory") };
@@ -524,6 +554,9 @@ mod tests {
             model: "opus".into(),
             effort: "medium".into(),
             access: "auto".into(),
+            shape: "cloud".into(),
+            color: "green".into(),
+            greet_in: "en".into(),
         };
         let verbs = [
             ("bots_create.json", Verb::Create(new)),
@@ -609,6 +642,24 @@ mod tests {
         a.apply(Event::Bot(BotEvent::Chat { chat: "bt1".into(), messages: stored.into(), older: false, earlier: false }));
         let held: Vec<_> = a.bots.chat("bt1").unwrap().messages.iter().map(|m| (m.id.as_str(), m.seq)).collect();
         assert_eq!(held, [("m1", 1), ("m2", 2)], "pocketd's own stands for what was held");
+    }
+
+    #[test]
+    fn a_bot_being_made_can_be_written_to_until_it_is_listed_or_taken_back() {
+        let mut a = Agents::default();
+        let bot = |id: &str| Bot { id: id.into(), name: "Scout".into(), ..Default::default() };
+        let list = |ids: &[&str]| Event::Bot(BotEvent::List { bots: ids.iter().map(|id| bot(id)).collect(), threads: vec![] });
+        a.apply(list(&["b1"]));
+        a.bots.making("", bot("b2"));
+        a.bots.making("", bot("b3"));
+        assert!(a.bots.chat("b2").unwrap().loaded && !a.bots.wants_page("b2"), "its chat is empty, not on its way");
+        a.bots.sending("b2", "", "m1", "hello", 9);
+        a.apply(list(&["b1"]));
+        a.apply(list(&["b1", "b2"]));
+        assert_eq!(a.bots.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["b1", "b2", "b3"]);
+        assert_eq!(a.bots.chat("b2").unwrap().messages.len(), 1);
+        a.bots.unmake("b3");
+        assert_eq!(a.bots.iter().count(), 2);
     }
 
     #[test]

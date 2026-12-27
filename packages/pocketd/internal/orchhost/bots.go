@@ -10,6 +10,7 @@ import (
 
 	"pocketd/internal/agent"
 	"pocketd/internal/bots"
+	"pocketd/internal/broker"
 	"pocketd/internal/launch"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
@@ -145,6 +146,15 @@ func (h *Host) BotIn(terminal string) (bot string, main bool) {
 }
 
 func (h *Host) Remember(session string, r bots.Remember) error { return h.Bots.Remember(session, r) }
+
+// AskUser is mcp's.
+func (h *Host) AskUser(ctx context.Context, session string, question proto.ToolDetail) broker.Answer {
+	if a, err := h.Registry.Get(session); err == nil {
+		a.NeedsYou()
+		defer a.Unblocked()
+	}
+	return h.Broker.Ask(ctx, proto.PermissionRequest{AgentID: session, ToolName: "AskUserQuestion", Detail: question}, session+"\x00ask_user")
+}
 
 // BotChats is mcp's: the bots, whose tools work on their threads.
 func (h *Host) BotChats() *bots.Bots { return h.Bots }

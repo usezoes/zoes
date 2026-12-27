@@ -1,12 +1,11 @@
+use super::create::{Draft, clipped};
 use super::logic::{WHENS, When};
-use super::menu::{AGENTS, Field, Menu};
-use crate::composer::launch::{access_rows, access_shown, switch_choices};
+use super::menu::{Field, Menu};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
-use crate::mascot::{STILL, mascot};
 use crate::spaces::Space;
 use agents::automations::Automation;
-use agents::bots::{NewBot, Verb};
+use agents::bots::Verb;
 use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -15,24 +14,7 @@ use theme::*;
 
 const WIDE: f32 = 500.;
 const NARROW: f32 = 420.;
-const NAME_MAX: usize = 40;
-
-/// A bot being made.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Draft {
-    /// The host it will run on; `None` is this computer.
-    pub(super) host: Option<String>,
-    project: String,
-    provider: &'static str,
-    access: String,
-    pub(super) error: Option<String>,
-}
-
-impl Default for Draft {
-    fn default() -> Self {
-        Self { host: None, project: String::new(), provider: AGENTS[0], access: "auto".into(), error: None }
-    }
-}
+pub(super) const NAME_MAX: usize = 40;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Dialog {
@@ -60,7 +42,7 @@ impl Desktop {
     pub(super) fn open_bot_dialog(&mut self, dialog: Dialog, window: &mut Window, cx: &mut Context<Self>) {
         let title = |d: &Self, id: &str| d.thread_now(id).map(|t| t.title()).unwrap_or_default();
         let (name, text, hints) = match &dialog {
-            Dialog::New(_) => (String::new(), String::new(), ["Scout", "Take bug reports, find the cause and fix them"]),
+            Dialog::New(d) => (d.name.clone(), String::new(), ["Name your bot", ""]),
             Dialog::Automation { was, .. } => {
                 let (name, text) = was.as_ref().map(|a| (a.name.clone(), a.prompt.clone())).unwrap_or_default();
                 (name, text, ["Morning bug digest", "Read the new bug reports and tell me which ones matter"])
@@ -103,9 +85,8 @@ impl Desktop {
         let filled = |s: &str| !s.trim().is_empty();
         let (name, text) = (self.bots.fields.name.read(cx).value(), self.bots.fields.text.read(cx).value());
         match &self.bots.dialog {
-            Some(Dialog::New(_)) => filled(&name) && self.bots.creating.is_none(),
             Some(Dialog::Automation { .. }) => filled(&text),
-            Some(Dialog::Folder { .. } | Dialog::Rename(_)) => filled(&name),
+            Some(Dialog::New(_) | Dialog::Folder { .. } | Dialog::Rename(_)) => filled(&name),
             Some(Dialog::Delete(_) | Dialog::DeleteThread(_)) => true,
             None => false,
         }
@@ -113,9 +94,9 @@ impl Desktop {
 
     pub(super) fn submit_bot_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(dialog) = self.bots.dialog.clone().filter(|_| self.bot_dialog_ready(cx)) else { return };
-        let name: String = self.bots.fields.name.read(cx).value().trim().chars().take(NAME_MAX).collect();
+        let name = clipped(&self.bots.fields.name.read(cx).value());
         match dialog {
-            Dialog::New(d) => return self.create_bot(d, name, cx),
+            Dialog::New(d) => return self.create_bot(d, name, window, cx),
             Dialog::Automation { bot, was, when, .. } => {
                 if let Err(reason) = self.save_bot_automation(&bot, was.as_deref(), &when, cx) {
                     if let Some(Dialog::Automation { error, .. }) = &mut self.bots.dialog {
@@ -143,26 +124,6 @@ impl Desktop {
         self.close_overlay(window, cx);
     }
 
-    fn create_bot(&mut self, d: Draft, name: String, cx: &mut Context<Self>) {
-        let id = agents::bots::new_id();
-        let bot = d.host.as_deref().map_or(id.clone(), |h| hosts::session::tag(h, &id));
-        let new = NewBot {
-            name,
-            purpose: self.bots.fields.text.read(cx).value().trim().to_string(),
-            project: d.project,
-            provider: d.provider.into(),
-            access: d.access,
-            ..NewBot::default()
-        };
-        let sent = self.outbox.bot(&bot, Verb::Create(new));
-        let offline = i18n::tf("{} is offline", &[&self.bot_host_name(&bot)]);
-        if let Some(Dialog::New(d)) = &mut self.bots.dialog {
-            d.error = (!sent).then_some(offline);
-        }
-        self.bots.creating = sent.then_some(bot);
-        cx.notify();
-    }
-
     /// The menu of the dialog's `field`.
     pub(super) fn pick_rows(&self, field: Field, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(dialog) = self.bots.dialog.clone() else { return Vec::new() };
@@ -183,48 +144,13 @@ impl Desktop {
                     let space = Space::on(host.as_deref());
                     let row = ui::menu_pick(("bot-computer", i), icon(self.space_glyph(&space), 14., TEXT_2), &self.space_name(&space), d.host == host);
                     let pick = move |dialog: &mut Dialog| {
-                        if let Dialog::New(d) = dialog
-                            && d.host != host
-                        {
-                            (d.host, d.project) = (host.clone(), String::new());
-                        }
-                    };
-                    set(row, Box::new(pick), cx)
-                })
-                .collect(),
-            (Dialog::New(d), Field::Project) => self.project_choices(
-                d.host.as_deref(),
-                &d.project,
-                |this, project, _| {
-                    if let Some(Dialog::New(d)) = &mut this.bots.dialog {
-                        d.project = project;
-                    }
-                },
-                cx,
-            ),
-            (Dialog::New(d), Field::Agent) => AGENTS
-                .into_iter()
-                .enumerate()
-                .map(|(i, p)| {
-                    let row = ui::menu_pick(("bot-new-agent", i), provider_icon(p, 14., TEXT_2), &self.agent_name(p), d.provider == p);
-                    let pick = move |dialog: &mut Dialog| {
                         if let Dialog::New(d) = dialog {
-                            d.provider = p;
+                            d.host = host.clone();
                         }
                     };
                     set(row, Box::new(pick), cx)
                 })
                 .collect(),
-            (Dialog::New(d), Field::Access) => {
-                let pick = std::rc::Rc::new(|this: &mut Self, access: String, cx: &mut Context<Self>| {
-                    this.bots.menu = None;
-                    if let Some(Dialog::New(d)) = &mut this.bots.dialog {
-                        d.access = access;
-                    }
-                    cx.notify();
-                });
-                access_rows("bot-new-access", switch_choices(), &d.access, pick, cx)
-            }
             (Dialog::Automation { when, .. }, Field::When) => {
                 let kept = matches!(when, When::Kept(_)).then(|| when.clone());
                 kept.into_iter()
@@ -245,25 +171,8 @@ impl Desktop {
         }
     }
 
-    /// The computers whose pocketd keeps bots.
-    fn bot_computers(&self) -> Vec<Option<String>> {
-        self.machine_order()
-            .iter()
-            .map(|s| s.host().map(str::to_string))
-            .filter(|h| self.agents.bots.listed(h.as_deref().unwrap_or_default()) && self.machine_reach(h.as_deref()) == project::start::Reach::Online)
-            .collect()
-    }
-
     fn picker(&self, field: Field, lead: impl IntoElement, shown: String, cx: &mut Context<Self>) -> Div {
-        let button = ui::field_box()
-            .id(SharedString::from(format!("bot-pick-{field:?}")))
-            .w_full()
-            .cursor_pointer()
-            .text_size(px(13.))
-            .child(lead)
-            .child(div().flex_1().min_w_0().truncate().child(shown))
-            .child(icon("chevron-down", 13., TEXT_3));
-        self.hang_bot_menu(Menu::Pick(field), button, 42., false, cx).w_full()
+        self.hang_bot_menu(Menu::Pick(field), pick_box(field, lead, shown), 42., false, cx).w_full()
     }
 
     fn name_box(&self) -> Div {
@@ -291,28 +200,10 @@ impl Desktop {
 
     pub(crate) fn bot_dialog_view(&mut self, cx: &mut Context<Self>) -> Div {
         let Some(dialog) = self.bots.dialog.clone() else { return div() };
+        let ready = self.bot_dialog_ready(cx);
         let failed = |error: Option<String>| error.map(|e| div().text_size(px(12.5)).line_height(px(18.)).text_color(FAILED_TEXT).child(e).into_any_element());
         match dialog {
-            Dialog::New(d) => {
-                let project = if d.project.is_empty() { i18n::t("None").to_string() } else { self.repo_name(&d.project) };
-                let space = Space::on(d.host.as_deref());
-                let computer = self.picker(Field::Computer, icon(self.space_glyph(&space), 14., TEXT_2), self.space_name(&space), cx);
-                let project = self.picker(Field::Project, icon("folder", 14., TEXT_2), project, cx);
-                let agent = self.picker(Field::Agent, provider_icon(d.provider, 14., TEXT_2), self.agent_name(d.provider), cx);
-                let access = self.picker(Field::Access, icon("shield", 14., TEXT_2), access_shown(&d.access, "").to_string(), cx);
-                let pair = |a: Div, b: Div| div().flex().gap(px(12.)).child(a.flex_1().min_w_0()).child(b.flex_1().min_w_0()).into_any_element();
-                let making = self.bots.creating.is_some();
-                let mut body = vec![
-                    div().flex().justify_center().py(px(4.)).child(mascot(STILL, 84.)).into_any_element(),
-                    field("Name", self.name_box(), None).into_any_element(),
-                    field("What is it for?", self.text_box(), Some("This starts its soul. You can change it later.")).into_any_element(),
-                    pair(field("Computer", computer, None), field("Project", project, None)),
-                    pair(field("Agent", agent, None), field("Access", access, None)),
-                ];
-                body.extend(failed(d.error));
-                body.push(footer(None, self.dialog_buttons(if making { "Creating…" } else { "Create" }, ui::Variant::Primary, cx)));
-                ui::modal("New bot", WIDE, 70., self.dialog_close(cx), body)
-            }
+            Dialog::New(d) => self.new_bot_view(&d, ready, cx),
             Dialog::Automation { bot, was, when, error } => {
                 let picker = self.picker(Field::When, icon("clock", 14., TEXT_2), when.label(), cx);
                 let time = when.takes_time().then(|| {
@@ -326,11 +217,11 @@ impl Desktop {
                     body.push(div().mt(px(-10.)).text_size(px(12.5)).text_color(TEXT_3).child(hint).into_any_element());
                 }
                 body.extend([
-                    field("Name", self.name_box(), None).into_any_element(),
-                    field("When", div().flex().gap(px(8.)).child(picker.flex_1().min_w_0()).children(time), None).into_any_element(),
-                    field("Do", self.text_box(), None).into_any_element(),
+                    field("Name", self.name_box()).into_any_element(),
+                    field("When", div().flex().gap(px(8.)).child(picker.flex_1().min_w_0()).children(time)).into_any_element(),
+                    field("Do", self.text_box()).into_any_element(),
                 ]);
-                body.extend(was.as_ref().and_then(|a| self.automation_runs(&a.id, cx)).map(|r| field("Last runs", r, None).into_any_element()));
+                body.extend(was.as_ref().and_then(|a| self.automation_runs(&a.id, cx)).map(|r| field("Last runs", r).into_any_element()));
                 body.extend(failed(error));
                 let extra = was.as_ref().map(|a| self.automation_actions(&bot, &a.id, cx));
                 body.push(footer(extra, self.dialog_buttons(if was.is_some() { "Save" } else { "Turn on" }, ui::Variant::Primary, cx)));
@@ -356,7 +247,7 @@ impl Desktop {
                         }))
                 });
                 let body = vec![
-                    field("Name", self.name_box(), None).into_any_element(),
+                    field("Name", self.name_box()).into_any_element(),
                     div().flex().gap(px(10.)).children(swatches).into_any_element(),
                     footer(None, self.dialog_buttons(if id.is_some() { "Save" } else { "Create" }, ui::Variant::Primary, cx)),
                 ];
@@ -395,9 +286,20 @@ impl Desktop {
     }
 }
 
-fn field(label: &str, body: impl IntoElement, hint: Option<&str>) -> Div {
-    let hint = hint.map(|h| div().text_size(px(12.)).text_color(TEXT_3).child(i18n::t(h).to_string()));
-    div().flex().flex_col().gap(px(7.)).child(ui::field_label(i18n::t(label).to_string())).child(body).children(hint)
+/// The button of the picker of `field`, saying what is picked.
+pub(super) fn pick_box(field: Field, lead: impl IntoElement, shown: String) -> Stateful<Div> {
+    ui::field_box()
+        .id(SharedString::from(format!("bot-pick-{field:?}")))
+        .w_full()
+        .cursor_pointer()
+        .text_size(px(13.))
+        .child(lead)
+        .child(div().flex_1().min_w_0().truncate().child(shown))
+        .child(icon("chevron-down", 13., TEXT_3))
+}
+
+fn field(label: &str, body: impl IntoElement) -> Div {
+    div().flex().flex_col().gap(px(7.)).child(ui::field_label(i18n::t(label).to_string())).child(body)
 }
 
 fn footer(extra: Option<Div>, buttons: [Stateful<Div>; 2]) -> AnyElement {

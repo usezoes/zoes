@@ -16,6 +16,9 @@ public struct Bot: Codable, Hashable, Sendable, Identifiable {
     public var notifyDone: Bool?
     /// The user's messages wait for the end of its turn; nil, they join the turn under way.
     public var queue: Bool?
+    /// How its mascot looks, by the clients' own names; nil is their default.
+    public var shape: String?
+    public var color: String?
 }
 
 /// Every bot in creation order, sent whole on hello and on each change.
@@ -136,6 +139,10 @@ extension ClientMessage {
         public var model: String?
         public var effort: String?
         public var access: String
+        public var shape: String?
+        public var color: String?
+        /// The language the bot greets its user in, as a BCP 47 tag; nil has it wait to be spoken to.
+        public var greetIn: String?
     }
 
     public struct BotUpdate: Codable, Hashable, Sendable {

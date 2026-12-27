@@ -1,9 +1,8 @@
-use super::dialog::{Dialog, Draft};
+use super::face::{Act, Looks, face, mascot};
 use super::logic::{Line, Phase, line};
 use super::menu::{Menu, more_button};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Column, HAS_LIGHTS, HEADER, SEAM, TOGGLE, aside_head_pad, aside_title, drag_area, seam_grip};
-use crate::mascot::face;
 use crate::sidebar::rail::{bottom_bar, slot};
 use crate::status::Status;
 use crate::util::{ago, now_ms};
@@ -20,11 +19,21 @@ use workspace::tree::Axis;
 struct DragBot {
     id: String,
     name: String,
+    looks: Looks,
 }
 
 impl Render for DragBot {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        ui::pop(div()).h(px(40.)).px(px(10.)).flex().items_center().gap(px(9.)).text_size(px(13.5)).text_color(TEXT).child(face(24.)).child(self.name.clone())
+        ui::pop(div())
+            .h(px(40.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(9.))
+            .text_size(px(13.5))
+            .text_color(TEXT)
+            .child(face(self.looks, 24.))
+            .child(self.name.clone())
     }
 }
 
@@ -32,6 +41,8 @@ impl Render for DragBot {
 pub(super) struct Row {
     id: String,
     name: String,
+    looks: Looks,
+    act: Act,
     when: String,
     line: Line,
     unread: bool,
@@ -56,11 +67,25 @@ impl Row {
         Self {
             id: bot.id.clone(),
             name: bot.name.clone(),
+            looks: Looks::of(bot),
+            act: act(&line, status == Some(Status::Failed), status == Some(Status::Done)),
             when: ago(latest, now),
             unread: status == Some(Status::Done),
             wants_you: matches!(line, Line::Asks(_) | Line::Need(_)),
             line,
         }
+    }
+}
+
+/// How a bot looks while its row says `line`.
+fn act(line: &Line, failed: bool, unread: bool) -> Act {
+    match line {
+        Line::Offline | Line::Paused => Act::Asleep,
+        _ if failed => Act::Sad,
+        Line::Asks(_) | Line::Need(_) => Act::Asking,
+        Line::Replying | Line::Running(_) => Act::Busy,
+        _ if unread => Act::Glad,
+        _ => Act::Rest,
     }
 }
 
@@ -208,10 +233,6 @@ impl Desktop {
         buttons
     }
 
-    pub(super) fn new_bot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_bot_dialog(Dialog::New(Draft::default()), window, cx);
-    }
-
     fn folder_section(&self, f: &Folder, held: &[&Row], shown: Option<&str>, cx: &mut Context<Self>) -> Div {
         let id = f.id;
         let group = SharedString::from(format!("bots-folder-{id}"));
@@ -284,11 +305,11 @@ impl Desktop {
             .cursor_pointer()
             .when(on, |d| d.bg(FILL_3))
             .when(!on, |d| d.hover(|s| s.bg(FILL_2)))
-            .child(face(32.))
+            .child(self.row_face(row, 32., cx))
             .child(two_lines(row, Some(group.clone()), || self.bot_host_name(&row.id)))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_bot(&open, window, cx)))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.bot_menu_at(Menu::Bot(context.clone()), e.position, cx)))
-            .on_drag(DragBot { id: row.id.clone(), name: row.name.clone() }, |d, _, _, cx| cx.new(|_| d.clone()))
+            .on_drag(DragBot { id: row.id.clone(), name: row.name.clone(), looks: row.looks }, |d, _, _, cx| cx.new(|_| d.clone()))
             .drag_over::<DragBot>(|s, _, _, _| s.bg(ACCENT_TINT))
             .on_drop(cx.listener(move |this, d: &DragBot, _, cx| {
                 let listed: Vec<String> = this.bots_listed().into_iter().map(|b| b.id.clone()).collect();
@@ -302,6 +323,10 @@ impl Desktop {
             .flex_none()
             .child(body)
             .child(div().absolute().top(px(4.)).right(px(4.)).child(self.hang_bot_menu(menu, more, 28., true, cx)))
+    }
+
+    fn row_face(&self, row: &Row, side: f32, cx: &App) -> impl IntoElement + use<> {
+        mascot(format!("face-{}", row.id), row.looks, row.act, side, cx.reduce_motion() || self.capturing)
     }
 
     /// The name of the computer `bot` runs on.
@@ -357,9 +382,24 @@ impl Desktop {
             .border_color(SEPARATOR_STRONG)
             .cursor_pointer()
             .hover(|s| s.bg(FILL_2))
-            .child(face(44.))
+            .child(self.row_face(row, 44., cx))
             .child(two_lines(row, None, || self.bot_host_name(&row.id)))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_bot(&open, window, cx)))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.bot_menu_at(Menu::Bot(context.clone()), e.position, cx)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Act, Line, act};
+
+    #[test]
+    fn a_bots_face_says_what_its_row_does_most_urgent_first() {
+        assert_eq!(act(&Line::Paused, true, true), Act::Asleep);
+        assert_eq!(act(&Line::Need(1), true, false), Act::Sad);
+        assert_eq!(act(&Line::Asks("Which?".into()), false, true), Act::Asking);
+        assert_eq!(act(&Line::Running(2), false, true), Act::Busy);
+        assert_eq!(act(&Line::Said("Done".into()), false, true), Act::Glad);
+        assert_eq!(act(&Line::Said("Done".into()), false, false), Act::Rest);
     }
 }

@@ -937,6 +937,7 @@ impl Render for Desktop {
             .children(page)
             .children(shown.then(|| self.drawer(window, cx)).flatten())
             .children(settings_modal)
+            .children(shown.then(|| self.bot_arrival()).flatten())
             .children(overlay)
             .children(consent)
             .children(shown.then(|| self.chat_offers(cx)))

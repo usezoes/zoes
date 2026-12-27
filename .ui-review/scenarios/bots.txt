@@ -31,11 +31,14 @@ shot bots-paused
 click #bots-new
 wait 600
 type Echo
-click #bot-pick-Project
-wait 300
-click #bot-project-1
+click #bot-shape-4
+click #bot-color-3
 wait 300
 shot bots-ready
 click #bot-dialog-go
 wait 1500
 shot bots-made
+wait 1000
+shot bots-greets
+wait 4500
+shot bots-asks

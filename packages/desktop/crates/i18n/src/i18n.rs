@@ -46,6 +46,15 @@ impl Language {
             Language::Korean => Locale::Korean,
         }
     }
+
+    /// The language to write to the user in, as a BCP 47 tag: theirs, even when Zoes has no labels in it.
+    pub fn spoken<'a>(self, system: impl IntoIterator<Item = &'a str>) -> &'a str {
+        match self {
+            Language::System => system.into_iter().next().unwrap_or("en"),
+            Language::English => "en",
+            Language::ChineseSimplified => "zh-Hans",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -184,6 +193,14 @@ mod tests {
         assert_eq!(pick(&["zh-Hans-HK", "en-US"]), Locale::ChineseSimplified);
         assert_eq!(pick(&["fr"]), Locale::English);
         assert_eq!(pick(&[]), Locale::English);
+    }
+
+    #[test]
+    fn a_user_is_written_to_in_their_first_language_even_one_zoes_has_no_labels_in() {
+        assert_eq!(Language::System.spoken(["vi-VN", "en-US"]), "vi-VN");
+        assert_eq!(Language::System.spoken([]), "en");
+        assert_eq!(Language::English.spoken(["vi-VN"]), "en");
+        assert_eq!(Language::ChineseSimplified.spoken(["vi-VN"]), "zh-Hans");
     }
 
     #[test]

@@ -24,6 +24,9 @@ export const Bot = Schema.Struct({
   notifyDone: Schema.optional(Schema.Boolean),
   /** The user's messages wait for the end of its turn; absent, they join the turn under way. */
   queue: Schema.optional(Schema.Boolean),
+  /** How its mascot looks, by the clients' own names; absent is their default. */
+  shape: Schema.optional(Schema.String),
+  color: Schema.optional(Schema.String),
 });
 export type Bot = typeof Bot.Type;
 
@@ -111,6 +114,10 @@ export const BotsClient = [
     model: Schema.optional(Schema.String),
     effort: Schema.optional(Schema.String),
     access: PhoneAccess,
+    shape: Schema.optional(Schema.String),
+    color: Schema.optional(Schema.String),
+    /** The language the bot greets its user in, as a BCP 47 tag. Without it the bot waits to be spoken to. */
+    greetIn: Schema.optional(Schema.String),
   }),
   /** Absent fields stay as they are; an empty project is none. */
   verb("bots.update", {

@@ -64,7 +64,14 @@ func (a *agents) Send(session string, w Word) error {
 }
 
 func (a *agents) Wake(session, text string) error { return a.Send(session, Word{Text: text}) }
-func (a *agents) Stop(session string) error       { return nil }
+func (a *agents) Stop(session string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.sent = append(a.sent, session+" stops")
+	a.status[session] = "done"
+	return nil
+}
+
 func (a *agents) Status(session string) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()

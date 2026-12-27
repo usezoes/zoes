@@ -1,10 +1,10 @@
 use super::dialog::Dialog;
+use super::face::{Looks, face};
 use super::menu::Menu;
 use super::page::small;
 use super::panel::{boxed, group};
 use crate::composer::launch::access_shown;
 use crate::desktop::Desktop;
-use crate::mascot::face;
 use crate::models::{effort_label, model_or_default};
 use agents::bots::{Bot, Edit};
 use gpui_kit::component::input::Input;
@@ -53,7 +53,7 @@ impl Desktop {
         self.load_models_of(&bot.provider, cx);
         let naming = self.bots.fields.title.read(cx).focus_handle(cx).is_focused(window);
         let name = Input::new(&self.bots.fields.title).appearance(false).p_0().text_size(px(17.));
-        let who = div().flex().items_center().gap(px(14.)).child(face(56.)).child(
+        let who = div().flex().items_center().gap(px(14.)).child(face(Looks::of(bot), 56.)).child(
             div()
                 .flex_1()
                 .min_w_0()

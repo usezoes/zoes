@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"pocketd/internal/bots"
+	"pocketd/internal/broker"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 )
@@ -18,6 +19,8 @@ type botHost interface {
 	BotIn(terminal string) (bot string, main bool)
 	BotChats() *bots.Bots
 	Remember(session string, r bots.Remember) error
+	// AskUser shows a question of session's to the user and waits for the answer.
+	AskUser(ctx context.Context, session string, question proto.ToolDetail) broker.Answer
 }
 
 func (k *Toolkit) mainIs(session string) bool {

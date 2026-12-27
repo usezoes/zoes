@@ -249,6 +249,140 @@ func TestABotWhoseChatCantStartIsTakenBack(t *testing.T) {
 	}
 }
 
+func TestANewBotSpeaksFirstOnlyWhenAskedTo(t *testing.T) {
+	h := Start(t, launchReady(""))
+	o := h.Owner(proto.CapBots)
+	startBot(o, map[string]any{"greetIn": "vi-VN"})
+	h.eventually("a word of the bot's own", func() bool { return len(o.chat("")) > 0 })
+	if said := o.chat(""); len(said) != 1 || said[0].From != "bot" || !strings.Contains(said[0].Text, "just made you") || !strings.Contains(said[0].Text, "vi-VN") {
+		t.Fatalf("%+v", said)
+	}
+
+	quiet := Start(t, launchReady(""))
+	o = quiet.Owner(proto.CapBots)
+	o.say("hi", startBot(o, nil), "hello")
+	quiet.eventually("its answer", func() bool { return len(o.chat("")) > 1 })
+	if said := o.chat(""); len(said) != 2 || said[0].Text != "hello" || strings.Contains(said[1].Text, "just made you") {
+		t.Fatalf("%+v", said)
+	}
+}
+
+func TestABotsQuestionToolWaitsForTheUsersAnswer(t *testing.T) {
+	h := Start(t, launchReady(""))
+	o := h.Owner(proto.CapBots)
+	chat := startBot(o, nil)
+	const questions = `{"questions":[{"question":"Start where?","options":[{"label":"The crash"},{"label":"The docs"}]}]}`
+	o.say("ask", chat, "mcp ask_user "+questions)
+	req := o.WaitFor("the question", func(m Message) bool { return asked(m) && m.Request.AgentID == chat })
+	if req.Request.ToolName != "AskUserQuestion" || !strings.Contains(req.Raw, "The docs") {
+		t.Fatal(req.Raw)
+	}
+	h.eventually("it to wait for the user", func() bool {
+		return slices.ContainsFunc(o.agents(), func(a listedAgent) bool { return a.ID == chat && a.Status == "needsYou" })
+	})
+	resolve(o, req, map[string]any{"decision": "allow", "answers": map[string]string{"Start where?": "The docs"}})
+	h.eventually("the answer in the bot's hands", func() bool {
+		said := o.chat("")
+		return strings.Contains(said[len(said)-1].Text, "The docs")
+	})
+	if said := o.chat(""); !slices.ContainsFunc(said, func(m proto.BotMessage) bool {
+		return m.Kind == "ask" && m.Closed && m.Answer.Answers["Start where?"] == "The docs"
+	}) {
+		t.Fatalf("%+v", said)
+	}
+}
+
+func TestARealBotOpensItsChatWithAQuestion(t *testing.T) {
+	realBots(t, func(t *testing.T, h *Harness, provider string) {
+		o := h.Owner(proto.CapBots)
+		chat := startBot(o, map[string]any{"provider": provider, "project": h.Repo, "greetIn": "vi-VN"})
+		req := o.WaitWithin(45*time.Second, "its question", func(m Message) bool {
+			return asked(m) && m.Request.AgentID == chat
+		})
+		t.Log(req.Raw)
+		var ask struct {
+			Request struct {
+				Detail struct {
+					Input struct {
+						Questions []struct {
+							Question string
+							Options  []struct{ Label string }
+						}
+					}
+				}
+			}
+		}
+		json.Unmarshal([]byte(req.Raw), &ask)
+		if q := ask.Request.Detail.Input.Questions; len(q) != 1 || len(q[0].Options) != 3 {
+			t.Errorf("asks %+v", q)
+		}
+		h.eventually("it to wait for the user", func() bool {
+			return slices.ContainsFunc(o.agents(), func(a listedAgent) bool { return a.ID == chat && a.Status == "needsYou" })
+		})
+		for _, m := range o.chat("") {
+			if m.Kind != "ask" {
+				t.Errorf("shows %+v before the question", m)
+			}
+		}
+		if t.Failed() {
+			return
+		}
+		q := ask.Request.Detail.Input.Questions[0]
+		resolve(o, req, map[string]any{"decision": "allow", "answers": map[string]string{q.Question: "Which is larger, 17 or 71? Reply with just the number."}})
+		o.WaitWithin(45*time.Second, "what the answer asked for", func(m Message) bool {
+			return m.Type == "agent.stream" && m.AgentID == chat && m.Item.Kind == "assistant" && strings.Contains(m.Item.Text, "71")
+		})
+	})
+}
+
+func TestARealBotLinksThePullRequestsItNames(t *testing.T) {
+	realBots(t, func(t *testing.T, h *Harness, provider string) {
+		if out, err := exec.Command("git", "-C", h.Repo, "remote", "add", "origin", "git@github.com:acme/app.git").CombinedOutput(); err != nil {
+			t.Fatalf("%s", out)
+		}
+		os.WriteFile(filepath.Join(h.Repo, "open-prs.txt"), []byte("1024 Machines page: passes its checks, needs a review\n1023 Pull requests page: conflicts with main\n981 Docs draft\n"), 0o644)
+		o := h.Owner(proto.CapBots)
+		chat := startBot(o, map[string]any{"provider": provider, "project": h.Repo})
+		said := botSays(o, chat, "open-prs.txt in the project lists its open pull requests. Tell me where they stand.")
+		for _, n := range []string{"1024", "1023", "981"} {
+			if !strings.Contains(said, "](https://github.com/acme/app/pull/"+n+")") {
+				t.Errorf("no link to #%s in:\n%s", n, said)
+			}
+		}
+	})
+}
+
+func TestARealBotsQuestionClosesAsItIsStopped(t *testing.T) {
+	realBots(t, func(t *testing.T, h *Harness, provider string) {
+		o := h.Owner(proto.CapBots)
+		chat := startBot(o, map[string]any{"provider": provider, "project": h.Repo, "greetIn": "en"})
+		o.WaitWithin(45*time.Second, "its question", func(m Message) bool { return asked(m) && m.Request.AgentID == chat })
+		o.bot("stop", nil)
+		h.eventually("the question closed", func() bool {
+			said := o.chat("")
+			return len(said) > 0 && said[0].Kind == "ask" && said[0].Closed
+		})
+	})
+}
+
+func TestARealBotWrittenToAtOnceAnswersInsteadOfAsking(t *testing.T) {
+	realBots(t, func(t *testing.T, h *Harness, provider string) {
+		o := h.Owner(proto.CapBots)
+		chat := startBot(o, map[string]any{"provider": provider, "project": h.Repo, "greetIn": "en"})
+		o.say("now", chat, "Which is larger, 17 or 71? Reply with just the number.")
+		o.WaitWithin(2*time.Minute, "an answer", func(m Message) bool {
+			if asked(m) && m.Request.AgentID == chat {
+				t.Fatalf("asked %s", m.Raw)
+			}
+			return m.Type == "agent.stream" && m.AgentID == chat && m.Item.Kind == "assistant" && strings.Contains(m.Item.Text, "71")
+		})
+		h.eventually("the answer in the chat", func() bool { return len(o.chat("")) > 1 })
+		if said := o.chat(""); len(said) != 2 || said[0].From != "user" || said[0].Unsent || !strings.Contains(said[1].Text, "71") {
+			t.Fatalf("%+v", said)
+		}
+	})
+}
+
 func TestWhatABotThinksShowsWhileItWorksAndIsNoMessage(t *testing.T) {
 	h := Start(t, launchReady(""))
 	o := h.Owner(proto.CapBots)

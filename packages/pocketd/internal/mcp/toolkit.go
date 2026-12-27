@@ -175,7 +175,7 @@ var browserNames = func() []string {
 
 // Codex exposes these tools outside code mode and deferred search. Its
 // configuration excludes the same names from the regular server.
-var DirectOnly = slices.Concat([]string{"zoes_thread_wait", "delegate_task", "request_secret", "use_secret"}, botNames, browserNames)
+var DirectOnly = slices.Concat([]string{"zoes_thread_wait", "delegate_task", "request_secret", "use_secret", askTool.Name}, botNames, browserNames)
 
 // Toolkit holds the tools and which ones each session has loaded.
 type Toolkit struct {

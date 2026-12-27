@@ -102,7 +102,7 @@ func write(t *testing.T, b *Bots, id, name, text string) {
 func TestBotsTheirChatsAndTheirThreadsAreThereAfterAReopen(t *testing.T) {
 	w := newWorld(t)
 	b := w.open(t)
-	scout := create(t, b, proto.NewBot{Name: " Scout ", Project: w.project, Provider: "claude", Model: "opus", Effort: "high", Access: "ask"})
+	scout := create(t, b, proto.NewBot{Name: " Scout ", Project: w.project, Provider: "claude", Model: "opus", Effort: "high", Access: "ask", Shape: "cloud", Color: "green"})
 	tally := create(t, b, proto.NewBot{Name: "Tally"})
 	chat(b, scout.ID, "a1", false)
 	chat(b, scout.ID, "a2", true)

@@ -852,7 +852,13 @@ func (h *Host) CodexConfig(terminal string, handedDown bool) map[string]any {
 	direct := server(h.URL + "?direct=1")
 	direct["enabled_tools"] = mcp.DirectOnly
 	direct["omit_tools_from"] = []string{"code_mode", "deferred"}
-	return map[string]any{"mcp_servers.zoes": main, "mcp_servers.zoes-direct": direct}
+	config := map[string]any{"mcp_servers.zoes": main, "mcp_servers.zoes-direct": direct}
+	if bot, _ := h.BotIn(terminal); bot != "" {
+		// A bot asks with ask_user, which waits for the user.
+		direct["tool_timeout_sec"] = int(broker.Timeout.Seconds()) + 60
+		config["tools.experimental_request_user_input"] = map[string]any{"enabled": false}
+	}
+	return config
 }
 
 // ACPServers is the mcpServers entry of an ACP agent that takes HTTP MCP.

@@ -11,7 +11,9 @@
       "access": "auto",
       "agentId": "a1",
       "notifyNeeds": true,
-      "notifyDone": true
+      "notifyDone": true,
+      "shape": "cloud",
+      "color": "green"
     },
     {
       "id": "b2",

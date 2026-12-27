@@ -45,16 +45,23 @@ export const BOT_AGENTS: any[] = RICH ? rich.AGENTS : WORST ? worst.AGENTS : [
     id: "share-sheet", botId: "b1", title: "Share sheet loses the image", provider: "claude", repo: "app-android", branch: "fix/share-image", status: "idle", ago: 1500,
     items: [said("h1", "user", "Sharing a note loses its image."), said("h2", "assistant", "Merged."), done("h3")],
   },
-  { id: "tally", botId: "b2", title: "Tally", provider: "codex", repo: "", status: "idle", ago: 190, items: [said("t1", "user", "What did we ship last week?"), said("t2", "assistant", "Eleven pull requests: six fixes, three features, two docs."), done("t3")] },
+  { id: "tally", botId: "b2", title: "Tally", provider: "codex", repo: "", status: "idle", ago: 190, waiting: "question", items: [said("t1", "user", "What did we ship last week?"), said("t2", "assistant", "Eleven pull requests: six fixes, three features, two docs."), done("t3")] },
   { id: "pico", botId: "b3", title: "Pico", provider: "claude", repo: "", status: "idle", ago: 3000, items: [said("p1", "user", "Draft the launch post."), said("p2", "assistant", "Here is a first draft."), done("p3")] },
 ];
 
 const asks = (agentId: string, toolName: string, detail: object, rest = {}) => ({ requestId: `ask-${agentId}`, agentId, toolName, detail, ...rest });
-const question = (question: string, options: [string, string][]) => ({ kind: "other", name: "AskUserQuestion", input: { questions: [{ question, header: "", options: options.map(([label, description]) => ({ label, description })), multiSelect: false }] } });
+const one = (question: string, options: [string, string][], multiSelect = false) => ({ question, header: "", options: options.map(([label, description]) => ({ label, description })), multiSelect });
+const questions = (...questions: object[]) => ({ kind: "other", name: "AskUserQuestion", input: { questions } });
+const question = (text: string, options: [string, string][]) => questions(one(text, options));
 
 /** What a bot's thread waits for, by its session. */
 export const BOT_ASKS: Record<string, any> = WORST ? worst.ASKS : {
   stall: asks("stall", "AskUserQuestion", question("Turn the fix on for everyone, or behind upload_ack_v2 first?", [["Behind the flag", "It can be turned off without a release"], ["For everyone", "One path to look after"]])),
+  tally: asks("tally", "AskUserQuestion", questions(
+    one("Which projects should the report cover?", [["app-android", "11 merged last week"], ["app-ios", "4 merged last week"], ["pocketd", ""]], true),
+    one("What time should it arrive?", [["9:00", "Before the standup"], ["17:00", "At the end of the day"]]),
+    one("How long should it be?", [["One paragraph", ""], ["A full list", "Each pull request on a line of its own"]]),
+  )),
   "login-btn": asks("login-btn", "Bash", { kind: "shell", command: "adb -s lab-tablet install app-debug.apk" }, { options: [{ id: "always", label: "Always allow adb" }], feedback: true }),
 };
 
@@ -103,7 +110,7 @@ const chats = (): Record<string, any[]> => RICH ? rich.CHATS : WORST ? worst.CHA
   "bt-lost": [{ from: "main", ago: 30, text: "Measure a cold start on the lab tablet and cut what it doesn't need." }],
   "bt-share": [{ from: "main", ago: 1560, text: "Sharing a note loses its image." }, { from: "bot", ago: 1500, told: true, text: "Merged." }],
   // Long enough for three pages.
-  b2: [...Array.from({ length: 150 }, (_, i) => ({ from: i % 2 ? "bot" : "user", ago: 4000 - i * 3, text: i % 2 ? `Answer ${i}. ${"The numbers for that week are in the sheet. ".repeat(1 + (i % 5))}` : `Question ${i}` })), { from: "user", ago: 191, text: "What did we ship last week?" }, { from: "bot", ago: 190, steps: 2, text: "Eleven pull requests: six fixes, three features, two docs." }],
+  b2: [...Array.from({ length: 150 }, (_, i) => ({ from: i % 2 ? "bot" : "user", ago: 4000 - i * 3, text: i % 2 ? `Answer ${i}. ${"The numbers for that week are in the sheet. ".repeat(1 + (i % 5))}` : `Question ${i}` })), { from: "user", ago: 191, text: "What did we ship last week?" }, { from: "bot", ago: 190, steps: 2, text: "Eleven pull requests: six fixes, three features, two docs." }, { from: "user", ago: 6, text: "Send me that every morning." }, { from: "bot", ago: 5, kind: "ask", ask: BOT_ASKS.tally }],
   b3: [{ from: "user", ago: 3001, text: "Draft the launch post." }, { from: "bot", ago: 3000, text: "Here is a first draft." }],
 });
 
@@ -136,13 +143,13 @@ const WORK: [number, object | undefined][] = [
   [6000, undefined],
 ];
 
-type Bot = { id: string; name: string; project?: string; provider: string; model?: string; effort?: string; access: string; agentId?: string; paused?: boolean; notifyNeeds?: boolean; notifyDone?: boolean; queue?: boolean };
+type Bot = { id: string; name: string; project?: string; provider: string; model?: string; effort?: string; access: string; agentId?: string; paused?: boolean; shape?: string; color?: string; notifyNeeds?: boolean; notifyDone?: boolean; queue?: boolean };
 
 export const botVerbs = (seeded: boolean, project: string, now: number) => {
   let bots: Bot[] = !seeded ? [] : RICH ? rich.BOTS : WORST ? worst.BOTS : [
     { id: "b1", name: "Scout", project, provider: "claude", model: "opus", access: "auto", agentId: "scout", notifyNeeds: true, notifyDone: true },
-    { id: "b2", name: "Tally", provider: "codex", access: "ask", agentId: "tally", notifyNeeds: true },
-    { id: "b3", name: "Pico", provider: "claude", access: "auto", agentId: "pico", paused: true, notifyNeeds: true },
+    { id: "b2", name: "Tally", provider: "codex", access: "ask", agentId: "tally", notifyNeeds: true, shape: "cloud", color: "green" },
+    { id: "b3", name: "Pico", provider: "claude", access: "auto", agentId: "pico", paused: true, notifyNeeds: true, shape: "squircle", color: "blue" },
   ];
   let threads: any[] = !seeded ? [] : THREADS.map(({ ago, ...t }) => ({ ...t, createdAt: now - ago * MIN }));
   let seq = 0;
@@ -180,6 +187,21 @@ export const botVerbs = (seeded: boolean, project: string, now: number) => {
     messages.push(message);
     send({ type: "bots.message", botId, message: wire(message) });
   };
+  /** A new bot's first word, unless the user has written to it by then. */
+  const greet = (send: (msg: object) => void, botId: string, name: string, agentId: string, status: (agentId: string, status: string) => void) => {
+    status(agentId, "working");
+    setTimeout(() => {
+      if (messages.some((m) => m.botId === botId)) return status(agentId, "idle");
+      status(agentId, "needsYou");
+      const request = asks(agentId, "AskUserQuestion", question(`Hi, I'm ${name}! I can look after your bug reports and get fixes ready while you do other things. What should I start with?`, [
+        ["Find the flakiest test and fix it", "A small pull request with what made it fail"],
+        ["Tell me what changed this week", "A few lines on what was merged and why"],
+        ["Look through my open pull requests", "What each one waits for, and on whom"],
+      ]));
+      send({ type: "permission.request", request });
+      say(send, botId, { from: "bot", kind: "ask", ask: request });
+    }, 3000);
+  };
   /** Answers `f` when it is a bots.* message, or one about a bot's automation. */
   const verb = (f: any, send: (msg: object) => void, create: (id: string, botId: string, title: string) => object, status: (agentId: string, status: string) => void) => {
     if (f.type === "automation.save" && f.automation?.botId) {
@@ -202,13 +224,26 @@ export const botVerbs = (seeded: boolean, project: string, now: number) => {
     const changed = () => (send({ type: "ack", id: f.id }), send(list()), true);
     const remembered = () => (send({ type: "ack", id: f.id }), send({ type: "bots.memory.changed", botId: f.botId }), true);
     switch (f.type) {
+      // One called "Fail" can't be made, and each takes its time to start.
       case "bots.create": {
         const agentId = `chat-${f.botId}`;
-        bots.push({ id: f.botId, name: f.name, project: f.project, provider: f.provider, access: f.access, agentId, notifyNeeds: true, notifyDone: true });
+        const made: any = { id: f.botId, name: f.name, project: f.project, provider: f.provider, access: f.access, shape: f.shape, color: f.color, notifyNeeds: true, notifyDone: true };
+        bots.push(made);
         mind.soul = f.purpose ?? "";
         send(list());
-        send(create(agentId, f.botId, f.name));
-        return send({ type: "bots.created", id: f.id, botId: f.botId, agentId }), true;
+        setTimeout(() => {
+          if (f.name === "Fail") {
+            bots = bots.filter((b) => b !== made);
+            send(list());
+            return send({ type: "error", id: f.id, message: "Claude Code is signed out" });
+          }
+          made.agentId = agentId;
+          send(list());
+          send(create(agentId, f.botId, f.name));
+          send({ type: "bots.created", id: f.id, botId: f.botId, agentId });
+          if (f.greetIn) greet(send, f.botId, f.name, agentId, status);
+        }, 2500);
+        return true;
       }
       case "bots.update": {
         const { type, id, botId, ...edit } = f;

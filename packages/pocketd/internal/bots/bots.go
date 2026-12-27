@@ -73,7 +73,7 @@ func Open(db *sql.DB, home string, files func() registry.File) (*Bots, error) {
 }
 
 func load(db *sql.DB) ([]proto.Bot, error) {
-	rows, err := db.Query(`SELECT b.id, b.name, COALESCE(p.path, ''), b.provider, b.model, b.effort, b.access, b.session, b.paused, b.notify_needs, b.notify_done, b.queue
+	rows, err := db.Query(`SELECT b.id, b.name, COALESCE(p.path, ''), b.provider, b.model, b.effort, b.access, b.session, b.paused, b.notify_needs, b.notify_done, b.queue, b.shape, b.color
 		FROM zoes_bots b LEFT JOIN projects p ON p.id = b.project_id ORDER BY b.created_at, b.rowid`)
 	if err != nil {
 		return nil, err
@@ -82,7 +82,7 @@ func load(db *sql.DB) ([]proto.Bot, error) {
 	var out []proto.Bot
 	for rows.Next() {
 		var x proto.Bot
-		if err := rows.Scan(&x.ID, &x.Name, &x.Project, &x.Provider, &x.Model, &x.Effort, &x.Access, &x.AgentID, &x.Paused, &x.NotifyNeeds, &x.NotifyDone, &x.Queue); err != nil {
+		if err := rows.Scan(&x.ID, &x.Name, &x.Project, &x.Provider, &x.Model, &x.Effort, &x.Access, &x.AgentID, &x.Paused, &x.NotifyNeeds, &x.NotifyDone, &x.Queue, &x.Shape, &x.Color); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -182,7 +182,7 @@ func (b *Bots) Dir(id string) string { return filepath.Join(b.home, "bots", id) 
 
 // Create makes bot id and its folder. Its main chat isn't started: Arrived says it has.
 func (b *Bots) Create(id string, n proto.NewBot) (proto.Bot, error) {
-	x := proto.Bot{ID: id, Name: names.Clip(n.Name), Provider: n.Provider, Model: n.Model, Effort: n.Effort, Access: n.Access}
+	x := proto.Bot{ID: id, Name: names.Clip(n.Name), Provider: n.Provider, Model: n.Model, Effort: n.Effort, Access: n.Access, Shape: n.Shape, Color: n.Color}
 	if x.Name == "" {
 		return x, ErrNoName
 	}
@@ -199,8 +199,8 @@ func (b *Bots) Create(id string, n proto.NewBot) (proto.Bot, error) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if _, err := b.db.Exec(`INSERT INTO zoes_bots (id, name, project_id, provider, model, effort, access, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		x.ID, x.Name, project, x.Provider, x.Model, x.Effort, x.Access, time.Now().UnixMilli()); err != nil {
+	if _, err := b.db.Exec(`INSERT INTO zoes_bots (id, name, project_id, provider, model, effort, access, shape, color, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		x.ID, x.Name, project, x.Provider, x.Model, x.Effort, x.Access, x.Shape, x.Color, time.Now().UnixMilli()); err != nil {
 		os.RemoveAll(b.Dir(x.ID))
 		return x, err
 	}

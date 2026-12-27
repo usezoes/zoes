@@ -48,6 +48,6 @@ export const THREADS = [thread("bt-dark", "dark-flicker", "Dark mode flickers at
 
 export const BOTS = [
   { id: "b1", name: "Quill", provider: "claude", model: "opus", access: "auto", agentId: "quill" },
-  { id: "b2", name: "Patch", provider: "claude", model: "opus", access: "auto", agentId: "patch" },
-  { id: "b3", name: "Broom", provider: "claude", model: "opus", access: "auto", agentId: "broom" },
+  { id: "b2", name: "Patch", provider: "claude", model: "opus", access: "auto", agentId: "patch", shape: "drop", color: "blue" },
+  { id: "b3", name: "Broom", provider: "claude", model: "opus", access: "auto", agentId: "broom", shape: "hexagon", color: "ink" },
 ];

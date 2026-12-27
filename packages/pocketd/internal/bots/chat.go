@@ -47,6 +47,8 @@ type chats struct {
 	mu sync.Mutex
 	// cards are, by bot, the id of the message that shows what the turn under way starts, which may have yet to.
 	cards map[string]string
+	// greeting are the bots told to speak first that the user has yet to write to.
+	greeting sync.Map
 
 	// telling serialises what the main chats are told.
 	telling sync.Mutex
@@ -292,6 +294,7 @@ func (b *Bots) Say(bot, thread, id, text string) error {
 	}
 	// What was said before comes before.
 	b.Flush()
+	spokenOver := thread == "" && b.spokenOver(bot)
 	b.chats.mu.Lock()
 	m, had := b.message(bot, id)
 	if had && !m.Unsent {
@@ -310,6 +313,11 @@ func (b *Bots) Say(bot, thread, id, text string) error {
 	if thread != "" {
 		if err := b.SetDone(bot, thread, false); err != nil {
 			return err
+		}
+	}
+	if spokenOver {
+		if err := b.Sessions.Stop(session); err != nil {
+			log.Printf("bot %s: its greeting goes on: %v", bot, err)
 		}
 	}
 	if session == "" {

@@ -25,6 +25,7 @@ func AboutBots(code string) bool {
 
 const (
 	maxPurpose = 8 << 10
+	maxLook    = 32
 	// MaxSoul and MaxMemoryLine bound what a client or a bot writes.
 	MaxSoul       = 24 << 10
 	MaxMemoryLine = 1 << 10
@@ -49,11 +50,15 @@ type Bot struct {
 	NotifyDone  bool `json:"notifyDone,omitempty"`
 	// Queue has what the user writes while the bot works wait for the turn's end. Without it, that joins the turn.
 	Queue bool `json:"queue,omitempty"`
+	// Shape and Color are how its mascot looks, by the clients' own names; "" is their default.
+	Shape string `json:"shape,omitempty"`
+	Color string `json:"color,omitempty"`
 }
 
-// NewBot is what bots.create asks for. Purpose becomes the bot's first soul.
+// NewBot is what bots.create asks for. Purpose becomes the bot's first soul. GreetIn is the language, as a BCP 47 tag,
+// the bot greets its user in; one made without it waits to be spoken to.
 type NewBot struct {
-	Name, Purpose, Project, Provider, Model, Effort, Access string
+	Name, Purpose, Project, Provider, Model, Effort, Access, Shape, Color, GreetIn string
 }
 
 // BotEdit is what bots.update changes; nil leaves a field as it is.
@@ -85,7 +90,9 @@ var botVerbs = map[string]verbDecoder{
 		n := &b.New
 		return f.text("name", &n.Name) && f.optionalString("purpose", &n.Purpose) && len(n.Purpose) <= maxPurpose &&
 			f.optionalString("project", &n.Project) && f.text("provider", &n.Provider) && f.optionalString("model", &n.Model) &&
-			f.optionalString("effort", &n.Effort) && f.get("access", &n.Access) && slices.Contains(PhoneAccesses, n.Access)
+			f.optionalString("effort", &n.Effort) && f.get("access", &n.Access) && slices.Contains(PhoneAccesses, n.Access) &&
+			f.optionalString("shape", &n.Shape) && len(n.Shape) <= maxLook && f.optionalString("color", &n.Color) && len(n.Color) <= maxLook &&
+			f.optionalString("greetIn", &n.GreetIn) && len(n.GreetIn) <= maxLook
 	}),
 	"bots.update": botVerb(func(f fields, b *BotVerb) bool {
 		e := &b.Edit

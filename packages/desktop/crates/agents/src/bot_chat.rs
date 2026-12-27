@@ -266,38 +266,66 @@ pub fn row_id(messages: &[Message], row: Row) -> String {
     }
 }
 
-/// What the user picked so far in an ask's questions, by the question's place.
+/// What the user said so far to an ask's questions, by the question's place, and the one they are at.
 #[derive(Default, Clone, Debug, PartialEq)]
-pub struct Picks(BTreeMap<usize, Vec<String>>);
+pub struct Picks {
+    said: BTreeMap<usize, Vec<String>>,
+    at: usize,
+}
 
 impl Picks {
-    pub fn has(&self, question: usize, label: &str) -> bool {
-        self.0.get(&question).is_some_and(|p| p.iter().any(|l| l == label))
+    /// The question to show.
+    pub fn at(&self) -> usize {
+        self.at
     }
 
-    /// Picks `label`, or takes it back where several can be picked.
-    pub fn pick(&mut self, questions: &[Question], question: usize, label: &str) {
-        let picked = self.0.entry(question).or_default();
-        let multi = questions.get(question).is_some_and(|q| q.multi_select);
+    pub fn has(&self, question: usize, label: &str) -> bool {
+        self.said.get(&question).is_some_and(|p| p.iter().any(|l| l == label))
+    }
+
+    /// What was said to `question` in one line; `None` before it was.
+    pub fn said(&self, question: usize) -> Option<String> {
+        self.said.get(&question).map(|p| p.join(", "))
+    }
+
+    /// Picks `label` for the question shown, or takes it back where several can be picked.
+    pub fn pick(&mut self, questions: &[Question], label: &str) {
+        let picked = self.said.entry(self.at).or_default();
+        let multi = questions.get(self.at).is_some_and(|q| q.multi_select);
         match picked.iter().position(|l| l == label) {
             Some(at) if multi => _ = picked.remove(at),
             _ if multi => picked.push(label.into()),
             _ => *picked = vec![label.into()],
         }
         if picked.is_empty() {
-            self.0.remove(&question);
+            self.said.remove(&self.at);
         }
     }
 
-    /// Answers the first question that has none with `text`, or the last one.
+    /// Says `text` to the question shown, beside the picks of one that takes several.
     pub fn write(&mut self, questions: &[Question], text: &str) {
-        let at = (0..questions.len()).find(|q| !self.0.contains_key(q)).unwrap_or(questions.len().saturating_sub(1));
-        self.0.insert(at, vec![text.into()]);
+        let said = self.said.entry(self.at).or_default();
+        let options = questions.get(self.at).filter(|q| q.multi_select).map(|q| q.options.as_slice()).unwrap_or_default();
+        said.retain(|s| options.iter().any(|o| o.label == *s));
+        said.push(text.into());
+    }
+
+    /// Goes on from the question shown once it has an answer; the answers when it was the last.
+    pub fn next(&mut self, questions: &[Question]) -> Option<HashMap<String, String>> {
+        if self.said.contains_key(&self.at) && self.at + 1 < questions.len() {
+            self.at += 1;
+            return None;
+        }
+        self.answers(questions)
+    }
+
+    pub fn back(&mut self) {
+        self.at = self.at.saturating_sub(1);
     }
 
     /// Each answer by its question, once every question has one.
-    pub fn answers(&self, questions: &[Question]) -> Option<HashMap<String, String>> {
-        questions.iter().enumerate().map(|(i, q)| Some((q.question.clone(), self.0.get(&i)?.join(", ")))).collect()
+    fn answers(&self, questions: &[Question]) -> Option<HashMap<String, String>> {
+        questions.iter().enumerate().map(|(i, q)| Some((q.question.clone(), self.said(i)?))).collect()
     }
 }
 
@@ -413,27 +441,50 @@ mod tests {
         assert_eq!((later.kind, rows(&[later], true).len()), (Says::Unknown, 0));
     }
 
+    fn q(question: &str, multi_select: bool) -> Question {
+        let options = ["A", "B"].map(|label| Choice { label: label.into(), ..Default::default() }).into();
+        Question { question: question.into(), options, multi_select, ..Default::default() }
+    }
+
     #[test]
-    fn one_question_is_answered_by_a_pick_and_several_once_each_has_an_answer() {
-        let q = |question: &str, multi_select| Question {
-            question: question.into(),
-            multi_select,
-            options: ["A", "B"].map(|l| Choice { label: l.into(), ..Default::default() }).into(),
-            ..Default::default()
-        };
-        assert!(answers_at_once(&[q("One?", false)]) && !answers_at_once(&[q("One?", true)]));
+    fn questions_are_shown_one_at_a_time_and_answered_with_the_last() {
         let list = [q("One?", false), q("Two?", true)];
         let mut p = Picks::default();
-        p.pick(&list, 1, "A");
-        p.pick(&list, 1, "B");
-        assert_eq!(p.answers(&list), None);
+        assert_eq!((p.next(&list), p.at()), (None, 0));
+        p.pick(&list, "A");
+        assert_eq!((p.next(&list), p.at(), p.said(0).as_deref()), (None, 1, Some("A")));
+        assert_eq!((p.next(&list), p.at()), (None, 1));
+        ["A", "B", "A"].iter().for_each(|label| p.pick(&list, label));
+        assert_eq!(p.next(&list), Some([("One?".into(), "A".into()), ("Two?".into(), "B".into())].into()));
+        assert!(answers_at_once(&list[..1]) && !answers_at_once(&list) && !answers_at_once(&list[1..]));
+    }
+
+    #[test]
+    fn going_back_changes_an_answer_and_keeps_the_others() {
+        let list = [q("One?", false), q("Two?", false)];
+        let mut p = Picks::default();
+        p.pick(&list, "A");
+        p.next(&list);
+        p.pick(&list, "B");
+        p.back();
+        p.back();
+        p.pick(&list, "B");
+        assert_eq!((p.at(), p.has(0, "A"), p.has(0, "B")), (0, false, true));
+        p.next(&list);
+        assert_eq!(p.next(&list), Some([("One?".into(), "B".into()), ("Two?".into(), "B".into())].into()));
+    }
+
+    #[test]
+    fn what_is_written_answers_the_question_shown_beside_its_picks_when_it_takes_several() {
+        let list = [q("One?", false), q("Two?", true)];
+        let mut p = Picks::default();
+        p.pick(&list, "A");
         p.write(&list, "neither");
-        assert_eq!(p.answers(&list), Some([("One?".into(), "neither".into()), ("Two?".into(), "A, B".into())].into()));
-        p.pick(&list, 0, "B");
-        p.pick(&list, 1, "A");
-        assert_eq!(p.answers(&list), Some([("One?".into(), "B".into()), ("Two?".into(), "B".into())].into()));
-        p.pick(&list, 1, "B");
-        assert_eq!(p.answers(&list), None);
+        p.next(&list);
+        p.pick(&list, "B");
+        p.write(&list, "and C");
+        p.write(&list, "and D");
+        assert_eq!((p.said(0).as_deref(), p.said(1).as_deref()), (Some("neither"), Some("B, and D")));
     }
 
     #[test]

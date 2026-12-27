@@ -205,6 +205,11 @@ func (s *Server) makeBot(w launch.Who, id string, n proto.NewBot) (proto.Bot, *l
 			log.Printf("bots: taking back %s: %v", id, err)
 		}
 	}
+	if r.Err == nil && n.GreetIn != "" {
+		if err := s.Bots.Greet(id, n.GreetIn); err != nil {
+			log.Printf("bots: having %s greet: %v", id, err)
+		}
+	}
 	return b, r.Err
 }
 

@@ -118,7 +118,7 @@ impl Desktop {
             return;
         }
         let id = new_id();
-        if self.answer_typed(chat, &thread, &text) {
+        if self.answer_typed(chat, &thread, &text, cx) {
             self.talk(chat, window, cx).list.set_follow_mode(FollowMode::Tail);
         } else if self.tell_bot(&bot.id, chat, &thread, id.clone(), text, cx) {
             self.talk(chat, window, cx).note_sent(id);
@@ -130,7 +130,7 @@ impl Desktop {
     }
 
     /// Puts `text` in the box of `chat`, to be changed or sent.
-    pub(super) fn write_in_talk(&mut self, chat: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::bots) fn write_in_talk(&mut self, chat: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let input = self.talk(chat, window, cx).input.clone();
         input.update(cx, |s, cx| {
             s.set_value(text.to_string(), window, cx);
@@ -140,7 +140,7 @@ impl Desktop {
     }
 
     /// Answers what `chat` asks with `text`; false when it asks nothing that takes words.
-    fn answer_typed(&mut self, chat: &str, thread: &str, text: &str) -> bool {
+    fn answer_typed(&mut self, chat: &str, thread: &str, text: &str, cx: &mut Context<Self>) -> bool {
         let Some(ask) = self.agents.bots.chat(chat).and_then(|c| c.asks(thread)).cloned() else { return false };
         let questions = ask.questions();
         if questions.is_empty() {
@@ -150,17 +150,15 @@ impl Desktop {
             return ask.feedback;
         }
         let Some(talk) = self.bots.talks.get_mut(chat) else { return false };
-        let picks = talk.picks.entry(ask.request_id.clone()).or_default();
-        picks.write(&questions, text);
-        if let Some(answers) = picks.answers(&questions) {
-            self.outbox.answer(&ask.request_id, &answers);
-        }
+        talk.picks.entry(ask.request_id.clone()).or_default().write(&questions, text);
+        self.answer_next(chat, &ask, cx);
         true
     }
 
     /// Says `text` as the message `id`, which shows at once.
     pub(super) fn tell_bot(&mut self, bot: &str, chat: &str, thread: &str, id: String, text: String, cx: &mut Context<Self>) -> bool {
-        let sent = self.ask_bot(bot, Verb::Send { thread_id: thread.into(), message_id: id.clone(), text: text.clone() }, cx);
+        let sent =
+            self.hold_words(bot, &id, &text) || self.ask_bot(bot, Verb::Send { thread_id: thread.into(), message_id: id.clone(), text: text.clone() }, cx);
         if sent {
             self.agents.bots.sending(chat, thread, &id, &text, now_ms());
             cx.notify();

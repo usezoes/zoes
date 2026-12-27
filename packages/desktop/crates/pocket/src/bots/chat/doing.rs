@@ -1,14 +1,16 @@
-use crate::mascot::{self, BEAT};
+use crate::bots::face::{self, Act, Actor, Looks};
 use agents::Item;
-use chat::{Block, ToolCall, ToolKind};
+use chat::{Block, ToolCall, ToolKind, ToolStatus};
 use gpui_kit::*;
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 use theme::*;
 
 /// How tall the row under a chat's messages is, which is kept for this line while nothing shows in it, so that nothing
 /// moves as an agent begins and ends its work. It holds two lines of text.
 const HEIGHT: f32 = 36.;
-const FACE: f32 = 28.;
+const FACE: f32 = 32.;
 /// How long a line stands before another takes its place, so that quick steps can be read.
 const STAND: Duration = Duration::from_millis(700);
 /// How long the last line stays once the work ended, and how long it then takes to fade.
@@ -28,16 +30,19 @@ struct Line {
 #[derive(Default, Debug)]
 pub(super) struct Doing {
     line: Option<Line>,
+    mascot: Option<Rc<RefCell<Actor>>>,
+    act: Act,
     began: Option<Instant>,
     /// When the work ended, while the line still shows.
     ended: Option<Instant>,
 }
 
 impl Doing {
-    /// Takes what the agent does now, `None` once it rests, and says how soon the line changes though nothing else does.
-    pub(super) fn set(&mut self, text: Option<String>, now: Instant) -> Option<Duration> {
+    /// Takes what the agent of `looks` does now, in words and as its mascot does it, `None` once it rests, and says how
+    /// soon the line changes though nothing else does.
+    pub(super) fn set(&mut self, doing: Option<(String, Act)>, looks: Looks, now: Instant) -> Option<Duration> {
         let since = |at: Instant| now.saturating_duration_since(at);
-        let Some(text) = text else {
+        let Some((text, act)) = doing else {
             self.line.as_ref()?;
             let left = (LINGER + FADE).checked_sub(since(*self.ended.get_or_insert(now))).filter(|left| !left.is_zero());
             if left.is_none() {
@@ -46,6 +51,8 @@ impl Doing {
             return left;
         };
         self.ended = None;
+        self.act = act;
+        self.mascot.get_or_insert_with(|| Rc::new(RefCell::new(Actor::on(looks, act)))).borrow_mut().play(looks, act, face::clock());
         self.began.get_or_insert(now);
         match &mut self.line {
             Some(line) if goes_on(&line.text, &text) => line.text = text,
@@ -56,16 +63,16 @@ impl Doing {
     }
 
     /// `chat`'s row.
-    pub(super) fn row(&self, chat: &str, still: bool) -> Div {
+    pub(super) fn row(&self, chat: &str, looks: Looks, still: bool) -> Div {
         let row = div().h(px(HEIGHT)).w_full();
-        let (Some(line), Some(began)) = (self.line.clone(), self.began) else { return row };
+        let (Some(line), Some(mascot), Some(began)) = (self.line.clone(), self.mascot.clone(), self.began) else { return row };
         if still {
-            return if self.ended.is_some() { row } else { row.child(drawn(&line.text, None, 1., 1., 1.)) };
+            return if self.ended.is_some() { row } else { row.child(drawn(&line.text, face::posing(looks, self.act, FACE), None, 1., 1., 1.)) };
         }
         let ended = self.ended;
-        let id = SharedString::from(format!("doing-{chat}-{}-{}", ended.is_some(), line.text));
+        let id = SharedString::from(format!("doing-{chat}-{looks:?}-{}-{}", ended.is_some(), line.text));
         row.child(ui::own_view(id, move || {
-            let line = line.clone();
+            let (line, mascot) = (line.clone(), mascot.clone());
             let sweep = Animation::new(SWEEP).repeat_synced().with_max_fps(30.);
             div()
                 .size_full()
@@ -74,8 +81,8 @@ impl Doing {
                     let pop = ui::ease::cubic_bezier(0.34, 1.56, 0.64, 1.)(part(began, POP));
                     let enter = ui::ease::cubic_bezier(0.2, 0.8, 0.3, 1.)(part(line.since, ENTER));
                     let gone = ended.map_or(0., |at| (at.elapsed().saturating_sub(LINGER).as_secs_f32() / FADE.as_secs_f32()).min(1.));
-                    let beat = (began.elapsed().as_secs_f32() / BEAT.as_secs_f32()).fract();
-                    d.child(drawn(&line.text, Some((t, beat)), pop, enter, 1. - gone))
+                    let face = mascot.borrow_mut().drawn(looks, face::clock(), FACE * (0.5 + 0.5 * pop) * (1. - 0.4 * gone));
+                    d.child(drawn(&line.text, face, Some(t), pop, enter, 1. - gone))
                 })
                 .into_any_element()
         }))
@@ -89,14 +96,12 @@ fn goes_on(line: &str, next: &str) -> bool {
     next.starts_with(line) || line.contains(head)
 }
 
-/// The mascot `pop` of the way in beside `text` `enter` of the way in; `t` and `beat` are how far its light and the
-/// mascot's beat are, `None` for a line that holds still.
-fn drawn(text: &str, moving: Option<(f32, f32)>, pop: f32, enter: f32, shown: f32) -> Div {
-    let side = FACE * (0.5 + 0.5 * pop);
-    let look = moving.map_or(mascot::STILL, |(_, beat)| mascot::waiting(beat));
-    let face = div().size(px(FACE)).flex_none().flex().items_center().justify_center().opacity(pop.min(1.)).child(mascot::plain(look, side));
+/// The mascot `face`, `pop` of the way in, beside `text` `enter` of the way in; `t` is how far its light
+/// is, `None` for a line that holds still.
+fn drawn(text: &str, face: Div, moving: Option<f32>, pop: f32, enter: f32, shown: f32) -> Div {
+    let face = div().size(px(FACE)).flex_none().flex().items_center().justify_center().opacity(pop.min(1.)).child(face);
     let label = match moving {
-        Some((t, _)) => lit(text, t),
+        Some(t) => lit(text, t),
         None => StyledText::new(text.to_string()),
     };
     div()
@@ -132,14 +137,29 @@ fn band(x: f32, t: f32) -> f32 {
     (1. - (x - (-0.35 + 1.7 * t)).abs() / 0.35).max(0.)
 }
 
-/// What an agent of `provider` does at `item`, in words; `None` for what has none.
-pub(super) fn said(item: &Item, provider: &str) -> Option<String> {
+/// What an agent of `provider` does at `item`, in words and as its mascot does it; `None` for what has no words.
+pub(super) fn said(item: &Item, provider: &str) -> Option<(String, Act)> {
     let done = chat::for_provider(provider).transcript(std::slice::from_ref(item));
     done.turns.iter().flat_map(|t| &t.blocks).find_map(|b| match b {
-        Block::Thinking(m) => Some(m.text.clone()),
-        Block::Tool(call) => Some(tool(call)),
+        Block::Thinking(m) => Some((m.text.clone(), Act::Thinking)),
+        Block::Tool(call) => Some((tool(call), act(call))),
         _ => None,
     })
+}
+
+fn act(call: &ToolCall) -> Act {
+    match &call.kind {
+        // It looks at what came out of it.
+        _ if call.status != ToolStatus::Running => Act::Thinking,
+        ToolKind::Shell { .. } => Act::Running,
+        ToolKind::Edit { .. } | ToolKind::Write { .. } | ToolKind::Page { .. } => Act::Editing,
+        ToolKind::Search { .. } => Act::Searching,
+        ToolKind::Fetch { .. } => Act::Browsing,
+        ToolKind::Agent(_) | ToolKind::Workflow(_) => Act::Delegating,
+        _ if call.name.contains("bot_thread") => Act::Delegating,
+        _ if call.name.contains("browser_") => Act::Browsing,
+        ToolKind::Read { .. } | ToolKind::Question(_) | ToolKind::Other { .. } => Act::Working,
+    }
 }
 
 fn tool(call: &ToolCall) -> String {
@@ -170,7 +190,7 @@ fn tool(call: &ToolCall) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Doing, FADE, LINGER, band, said};
+    use super::{Act, Doing, FADE, LINGER, Looks, band};
     use agents::Item;
     use serde_json::json;
     use std::path::Path;
@@ -180,6 +200,14 @@ mod tests {
         from + Duration::from_millis(ms)
     }
 
+    fn set(d: &mut Doing, text: Option<&str>, now: Instant) -> Option<Duration> {
+        d.set(text.map(|t| (t.into(), Act::Working)), Looks::nth(0), now)
+    }
+
+    fn said(item: &Item, provider: &str) -> Option<String> {
+        super::said(item, provider).map(|(text, _)| text)
+    }
+
     fn text(d: &Doing) -> &str {
         d.line.as_ref().map_or("", |l| &l.text)
     }
@@ -187,34 +215,34 @@ mod tests {
     #[test]
     fn a_line_stands_long_enough_to_read_but_one_that_goes_on_grows_at_once() {
         let (mut d, t0) = (Doing::default(), Instant::now());
-        assert_eq!(d.set(Some("Read".into()), t0), None);
-        assert_eq!((d.set(Some("Read the queue".into()), at(100, t0)), text(&d)), (None, "Read the queue"));
-        assert_eq!(d.set(Some("Run the tests".into()), at(200, t0)), Some(Duration::from_millis(500)));
+        assert_eq!(set(&mut d, Some("Read"), t0), None);
+        assert_eq!((set(&mut d, Some("Read the queue"), at(100, t0)), text(&d)), (None, "Read the queue"));
+        assert_eq!(set(&mut d, Some("Run the tests"), at(200, t0)), Some(Duration::from_millis(500)));
         assert_eq!(text(&d), "Read the queue");
-        assert_eq!((d.set(Some("Run the tests".into()), at(700, t0)), text(&d)), (None, "Run the tests"));
+        assert_eq!((set(&mut d, Some("Run the tests"), at(700, t0)), text(&d)), (None, "Run the tests"));
     }
 
     #[test]
     fn a_long_thought_whose_start_is_cut_goes_on_in_place() {
         let (mut d, t0) = (Doing::default(), Instant::now());
-        d.set(Some("The ack comes late. The queue calls the last chunk sent too early".into()), t0);
+        set(&mut d, Some("The ack comes late. The queue calls the last chunk sent too early"), t0);
         let next = "The queue calls the last chunk sent too early, so it waits";
-        assert_eq!((d.set(Some(next.into()), at(100, t0)), text(&d)), (None, next));
+        assert_eq!((set(&mut d, Some(next), at(100, t0)), text(&d)), (None, next));
         let next = "…the last chunk sent too early, so it waits for a reply";
-        assert_eq!((d.set(Some(next.into()), at(200, t0)), text(&d)), (None, next));
+        assert_eq!((set(&mut d, Some(next), at(200, t0)), text(&d)), (None, next));
         assert!(d.line.as_ref().is_some_and(|l| l.since == t0));
-        assert!(d.set(Some("Run the tests".into()), at(300, t0)).is_some());
+        assert!(set(&mut d, Some("Run the tests"), at(300, t0)).is_some());
     }
 
     #[test]
     fn the_last_line_lingers_and_fades_unless_the_work_goes_on() {
         let (mut d, t0) = (Doing::default(), Instant::now());
-        assert_eq!(d.set(None, t0), None);
-        d.set(Some("Read".into()), t0);
-        assert_eq!(d.set(None, at(900, t0)), Some(LINGER + FADE));
-        assert_eq!((d.set(Some("Read".into()), at(1000, t0)), d.ended), (None, None));
-        d.set(None, at(2000, t0));
-        assert_eq!((d.set(None, at(2740, t0)), text(&d)), (None, ""));
+        assert_eq!(set(&mut d, None, t0), None);
+        set(&mut d, Some("Read"), t0);
+        assert_eq!(set(&mut d, None, at(900, t0)), Some(LINGER + FADE));
+        assert_eq!((set(&mut d, Some("Read"), at(1000, t0)), d.ended), (None, None));
+        set(&mut d, None, at(2000, t0));
+        assert_eq!((set(&mut d, None, at(2740, t0)), text(&d)), (None, ""));
     }
 
     #[test]
@@ -252,5 +280,20 @@ mod tests {
         );
         assert_eq!(of(tool("mcp__linear__list_issues", json!({"kind": "other", "name": "mcp__linear__list_issues", "input": null}))), "Using list issues");
         assert_eq!(of(serde_json::from_value(json!({"id": "2", "kind": "thinking", "text": "The ack comes late"})).unwrap()), "The ack comes late");
+    }
+
+    #[test]
+    fn its_mascot_acts_out_each_kind_of_work_and_thinks_over_what_came_of_it() {
+        let of = |name: &str, detail: serde_json::Value, status: &str| {
+            let call = json!({"toolUseId": "t", "name": name, "detail": detail, "status": status});
+            super::said(&serde_json::from_value(json!({"id": "1", "kind": "tool", "call": call})).unwrap(), "claude").unwrap().1
+        };
+        let shell = || json!({"kind": "shell", "command": "pnpm test"});
+        assert_eq!((of("Bash", shell(), "running"), of("Bash", shell(), "ok")), (Act::Running, Act::Thinking));
+        assert_eq!(of("Read", json!({"kind": "read", "path": "a.rs"}), "running"), Act::Working);
+        assert_eq!(of("Edit", json!({"kind": "edit", "path": "a.rs"}), "running"), Act::Editing);
+        assert_eq!(of("Grep", json!({"kind": "search", "query": "ack"}), "running"), Act::Searching);
+        assert_eq!(of("mcp__zoes__bot_thread_send", json!({"kind": "other", "input": null}), "running"), Act::Delegating);
+        assert_eq!(super::said(&serde_json::from_value(json!({"id": "2", "kind": "thinking", "text": "Hm"})).unwrap(), "claude").unwrap().1, Act::Thinking);
     }
 }

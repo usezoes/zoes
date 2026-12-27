@@ -224,7 +224,7 @@ var serverGolden = map[string]any{
 	"local_list":       NewLocalList([]Local{{ID: "l1", Project: "/Users/me/dev/pocket", Name: "Local 2"}}),
 	"local_list_empty": NewLocalList(nil),
 	"bots_list": NewBotList([]Bot{
-		{ID: "b1", Name: "Scout", Project: "/Users/me/dev/pocket", Provider: "claude", Model: "opus", Effort: "medium", Access: "auto", AgentID: "a1", NotifyNeeds: true, NotifyDone: true},
+		{ID: "b1", Name: "Scout", Project: "/Users/me/dev/pocket", Provider: "claude", Model: "opus", Effort: "medium", Access: "auto", AgentID: "a1", NotifyNeeds: true, NotifyDone: true, Shape: "cloud", Color: "green"},
 		{ID: "b2", Name: "Tally", Provider: "codex", Access: "ask", Paused: true, Queue: true},
 	}, []BotThread{{ID: "bt1", BotID: "b1", AgentID: "a4", Title: "Uploads stall at 99%", Done: true, CreatedAt: 5}, {ID: "bt2", BotID: "b1", Error: "no git here", Title: "Back skips the settings page", CreatedAt: 6}}),
 	"bots_list_empty": NewBotList(nil, nil),

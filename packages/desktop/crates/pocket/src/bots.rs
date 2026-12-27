@@ -1,8 +1,11 @@
 //! The Bots page: a list of teammates, each with one lasting chat, the threads it starts, and what it remembers.
 
+mod arrival;
 mod automate;
 mod chat;
+mod create;
 mod dialog;
+mod face;
 mod fold;
 mod list;
 mod logic;
@@ -17,7 +20,7 @@ mod work;
 
 use crate::composer::Composer;
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Overlay, Screen};
+use crate::desktop::chrome::Screen;
 use crate::glide::Glide;
 use crate::status::Status;
 use agents::bots::{Bot, BotEvent, Edit, Memory, Verb};
@@ -28,7 +31,9 @@ use gpui_kit::*;
 use logic::{Section, Tab, Tabs, ThreadNow};
 pub(crate) use menu::AGENTS;
 use menu::Menu;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use store::Store;
 use workspace::Tab as PaneTab;
 
@@ -54,6 +59,8 @@ pub(crate) struct Bots {
     floats: bool,
     /// Whether the panel is open while it floats, which it never starts as.
     over: bool,
+    /// The bots made since the app started whose panel, with nothing in it yet, the user has yet to open.
+    fresh: HashSet<String>,
     /// How open the panel is, 0 to 1.
     glide: Glide,
     pub(crate) menu: Option<Menu>,
@@ -68,8 +75,14 @@ pub(crate) struct Bots {
     folded: HashSet<Section>,
     /// The long texts shown whole.
     unfolded: HashSet<String>,
-    /// The bot `bots.create` is out for.
-    creating: Option<String>,
+    making: Vec<create::Making>,
+    /// The bot just made, on its way from its sheet to its chat.
+    arrival: Option<arrival::Arrival>,
+    /// Where the sheet draws the mascot, and where a chat nothing was said in does.
+    preview: arrival::Place,
+    landing: arrival::Place,
+    /// The mascot that arrived last, and its bot: it goes on in the chat from where its way there left it.
+    landed: Option<(String, Rc<RefCell<face::Actor>>)>,
     talks: chat::Talks,
     work: work::Work,
 }
@@ -127,6 +140,7 @@ impl Bots {
             over: false,
             strip: ScrollHandle::new(),
             threads: UniformListScrollHandle::new(),
+            fresh: HashSet::new(),
             glide: Glide::from(if store.bots.side_shut { 0. } else { 1. }).response(panel::RESPONSE),
             menu: None,
             menu_at: None,
@@ -137,7 +151,11 @@ impl Bots {
             editing_soul: false,
             folded: HashSet::from([Section::Done]),
             unfolded: HashSet::new(),
-            creating: None,
+            making: Vec::new(),
+            arrival: None,
+            preview: Default::default(),
+            landing: Default::default(),
+            landed: None,
             talks: HashMap::new(),
             work: work::Work::default(),
         };
@@ -325,10 +343,16 @@ impl Desktop {
     }
 
     fn bot_panel_open(&self) -> bool {
-        if self.bots.floats { self.bots.over } else { !self.store.bots.side_shut }
+        if self.bots.floats {
+            return self.bots.over;
+        }
+        !self.store.bots.side_shut && !self.bot_shown().is_some_and(|b| self.bots.fresh.contains(&b.id))
     }
 
     fn show_bot_panel(&mut self, open: bool, cx: &mut Context<Self>) {
+        if let Some(bot) = self.bot_shown().filter(|_| open).map(|b| b.id.clone()) {
+            self.bots.fresh.remove(&bot);
+        }
         if self.bots.floats {
             self.bots.over = open;
         } else {
@@ -404,25 +428,8 @@ impl Desktop {
 
     pub(crate) fn on_bot(&mut self, ev: BotEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            BotEvent::Created { bot, .. } => {
-                if self.bots.creating.take_if(|c| *c == bot).is_some() {
-                    if self.overlay == Some(Overlay::Bot) {
-                        self.close_overlay(window, cx);
-                    }
-                    self.pick_bot(&bot);
-                    self.bots.page = Page::Threads;
-                    self.save_soon(cx);
-                    self.focus_bot_chat(Some(&bot), window, cx);
-                }
-            }
-            BotEvent::CreateFailed { bot, reason } => {
-                if self.bots.creating.take_if(|c| *c == bot).is_some() {
-                    match &mut self.bots.dialog {
-                        Some(Dialog::New(d)) => d.error = Some(reason),
-                        _ => self.fail(reason, cx),
-                    }
-                }
-            }
+            BotEvent::Created { bot, .. } => self.bot_created(&bot, cx),
+            BotEvent::CreateFailed { bot, reason } => self.bot_not_created(&bot, reason, window, cx),
             BotEvent::Failed(reason) => self.fail(reason, cx),
             BotEvent::Memory { bot, memory } => _ = self.bots.memory.insert(bot, memory),
             BotEvent::MemoryChanged(bot) => {

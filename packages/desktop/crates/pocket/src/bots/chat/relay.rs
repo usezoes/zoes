@@ -2,7 +2,7 @@
 
 use super::Desktop;
 use crate::automations::logic::clock;
-use crate::mascot::face;
+use crate::bots::face::{Looks, face};
 use agents::bot_chat::{From, Message, Says};
 use agents::bots::Bot;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -36,7 +36,7 @@ impl Desktop {
             (Says::Passed, _) => {
                 (glyph("corner-down-right"), i18n::t(if gone { "Passed to a deleted thread" } else { "Passed to" }).into(), thread, Some(m.at))
             }
-            (_, From::Main) => (face(16.).into_any_element(), i18n::tf(if first { "{} asked" } else { "{} added" }, &[&bot.name]), None, None),
+            (_, From::Main) => (face(Looks::of(bot), 16.).into_any_element(), i18n::tf(if first { "{} asked" } else { "{} added" }, &[&bot.name]), None, None),
             (_, From::Thread) => (glyph("conversation"), i18n::t(if gone { "From another thread" } else { "From" }).into(), thread, None),
             _ => (glyph("reply"), i18n::t(if gone { "Answer from a deleted thread" } else { "Answer from" }).into(), thread, Some(m.at)),
         };

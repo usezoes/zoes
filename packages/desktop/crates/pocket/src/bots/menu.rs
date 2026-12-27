@@ -33,9 +33,6 @@ pub(crate) enum Menu {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Field {
     Computer,
-    Project,
-    Agent,
-    Access,
     When,
 }
 
@@ -50,7 +47,7 @@ impl Menu {
 
     fn width(&self) -> f32 {
         match self {
-            Menu::Access | Menu::Pick(Field::Access) => 280.,
+            Menu::Access => 280.,
             Menu::Changes => 300.,
             _ => 220.,
         }

@@ -1,9 +1,9 @@
+use super::face::{Looks, face};
 use super::logic::{Phase, Tab, Tabs};
 use super::menu::Menu;
 use super::threads::mark;
 use crate::desktop::chrome::drag_area;
 use crate::desktop::{Desktop, caption};
-use crate::mascot::{STILL, face, mascot};
 use crate::panels::strip::close_over;
 use agents::bots::Bot;
 use gpui_kit::component::tooltip::Tooltip;
@@ -64,7 +64,7 @@ impl Desktop {
             .justify_center()
             .gap(px(8.))
             .text_center()
-            .child(mascot(STILL, 84.))
+            .child(face(Looks::nth(0), 84.))
             .child(div().mt(px(6.)).text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(i18n::t("Make your first bot")))
             .child(
                 div()
@@ -113,7 +113,7 @@ impl Desktop {
         let ink = if on { TEXT } else { TEXT_2 };
         let glyph = |name: &str| icon(name, 14., ink).into_any_element();
         let (lead, label, state) = match tab {
-            Tab::Chat => (face(16.).into_any_element(), bot.name.clone(), None),
+            Tab::Chat => (face(Looks::of(bot), 16.).into_any_element(), bot.name.clone(), None),
             Tab::Prs => (glyph("pull-request"), i18n::t("Pull requests").to_string(), None),
             Tab::Changes => (glyph("branch"), i18n::t("Changes").to_string(), None),
             Tab::Thread(id) => {

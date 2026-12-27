@@ -12,11 +12,13 @@ mod relay;
 mod typed;
 
 use super::Desktop;
+use super::arrival::LANDED;
+use super::create::measure;
+use super::face::{Act, Looks, mascot};
 use super::logic::ThreadNow;
 use crate::chat::jump;
 use crate::chat::markdown::Docs;
 use crate::explorer::mermaid::{Diagrams, Resized};
-use crate::mascot::face;
 use crate::status::Status;
 use agents::Summary;
 use agents::bot_chat::{Gap, Message, Picks, Row, row_id, rows};
@@ -78,8 +80,11 @@ pub(super) struct Talk {
     steps: HashSet<String>,
     /// Whether the way back to its end is offered.
     jump: bool,
-    /// What is picked in the asks that take more than one pick, by request.
+    /// What was said so far to the asks still open, by request.
     picks: HashMap<String, Picks>,
+    /// Goes on to an ask's next question once the pick could be seen.
+    turn: Option<Task<()>>,
+    turned: Option<ask::Turned>,
     _sub: Subscription,
 }
 
@@ -117,12 +122,19 @@ impl Talk {
             steps: HashSet::new(),
             jump: false,
             picks: HashMap::new(),
+            turn: None,
+            turned: None,
             _sub: sub,
         }
     }
 
     pub(super) fn focus(&self, window: &mut Window, cx: &mut Context<Desktop>) {
         self.input.update(cx, |s, cx| s.focus(window, cx));
+    }
+
+    /// What is typed in it and not sent.
+    pub(super) fn typed(&self, cx: &App) -> String {
+        self.input.read(cx).value().to_string()
     }
 
     /// Lays out the rows again once the messages changed. A chat at its end glides on to the new one, for `glides`.
@@ -175,6 +187,11 @@ impl Talk {
     fn rise(&self, ix: usize) -> f32 {
         let new = self.glide.as_ref().filter(|_| self.first_new().is_some_and(|first| ix >= first));
         new.map_or(0., |g| g.rise(Instant::now()))
+    }
+
+    /// Shows the agent at work from now on, until it says so itself: it is about to speak first.
+    pub(super) fn await_word(&mut self) {
+        self.waits = Some(Instant::now());
     }
 
     /// Whether the agent works, or is about to on what was just sent.
@@ -290,18 +307,24 @@ impl Desktop {
         let chat = if thread.is_empty() { bot.id.clone() } else { thread.to_string() };
         self.ask_page(&chat, bot, thread);
         let busy = self.talk_busy(&chat);
-        self.talk(&chat, window, cx);
+        let making = self.is_making(&chat);
+        let talk = self.talk(&chat, window, cx);
+        if making && talk.waits.is_some() {
+            talk.waits = Some(Instant::now());
+        }
         let held = self.agents.bots.chat(&chat);
         let (loaded, empty) = held.map_or((false, true), |c| (c.loaded, c.messages.is_empty()));
         let mut working = busy;
         if let (Some(c), Some(talk)) = (held, self.bots.talks.get_mut(&chat)) {
-            working = talk.at_work(busy, c.messages.last().is_some_and(|m| m.id == talk.sent && !m.unsent));
+            working = talk.at_work(busy, c.messages.last().is_none_or(|m| m.id == talk.sent && !m.unsent));
+            // An empty main chat says so in its middle.
+            let working = working && !(empty && thread.is_empty());
             talk.works |= working;
             talk.lay_out(c.revision, &c.messages, thread.is_empty(), !cx.reduce_motion());
             talk.move_on(window);
             let now = self.agents.bots.doing(&chat).filter(|_| busy).and_then(|item| doing::said(item, &bot.provider));
-            let line = working.then(|| now.unwrap_or_else(|| i18n::t("Thinking it through…").into()));
-            talk.again = talk.doing.set(line, Instant::now()).map(|wait| {
+            let now = working.then(|| now.unwrap_or_else(|| (i18n::t("Thinking it through…").into(), Act::Thinking)));
+            talk.again = talk.doing.set(now, Looks::of(bot), Instant::now()).map(|wait| {
                 cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(wait).await;
                     this.update(cx, |_, cx| cx.notify()).ok();
@@ -310,7 +333,11 @@ impl Desktop {
         }
         let far = self.bots.talks.get_mut(&chat).is_some_and(|t| t.far_up() && t.glide.is_none());
         let body = match self.bots.talks.get(&chat) {
-            Some(_) if empty && loaded && !working && thread.is_empty() => self.hello(bot, cx).into_any_element(),
+            Some(_) if empty && loaded && thread.is_empty() => {
+                // Its question can arrive just after the session says it waits for the user.
+                let asks = self.chat_session(&chat).and_then(Status::of) == Some(Status::NeedsYou);
+                self.hello(bot, working || asks, window, cx).into_any_element()
+            }
             Some(talk) => {
                 let (state, chat) = (talk.list.clone(), chat.clone());
                 let rows =
@@ -339,7 +366,7 @@ impl Desktop {
         let rise = talk.rise(ix);
         let under = matches!(talk.rows.get(ix + 1), Some(Row::Said { gap: Gap::Near, .. }));
         let (gap, body) = match talk.rows.get(ix).copied() {
-            None => (8., talk.doing.row(chat, cx.reduce_motion()).into_any_element()),
+            None => (8., talk.doing.row(chat, Looks::of(&bot), cx.reduce_motion()).into_any_element()),
             Some(Row::Time(at)) => (if ix == 0 { 4. } else { 22. }, bubble::time(at).into_any_element()),
             Some(Row::Answers { first, last, gap }) => {
                 let held = self.agents.bots.chat(chat).and_then(|c| c.messages.get(first..=last)).unwrap_or_default();
@@ -355,21 +382,39 @@ impl Desktop {
         div().w_full().relative().top(px(rise)).px(px(SIDE)).pt(px(if ix == 0 { 8. } else { gap })).child(body).into_any_element()
     }
 
-    /// A chat nothing was said in yet: who the bot is, and what it could be asked.
-    fn hello(&self, bot: &Bot, cx: &mut Context<Self>) -> Div {
+    /// A chat nothing was said in yet: who the bot is, and what it could be asked, unless it is `about_to_speak`.
+    fn hello(&self, bot: &Bot, about_to_speak: bool, window: &Window, cx: &mut Context<Self>) -> Div {
+        let arrival = self.bots.arrival.as_ref().filter(|a| a.flies(&bot.id));
+        let come = |part: &'static str, after: f32, content: Box<dyn Fn() -> AnyElement>| match arrival {
+            Some(a) => a.settle(part, after, content),
+            None => content(),
+        };
+        let name = bot.name.clone();
         let on = i18n::tf("Runs {} on {}", &[&self.agent_name(&bot.provider), &self.bot_host_name(&bot.id)]);
-        let chips = STARTERS.into_iter().enumerate().map(|(i, text)| {
-            let chat = bot.id.clone();
-            ui::chip(("bot-starter", i), false)
-                .h(px(30.))
-                .px(px(12.))
-                .rounded_full()
-                .border_1()
-                .border_color(SEPARATOR_STRONG)
-                .text_size(px(12.5))
-                .child(i18n::t(text))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.write_in_talk(&chat, i18n::t(text), window, cx)))
-        });
+        let (this, chat) = (cx.weak_entity(), bot.id.clone());
+        let chips = move || {
+            let chips = STARTERS.into_iter().enumerate().map(|(i, text)| {
+                let (this, chat) = (this.clone(), chat.clone());
+                ui::chip(("bot-starter", i), false)
+                    .h(px(30.))
+                    .px(px(12.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(SEPARATOR_STRONG)
+                    .text_size(px(12.5))
+                    .child(i18n::t(text))
+                    .on_click(move |_, window, cx| _ = this.update(cx, |this, cx| this.write_in_talk(&chat, i18n::t(text), window, cx)))
+            });
+            div().mt(px(14.)).max_w(px(560.)).px(px(16.)).flex().flex_wrap().justify_center().gap(px(8.)).children(chips).into_any_element()
+        };
+        let soon = || div().mt(px(14.)).h(px(30.)).text_size(px(12.5)).text_color(TEXT_3).child(i18n::t("Getting ready to say hello…")).into_any_element();
+        let title = move || div().mt(px(8.)).text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(name.clone()).into_any_element();
+        let about = move || div().text_size(px(13.)).text_color(TEXT_3).child(on.clone()).into_any_element();
+        // This chat can stay open for hours.
+        let still = cx.reduce_motion() || self.capturing || !window.is_window_active();
+        let act = if about_to_speak { Act::Thinking } else { Act::Awake };
+        let landed = self.bots.landed.as_ref().filter(|l| l.0 == bot.id).map(|l| l.1.clone());
+        let face = arrival.is_none().then(|| mascot(format!("hello-{}", bot.id), Looks::of(bot), act, LANDED, still).from(landed));
         div()
             .size_full()
             .flex()
@@ -377,10 +422,10 @@ impl Desktop {
             .items_center()
             .justify_center()
             .gap(px(6.))
-            .child(face(84.))
-            .child(div().mt(px(8.)).text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(bot.name.clone()))
-            .child(div().text_size(px(13.)).text_color(TEXT_3).child(on))
-            .child(div().mt(px(14.)).max_w(px(560.)).px(px(16.)).flex().flex_wrap().justify_center().gap(px(8.)).children(chips))
+            .child(div().relative().size(px(LANDED)).flex_none().children(face).child(measure(self.bots.landing.clone())))
+            .child(come("name", 160., Box::new(title)))
+            .child(come("about", 210., Box::new(about)))
+            .child(if about_to_speak { come("soon", 260., Box::new(soon)) } else { come("starters", 260., Box::new(chips)) })
     }
 
     /// The thread `id` as a chat names it; `None` once it is gone.
