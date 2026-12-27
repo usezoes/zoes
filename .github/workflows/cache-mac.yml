@@ -1,15 +1,15 @@
 # Saves on main the caches release-mac.yml and ci.yml restore. A run can only restore caches saved by its own ref
-# or main, so without this every release and every new PR builds cold. The daily run keeps them past GitHub's
-# 7-day eviction, building only when the key changed.
+# or main, so without this every release and every new PR builds cold. The daily run keeps the release cache past
+# GitHub's 7-day eviction, building only when the key changed.
 name: Cache macOS
 
 on:
   push:
     branches: [main]
     paths:
-      - packages/desktop/Cargo.lock
-      - packages/desktop/Cargo.toml
+      - packages/desktop/**
       - scripts/build-ghostty.sh
+      - .github/actions/setup-mbx/**
       - .github/workflows/cache-mac.yml
   schedule:
     - cron: '0 3 * * *'
@@ -78,14 +78,12 @@ jobs:
   ci:
     # After warm, so warm saves the Ghostty cache with its Linux builds and this one only restores it.
     needs: warm
+    # setup-mbx never saves from a scheduled run.
+    if: github.event_name != 'schedule'
     runs-on: macos-15
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Rust version
-        id: rust
-        run: echo "rustc=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
 
       # Keys and paths must match ci.yml.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -94,28 +92,17 @@ jobs:
           key: ghostty-${{ hashFiles('scripts/build-ghostty.sh') }}
           fail-on-cache-miss: true
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cargo
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            packages/desktop/target
-          key: cargo-ci-${{ github.event.repository.name }}-${{ steps.rust.outputs.rustc }}-${{ hashFiles('packages/desktop/Cargo.lock', 'packages/desktop/Cargo.toml') }}
-          restore-keys: cargo-ci-${{ github.event.repository.name }}-${{ steps.rust.outputs.rustc }}-
+      - uses: ./.github/actions/setup-mbx
 
       - name: Build
-        if: steps.cargo.outputs.cache-hit != 'true'
         working-directory: packages/desktop
         run: |
-          cargo build --workspace
-          cargo test --workspace --no-run
-          # What ci.yml compares a PR's files against to tell which the cache was built from.
-          git -C "$GITHUB_WORKSPACE" ls-files -s > target/sources
+          mbx build --workspace
+          mbx test --workspace --no-run
 
   ci-linux:
     needs: warm
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-22.04
     timeout-minutes: 120
     steps:
@@ -131,10 +118,6 @@ jobs:
             libfontconfig-dev libfreetype-dev libvulkan-dev libssl-dev libasound2-dev libzstd-dev \
             libdbus-1-dev libgbm-dev libegl-dev libdrm-dev
 
-      - name: Rust version
-        id: rust
-        run: echo "rustc=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
-
       # Keys and paths must match ci.yml's desktop-linux.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -142,29 +125,17 @@ jobs:
           key: ghostty-${{ hashFiles('scripts/build-ghostty.sh') }}
           fail-on-cache-miss: true
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cargo
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            packages/desktop/target
-          key: cargo-ci-linux-${{ github.event.repository.name }}-${{ steps.rust.outputs.rustc }}-${{ hashFiles('packages/desktop/Cargo.lock', 'packages/desktop/Cargo.toml') }}
-          restore-keys: cargo-ci-linux-${{ github.event.repository.name }}-${{ steps.rust.outputs.rustc }}-
+      - uses: ./.github/actions/setup-mbx
 
       # dev-mac.yml can save this key holding only the macOS lib.
       - uses: ./.github/actions/setup-zig
-        if: steps.cargo.outputs.cache-hit != 'true' && hashFiles('third_party/ghostty/zig-out-linux-amd64/lib/libghostty-vt.a') == ''
+        if: hashFiles('third_party/ghostty/zig-out-linux-amd64/lib/libghostty-vt.a') == ''
 
       - name: Ghostty
-        if: steps.cargo.outputs.cache-hit != 'true'
         run: scripts/build-ghostty.sh linux-amd64
 
       - name: Build
-        if: steps.cargo.outputs.cache-hit != 'true'
         working-directory: packages/desktop
         run: |
-          cargo build --workspace
-          cargo test --workspace --no-run
-          git -C "$GITHUB_WORKSPACE" ls-files -s > target/sources
+          mbx build --workspace
+          mbx test --workspace --no-run
