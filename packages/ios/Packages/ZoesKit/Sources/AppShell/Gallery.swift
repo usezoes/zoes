@@ -48,6 +48,14 @@ public enum AppShellGallery {
                     })
                 },
                 GalleryScene("root-pad\(suffix)", size: pad, dark: dark) { AnyView(root(.pad, tab: .sessions)) },
+                GalleryScene("root-adaptive\(suffix)", size: pad, dark: dark) {
+                    AnyView(root(nil, tab: .sessions) { _, app in
+                        let host = app.hosts[0]
+                        let timeline = Sample.timeline(turns: 2)
+                        _ = host.chat(timeline.agentId)
+                        host.apply([.message(.agentTimeline(timeline))])
+                    })
+                },
                 GalleryScene("root-pad-tree\(suffix)", size: pad, dark: dark) {
                     AnyView(root(.pad, tab: .sessions, tree: .worktree(mac: Sample.mac, path: "/Users/mingo/.worktrees/zoes/fix-login")))
                 },
@@ -94,7 +102,7 @@ public enum AppShellGallery {
     /// The sample Macs from Settings' gallery, with the `mac`th one selected.
     @MainActor
     static func root(
-        _ layout: RootView.Layout, tab: Tab, mac: Int = 0, tree: Route? = nil, then: (Navigator, AppModel) -> Void = { _, _ in }
+        _ layout: RootView.Layout?, tab: Tab, mac: Int = 0, tree: Route? = nil, then: (Navigator, AppModel) -> Void = { _, _ in }
     ) -> some View {
         let app = SettingsGallery.sampleApp()
         let navigator = Navigator()

@@ -35,7 +35,13 @@ struct ScopePicker: View {
         } label: {
             HStack(spacing: 6) {
                 ProjectIcon(face, size: 24)
-                Text(name).font(.subheadline.weight(.medium)).foregroundStyle(Palette.text.color).lineLimit(1)
+                ViewThatFits(in: .horizontal) {
+                    Text(name)
+                    if picked == .all { Text("All") }
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Palette.text.color)
+                .lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.text2.color)
             }
             .padding(.leading, 6)

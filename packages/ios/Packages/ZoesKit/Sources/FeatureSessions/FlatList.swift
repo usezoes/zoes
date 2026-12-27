@@ -2,6 +2,10 @@ import DesignSystem
 import Domain
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry public var selectedSession: Route?
+}
+
 /// Opens `route` in the other column on iPad, else on this stack. A `Button` because a `List` gives a link the whole row,
 /// and a tap beside Allow once would open the chat.
 @MainActor
@@ -10,14 +14,24 @@ struct RouteButton<Content: View>: View {
     let open: ((Route) -> Void)?
     @ViewBuilder let content: Content
     @Environment(\.showInDetail) private var showInDetail
+    @Environment(\.selectedSession) private var selectedSession
 
     var body: some View {
+        let selected = selectedSession == route
         Button {
             if let showInDetail { showInDetail(route) } else { open?(route) }
         } label: {
             content
         }
         .buttonStyle(FlatRowStyle())
+        .background {
+            if selected {
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                    .fill(Palette.accentBackground.color)
+                    .padding(.horizontal, Space.s)
+            }
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

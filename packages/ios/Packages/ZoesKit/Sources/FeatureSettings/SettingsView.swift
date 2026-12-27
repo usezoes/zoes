@@ -25,16 +25,17 @@ public struct SettingsView: View {
     var scrolled = false
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var forgetting: HostModel?
+    private let isColumn: Bool
 
     /// `pair` shows the pairing flow; the shell owns it because features don't import each other.
-    public init(app: AppModel, pair: (@MainActor () -> Void)? = nil) {
+    public init(app: AppModel, pair: (@MainActor () -> Void)? = nil, isColumn: Bool = false) {
         self.app = app
         self.pair = pair
+        self.isColumn = isColumn
     }
 
     init(app: AppModel, center: PushCenter, alerts: [NotificationsSection.Row], scrolled: Bool = false) {
-        self.app = app
-        self.pair = {}
+        self.init(app: app, pair: {})
         self.center = center
         self.alerts = alerts
         self.scrolled = scrolled
@@ -53,12 +54,14 @@ public struct SettingsView: View {
                 }
                 .padding(.horizontal, Space.l)
                 .padding(.bottom, Space.xl)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
             }
             .onAppear { if scrolled { proxy.scrollTo(NotificationsSection.alertsId, anchor: .top) } }
         }
         .navigationTitle("Settings")
         #if os(iOS)
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(isColumn ? .automatic : .large)
         #endif
         .task(id: app.hosts.filter { $0.link == .online }.map(\.id)) {
             await withTaskGroup { group in
@@ -73,7 +76,7 @@ public struct SettingsView: View {
         ) { host in
             Button("Forget", role: .destructive) { app.forget(host.id) }
         } message: { _ in
-            Text("This iPhone stops connecting to it. Pair again to bring it back.")
+            Text("This device stops connecting to it. Pair again to bring it back.")
         }
     }
 

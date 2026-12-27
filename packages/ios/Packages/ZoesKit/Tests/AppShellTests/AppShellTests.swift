@@ -8,9 +8,48 @@ import Testing
 private let online = MacRef(id: "d1", serverId: "mbp", online: true)
 private let offline = MacRef(id: "d2", serverId: "studio", online: false)
 
+@Test("a split needs regular size classes and room for the list and detail")
+func workspaceLayout() {
+    #expect(RootView.Layout.fitting(width: 466, regular: false) == .phone)
+    #expect(RootView.Layout.fitting(width: 951, regular: false) == .phone)
+    #expect(RootView.Layout.fitting(width: 699, regular: true) == .phone)
+    #expect(RootView.Layout.fitting(width: 700, regular: true) == .pad)
+    #expect(RootView.Layout.fitting(width: 951, regular: true) == .pad)
+}
+
 @Suite("Navigator")
 @MainActor
 struct NavigatorTests {
+    @Test("the session selection follows a nested chat, but clears for a new session and on return home")
+    func selectedSession() {
+        let nav = Navigator()
+        let first = Route.chat(mac: "mbp", agentId: "a1")
+        let second = Route.chat(mac: "mbp", agentId: "a2")
+        nav.sessionsPath = [first, second, .file(mac: "mbp", tree: "/p", path: "a.rs")]
+        #expect(nav.selectedSession == second)
+        nav.push(first)
+        #expect(nav.selectedSession == first)
+        nav.push(.newSession(mac: "mbp", project: nil))
+        #expect(nav.selectedSession == nil)
+        nav.setPath([], for: .sessions)
+        #expect(nav.selectedSession == nil)
+    }
+
+    @Test("a launch stays active underneath Settings while folding")
+    func launchUnderSettings() {
+        let nav = Navigator()
+        let launch = Route.newSession(mac: "mbp", project: nil)
+        nav.sessionsPath = [launch]
+        nav.tab = .settings
+        nav.settingsPath = [.pairing]
+        nav.stackSettings()
+        #expect(nav.activeLaunch == launch)
+        nav.unstackSettings()
+        #expect(nav.activeLaunch == launch)
+        nav.sessionsPath = []
+        #expect(nav.activeLaunch == nil)
+    }
+
     @Test("an agent link on a connected Mac selects it and opens the chat over its sessions")
     func agentLink() {
         let nav = Navigator()

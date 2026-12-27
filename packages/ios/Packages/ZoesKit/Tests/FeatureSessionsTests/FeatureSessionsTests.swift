@@ -533,6 +533,61 @@ struct PlaceChatsTests {
 @Suite("A new session's project")
 @MainActor
 struct NewSessionProjectTests {
+    @Test("starting in the empty detail keeps the sidebar's project, worktree or Local")
+    func fromSidebar() {
+        let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
+        let project = Sample.projects[1]
+        let tree = project.worktrees[1].path
+        let local = Sample.locals[0]
+        let mac = host.mac
+        #expect(host.newSession(in: nil) == .newSession(mac: mac, project: nil))
+        #expect(host.newSession(in: .project(mac: mac, path: project.path)) == .newSession(mac: mac, project: project.path))
+        #expect(host.newSession(in: .worktree(mac: mac, path: tree)) == .newSession(mac: mac, project: project.path, place: tree))
+        #expect(host.newSession(in: .local(mac: mac, id: local.id)) == .newSession(mac: mac, project: local.project, place: local.id))
+    }
+
+    @Test("a fold keeps the launch on this Mac until it leaves the stack")
+    func resumeDraft() {
+        let launch = SessionLaunch()
+        let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
+        let route = Route.newSession(mac: host.mac, project: nil)
+        func show(_ host: HostModel) -> LaunchForm {
+            let draft = NewSessionDraft(project: "", place: .newWorktree)
+            return launch.resume(LaunchForm(host: host, draft: draft, images: nil), for: route)
+        }
+        let form = show(host)
+        form.draft.prompt = "Trace the layout"
+        launch.keep(route)
+        #expect(show(host).draft.prompt == "Trace the layout")
+        #expect(show(host).images === form.images)
+        launch.keep(nil)
+        #expect(show(host).draft.prompt.isEmpty)
+        show(host).draft.prompt = "Try again"
+        #expect(show(HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)).draft.prompt.isEmpty)
+    }
+
+    @Test("a fold leaves the started agent for its form until the route or window closes", arguments: [false, true])
+    func foldingDuringLaunch(closeWindow: Bool) {
+        var launch: SessionLaunch? = SessionLaunch()
+        let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
+        let workspace = host.workspace
+        let route = Route.newSession(mac: host.mac, project: nil)
+        let draft = NewSessionDraft(project: "/p", place: .newWorktree)
+        let form = LaunchForm(host: host, draft: draft, images: nil)
+        _ = launch?.resume(form, for: route)
+        let plan = LaunchPlan(spec: .init(project: "/p", checkout: .worktree("/p"), provider: .claude, access: .edits, plan: false))
+        workspace.add(plan, requestId: "r", title: "", place: nil)
+        form.requestId = "r"
+        workspace.watch("r", true)
+        _ = workspace.apply(.agentCreating(.init(requestId: "r", terminalId: "t-a-working", cwd: "/p", setup: false)))
+        _ = workspace.apply(.agentList(.init(agents: Sample.agents)))
+        form.stopWatching(unlessKeptBy: launch)
+        #expect(workspace.takeStarted().isEmpty)
+        #expect(workspace.creations["r"]?.agentId == "a-working")
+        if closeWindow { launch = nil } else { launch?.keep(nil) }
+        #expect(workspace.takeStarted().map(\.agentId) == ["a-working"])
+    }
+
     @Test("a new session from All still starts in the first project")
     func firstProject() {
         let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
