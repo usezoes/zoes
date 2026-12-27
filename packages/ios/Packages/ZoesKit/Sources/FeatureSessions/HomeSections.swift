@@ -24,7 +24,7 @@ struct HomeSource {
             var seen = Set<String>()
             while let parent = host.sessions.session(ancestor)?.listing.parent, seen.insert(parent).inserted {
                 ancestor = parent
-                if places.places[ancestor] != nil { break }
+                if places.places[ancestor] != nil || places.threads.contains(ancestor) { break }
             }
             if let place = places.places[ancestor] { places.places[id] = place }
             else if places.threads.contains(ancestor) { places.threads.insert(id) }

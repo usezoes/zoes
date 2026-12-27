@@ -332,6 +332,19 @@ struct HomeTests {
         #expect(sources[0].groups(in: project, matching: "zoes").upNext == [question.id])
     }
 
+    @Test("a thread keeps its delegated question after the chat that started the thread closes")
+    func delegatedThread() {
+        var thread = Sample.agents[4], question = Sample.agents[0]
+        (thread.parent, thread.relationship) = ("closed", "subagent")
+        (question.parent, question.relationship) = (thread.id, "subagent")
+        let host = HostModel.offline(hello: Sample.hello, messages: [.agentList(.init(agents: [thread, question]))])
+        let sources = HomeView(host: host, mac: host.mac).sources
+        #expect(host.sessions.upNext == [question.id])
+        #expect(sources[0].groups(in: .all).upNext == [question.id])
+        let threads = HomeSection.build(sources, grouping: .project, scope: .threads, query: "")
+        #expect(threads.flatMap(\.rows).map(\.session.id) == [question.id, thread.id])
+    }
+
     @Test("a worktree being deleted does not move its sessions into Threads")
     func hiddenWorktree() {
         let tree = Sample.projects[0].worktrees[1].path
