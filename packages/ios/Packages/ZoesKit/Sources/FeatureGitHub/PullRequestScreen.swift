@@ -81,8 +81,11 @@ struct PullRequestScreen: View {
                     UnreachableStrip { recheck() }
                 }
             }
-            .topBar { topBar }
             .navigationTitle(model.pr.map { "#\($0.number)" } ?? "Pull request")
+            #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar { navigation }
             .overlay(alignment: .bottom) {
                 if let notice = model.notice {
                     ToastBar(notice.text, actionTitle: "Undo", act: notice.undo == nil ? nil : { Task { await store.undo(model.tree) } }).disabled(mac.offline)
@@ -101,22 +104,20 @@ struct PullRequestScreen: View {
             }
     }
 
-    @ViewBuilder
-    private var topBar: some View {
-        if let pr = model.pr {
-            TopBar {
-                EmptyView()
-            } trailing: {
-                if let url = URL(string: pr.url) { OpenOnGitHub(url: url) }
+    @ToolbarContentBuilder
+    private var navigation: some ToolbarContent {
+        if let pr = model.pr, let url = URL(string: pr.url) {
+            ToolbarItem(placement: .primaryAction) {
+                Link(destination: url) {
+                    Label("Open on GitHub", systemImage: "arrow.up.right.square")
+                }
             }
-        } else {
-            TopBar {
+        } else if model.pr == nil, let branch = newPr.branch {
+            ToolbarItem(placement: .principal) {
                 TopBarTitle("Pull request") {
-                    if let branch = newPr.branch {
-                        HStack(spacing: Space.xs) {
-                            Icon.branch.image(size: 11).foregroundStyle(Palette.text3.color)
-                            Text(branch).font(.system(size: 12, weight: .medium, design: .monospaced)).truncationMode(.middle)
-                        }
+                    HStack(spacing: Space.xs) {
+                        Icon.branch.image(size: 11).foregroundStyle(Palette.text3.color)
+                        Text(branch).font(.caption.monospaced()).truncationMode(.middle)
                     }
                 }
             }
