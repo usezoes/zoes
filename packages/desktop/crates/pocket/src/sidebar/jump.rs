@@ -8,6 +8,8 @@ const SIZE: f32 = 28.;
 const GAP: f32 = 8.;
 const RISE: f32 = 8.;
 const RESPONSE: f32 = 0.3;
+/// Under a pixel, yet far over the rounding of an offset thousands of pixels down, which would keep the spring moving.
+const NEAR: f32 = 0.5;
 
 /// The arrow that scrolls the projects' list to its end, and that scroll.
 #[derive(Default)]
@@ -31,9 +33,9 @@ impl Jump {
 
     /// The list's next offset on its way from `at` to `end`, and whether it still moves; `None` once anything else moved it.
     fn step(&mut self, at: f32, end: f32, now: Instant, reduce_motion: bool) -> Option<(f32, bool)> {
-        let mut glide = self.glide.take().filter(|g| (g.at() - at).abs() < 0.5)?;
-        let moving = glide.tick(end, now, reduce_motion);
-        let to = glide.at();
+        let mut glide = self.glide.take().filter(|g| (g.at() - at).abs() < NEAR)?;
+        let moving = glide.tick(end, now, reduce_motion) && (glide.at() - end).abs() >= NEAR;
+        let to = if moving { glide.at() } else { end };
         self.glide = moving.then_some(glide);
         Some((to, moving))
     }
@@ -128,6 +130,20 @@ mod tests {
         }
         assert_eq!(at, -700.);
         assert!((10..200).contains(&frames), "{frames} frames");
+    }
+
+    #[test]
+    fn the_scroll_of_a_long_list_comes_to_rest() {
+        let start = Instant::now();
+        for end in [-4200., -9000., -50000.] {
+            let (mut jump, mut at, mut frames) = (Jump::default(), 0., 0);
+            jump.start(at);
+            while let Some((to, _)) = jump.step(at, end, start + Duration::from_micros(8333) * frames, false) {
+                (at, frames) = (to, frames + 1);
+                assert!(frames < 200, "still moving at {at} of {end}");
+            }
+            assert_eq!(at, end);
+        }
     }
 
     #[test]
