@@ -5,6 +5,9 @@ import { PermissionRequest, TimelineItem } from "./timeline.js";
 
 export const CAP_BOTS = "bots.v3";
 
+const FollowUpState = Schema.Literal("open", "done", "dismissed");
+const Tidiness = Schema.Literal("night", "week", "off");
+
 /** A teammate with one lasting main chat. */
 export const Bot = Schema.Struct({
   id: Schema.String,
@@ -27,6 +30,13 @@ export const Bot = Schema.Struct({
   /** How its mascot looks, by the clients' own names; absent is their default. */
   shape: Schema.optional(Schema.String),
   color: Schema.optional(Schema.String),
+  /** When it tidies its memory. */
+  tidy: Tidiness,
+  /** It picks up what the user promises and waits for, and brings it up. */
+  followUps: Schema.optional(Schema.Boolean),
+  /** It looks around during the day for what needs the user, last at checkedAt. */
+  checkIn: Schema.optional(Schema.Boolean),
+  checkedAt: Schema.optional(Schema.Number),
 });
 export type Bot = typeof Bot.Type;
 
@@ -41,6 +51,43 @@ export const MemoryLine = Schema.Struct({
   at: Schema.optional(Schema.Number),
 });
 export type MemoryLine = typeof MemoryLine.Type;
+
+/** One time a bot tidied its memory, which is undone whole. */
+export const BotTidy = Schema.Struct({
+  id: Schema.String,
+  at: Schema.Number,
+  changes: Schema.Array(
+    Schema.Struct({
+      kind: Schema.Literal("merged", "filed", "retired", "added"),
+      text: Schema.String,
+      /** The line it was merged into, or the note it was filed in. */
+      into: Schema.optional(Schema.String),
+    }),
+  ),
+  undone: Schema.optional(Schema.Boolean),
+});
+export type BotTidy = typeof BotTidy.Type;
+
+/** Something a bot brings up when its time comes. */
+export const FollowUp = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literal("promise", "waiting", "goal", "reminder"),
+  title: Schema.String,
+  /** What the user said, in the message messageId; absent when the bot wrote the entry itself. */
+  quote: Schema.optional(Schema.String),
+  messageId: Schema.optional(Schema.String),
+  /** With dueDay noon of the day it is due on, at no set time. */
+  due: Schema.optional(Schema.Number),
+  dueDay: Schema.optional(Schema.Boolean),
+  state: FollowUpState,
+  /** When one put off is brought up again. */
+  until: Schema.optional(Schema.Number),
+  /** When the bot brought it up. */
+  told: Schema.optional(Schema.Number),
+  at: Schema.Number,
+  closedAt: Schema.optional(Schema.Number),
+});
+export type FollowUp = typeof FollowUp.Type;
 
 /** One piece of a bot's work, with its own chat, session and worktree. */
 export const BotThread = Schema.Struct({
@@ -132,6 +179,9 @@ export const BotsClient = [
     notifyNeeds: Schema.optional(Schema.Boolean),
     notifyDone: Schema.optional(Schema.Boolean),
     queue: Schema.optional(Schema.Boolean),
+    tidy: Schema.optional(Tidiness),
+    followUps: Schema.optional(Schema.Boolean),
+    checkIn: Schema.optional(Schema.Boolean),
   }),
   verb("bots.pause", { paused: Schema.Boolean }),
   verb("bots.delete", {}),
@@ -140,6 +190,11 @@ export const BotsClient = [
   /** Without lineId it adds a line; with it, it replaces that line, or forgets it when text is empty. */
   verb("bots.memory.set", { lineId: Schema.optional(Schema.String), text: Schema.String }),
   verb("bots.memory.undo", { lineId: Schema.NonEmptyString }),
+  /** Acknowledged once it has tidied. */
+  verb("bots.memory.tidy", {}),
+  verb("bots.tidy.undo", { tidyId: Schema.NonEmptyString }),
+  /** An open one with `until` is brought up again then. */
+  verb("bots.followup.set", { followUpId: Schema.NonEmptyString, state: FollowUpState, until: Schema.optional(Schema.Number) }),
   verb("bots.thread.done", { threadId: Schema.NonEmptyString, done: Schema.Boolean }),
   verb("bots.thread.rename", { threadId: Schema.NonEmptyString, title: Schema.NonEmptyString }),
   verb("bots.thread.delete", { threadId: Schema.NonEmptyString }),
@@ -191,6 +246,10 @@ export const BotsServer = [
     botId: Schema.String,
     soul: Schema.String,
     lines: Schema.Array(MemoryLine),
+    /** Newest first. */
+    tidies: Schema.optional(Schema.Array(BotTidy)),
   }),
+  /** Sent whole on hello for each bot that has some, and on each change; open ones first. */
+  Schema.Struct({ type: Schema.Literal("bots.followups"), botId: Schema.String, items: Schema.Array(FollowUp) }),
   Schema.Struct({ type: Schema.Literal("bots.memory.changed"), botId: Schema.String }),
 ] as const;

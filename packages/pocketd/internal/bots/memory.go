@@ -55,13 +55,7 @@ func (b *Bots) lines(bot string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []string
-	for raw := range strings.Lines(text) {
-		if l := lineOf(raw); l != "" {
-			out = append(out, l)
-		}
-	}
-	return out, nil
+	return memoryLines(text), nil
 }
 
 // Memory is the bot's soul and the lines it remembers, each with where it came from when that is known.

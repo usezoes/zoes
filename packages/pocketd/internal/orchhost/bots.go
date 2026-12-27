@@ -179,6 +179,24 @@ func (h BotSessions) Launch(thread string, s proto.LaunchSpec) error {
 	return nil
 }
 
+// Aside is bots.Bots.Aside on the bot's own model, in its project when it looks around.
+func (h BotSessions) Aside(ctx context.Context, b proto.Bot, x bots.Aside) (string, error) {
+	a, err := h.Registry.Get(b.AgentID)
+	if err != nil {
+		return "", err
+	}
+	side := launch.Aside{Prompt: x.Prompt, Small: x.Small, Reads: x.Reads, Limit: x.Limit}
+	// Until the bot's next message its chat may still run the agent it had before.
+	if a.Provider() == b.Provider {
+		// A bot on its agent's own model runs on what the user's settings say, which a run aside may not read.
+		side.Model = cmp.Or(b.Model, a.Summary().Model)
+	}
+	if x.Reads {
+		side.Dir = cmp.Or(b.Project, h.Bots.Dir(b.ID))
+	}
+	return h.Launcher.Aside(ctx, a, side)
+}
+
 func (h BotSessions) Send(session string, w bots.Word) error {
 	p := orch.SendPayload{Text: w.Text, Mode: "steer", Origin: orch.OriginUser, Steer: orch.SteerSession}
 	if w.User {

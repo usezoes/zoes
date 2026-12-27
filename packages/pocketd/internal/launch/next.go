@@ -3,13 +3,11 @@ package launch
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 
 	"pocketd/internal/agent"
 	"pocketd/internal/naming"
 	"pocketd/internal/nextprompt"
-	"pocketd/internal/providers"
 )
 
 // Suggest guesses the message a's user would send next, on the cheap model
@@ -23,26 +21,10 @@ func (l *Launcher) Suggest(a *agent.Agent) (string, error) {
 	if transcript == "" {
 		return "", nil
 	}
-	env := l.env(a)
-	exe, ok := l.find(a.Provider(), env)
-	if !ok {
+	out, err := l.Aside(context.Background(), a, Aside{Prompt: nextprompt.Prompt(transcript), Small: true, Limit: naming.Timeout})
+	if errors.Is(err, ErrNoAside) {
 		return "", nil
 	}
-	argv := naming.Command(a.Provider(), exe)
-	if argv == nil {
-		return "", nil
-	}
-	if a.Provider() == providers.Claude.ID {
-		// Runs after every turn: the user's hooks mustn't take it for a session, nor --resume list it. The session is
-		// untrusted text, so neither CLI gets tools it could be talked into using.
-		argv = append(argv, "--no-session-persistence", "--settings", `{"disableAllHooks":true}`, "--tools", "")
-	} else {
-		argv = slices.Insert(argv, 2, "--ephemeral", "-s", "read-only")
-	}
-	if !filepath.IsAbs(exe) {
-		argv = InShell(shellOf(env), argv)
-	}
-	out, err := naming.Run(context.Background(), argv, nextprompt.Prompt(transcript), env)
 	if err != nil {
 		return "", err
 	}

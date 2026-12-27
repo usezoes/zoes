@@ -2,6 +2,7 @@ package wsserver
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"pocketd/internal/bots"
 	"pocketd/internal/hub"
 	"pocketd/internal/launch"
 	"pocketd/internal/orch"
@@ -56,6 +58,9 @@ func (c *conn) helloBots() {
 	for _, d := range c.s.Bots.Doing() {
 		c.send(d)
 	}
+	for _, f := range c.s.Bots.AllFollowUps() {
+		c.send(f)
+	}
 	go c.forward(msgs)
 }
 
@@ -71,7 +76,7 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 	if !c.servesBots() {
 		return proto.ErrMalformed
 	}
-	v, bots := *m.Bot, c.s.Bots
+	v, bots, now := *m.Bot, c.s.Bots, bots.Now
 	later := func(do func() error) error {
 		go func() {
 			if err := do(); err != nil {
@@ -103,10 +108,20 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 		return later(func() error { return c.s.deleteThread(v.ID, v.ThreadID) })
 	case "bots.memory.get":
 		soul, lines, err := bots.Memory(v.ID)
+		if err != nil {
+			return err
+		}
+		tidies, err := bots.Tidies(v.ID)
 		if err == nil {
-			c.send(proto.NewBotMemory(m.ID, v.ID, soul, lines))
+			c.send(proto.NewBotMemory(m.ID, v.ID, soul, lines, tidies))
 		}
 		return err
+	case "bots.memory.tidy":
+		return later(func() error { return bots.Tidy(context.Background(), v.ID, now()) })
+	case "bots.tidy.undo":
+		err = bots.UndoTidy(v.ID, v.TidyID)
+	case "bots.followup.set":
+		err = bots.SetFollowUp(v.ID, v.FollowUpID, v.State, v.Until, now())
 	case "bots.pause":
 		err = bots.Pause(v.ID, v.Paused)
 	case "bots.soul.set":

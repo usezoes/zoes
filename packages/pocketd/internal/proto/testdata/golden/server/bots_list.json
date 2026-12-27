@@ -13,7 +13,11 @@
       "notifyNeeds": true,
       "notifyDone": true,
       "shape": "cloud",
-      "color": "green"
+      "color": "green",
+      "tidy": "night",
+      "followUps": true,
+      "checkIn": true,
+      "checkedAt": 7
     },
     {
       "id": "b2",
@@ -21,7 +25,8 @@
       "provider": "codex",
       "access": "ask",
       "paused": true,
-      "queue": true
+      "queue": true,
+      "tidy": "off"
     }
   ],
   "threads": [

@@ -111,8 +111,8 @@ func TestBotsTheirChatsAndTheirThreadsAreThereAfterAReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	b = w.open(t)
-	scout.AgentID, scout.NotifyNeeds, scout.NotifyDone = "a1", true, true
-	tally.NotifyNeeds, tally.NotifyDone = true, true
+	scout.AgentID, scout.NotifyNeeds, scout.NotifyDone, scout.Tidy, scout.FollowUps = "a1", true, true, proto.TidyNight, true
+	tally.NotifyNeeds, tally.NotifyDone, tally.Tidy, tally.FollowUps = true, true, proto.TidyNight, true
 	threads := []proto.BotThread{{ID: "ta2", BotID: scout.ID, AgentID: "a2", Title: "Thread a2"}, {ID: "ta3", BotID: scout.ID, AgentID: "a3", Title: "Thread a3", Done: true}}
 	if list, got := b.List(); scout.Name != "Scout" || !slices.Equal(list, []proto.Bot{scout, tally}) || !slices.Equal(got, threads) {
 		t.Fatalf("%+v %+v", list, got)

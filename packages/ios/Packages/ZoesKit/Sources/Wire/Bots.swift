@@ -19,6 +19,13 @@ public struct Bot: Codable, Hashable, Sendable, Identifiable {
     /// How its mascot looks, by the clients' own names; nil is their default.
     public var shape: String?
     public var color: String?
+    /// When it tidies its memory: "night", "week" or "off".
+    public var tidy: String?
+    /// It brings up what the user promised or waits for.
+    public var followUps: Bool?
+    /// It looks around in the daytime for what needs the user, last at `checkedAt`, in Unix milliseconds.
+    public var checkIn: Bool?
+    public var checkedAt: Int?
 }
 
 /// Every bot in creation order, sent whole on hello and on each change.
@@ -124,6 +131,52 @@ public struct BotMemory: Codable, Hashable, Sendable {
     public var botId: String
     public var soul: String
     public var lines: [BotMemoryLine]
+    /// Newest first.
+    public var tidies: [BotTidy]?
+}
+
+/// One time a bot tidied its memory, which is undone whole.
+public struct BotTidy: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    /// Unix milliseconds.
+    public var at: Int
+    public var changes: [BotTidyChange]
+    public var undone: Bool?
+}
+
+public struct BotTidyChange: Codable, Hashable, Sendable {
+    /// "merged", "filed", "retired" or "added".
+    public var kind: String
+    public var text: String
+    /// The line it was merged into, or the note it was filed in.
+    public var into: String?
+}
+
+/// Every follow-up a bot keeps, sent whole on hello and on each change.
+public struct BotFollowUps: Codable, Hashable, Sendable {
+    public var botId: String
+    public var items: [BotFollowUp]
+}
+
+/// Something a bot brings up when its time comes. Times are Unix milliseconds.
+public struct BotFollowUp: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    /// "promise", "waiting", "goal" or "reminder".
+    public var kind: String
+    public var title: String
+    /// What the user said, in the message `messageId`; nil when the bot wrote the entry itself.
+    public var quote: String?
+    public var messageId: String?
+    /// With `dueDay` noon of the day it is due on, at no set time.
+    public var due: Int?
+    public var dueDay: Bool?
+    /// "open", "done" or "dismissed".
+    public var state: String
+    /// When one put off is brought up again.
+    public var until: Int?
+    public var told: Int?
+    public var at: Int
+    public var closedAt: Int?
 }
 
 public struct BotRef: Codable, Hashable, Sendable {
@@ -158,6 +211,9 @@ extension ClientMessage {
         public var notifyNeeds: Bool?
         public var notifyDone: Bool?
         public var queue: Bool?
+        public var tidy: String?
+        public var followUps: Bool?
+        public var checkIn: Bool?
     }
 
     public struct BotPause: Codable, Hashable, Sendable {
@@ -180,6 +236,19 @@ extension ClientMessage {
     public struct BotMemoryUndo: Codable, Hashable, Sendable {
         public var botId: String
         public var lineId: String
+    }
+
+    public struct BotTidyUndo: Codable, Hashable, Sendable {
+        public var botId: String
+        public var tidyId: String
+    }
+
+    public struct BotFollowUpSet: Codable, Hashable, Sendable {
+        public var botId: String
+        public var followUpId: String
+        public var state: String
+        /// Puts an open one off until then, in Unix milliseconds.
+        public var until: Int?
     }
 
     public struct BotThreadDone: Codable, Hashable, Sendable {

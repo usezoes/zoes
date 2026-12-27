@@ -24,13 +24,16 @@ impl Desktop {
             .text_size(px(12.5))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_automation_dialog(None, window, cx)));
         let new = div().flex().flex_none().child(new);
-        if list.is_empty() {
+        let kept = self.follow_ups_group(bot, cx);
+        if list.is_empty() && kept.is_none() {
             let hint = i18n::tf("Tell {} what to do and when, or set it up here.", &[&bot.name]);
             return div().h_full().flex().flex_col().child(new).child(empty("bolt", "Nothing on a schedule", hint).flex_1()).into_any_element();
         }
         let rows: Vec<AnyElement> = list.iter().enumerate().map(|(i, a)| self.automation_row(i, a, bot, cx)).collect();
         let hint = div().px(px(4.)).text_size(px(12.)).text_color(TEXT_3).child(i18n::t("Each run reports in the main chat."));
-        div().flex().flex_col().gap(px(10.)).child(new).child(boxed(rows)).child(hint).into_any_element()
+        let scheduled = (!rows.is_empty()).then(|| boxed(rows));
+        let hint = scheduled.is_some().then_some(hint);
+        div().flex().flex_col().gap(px(10.)).children(kept.map(|k| k.mb(px(6.)))).child(new).children(scheduled).children(hint).into_any_element()
     }
 
     fn automation_row(&self, i: usize, a: &Automation, bot: &Bot, cx: &mut Context<Self>) -> AnyElement {

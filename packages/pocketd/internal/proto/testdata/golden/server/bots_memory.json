@@ -22,5 +22,42 @@
       "id": "77de",
       "text": "Edited by hand"
     }
+  ],
+  "tidies": [
+    {
+      "id": "tidy_1",
+      "at": 8,
+      "changes": [
+        {
+          "kind": "merged",
+          "text": "We branch from main",
+          "into": "Branch from main"
+        },
+        {
+          "kind": "filed",
+          "text": "Bump app.json first",
+          "into": "release-steps"
+        },
+        {
+          "kind": "retired",
+          "text": "The lab tablet runs API 27"
+        },
+        {
+          "kind": "added",
+          "text": "The lab tablet runs API 28"
+        }
+      ]
+    },
+    {
+      "id": "tidy_0",
+      "at": 7,
+      "changes": [
+        {
+          "kind": "added",
+          "text": "x"
+        }
+      ],
+      "undone": true
+    }
   ]
 }

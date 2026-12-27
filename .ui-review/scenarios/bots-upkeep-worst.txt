@@ -1,0 +1,13 @@
+# The same pages with the longest texts.
+fixture sessions
+env FIXTURE_BOTS=worst
+click #nav-bots
+wait 1500
+click #Memory
+wait 800
+shot upkeep-worst-memory
+click #Automations
+wait 700
+move #follow-fw1
+wait 400
+shot upkeep-worst-followups

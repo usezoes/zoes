@@ -7,6 +7,7 @@ mod create;
 mod dialog;
 mod face;
 mod fold;
+mod follow;
 mod list;
 mod logic;
 mod memory;
@@ -16,6 +17,7 @@ mod page;
 mod panel;
 mod settings;
 mod threads;
+mod tidied;
 mod work;
 
 use crate::composer::Composer;
@@ -453,6 +455,13 @@ impl Desktop {
                     self.ask_memory();
                 }
             }
+            BotEvent::Tidied { bot, failed } => match failed {
+                Some(reason) => self.fail(reason, cx),
+                None => {
+                    let name = self.agents.bots.get(&bot).map(|b| b.name.clone()).unwrap_or_default();
+                    self.tell(i18n::tf("{} tidied its memory", &[&name]), cx);
+                }
+            },
             // A new link lists them again, and what changed while there was none is in no other event.
             BotEvent::List { .. } if self.bots.page == Page::Memory => self.ask_memory(),
             BotEvent::List { .. }
@@ -460,7 +469,8 @@ impl Desktop {
             | BotEvent::Said { .. }
             | BotEvent::Doing { .. }
             | BotEvent::Unsent { .. }
-            | BotEvent::Steps { .. } => {}
+            | BotEvent::Steps { .. }
+            | BotEvent::FollowUps { .. } => {}
         }
         cx.notify();
     }

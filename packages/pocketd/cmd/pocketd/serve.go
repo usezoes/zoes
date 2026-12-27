@@ -362,7 +362,8 @@ func serve(sock, handed string) error {
 	if err != nil {
 		return err
 	}
-	botStore.Peers, botStore.Sessions = o.host.Peers, orchhost.BotSessions{Host: o.host}
+	botSessions := orchhost.BotSessions{Host: o.host}
+	botStore.Peers, botStore.Sessions, botStore.Aside = o.host.Peers, botSessions, botSessions.Aside
 	o.sink.OnItem = botStore.Heard
 	l.Bots, o.host.Bots = botStore, botStore
 	d.Agents.Bot, d.Agents.OnForgot, d.Agents.OnThought = botStore.ID, botStore.Forgot, o.sink.Thought
@@ -646,6 +647,7 @@ func serve(sock, handed string) error {
 	}
 	scheduler.Resume()
 	go scheduler.Run(ctx)
+	go botStore.Run(ctx)
 	go o.run(ctx, d.Broker.Open())
 	go boardScheduler.Run(ctx)
 	phones, err := reach.Listen(cfg.Port, cfg.Listen, ws)

@@ -224,8 +224,8 @@ var serverGolden = map[string]any{
 	"local_list":       NewLocalList([]Local{{ID: "l1", Project: "/Users/me/dev/pocket", Name: "Local 2"}}),
 	"local_list_empty": NewLocalList(nil),
 	"bots_list": NewBotList([]Bot{
-		{ID: "b1", Name: "Scout", Project: "/Users/me/dev/pocket", Provider: "claude", Model: "opus", Effort: "medium", Access: "auto", AgentID: "a1", NotifyNeeds: true, NotifyDone: true, Shape: "cloud", Color: "green"},
-		{ID: "b2", Name: "Tally", Provider: "codex", Access: "ask", Paused: true, Queue: true},
+		{ID: "b1", Name: "Scout", Project: "/Users/me/dev/pocket", Provider: "claude", Model: "opus", Effort: "medium", Access: "auto", AgentID: "a1", NotifyNeeds: true, NotifyDone: true, Shape: "cloud", Color: "green", Tidy: TidyNight, FollowUps: true, CheckIn: true, CheckedAt: 7},
+		{ID: "b2", Name: "Tally", Provider: "codex", Access: "ask", Paused: true, Queue: true, Tidy: TidyOff},
 	}, []BotThread{{ID: "bt1", BotID: "b1", AgentID: "a4", Title: "Uploads stall at 99%", Done: true, CreatedAt: 5}, {ID: "bt2", BotID: "b1", Error: "no git here", Title: "Back skips the settings page", CreatedAt: 6}}),
 	"bots_list_empty": NewBotList(nil, nil),
 	"bots_chat": NewBotChat("ch", "b1", "", []BotMessage{
@@ -250,6 +250,16 @@ var serverGolden = map[string]any{
 		{ID: "4f1c", Text: "Branch from main", By: "user", AgentID: "a1", At: 5},
 		{ID: "90ab", Text: "The lab tablet runs API 28", By: "bot", AgentID: "a2", At: 6},
 		{ID: "77de", Text: "Edited by hand"},
+	}, []BotTidy{{ID: "tidy_1", At: 8, Changes: []TidyChange{
+		{Kind: LineMerged, Text: "We branch from main", Into: "Branch from main"},
+		{Kind: LineFiled, Text: "Bump app.json first", Into: "release-steps"},
+		{Kind: LineRetired, Text: "The lab tablet runs API 27"},
+		{Kind: LineAdded, Text: "The lab tablet runs API 28"},
+	}}, {ID: "tidy_0", At: 7, Changes: []TidyChange{{Kind: LineAdded, Text: "x"}}, Undone: true}}),
+	"bots_followups": NewBotFollowUps("b1", []FollowUp{
+		{ID: "fu_1", Kind: FollowPromise, Title: "Send Maya the quote", Quote: "I'll send Maya the quote on Friday", MessageID: "m1", Due: 9, DueDay: true, State: FollowUpOpen, Told: 8, At: 5},
+		{ID: "fu_2", Kind: FollowReminder, Title: "Turn the oven off", Due: 9, Until: 10, State: FollowUpOpen, At: 6},
+		{ID: "fu_3", Kind: FollowWaiting, Title: "Kai's review", State: FollowUpDone, At: 4, ClosedAt: 7},
 	}),
 	"bots_memory_changed": NewBotMemoryChanged("b1"),
 	"agent_update_bot":    NewAgentUpdate(with(func(s *AgentSummary) { s.BotID = "b1" })),
@@ -430,6 +440,10 @@ func TestDecodeClientRejects(t *testing.T) {
 		`{"type":"bots.pause","id":"1","botId":"b1"}`,
 		`{"type":"bots.memory.set","id":"1","botId":"b1","text":""}`,
 		`{"type":"bots.memory.undo","id":"1","botId":"b1"}`,
+		`{"type":"bots.tidy.undo","id":"1","botId":"b1"}`,
+		`{"type":"bots.update","id":"1","botId":"b1","tidy":"hourly"}`,
+		`{"type":"bots.followup.set","id":"1","botId":"b1","followUpId":"f1","state":"later"}`,
+		`{"type":"bots.followup.set","id":"1","botId":"b1","followUpId":"f1","state":"done","until":5}`,
 		`{"type":"bots.thread.done","id":"1","botId":"b1","threadId":"bt1"}`,
 		`{"type":"bots.send","id":"1","botId":"b1","messageId":"m1","text":""}`,
 		`{"type":"bots.send","id":"1","botId":"b1","text":"hi"}`,

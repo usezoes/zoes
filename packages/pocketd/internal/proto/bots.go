@@ -53,7 +53,23 @@ type Bot struct {
 	// Shape and Color are how its mascot looks, by the clients' own names; "" is their default.
 	Shape string `json:"shape,omitempty"`
 	Color string `json:"color,omitempty"`
+	// Tidy is how often it tidies its memory, one of Tidies.
+	Tidy string `json:"tidy"`
+	// FollowUps has it pick up what the user promises and waits for, and bring it up.
+	FollowUps bool `json:"followUps,omitempty"`
+	// CheckIn has it look around during the day for what needs the user. CheckedAt is when it last did, unix ms.
+	CheckIn   bool  `json:"checkIn,omitempty"`
+	CheckedAt int64 `json:"checkedAt,omitempty"`
 }
+
+// How often a bot tidies its memory.
+const (
+	TidyNight = "night"
+	TidyWeek  = "week"
+	TidyOff   = "off"
+)
+
+var Tidies = []string{TidyNight, TidyWeek, TidyOff}
 
 // NewBot is what bots.create asks for. Purpose becomes the bot's first soul. GreetIn is the language, as a BCP 47 tag,
 // the bot greets its user in; one made without it waits to be spoken to.
@@ -63,8 +79,8 @@ type NewBot struct {
 
 // BotEdit is what bots.update changes; nil leaves a field as it is.
 type BotEdit struct {
-	Name, Project, Provider, Model, Effort, Access *string
-	NotifyNeeds, NotifyDone, Queue                 *bool
+	Name, Project, Provider, Model, Effort, Access, Tidy *string
+	NotifyNeeds, NotifyDone, Queue, FollowUps, CheckIn   *bool
 }
 
 // BotVerb is what a bots.* message carries. ID is the bot's, chosen by the client in bots.create so that a retry
@@ -83,6 +99,11 @@ type BotVerb struct {
 	MessageID string
 	Before    int64
 	Limit     int
+	// TidyID is the night bots.tidy.undo takes back.
+	TidyID string
+	// FollowUpID is the follow-up that State is for, until Until, unix ms, for an open one.
+	FollowUpID, State string
+	Until             int64
 }
 
 var botVerbs = map[string]verbDecoder{
@@ -99,7 +120,9 @@ var botVerbs = map[string]verbDecoder{
 		return f.optionalText("name", &e.Name) && (e.Name == nil || *e.Name != "") && f.optionalText("project", &e.Project) &&
 			f.optionalText("provider", &e.Provider) && f.optionalText("model", &e.Model) && f.optionalText("effort", &e.Effort) &&
 			f.optionalText("access", &e.Access) && (e.Access == nil || slices.Contains(PhoneAccesses, *e.Access)) &&
-			f.optionalFlag("notifyNeeds", &e.NotifyNeeds) && f.optionalFlag("notifyDone", &e.NotifyDone) && f.optionalFlag("queue", &e.Queue)
+			f.optionalFlag("notifyNeeds", &e.NotifyNeeds) && f.optionalFlag("notifyDone", &e.NotifyDone) && f.optionalFlag("queue", &e.Queue) &&
+			f.optionalText("tidy", &e.Tidy) && (e.Tidy == nil || slices.Contains(Tidies, *e.Tidy)) &&
+			f.optionalFlag("followUps", &e.FollowUps) && f.optionalFlag("checkIn", &e.CheckIn)
 	}),
 	"bots.pause":      botVerb(func(f fields, b *BotVerb) bool { return f.get("paused", &b.Paused) }),
 	"bots.delete":     botVerb(func(fields, *BotVerb) bool { return true }),
@@ -110,6 +133,12 @@ var botVerbs = map[string]verbDecoder{
 	"bots.memory.set": botVerb(func(f fields, b *BotVerb) bool {
 		return f.optionalString("lineId", &b.LineID) && f.get("text", &b.Text) && len(b.Text) <= MaxMemoryLine &&
 			(b.Text != "" || b.LineID != "")
+	}),
+	"bots.memory.tidy": botVerb(func(fields, *BotVerb) bool { return true }),
+	"bots.tidy.undo":   botVerb(func(f fields, b *BotVerb) bool { return f.text("tidyId", &b.TidyID) }),
+	"bots.followup.set": botVerb(func(f fields, b *BotVerb) bool {
+		return f.text("followUpId", &b.FollowUpID) && f.get("state", &b.State) && slices.Contains(FollowUpStates, b.State) &&
+			(!f.has("until") || f.get("until", &b.Until) && b.State == FollowUpOpen)
 	}),
 	"bots.memory.undo": botVerb(func(f fields, b *BotVerb) bool { return f.text("lineId", &b.LineID) }),
 	"bots.thread.done": botVerb(func(f fields, b *BotVerb) bool {
@@ -325,13 +354,96 @@ type BotMemory struct {
 	BotID string       `json:"botId"`
 	Soul  string       `json:"soul"`
 	Lines []MemoryLine `json:"lines"`
+	// Tidies are the last nights that changed the memory, newest first.
+	Tidies []BotTidy `json:"tidies"`
 }
 
-func NewBotMemory(id, bot, soul string, lines []MemoryLine) BotMemory {
+func NewBotMemory(id, bot, soul string, lines []MemoryLine, tidies []BotTidy) BotMemory {
 	if lines == nil {
 		lines = []MemoryLine{}
 	}
-	return BotMemory{"bots.memory", id, bot, soul, lines}
+	if tidies == nil {
+		tidies = []BotTidy{}
+	}
+	return BotMemory{"bots.memory", id, bot, soul, lines, tidies}
+}
+
+// BotTidy is what tidying the memory changed in one go. Undone says that was taken back.
+type BotTidy struct {
+	ID      string       `json:"id"`
+	At      int64        `json:"at"` // unix ms
+	Changes []TidyChange `json:"changes"`
+	Undone  bool         `json:"undone,omitempty"`
+}
+
+// What happened to a memory line.
+const (
+	// LineMerged went, as the line Into says the same.
+	LineMerged = "merged"
+	// LineFiled moved to the note on the topic Into.
+	LineFiled = "filed"
+	// LineRetired no longer holds, and moved to the archive.
+	LineRetired = "retired"
+	LineAdded   = "added"
+)
+
+type TidyChange struct {
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+	Into string `json:"into,omitempty"`
+}
+
+// What a FollowUp is about.
+const (
+	FollowPromise = "promise"
+	FollowWaiting = "waiting"
+	FollowGoal    = "goal"
+	// FollowReminder is one the user asked for.
+	FollowReminder = "reminder"
+)
+
+var FollowUpKinds = []string{FollowPromise, FollowWaiting, FollowGoal, FollowReminder}
+
+const (
+	FollowUpOpen      = "open"
+	FollowUpDone      = "done"
+	FollowUpDismissed = "dismissed"
+)
+
+var FollowUpStates = []string{FollowUpOpen, FollowUpDone, FollowUpDismissed}
+
+// FollowUp is something of the user's the bot keeps in mind for them.
+type FollowUp struct {
+	ID    string `json:"id"`
+	Kind  string `json:"kind"`
+	Title string `json:"title"`
+	// Quote is what the user said, in the message MessageID. A bot's own entry has none.
+	Quote     string `json:"quote,omitempty"`
+	MessageID string `json:"messageId,omitempty"`
+	// Due is when, unix ms; with DueDay noon of the day it is due on, at no set time. 0 is no date.
+	Due    int64  `json:"due,omitempty"`
+	DueDay bool   `json:"dueDay,omitempty"`
+	State  string `json:"state"`
+	// Until is when one put off is brought up again, unix ms.
+	Until int64 `json:"until,omitempty"`
+	// Told is when the bot brought it up, ClosedAt when it was done or dismissed, unix ms.
+	Told     int64 `json:"told,omitempty"`
+	At       int64 `json:"at"` // unix ms
+	ClosedAt int64 `json:"closedAt,omitempty"`
+}
+
+// BotFollowUps is the bot's follow-ups, open ones first, sent whole on hello and on each change.
+type BotFollowUps struct {
+	Type  string     `json:"type"`
+	BotID string     `json:"botId"`
+	Items []FollowUp `json:"items"`
+}
+
+func NewBotFollowUps(bot string, items []FollowUp) BotFollowUps {
+	if items == nil {
+		items = []FollowUp{}
+	}
+	return BotFollowUps{"bots.followups", bot, items}
 }
 
 // BotMemoryChanged says a bot's soul or memory changed, so a client showing them asks again.

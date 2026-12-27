@@ -4,6 +4,7 @@ package bots
 
 import (
 	"cmp"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -43,6 +44,8 @@ type Bots struct {
 	Peers func(agents []string) []Peer
 	// Sessions run the bots' chats. Set it before a session starts.
 	Sessions Sessions
+	// Aside asks the agent of the bot's main chat beside it. Set it before Run.
+	Aside func(ctx context.Context, bot proto.Bot, a Aside) (string, error)
 
 	mu       sync.Mutex
 	bots     []proto.Bot
@@ -54,6 +57,8 @@ type Bots struct {
 	writing sync.Mutex
 
 	chats chats
+
+	upkeep upkeep
 }
 
 // member is what a session is of: thread is "" for the main chat.
@@ -73,8 +78,9 @@ func Open(db *sql.DB, home string, files func() registry.File) (*Bots, error) {
 }
 
 func load(db *sql.DB) ([]proto.Bot, error) {
-	rows, err := db.Query(`SELECT b.id, b.name, COALESCE(p.path, ''), b.provider, b.model, b.effort, b.access, b.session, b.paused, b.notify_needs, b.notify_done, b.queue, b.shape, b.color
-		FROM zoes_bots b LEFT JOIN projects p ON p.id = b.project_id ORDER BY b.created_at, b.rowid`)
+	rows, err := db.Query(`SELECT b.id, b.name, COALESCE(p.path, ''), b.provider, b.model, b.effort, b.access, b.session, b.paused, b.notify_needs, b.notify_done, b.queue, b.shape, b.color,
+			b.tidy, b.follow_ups, b.check_in, COALESCE(u.checked_at, 0)
+		FROM zoes_bots b LEFT JOIN projects p ON p.id = b.project_id LEFT JOIN zoes_bot_upkeep u ON u.bot_id = b.id ORDER BY b.created_at, b.rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +88,8 @@ func load(db *sql.DB) ([]proto.Bot, error) {
 	var out []proto.Bot
 	for rows.Next() {
 		var x proto.Bot
-		if err := rows.Scan(&x.ID, &x.Name, &x.Project, &x.Provider, &x.Model, &x.Effort, &x.Access, &x.AgentID, &x.Paused, &x.NotifyNeeds, &x.NotifyDone, &x.Queue, &x.Shape, &x.Color); err != nil {
+		if err := rows.Scan(&x.ID, &x.Name, &x.Project, &x.Provider, &x.Model, &x.Effort, &x.Access, &x.AgentID, &x.Paused, &x.NotifyNeeds, &x.NotifyDone, &x.Queue, &x.Shape, &x.Color,
+			&x.Tidy, &x.FollowUps, &x.CheckIn, &x.CheckedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -204,7 +211,9 @@ func (b *Bots) Create(id string, n proto.NewBot) (proto.Bot, error) {
 		os.RemoveAll(b.Dir(x.ID))
 		return x, err
 	}
-	return x, b.reload()
+	// Its first night is the next one, not the one it was made in.
+	_, err = b.db.Exec(`INSERT INTO zoes_bot_upkeep (bot_id, tidied_at) VALUES (?, ?)`, x.ID, time.Now().UnixMilli())
+	return x, errors.Join(err, b.reload())
 }
 
 // project is the id of the project at path, null for none.
@@ -284,15 +293,19 @@ func (b *Bots) Update(id string, e proto.BotEdit) error {
 	set(&x.Model, e.Model)
 	set(&x.Effort, e.Effort)
 	set(&x.Access, e.Access)
-	if e.NotifyNeeds != nil {
-		x.NotifyNeeds = *e.NotifyNeeds
+	set(&x.Tidy, e.Tidy)
+	turn := func(to *bool, from *bool) {
+		if from != nil {
+			*to = *from
+		}
 	}
-	if e.NotifyDone != nil {
-		x.NotifyDone = *e.NotifyDone
-	}
-	if e.Queue != nil {
-		x.Queue = *e.Queue
-	}
+	turn(&x.NotifyNeeds, e.NotifyNeeds)
+	turn(&x.NotifyDone, e.NotifyDone)
+	turn(&x.Queue, e.Queue)
+	resumes := !x.FollowUps
+	turn(&x.FollowUps, e.FollowUps)
+	resumes = resumes && x.FollowUps
+	turn(&x.CheckIn, e.CheckIn)
 	if x.Name = names.Clip(x.Name); x.Name == "" {
 		return ErrNoName
 	}
@@ -303,8 +316,14 @@ func (b *Bots) Update(id string, e proto.BotEdit) error {
 	if err != nil {
 		return err
 	}
-	return b.change(`UPDATE zoes_bots SET name = ?, project_id = ?, provider = ?, model = ?, effort = ?, access = ?, notify_needs = ?, notify_done = ?, queue = ? WHERE id = ?`,
-		x.Name, project, x.Provider, x.Model, x.Effort, x.Access, x.NotifyNeeds, x.NotifyDone, x.Queue, id)
+	if resumes {
+		// What was said while it was off is left alone.
+		if _, err := b.db.Exec(`UPDATE zoes_bot_upkeep SET review_mark = COALESCE((SELECT max(seq) FROM zoes_bot_messages WHERE bot_id = ?1), 0) WHERE bot_id = ?1`, id); err != nil {
+			return err
+		}
+	}
+	return b.change(`UPDATE zoes_bots SET name = ?, project_id = ?, provider = ?, model = ?, effort = ?, access = ?, notify_needs = ?, notify_done = ?, queue = ?, tidy = ?, follow_ups = ?, check_in = ? WHERE id = ?`,
+		x.Name, project, x.Provider, x.Model, x.Effort, x.Access, x.NotifyNeeds, x.NotifyDone, x.Queue, x.Tidy, x.FollowUps, x.CheckIn, id)
 }
 
 // Switched keeps what the main chat agent was switched to in its own settings; "" is unchanged.

@@ -1,0 +1,35 @@
+{
+  "type": "bots.followups",
+  "botId": "b1",
+  "items": [
+    {
+      "id": "fu_1",
+      "kind": "promise",
+      "title": "Send Maya the quote",
+      "quote": "I'll send Maya the quote on Friday",
+      "messageId": "m1",
+      "due": 9,
+      "dueDay": true,
+      "state": "open",
+      "told": 8,
+      "at": 5
+    },
+    {
+      "id": "fu_2",
+      "kind": "reminder",
+      "title": "Turn the oven off",
+      "due": 9,
+      "state": "open",
+      "until": 10,
+      "at": 6
+    },
+    {
+      "id": "fu_3",
+      "kind": "waiting",
+      "title": "Kai's review",
+      "state": "done",
+      "at": 4,
+      "closedAt": 7
+    }
+  ]
+}

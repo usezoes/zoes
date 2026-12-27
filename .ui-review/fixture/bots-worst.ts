@@ -126,7 +126,15 @@ export const MEMORY = {
       { id: "m2", text: "k", by: "bot", agentId: "w-long", at: Date.now() - 26 * 3_600_000 },
       ...Array.from({ length: 60 }, (_, i) => ({ id: `n${i}`, text: `Lesson ${i + 1}: never run the backfill on the primary`, by: "bot", at: Date.now() - i * 86_400_000 })),
     ],
+    tidies: [{ id: "tw1", at: Date.now(), changes: [{ kind: "merged", text: REPORT, into: `${PATH} ${URL}` }, ...Array.from({ length: 12 }, () => ({ kind: "added", text: "k" }))] }],
   },
+};
+
+export const FOLLOW_UPS = {
+  b1: [
+    { id: "fw1", kind: "promise", title: LONG_TITLE, quote: PASTED, state: "open", due: Date.now() + 40 * 86_400_000, at: Date.now() },
+    ...Array.from({ length: 19 }, (_, i) => ({ id: `fw-${i}`, kind: "goal", title: "x", state: "open", at: Date.now() })),
+  ],
 };
 
 export const AUTOMATIONS = [

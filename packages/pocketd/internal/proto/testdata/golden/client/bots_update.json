@@ -1,1 +1,1 @@
-{"type":"bots.update","id":"bu","botId":"b1","name":"Scout 2","project":"","provider":"codex","model":"","effort":"high","access":"ask","notifyNeeds":false,"notifyDone":true,"queue":true}
+{"type":"bots.update","id":"bu","botId":"b1","name":"Scout 2","project":"","provider":"codex","model":"","effort":"high","access":"ask","notifyNeeds":false,"notifyDone":true,"queue":true,"tidy":"week","followUps":false,"checkIn":true}

@@ -152,7 +152,7 @@ const WORK: [number, object | undefined][] = [
   [6000, undefined],
 ];
 
-type Bot = { id: string; name: string; project?: string; provider: string; model?: string; effort?: string; access: string; agentId?: string; paused?: boolean; shape?: string; color?: string; notifyNeeds?: boolean; notifyDone?: boolean; queue?: boolean };
+type Bot = { id: string; name: string; project?: string; provider: string; model?: string; effort?: string; access: string; agentId?: string; paused?: boolean; shape?: string; color?: string; notifyNeeds?: boolean; notifyDone?: boolean; queue?: boolean; tidy?: string; followUps?: boolean; checkIn?: boolean; checkedAt?: number };
 
 /** `opened` has `gh` know of the pull request of a session from then on. */
 export const botVerbs = (seeded: boolean, project: string, now: number, opened: (agentId: string) => void) => {
@@ -161,6 +161,18 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
     { id: "b2", name: "Tally", provider: "codex", access: "ask", agentId: "tally", notifyNeeds: true, shape: "cloud", color: "green" },
     { id: "b3", name: "Pico", provider: "claude", access: "auto", agentId: "pico", paused: true, notifyNeeds: true, shape: "squircle", color: "blue" },
   ];
+  bots.forEach((b) => Object.assign(b, { tidy: "night", followUps: true }));
+  // The app runs at 14:00 local time.
+  const day = (n: number, hour = 0) => Math.floor(now / 3_600_000) * 3_600_000 + (n * 24 + hour - 14) * 3_600_000;
+  const followUps: Record<string, any[]> = !seeded || RICH || SHIP ? {} : WORST ? worst.FOLLOW_UPS : {
+    b1: [
+      { id: "fu1", kind: "reminder", title: "Turn the test phones off", state: "open", due: day(0, 18), at: now },
+      { id: "fu2", kind: "promise", title: "Send Maya the crash numbers", quote: "I still owe Maya the crash numbers", state: "open", due: day(3), dueDay: true, at: now },
+      { id: "fu3", kind: "waiting", title: "Kai's review of the upload queue", quote: "waiting on Kai to look at the queue", state: "open", at: now },
+      { id: "fu4", kind: "promise", title: "Book the lab tablet", quote: "I still have to book the lab tablet", state: "done", at: now, closedAt: now },
+      { id: "fu5", kind: "goal", title: "Try the new linter", quote: "we should be on the new linter by June", state: "dismissed", at: now, closedAt: now },
+    ],
+  };
   let threads: any[] = !seeded ? [] : THREADS.map(({ ago, ...t }) => ({ ...t, createdAt: now - ago * MIN }));
   let seq = 0;
   let refused = false;
@@ -169,13 +181,21 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
     .flatMap(([chat, all]) => all.map((m, i) => ({ kind: "text", ...(/^[bw]t-/.test(chat) ? { threadId: chat, botId: "b1", ...(!i && { main: true }) } : { botId: chat }), ...m })))
     .sort((a, b) => b.ago - a.ago)
     .map(({ ago, ...m }) => ({ ...m, id: `bm${++seq}`, seq, at: now - ago * MIN }));
-  const memory: Record<string, { soul: string; lines: { id: string; text: string; by?: string; agentId?: string; at?: number }[] }> = WORST ? worst.MEMORY : {
+  const memory: Record<string, { soul: string; lines: { id: string; text: string; by?: string; agentId?: string; at?: number }[]; tidies?: any[] }> = WORST ? worst.MEMORY : {
     b1: {
       soul: "You are Scout. You take bug reports for app-android.\n\nReproduce first. Then say where it starts, and only then propose a fix. Every fix comes with a test that fails without it.",
       lines: [
         { id: "m1", text: "Branch from main and squash on merge", by: "user", agentId: "scout", at: now - 3_600_000 },
         { id: "m2", text: "The lab tablet runs API 28 and needs a reboot before adb sees it", by: "bot", agentId: "login-btn", at: now - 26 * 3_600_000 },
         { id: "m3", text: "The theme is set in src/theme/use-scheme.ts, not in the activity" },
+      ],
+      tidies: [
+        { id: "td2", at: day(0, 3), changes: [
+          { kind: "merged", text: "The tablet in the lab is on API level 28", into: "The lab tablet runs API 28 and needs a reboot before adb sees it" },
+          { kind: "retired", text: "Crash reports arrive by mail" },
+          { kind: "added", text: "Crash reports arrive in the #crashes channel" },
+        ] },
+        { id: "td1", at: day(-1, 3), undone: true, changes: [{ kind: "filed", text: "Bump the version, tag it, then upload the bundle", into: "release-steps" }] },
       ],
     },
   };
@@ -190,6 +210,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
   const list = () => ({ type: "bots.list", bots, threads });
   /** What agents do as a client connects. */
   const doing = () => (!seeded || RICH || WORST || SHIP ? [] : [{ type: "bots.doing", botId: "b1", threadId: "bt-crash", item: ISSUE }]);
+  const kept = () => Object.entries(followUps).map(([botId, items]) => ({ type: "bots.followups", botId, items }));
   const told = () => ({ type: "automations", automations, runs });
   const wire = ({ botId, ...m }: any) => m;
   const say = (send: (msg: object) => void, botId: string, m: object) => {
@@ -308,6 +329,21 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
       case "bots.steps.get":
         return send({ type: "bots.steps", id: f.id, botId: f.botId, messageId: f.messageId, items: [tool("x1", "Read", { kind: "read", path: "src/upload/queue.ts" }), tool("x2", "Edit", { kind: "edit", path: "src/upload/queue.ts" }), tool("x3", "Bash", { kind: "shell", command: "pnpm test --filter upload" })].map((i, n) => ({ ...i, seq: n + 1, ts: now })) }), true;
       case "bots.memory.get": return send({ type: "bots.memory", id: f.id, botId: f.botId, ...mind }), true;
+      case "bots.memory.tidy":
+        setTimeout(() => {
+          const dupe = mind.lines.at(-1)!;
+          mind.lines = mind.lines.slice(0, -1);
+          mind.tidies = [{ id: `td${Date.now()}`, at: Date.now(), changes: [{ kind: "retired", text: dupe.text }] }, ...(mind.tidies ?? [])];
+          remembered();
+        }, 2000);
+        return true;
+      case "bots.tidy.undo": return Object.assign(mind.tidies!.find((t) => t.id === f.tidyId), { undone: true }), remembered();
+      case "bots.followup.set": {
+        const items = followUps[f.botId];
+        Object.assign(items.find((x) => x.id === f.followUpId), { state: f.state, until: f.until });
+        followUps[f.botId] = [...items.filter((x) => x.state === "open"), ...items.filter((x) => x.state !== "open")];
+        return send({ type: "ack", id: f.id }), kept().forEach(send), true;
+      }
       case "bots.soul.set": return (mind.soul = f.text), remembered();
       case "bots.memory.set":
         mind.lines = f.lineId ? mind.lines.flatMap((l) => (l.id !== f.lineId ? [l] : f.text ? [{ ...l, text: f.text }] : [])) : [...mind.lines, { id: `m${Date.now()}`, text: f.text, by: "user", at: Date.now() }];
@@ -315,5 +351,5 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
     }
     return send({ type: "ack", id: f.id }), true;
   };
-  return { list, doing, verb, automations: () => [automations, runs] };
+  return { list, doing, kept, verb, automations: () => [automations, runs] };
 };

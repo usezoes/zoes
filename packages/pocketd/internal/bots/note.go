@@ -74,6 +74,9 @@ func (b *Bots) known(bot string) (known, error) {
 	k.Notes = map[string]string{}
 	files, err := filepath.Glob(filepath.Join(b.Dir(bot), notesDir, "*.md"))
 	for _, f := range files {
+		if filepath.Base(f) == archiveFile {
+			continue
+		}
 		if raw, err := os.ReadFile(f); err == nil {
 			k.Notes[filepath.Base(f)] = lineID(string(raw))
 		}

@@ -1,0 +1,51 @@
+# What Scout does on its own: its settings, the nights it tidied its memory, and what it keeps in mind for the user. Clicks by place need CAPTURE_SIZE=1280x900.
+fixture sessions
+env FIXTURE_BOTS=1
+click #nav-bots
+wait 1500
+click #Settings
+wait 600
+shot upkeep-settings
+click 1081 500
+wait 400
+shot upkeep-tidy-menu
+click #bot-tidy-week
+wait 400
+click 1232 591
+wait 700
+shot upkeep-settings-on
+click #Memory
+wait 800
+shot upkeep-memory
+click #tidied-td2
+wait 500
+shot upkeep-night
+click #undo-td2
+wait 500
+click #bot-tidy
+wait 600
+shot upkeep-tidying
+wait 2200
+shot upkeep-tidied
+click #Automations
+wait 700
+shot upkeep-followups
+move #follow-fu2
+wait 400
+shot upkeep-row
+click #follow-later-fu2
+wait 500
+click #follow-done-fu3
+wait 500
+click #follow-ups-closed
+wait 500
+shot upkeep-closed
+dark
+wait 500
+shot upkeep-closed-dark
+click #Memory
+wait 600
+shot upkeep-memory-dark
+click #Settings
+wait 600
+shot upkeep-settings-dark

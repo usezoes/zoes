@@ -2,12 +2,12 @@
 
 use crate::automations::{Automation, Automations, Run};
 use crate::bot_chat::{Chat, From, Message};
-use crate::ids::{BOT, BOT_CREATE, BOT_OLDER, BOT_SEND, NEXT};
+use crate::ids::{BOT, BOT_CREATE, BOT_OLDER, BOT_SEND, BOT_TIDY, NEXT};
 use crate::outbox::Outbox;
 use crate::{Event, Item};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -34,6 +34,13 @@ pub struct Bot {
     /// How its mascot looks, by name; empty for the usual one.
     pub shape: String,
     pub color: String,
+    /// How often it tidies its memory.
+    pub tidy: TidyEvery,
+    /// It brings up what the user promised or waits for.
+    pub follow_ups: bool,
+    /// It looks around in the daytime for what needs the user, last at `checked_at`, in unix ms.
+    pub check_in: bool,
+    pub checked_at: i64,
 }
 
 /// One piece of a bot's work, with its own chat, session and worktree.
@@ -67,11 +74,92 @@ pub struct MemoryLine {
     pub at: i64,
 }
 
+#[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum TidyEvery {
+    Week,
+    Off,
+    #[default]
+    #[serde(other)]
+    Night,
+}
+
+/// One time a bot tidied its memory, which is undone whole.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Tidy {
+    pub id: String,
+    /// Unix ms.
+    pub at: i64,
+    pub changes: Vec<TidyChange>,
+    pub undone: bool,
+}
+
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TidyChange {
+    pub kind: TidyKind,
+    pub text: String,
+    /// The line it was merged into, or the note it was filed in.
+    pub into: String,
+}
+
+/// What a tidy did to a line.
+#[derive(Deserialize, Default, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum TidyKind {
+    Merged,
+    Filed,
+    Retired,
+    #[default]
+    #[serde(other)]
+    Added,
+}
+
 /// A bot's soul and what it remembers, as last asked for.
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct Memory {
     pub soul: String,
     pub lines: Vec<MemoryLine>,
+    /// Newest first.
+    pub tidies: Vec<Tidy>,
+}
+
+/// Something a bot brings up when its time comes.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FollowUp {
+    pub id: String,
+    pub kind: FollowUpKind,
+    pub title: String,
+    /// The user's words it came from.
+    pub quote: String,
+    /// Unix ms, 0 for none; noon of the day when `due_day`.
+    pub due: i64,
+    pub due_day: bool,
+    pub state: FollowUpState,
+    /// When one that was put off comes back, in unix ms.
+    pub until: i64,
+}
+
+#[derive(Deserialize, Default, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum FollowUpKind {
+    Waiting,
+    Goal,
+    Reminder,
+    #[default]
+    #[serde(other)]
+    Promise,
+}
+
+#[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum FollowUpState {
+    #[default]
+    Open,
+    Done,
+    Dismissed,
 }
 
 /// One pocketd's bots.
@@ -90,6 +178,10 @@ pub struct Hold {
     doing: HashMap<String, Item>,
     /// The bots' automations; the other automations are the Automations page's.
     pub automations: Arc<Automations>,
+    /// By the bot.
+    follow_ups: HashMap<String, Vec<FollowUp>>,
+    /// The bots the user asked to tidy their memory just now.
+    tidying: HashSet<String>,
 }
 
 impl Hold {
@@ -140,6 +232,8 @@ impl Bots {
                 }
             }
             BotEvent::Steps { message, items } => _ = hold.steps.insert(message, items),
+            BotEvent::FollowUps { bot, items } => _ = hold.follow_ups.insert(bot, items),
+            BotEvent::Tidied { bot, .. } => _ = hold.tidying.remove(&bot),
             BotEvent::Created { .. } | BotEvent::CreateFailed { .. } | BotEvent::Failed(_) | BotEvent::Memory { .. } | BotEvent::MemoryChanged(_) => {}
         }
     }
@@ -161,6 +255,9 @@ impl Bots {
         let Some(hold) = self.0.get_mut(source) else { return };
         // Its pocketd says again what each does.
         hold.doing.clear();
+        hold.follow_ups.clear();
+        // The answer went to the old link.
+        hold.tidying.clear();
         for c in hold.chats.values_mut() {
             (c.asked, c.asked_older) = (false, false);
         }
@@ -248,6 +345,22 @@ impl Bots {
         self.0.values().flat_map(|h| &h.threads).find(|t| !agent.is_empty() && t.agent_id == agent)
     }
 
+    /// What `bot` keeps in mind for the user: open ones first, then those closed lately.
+    pub fn follow_ups(&self, bot: &str) -> &[FollowUp] {
+        self.0.values().find_map(|h| h.follow_ups.get(bot)).map_or(&[], Vec::as_slice)
+    }
+
+    /// Notes that `bot` was asked to tidy its memory, until it has.
+    pub fn tidy(&mut self, bot: &str) {
+        if let Some(hold) = self.hold_of(bot) {
+            hold.tidying.insert(bot.into());
+        }
+    }
+
+    pub fn tidying(&self, bot: &str) -> bool {
+        self.0.values().any(|h| h.tidying.contains(bot))
+    }
+
     pub fn automations<'a>(&'a self, bot: &'a str) -> impl Iterator<Item = &'a Automation> {
         self.0.values().flat_map(|h| &h.automations.items).filter(move |a| a.bot_id == bot)
     }
@@ -304,6 +417,15 @@ pub enum BotEvent {
         memory: Memory,
     },
     MemoryChanged(String),
+    /// The bot tidied its memory as the user asked, or couldn't for the reason `failed`.
+    Tidied {
+        bot: String,
+        failed: Option<String>,
+    },
+    FollowUps {
+        bot: String,
+        items: Vec<FollowUp>,
+    },
 }
 
 #[derive(Serialize, Default, Clone, Debug, PartialEq)]
@@ -349,6 +471,12 @@ pub struct Edit {
     pub notify_done: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub queue: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tidy: Option<TidyEvery>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follow_ups: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check_in: Option<bool>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -375,6 +503,19 @@ pub enum Verb {
     },
     #[serde(rename = "bots.memory.undo")]
     Undo { line_id: String },
+    /// Answered once it has.
+    #[serde(rename = "bots.memory.tidy")]
+    Tidy {},
+    #[serde(rename = "bots.tidy.undo")]
+    UndoTidy { tidy_id: String },
+    /// An open one with `until`, in unix ms, comes back then.
+    #[serde(rename = "bots.followup.set")]
+    FollowUp {
+        follow_up_id: String,
+        state: FollowUpState,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        until: Option<i64>,
+    },
     /// Asks for a page of the thread, or of the main chat for "": the newest one, or the one before `before`.
     #[serde(rename = "bots.chat.get")]
     Chat {
@@ -423,13 +564,25 @@ struct Frame {
     item: Option<Box<Item>>,
     soul: String,
     lines: Vec<MemoryLine>,
+    tidies: Vec<Tidy>,
     /// An error's words, or what was said.
     message: Value,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FollowUpsFrame {
+    bot_id: String,
+    items: Vec<FollowUp>,
+}
+
 pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
-    if !kind.starts_with("bots.") && kind != "error" {
+    if !kind.starts_with("bots.") && !matches!(kind, "error" | "ack") {
         return None;
+    }
+    if kind == "bots.followups" {
+        let f: FollowUpsFrame = serde_json::from_str(raw).ok()?;
+        return Some(Event::Bot(BotEvent::FollowUps { bot: f.bot_id, items: f.items }));
     }
     let f: Frame = serde_json::from_str(raw).ok()?;
     let reason = || f.message.as_str().unwrap_or_default().to_string();
@@ -441,10 +594,13 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
         "bots.message" => BotEvent::Said { bot: f.bot_id, message: serde_json::from_value(f.message).ok()? },
         "bots.steps" => BotEvent::Steps { message: f.message_id, items: f.items },
         "bots.created" => BotEvent::Created { bot: f.bot_id, agent: f.agent_id },
-        "bots.memory" => BotEvent::Memory { bot: f.bot_id, memory: Memory { soul: f.soul, lines: f.lines } },
+        "bots.memory" => BotEvent::Memory { bot: f.bot_id, memory: Memory { soul: f.soul, lines: f.lines, tidies: f.tidies } },
         "bots.memory.changed" => BotEvent::MemoryChanged(f.bot_id),
+        "ack" => BotEvent::Tidied { bot: f.id.strip_prefix(BOT_TIDY)?.into(), failed: None },
         "error" => {
-            if let Some(bot) = f.id.strip_prefix(BOT_CREATE) {
+            if let Some(bot) = f.id.strip_prefix(BOT_TIDY) {
+                BotEvent::Tidied { bot: bot.into(), failed: Some(reason()) }
+            } else if let Some(bot) = f.id.strip_prefix(BOT_CREATE) {
                 BotEvent::CreateFailed { bot: bot.into(), reason: reason() }
             } else if let Some(message) = f.id.strip_prefix(BOT_SEND) {
                 BotEvent::Unsent { message: message.into(), reason: reason() }
@@ -469,6 +625,7 @@ impl Outbox {
     pub fn bot(&self, bot: &str, verb: &Verb) {
         let id = match verb {
             Verb::Create(_) => format!("{BOT_CREATE}{bot}"),
+            Verb::Tidy {} => format!("{BOT_TIDY}{bot}"),
             Verb::Send { message_id, .. } => format!("{BOT_SEND}{message_id}"),
             Verb::Chat { before: Some(_), .. } => format!("{BOT_OLDER}{}", NEXT.fetch_add(1, Ordering::Relaxed)),
             _ => format!("{BOT}{}", NEXT.fetch_add(1, Ordering::Relaxed)),
@@ -519,6 +676,10 @@ mod tests {
         assert_eq!(event("bots_created.json"), BotEvent::Created { bot: "b1".into(), agent: "a1".into() });
         let BotEvent::Memory { memory, .. } = event("bots_memory.json") else { panic!("no memory") };
         assert_eq!((memory.lines.len(), memory.lines[2].by.as_str()), (3, ""));
+        let merged = &memory.tidies[0].changes[0];
+        assert_eq!((merged.kind, merged.into.as_str(), memory.tidies[1].undone), (TidyKind::Merged, "Branch from main", true));
+        assert_eq!((bots[0].tidy, bots[0].follow_ups, bots[0].check_in, bots[0].checked_at), (TidyEvery::Night, true, true, 7));
+        assert_eq!((bots[1].tidy, bots[1].follow_ups, bots[1].check_in), (TidyEvery::Off, false, false));
         assert_eq!(event("bots_memory_changed.json"), BotEvent::MemoryChanged("b1".into()));
     }
 
@@ -528,7 +689,10 @@ mod tests {
         assert!(matches!(said("botcreate-b9"), Some(Event::Bot(BotEvent::CreateFailed { bot, .. })) if bot == "b9"));
         assert!(matches!(said("bot-4"), Some(Event::Bot(BotEvent::Failed(m))) if m == "No"));
         assert!(matches!(said("botsend-m9"), Some(Event::Bot(BotEvent::Unsent { message, .. })) if message == "m9"));
-        assert!(said("board-4").is_none());
+        assert!(matches!(said("bottidy-b9"), Some(Event::Bot(BotEvent::Tidied { bot, failed: Some(m) })) if (bot.as_str(), m.as_str()) == ("b9", "No")));
+        let acked = |id: &str| decode("ack", &json!({"type": "ack", "id": id}).to_string());
+        assert!(matches!(acked("bottidy-b9"), Some(Event::Bot(BotEvent::Tidied { bot, failed: None })) if bot == "b9"));
+        assert!(said("board-4").is_none() && acked("bot-4").is_none() && acked("board-4").is_none());
     }
 
     #[test]
@@ -545,6 +709,9 @@ mod tests {
             notify_needs: Some(false),
             notify_done: Some(true),
             queue: Some(true),
+            tidy: Some(TidyEvery::Week),
+            follow_ups: Some(false),
+            check_in: Some(true),
         };
         let new = NewBot {
             name: "Scout".into(),
@@ -567,6 +734,9 @@ mod tests {
             ("bots_soul_set.json", Verb::Soul { text: "# Scout\n\nTake bug reports.".into() }),
             ("bots_memory_set.json", Verb::Remember { line_id: "4f1c".into(), text: "Branch from main".into() }),
             ("bots_memory_undo.json", Verb::Undo { line_id: "4f1c".into() }),
+            ("bots_memory_tidy.json", Verb::Tidy {}),
+            ("bots_tidy_undo.json", Verb::UndoTidy { tidy_id: "tidy_1".into() }),
+            ("bots_followup_set.json", Verb::FollowUp { follow_up_id: "fu_1".into(), state: FollowUpState::Open, until: Some(1_790_000_000_000) }),
             ("bots_chat_get.json", Verb::Chat { thread_id: String::new(), before: None }),
             ("bots_send.json", Verb::Send { thread_id: "bt1".into(), message_id: "m1".into(), text: "on tablets too".into() }),
             ("bots_stop.json", Verb::Stop { thread_id: String::new() }),
@@ -614,6 +784,36 @@ mod tests {
         assert_eq!(answer.answers["Behind a flag?"], "Yes");
         a.apply(Event::Connected { scopes: vec![], caps: vec!["bots.v3".into()], version: String::new() });
         assert!(a.bots.wants_page("b1"), "a new link asks again");
+    }
+
+    #[test]
+    fn a_bots_follow_ups_are_those_its_pocketd_sent_last() {
+        let mut a = Agents::default();
+        a.apply(Event::Bot(event("bots_list.json")));
+        a.apply(Event::Bot(event("bots_followups.json")));
+        let items = a.bots.follow_ups("b1");
+        assert_eq!((items[0].quote.as_str(), items[0].due_day, items[1].until), ("I'll send Maya the quote on Friday", true, 10));
+        assert_eq!((items[1].state, items[2].state), (FollowUpState::Open, FollowUpState::Done));
+        assert_eq!([items[0].kind, items[1].kind, items[2].kind], [FollowUpKind::Promise, FollowUpKind::Reminder, FollowUpKind::Waiting]);
+        assert!(a.bots.follow_ups("b2").is_empty());
+        a.apply(Event::Connected { scopes: vec![], caps: vec!["bots.v3".into()], version: String::new() });
+        assert!(a.bots.follow_ups("b1").is_empty(), "a new link is sent only those there are");
+    }
+
+    #[test]
+    fn a_bot_tidies_until_its_pocketd_answers_or_the_link_opens_again() {
+        let mut a = Agents::default();
+        a.apply(Event::Bot(event("bots_list.json")));
+        let answers = [
+            Event::Bot(BotEvent::Tidied { bot: "b1".into(), failed: None }),
+            Event::Connected { scopes: vec![], caps: vec!["bots.v3".into()], version: String::new() },
+        ];
+        for answer in answers {
+            a.bots.tidy("b1");
+            assert!(a.bots.tidying("b1") && !a.bots.tidying("b2"));
+            a.apply(answer);
+            assert!(!a.bots.tidying("b1"));
+        }
     }
 
     #[test]

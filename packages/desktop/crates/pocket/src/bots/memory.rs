@@ -39,8 +39,9 @@ impl Desktop {
                 .child(div().flex_1().child(field))
                 .into_any_element(),
         );
+        let (tidy, tidied) = (self.tidy_button(bot, cx), self.tidied_group(bot, &memory.tidies, cx));
         let hint = i18n::tf("{} adds to this as you work together.", &[&bot.name]);
-        div().flex().flex_col().gap(px(16.)).child(soul).child(group("Memory", None, boxed(rows), Some(hint))).into_any_element()
+        div().flex().flex_col().gap(px(16.)).child(soul).child(group("Memory", Some(tidy), boxed(rows), Some(hint))).children(tidied).into_any_element()
     }
 
     fn soul_group(&self, bot: &Bot, soul: &str, cx: &mut Context<Self>) -> Div {

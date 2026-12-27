@@ -1,12 +1,15 @@
 use super::dialog::Dialog;
 use super::face::{Looks, face};
-use super::menu::Menu;
+use super::menu::{Menu, tidy_label};
 use super::page::small;
 use super::panel::{boxed, group};
+use crate::automations::logic::stamp;
 use crate::composer::launch::access_shown;
 use crate::desktop::Desktop;
 use crate::models::{effort_label, model_or_default};
+use crate::util::now_ms;
 use agents::bots::{Bot, Edit, Verb};
+use chrono::Local;
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -108,6 +111,27 @@ impl Desktop {
             |on| Edit { queue: Some(!on), ..Edit::default() },
             cx,
         );
+        let looked = (bot.check_in && bot.checked_at > 0).then(|| i18n::tf("Last looked {}", &[&stamp(bot.checked_at, now_ms(), &Local)]));
+        let alone = boxed([
+            self.menu_line(Menu::Tidy, icon("moon", 15., TEXT_2), "Tidy memory", i18n::t(tidy_label(bot.tidy)).to_string(), cx),
+            self.toggle_line(
+                "Follow-ups",
+                Some("Brings up what you promised or wait for"),
+                bot,
+                bot.follow_ups,
+                |on| Edit { follow_ups: Some(on), ..Edit::default() },
+                cx,
+            ),
+            self.toggle_line(
+                "Check in during the day",
+                Some(looked.as_deref().unwrap_or("Looks every 4 hours for what needs you")),
+                bot,
+                bot.check_in,
+                |on| Edit { check_in: Some(on), ..Edit::default() },
+                cx,
+            ),
+        ]);
+        let costs = i18n::t("A check-in uses tokens on a quiet day too.").to_string();
         let (pause_id, delete_id) = (bot.id.clone(), bot.id.clone());
         let pause = small("bot-settings-pause", ui::Variant::Secondary, i18n::t(if bot.paused { "Resume" } else { "Pause" }))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pause_bot(&pause_id, cx)));
@@ -121,6 +145,7 @@ impl Desktop {
             .child(who)
             .child(group("Runs on", None, runs, None))
             .child(group("While it works", None, boxed([steers]), None))
+            .child(group("On its own", None, alone, Some(costs)))
             .child(group("Tell me", None, tells, None))
             .child(div().flex().gap(px(8.)).child(pause).child(delete))
             .into_any_element()

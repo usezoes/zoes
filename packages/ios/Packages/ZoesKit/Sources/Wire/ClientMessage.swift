@@ -79,6 +79,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case botSoulSet(ClientMessage.BotSoulSet)
     case botMemorySet(ClientMessage.BotMemorySet)
     case botMemoryUndo(ClientMessage.BotMemoryUndo)
+    case botMemoryTidy(BotRef)
+    case botTidyUndo(ClientMessage.BotTidyUndo)
+    case botFollowUpSet(ClientMessage.BotFollowUpSet)
     case botThreadDone(ClientMessage.BotThreadDone)
     case botThreadDelete(ClientMessage.BotThreadRef)
     case botThreadRename(ClientMessage.BotThreadRename)
@@ -256,6 +259,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "bots.soul.set": self = .botSoulSet(try ClientMessage.BotSoulSet(from: decoder))
         case "bots.memory.set": self = .botMemorySet(try ClientMessage.BotMemorySet(from: decoder))
         case "bots.memory.undo": self = .botMemoryUndo(try ClientMessage.BotMemoryUndo(from: decoder))
+        case "bots.memory.tidy": self = .botMemoryTidy(try BotRef(from: decoder))
+        case "bots.tidy.undo": self = .botTidyUndo(try ClientMessage.BotTidyUndo(from: decoder))
+        case "bots.followup.set": self = .botFollowUpSet(try ClientMessage.BotFollowUpSet(from: decoder))
         case "bots.thread.done": self = .botThreadDone(try ClientMessage.BotThreadDone(from: decoder))
         case "bots.thread.delete": self = .botThreadDelete(try ClientMessage.BotThreadRef(from: decoder))
         case "bots.thread.rename": self = .botThreadRename(try ClientMessage.BotThreadRename(from: decoder))
@@ -431,6 +437,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botSoulSet(let m): try m.encode(to: encoder)
         case .botMemorySet(let m): try m.encode(to: encoder)
         case .botMemoryUndo(let m): try m.encode(to: encoder)
+        case .botMemoryTidy(let m): try m.encode(to: encoder)
+        case .botTidyUndo(let m): try m.encode(to: encoder)
+        case .botFollowUpSet(let m): try m.encode(to: encoder)
         case .botThreadDone(let m): try m.encode(to: encoder)
         case .botThreadDelete(let m): try m.encode(to: encoder)
         case .botThreadRename(let m): try m.encode(to: encoder)
@@ -602,6 +611,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botSoulSet: "bots.soul.set"
         case .botMemorySet: "bots.memory.set"
         case .botMemoryUndo: "bots.memory.undo"
+        case .botMemoryTidy: "bots.memory.tidy"
+        case .botTidyUndo: "bots.tidy.undo"
+        case .botFollowUpSet: "bots.followup.set"
         case .botThreadDone: "bots.thread.done"
         case .botThreadDelete: "bots.thread.delete"
         case .botThreadRename: "bots.thread.rename"

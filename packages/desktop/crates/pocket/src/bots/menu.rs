@@ -4,7 +4,7 @@ use super::logic::Tab;
 use crate::composer::launch::{access_rows, switch_choices};
 use crate::desktop::Desktop;
 use crate::models::{effort_label, model_or_default};
-use agents::bots::{Edit, Verb};
+use agents::bots::{Edit, TidyEvery, Verb};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::cell::Cell;
@@ -27,6 +27,7 @@ pub(crate) enum Menu {
     Agent,
     Access,
     Project,
+    Tidy,
     Changes,
     /// The dialog's own pickers.
     Pick(Field),
@@ -192,6 +193,7 @@ impl Desktop {
             Menu::Agent => self.bot_agent_rows(cx),
             Menu::Access => self.bot_access_rows(cx),
             Menu::Project => self.bot_project_rows(cx),
+            Menu::Tidy => self.bot_tidy_rows(cx),
             Menu::Changes => self.bot_changes_rows(cx),
             Menu::Pick(field) => self.pick_rows(*field, cx),
         }
@@ -355,6 +357,16 @@ impl Desktop {
         )
     }
 
+    fn bot_tidy_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(bot) = self.bot_shown().cloned() else { return Vec::new() };
+        let pick = |(row, often): (&'static str, TidyEvery)| {
+            let id = bot.id.clone();
+            let row = ui::menu_pick_text(row, i18n::t(tidy_label(often)), bot.tidy == often);
+            acts(row, move |this, _, cx| this.edit_bot(&id, Edit { tidy: Some(often), ..Edit::default() }, cx), cx)
+        };
+        [("bot-tidy-night", TidyEvery::Night), ("bot-tidy-week", TidyEvery::Week), ("bot-tidy-off", TidyEvery::Off)].map(pick).into()
+    }
+
     fn bot_changes_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(bot) = self.bot_shown().cloned() else { return Vec::new() };
         let shown = self.changed_thread(&bot).map(|t| t.thread.id.clone());
@@ -368,6 +380,15 @@ impl Desktop {
                 acts(row, move |this, _, cx| this.show_changes_of(&id, cx), cx)
             })
             .collect()
+    }
+}
+
+/// How often a bot tidies its memory, by its `tidy`.
+pub(super) fn tidy_label(often: TidyEvery) -> &'static str {
+    match often {
+        TidyEvery::Night => "Every night",
+        TidyEvery::Week => "Every week",
+        TidyEvery::Off => "Off",
     }
 }
 

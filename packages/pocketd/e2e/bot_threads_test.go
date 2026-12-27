@@ -486,6 +486,8 @@ func TestAClientThatDoesntKnowBotsNeverHearsOfOne(t *testing.T) {
 	o.Send(map[string]any{"type": "permission.resolve", "id": "res", "requestId": ask.Request.RequestID, "decision": "allow"})
 	o.WaitStatus(chat, "done")
 	th := startThread(h, o, chat, "Look around", "look around")
+	botSays(o, chat, `mcp follow_up {"action":"add","title":"Owe Maya"}`)
+	h.Owner(proto.CapBots).WaitFor("the follow-up", func(m Message) bool { return m.Type == "bots.followups" && strings.Contains(m.Raw, "Owe Maya") })
 	a := draft(h, "check the issues")
 	a["folder"], a["botId"], a["name"] = "", scout, "Scouting"
 	o.Automation("save", "s", map[string]any{"automation": a})
@@ -535,7 +537,7 @@ func TestAClientThatDoesntKnowBotsNeverHearsOfOne(t *testing.T) {
 			t.Fatalf("%s heard only %q", who, frames)
 		}
 		for _, f := range frames {
-			for _, secret := range []string{scout, chat, th.ID, auto, ask.Request.RequestID, "Scouting", "and then"} {
+			for _, secret := range []string{scout, chat, th.ID, auto, ask.Request.RequestID, "Scouting", "and then", "Owe Maya"} {
 				// What it asked about it knows already.
 				if strings.Contains(f, secret) && !strings.Contains(f, `"type":"error"`) {
 					t.Errorf("%s heard of %s: %.300s", who, secret, f)

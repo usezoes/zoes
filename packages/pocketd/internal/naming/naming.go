@@ -60,20 +60,35 @@ func clip(s string, n int) string {
 }
 
 // commands read the prompt on stdin: cmd.exe, which runs an npm .cmd shim on Windows, ends an argument at a newline.
-var commands = map[string][]string{
-	providers.Claude.ID: {"--strict-mcp-config", "-p", "--model", "haiku"},
-	providers.Codex.ID:  {"exec", "--skip-git-repo-check", "-m", "gpt-5.6-luna", "-"},
+var commands = map[string]struct {
+	before           []string
+	flag, small, end string
+}{
+	providers.Claude.ID: {[]string{"--strict-mcp-config", "-p"}, "--model", "haiku", ""},
+	providers.Codex.ID:  {[]string{"exec", "--skip-git-repo-check"}, "-m", "gpt-5.6-luna", "-"},
 }
 
 // Command runs provider's CLI at exe once, headless, on a cheap model, with
 // the prompt on stdin. It is nil for a provider with no such run: another
 // CLI's flags would start something else.
 func Command(provider, exe string) []string {
-	args, ok := commands[provider]
+	return CommandOn(provider, exe, commands[provider].small)
+}
+
+// CommandOn is Command on model, "" for the CLI's own.
+func CommandOn(provider, exe, model string) []string {
+	c, ok := commands[provider]
 	if !ok {
 		return nil
 	}
-	return append([]string{exe}, args...)
+	argv := append([]string{exe}, c.before...)
+	if model != "" {
+		argv = append(argv, c.flag, model)
+	}
+	if c.end != "" {
+		argv = append(argv, c.end)
+	}
+	return argv
 }
 
 // Env is env without API keys, so the user's login pays, and without pocketd's
@@ -101,10 +116,15 @@ func Generate(ctx context.Context, argv []string, prompt string, env []string) (
 
 // Run runs argv in the temp dir with prompt on stdin, and returns what it prints. A timeout kills its process group.
 func Run(ctx context.Context, argv []string, prompt string, env []string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	return RunIn(ctx, os.TempDir(), Timeout, argv, prompt, env)
+}
+
+// RunIn is Run in dir, for at most limit.
+func RunIn(ctx context.Context, dir string, limit time.Duration, argv []string, prompt string, env []string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir, cmd.Env, cmd.Stdin = os.TempDir(), Env(env), strings.NewReader(prompt)
+	cmd.Dir, cmd.Env, cmd.Stdin = dir, Env(env), strings.NewReader(prompt)
 	killGroup(cmd)
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()

@@ -155,7 +155,7 @@ fn tag_bot(host: &str, ev: &mut agents::bots::BotEvent) {
             t(bot);
             t(agent);
         }
-        CreateFailed { bot, .. } | MemoryChanged(bot) => t(bot),
+        CreateFailed { bot, .. } | MemoryChanged(bot) | Tidied { bot, .. } | FollowUps { bot, .. } => t(bot),
         Memory { bot, memory } => {
             t(bot);
             memory.lines.iter_mut().for_each(|l| t(&mut l.agent_id));
