@@ -204,7 +204,8 @@ struct RowActions: ViewModifier {
     /// as a dialog can't open while another is closing.
     private func close(_ asked: RowAction, _ confirmed: (HostModel) -> Void) {
         guard case .close(let machine, let id, let title, let tree) = asked, let owner = hosts.first(where: { $0.id == machine }) else { return }
-        guard Set(owner.emptied(closing: id)?.sessions ?? []) == Set(tree?.sessions ?? []) else {
+        let now = owner.emptied(closing: id)
+        guard now?.id == tree?.id, Set(now?.sessions ?? []) == Set(tree?.sessions ?? []) else {
             Haptics.warning()
             toast = Toast("Not closed: sessions changed", lasts: .seconds(6), actionTitle: "Try Again") {
                 action = .close(machine: machine, sessionId: id, title: title, tree: owner.emptied(closing: id))
