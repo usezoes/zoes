@@ -164,7 +164,7 @@ struct PullRequestScreen: View {
                 PrEmpty(title: "Couldn't load the pull request", mood: .stuck, detail: error, actionTitle: "Try Again") { recheck() }
             }
         case .loading:
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).screenBackground()
+            PullRequestSkeleton(branch: newPr.branch)
         }
     }
 }

@@ -428,7 +428,7 @@ struct GitHubGalleryTests {
         #expect(names.count == Set(names).count)
         let states = names.filter { $0.hasPrefix("github-") }
         #expect(states.filter { $0.hasSuffix("-dark") }.count * 2 == states.count)
-        #expect(names.contains("github-threads-all-dark"))
+        #expect(names.contains("github-threads-all-dark") && names.contains("github-pr-loading-dark"))
         #expect((1...13).allSatisfy { names.contains("d11.\($0)") })
         #expect((15...19).allSatisfy { names.contains("d11.\($0)") })
         #expect(names.contains("github-pr-merge-failed-dark") && names.contains("github-pr-long-description-open"))

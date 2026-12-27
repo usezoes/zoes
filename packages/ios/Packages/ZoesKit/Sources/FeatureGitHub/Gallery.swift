@@ -21,6 +21,7 @@ public enum GitHubGallery {
             ("pr-watch-only", { pr(.init(tree: tree, pr: Sample.pullRequest), fix: FixContext(mac: Sample.mac)) }),
             ("pr-stale", { pr(.init(tree: tree, pr: Sample.pullRequest, stale: true)) }),
             ("pr-offline", { pr(.init(tree: tree, pr: Sample.readyPullRequest), mac: PrMac(id: Sample.mac, name: "Mingo's MacBook", offline: true)) }),
+            ("pr-loading", { pr(nil, newPr: newPr) }),
             ("pr-no-remote", { pr(.init(tree: tree, problem: .noRemote)) }),
             ("pr-unreachable", { pr(.init(tree: tree, problem: .failed)) }),
             ("pr-gh-missing", { pr(.init(tree: tree, problem: .missing)) }),
@@ -203,16 +204,17 @@ public enum GitHubGallery {
         #endif
     }
 
+    /// `answer` is nil while the Mac hasn't said anything yet.
     @MainActor private static func pr(
-        _ answer: GhPr, mac: PrMac = PrMac(), newPr: NewPr = NewPr(), cleanup: WorktreeCleanup? = nil, fix: FixContext = fix,
+        _ answer: GhPr?, mac: PrMac = PrMac(), newPr: NewPr = NewPr(), cleanup: WorktreeCleanup? = nil, fix: FixContext = fix,
         checksOpen: Bool = false, descriptionOpen: Bool = false, merging: Bool = false, mergeError: String? = nil
     ) -> AnyView {
         let store = GitHubStore()
-        store.show(answer.tree, answer, merging: merging, mergeError: mergeError)
+        if let answer { store.show(answer.tree, answer, merging: merging, mergeError: mergeError) }
         let delete: (@MainActor () -> Void)? = cleanup == nil ? nil : { @MainActor in }
         return framed(NavigationStack {
             PullRequestScreen(
-                store: store, tree: answer.tree, mac: mac, newPr: newPr, cleanup: cleanup, deleteTree: delete, fix: fix, every: nil,
+                store: store, tree: answer?.tree ?? Sample.tree, mac: mac, newPr: newPr, cleanup: cleanup, deleteTree: delete, fix: fix, every: nil,
                 checksOpen: checksOpen, descriptionOpen: descriptionOpen, now: Sample.now / 1000)
         })
     }
