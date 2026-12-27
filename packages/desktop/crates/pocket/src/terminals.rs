@@ -436,8 +436,9 @@ impl Desktop {
 
     pub(crate) fn adopt_terminal(&mut self, id: String, tree: String, place: Place, activation: Activation, window: &mut Window, cx: &mut Context<Self>) {
         self.workspace(&tree, cx, |w| w.open_term(id.clone(), place));
-        // New session opened while this one started: it stays, with what's typed in it.
-        let covered = self.new_form.read(cx).shown() && self.creates.read(cx).started_terminal(&id);
+        // New session opened while this one started: it stays, with what's typed in it. The page standing in for `tree`'s empty panes gives way.
+        let form = self.new_form.read(cx);
+        let covered = form.shown() && form.here.as_ref() != Some(&tree) && self.creates.read(cx).started_terminal(&id);
         if !covered && activation.reveals(self.place(cx).as_deref(), &tree) {
             self.show_tree(&tree, cx);
             self.load_active(cx);
