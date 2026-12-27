@@ -73,8 +73,6 @@ pub(crate) fn card(id: &str, todos: &[Todo], chat: &Wheeled, window: &mut Window
     )
 }
 
-const _: usize = size_of::<usize>();
-
 #[cfg(test)]
 mod tests {
     use super::{count, progress};

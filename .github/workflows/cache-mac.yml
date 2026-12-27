@@ -96,9 +96,14 @@ jobs:
 
       - name: Build
         working-directory: packages/desktop
+        # ci.yml's commands, so its later steps start warm too.
         run: |
+          command -v ninja >/dev/null || brew install ninja
           mbx build --workspace
+          mbx clippy --workspace --all-targets -- -D warnings
           mbx test --workspace --no-run
+          mbx clippy -p web -p pocket --features pocket/cef --all-targets -- -D warnings
+          mbx test -p web --features cef --no-run
 
   ci-linux:
     needs: warm
@@ -116,7 +121,7 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libx11-xcb-dev libxcb1-dev \
             libxcb-randr0-dev libxcb-xfixes0-dev libxcb-shape0-dev libxi-dev libxrandr-dev \
             libfontconfig-dev libfreetype-dev libvulkan-dev libssl-dev libasound2-dev libzstd-dev \
-            libdbus-1-dev libgbm-dev libegl-dev libdrm-dev
+            libdbus-1-dev libgbm-dev libegl-dev libdrm-dev ninja-build
 
       # Keys and paths must match ci.yml's desktop-linux.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -136,6 +141,29 @@ jobs:
 
       - name: Build
         working-directory: packages/desktop
+        # ci.yml's commands, so its later steps start warm too.
         run: |
           mbx build --workspace
+          mbx clippy --workspace --all-targets -- -D warnings
           mbx test --workspace --no-run
+          mbx clippy -p web --features cef --all-targets -- -D warnings
+          mbx test -p web --features cef --no-run
+
+  # Every push saves about 2 GB of incremental state and only the newest is ever restored. Left alone, the old ones
+  # would push the other caches out of GitHub's 10 GB.
+  prune:
+    needs: [ci, ci-linux]
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for os in darwin-arm64 linux-x64; do
+            gh cache list --ref refs/heads/main --key "$os-mbx-" --limit 100 --sort created_at --order desc --json id,key \
+              --jq 'map(select(.key | contains("-incremental-"))) | .[1:][].id' | xargs -r -n1 gh cache delete
+          done

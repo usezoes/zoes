@@ -11,4 +11,3 @@ runs:
         # Off by default on macOS, and without it mbx keeps no incremental state for the app itself.
         cache-links: 'true'
         save-on-workflow-dispatch: 'true'
-        save-on-pull-request: 'true'
