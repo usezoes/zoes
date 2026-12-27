@@ -2704,6 +2704,7 @@ enum Done {
 struct Shot {
     name: String,
     png: Result<PathBuf, String>,
+    #[cfg_attr(not(unix), expect(dead_code, reason = "only `--serve` answers with it, over a Unix socket"))]
     layout: PathBuf,
 }
 

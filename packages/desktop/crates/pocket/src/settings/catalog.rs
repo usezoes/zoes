@@ -555,7 +555,7 @@ pub(super) mod tests {
 
     #[test]
     fn every_row_is_found_by_its_id() {
-        assert_eq!(find("auto-install").map(|r| r.label), Some("Install updates automatically"));
+        assert_eq!(find("star").map(|r| r.label), Some("Star Zoes on GitHub"));
         assert!(find("no-such-row").is_none());
     }
 
