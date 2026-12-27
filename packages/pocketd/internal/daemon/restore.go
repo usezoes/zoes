@@ -144,6 +144,7 @@ func (d *Daemon) Restore(f state.File, shell string) {
 		if e.Typed {
 			e = state.Terminal{TerminalID: e.TerminalID, LaunchDir: e.LaunchDir, Cols: e.Cols, Rows: e.Rows, Local: e.Local}
 		}
+		e.KeepAccess = e.Chat
 		// Before the resumed provider writes to it.
 		e.UpdatedAt = lastMoved(e)
 		t, reason := d.reopen(e, shell)
