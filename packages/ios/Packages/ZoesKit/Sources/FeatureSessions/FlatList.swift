@@ -3,7 +3,7 @@ import Domain
 import SwiftUI
 
 /// Opens `route` in the other column on iPad, else on this stack. A `Button` because a `List` gives a link the whole row,
-/// and a tap beside Approve would open the chat.
+/// and a tap beside Allow once would open the chat.
 @MainActor
 struct RouteButton<Content: View>: View {
     let route: Route

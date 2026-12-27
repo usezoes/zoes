@@ -384,12 +384,29 @@ struct UpNextTextTests {
         #expect(SessionText.outcome(.needsYou) == nil)
     }
 
-    @Test("only a plain yes or no, short enough to read whole, is answered on its row")
+    @Test("only short reads and searches with a simple yes or no can be answered on a session row")
     func answersInPlace() {
-        #expect(SessionText.answersInPlace(Sample.permission))
+        #expect(!SessionText.answersInPlace(Sample.permission))
         #expect(!SessionText.answersInPlace(Sample.question))
-        let long = PermissionRequest(requestId: "r", agentId: "a", toolName: "Bash", detail: .shell(command: String(repeating: "x", count: 300), description: "long"))
-        #expect(!SessionText.answersInPlace(long))
+        var request = PermissionRequest(requestId: "r", agentId: "a", toolName: "Bash", detail: .shell(command: "ls", description: nil))
+        #expect(!SessionText.answersInPlace(request))
+        request.detail = .shell(command: String(repeating: "x", count: 300), description: "long")
+        #expect(!SessionText.answersInPlace(request))
+        request.detail = .edit(path: "main.swift", diff: nil)
+        #expect(!SessionText.answersInPlace(request))
+        request.detail = .write(path: "main.swift", diff: nil)
+        #expect(!SessionText.answersInPlace(request))
+        request.detail = .task(description: "Run tests", model: nil, tokens: nil, phase: nil)
+        #expect(!SessionText.answersInPlace(request))
+        request.detail = .read(path: "main.swift")
+        #expect(SessionText.answersInPlace(request))
+        let query = String(repeating: "x", count: 200 - "Wants to search ".count)
+        request.detail = .search(query: query + "x", path: nil)
+        #expect(!SessionText.answersInPlace(request))
+        request.detail = .search(query: query, path: nil)
+        #expect(SessionText.answersInPlace(request))
+        request.options = [.init(id: "once", label: "Allow once")]
+        #expect(!SessionText.answersInPlace(request))
     }
 
     @Test("a launch says where it starts: the new branch and its base, a worktree's folder, or the project's Local")

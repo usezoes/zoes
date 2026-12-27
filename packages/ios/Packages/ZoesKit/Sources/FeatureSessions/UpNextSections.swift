@@ -123,14 +123,14 @@ private struct AnswerRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(SessionText.subject(request)).font(.system(size: 14, design: .monospaced)).foregroundStyle(Palette.text.color)
+            Text(SessionText.subject(request)).font(.footnote.monospaced()).foregroundStyle(Palette.text.color)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Space.m)
                 .padding(.vertical, 9)
                 .background(Palette.fill.color, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             HStack(spacing: Space.s) {
                 Button("Deny") { answer(.deny) }.buttonStyle(ActionButtonStyle(.secondary, shape: .capsule, fullWidth: true))
-                Button("Approve") { answer(.allow) }.buttonStyle(ActionButtonStyle(.primary, shape: .capsule, fullWidth: true))
+                Button("Allow once") { answer(.allow) }.buttonStyle(ActionButtonStyle(.primary, shape: .capsule, fullWidth: true))
             }
             .disabled(answering == request.requestId || host.link != .online)
             if failed == request.requestId {
