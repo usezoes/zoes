@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.107
+
+- Crash reports and usage statistics start switched on for new users (#1034): (364c5d34a)
+- The sidebar drops the line above its bottom bar and the machine picker's chevron (#1033): (30e133ae1)
+- docs(web): correct iPhone availability in the parallel-agent roundup (#1032): (2fc7901b4)
+- The iPhone composer puts long drafts over its buttons and expands in place (#1031): (cc8a892a8)
+- A sidebar row says how long ago its sessions last moved (#1002): (c192e6f9c)
+- Drag the padding round the main card to move the window, and make it thinner (#1030): (6a22d03a2)
+- Every page sits in the same rounded card as Sessions (#1027): (d1846bba7)
+- Sidebar hover popups match in both styles and name the machine (#1029): (c42f566de)
+- Menus and modals match the see-through window (#1028): (b43172ffc)
+- Every public zoes.dev page scores 100 in Lighthouse (#1026): (300f1392d)
+- Zoes for iPhone has a pairing guide and an App Store download (#1025): (9fe7d7663)
+
 ## 0.1.106
 
 - A session moved to another machine keeps its name (#1021): (fdf2e11af)

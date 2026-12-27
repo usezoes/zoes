@@ -1,8 +1,15 @@
+import ExpandComposer from "../components/ExpandComposer.astro";
 import SessionGroups from "../components/SessionGroups.astro";
 import SidebarStyle from "../components/SidebarStyle.astro";
 import TurnDetails from "../components/TurnDetails.astro";
 
 export const releases = [
+	{
+		version: "0.1.107", date: "2026-12-27",
+		title: "More room for long prompts on iPhone",
+		summary: "In the iOS app, prompts of two or more lines now use the full width of the text box. From four lines, tap the expand button to write in a taller box without leaving the chat. On desktop, sidebar rows show how long ago their sessions were last active.",
+		Demo: ExpandComposer,
+	},
 	{
 		version: "0.1.106", date: "2026-12-25",
 		title: "A simpler chat on iPhone",
