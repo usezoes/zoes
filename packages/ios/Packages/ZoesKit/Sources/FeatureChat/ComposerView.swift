@@ -16,6 +16,7 @@ struct ComposerView: View {
     let machine: String
     /// The chat screen's height, which caps the input's rows.
     let height: CGFloat
+    let headerHeight: CGFloat
     /// Bumped by each tap on the transcript, which closes the suggest list.
     let outsideTaps: Int
     /// Shows a call in the transcript.
@@ -199,7 +200,7 @@ struct ComposerView: View {
     private var box: some View {
         ComposerBox(
             plusLabel: "Attachments and settings", plusEnabled: !store.armed, text: store.draft.text,
-            maxRows: Composer.rows(height: Double(height)), headroom: store.armed ? 0 : room - RowHeight.topBar, expanded: $expanded
+            maxRows: Composer.rows(height: Double(height)), headroom: store.armed ? 0 : room - headerHeight, expanded: $expanded
         ) {
             plusMenu
         } attached: {
@@ -660,7 +661,7 @@ private struct EditorLines: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, macOS 26, *) {
             // The text view's margins narrow its lines, so it wraps sooner than a `Text` as wide.
-            content.lineHeight(.exact(points: BubbleBody.lineHeight)).padding(.horizontal, PromptEditor.lead)
+            content.lineHeight(.leading(increase: PromptStyle.lineSpacing)).padding(.horizontal, PromptEditor.lead)
         } else {
             content
         }

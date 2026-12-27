@@ -22,6 +22,7 @@ struct ChatScreen: View {
     var more: [ChatMenuItem]
     var startAt: String?
     @State private var overlay: ChatOverlay?
+    @State private var headerHeight = RowHeight.topBar
     @State private var mapOpen = false
     @State private var details: TurnDetails?
     /// The composer takes the keyboard once the details are gone: it had it before, or something was put in its draft.
@@ -56,6 +57,7 @@ struct ChatScreen: View {
                     title: store.summary?.title ?? "Chat", subtitle: ChatTitle.subtitle(store.summary, busy: store.busy, mac: machine),
                     branch: store.summary?.branch, git: git, context: store.summary.flatMap(ContextMeter.context), more: more,
                     overlay: $overlay)
+                .onHeight { headerHeight = $0 }
                 TranscriptView(store: store, openLink: openLink, openAgent: openAgent, showDetails: { present(TurnDetails(id: $0)) }, showCall: reveal(call:), startAt: startAt)
                     .overlay(alignment: .top) { Fade(down: true).frame(height: 20) }
                     .overlay(alignment: .bottom) { Fade(down: false).frame(height: 24) }
@@ -72,10 +74,10 @@ struct ChatScreen: View {
                     )
                     .dismissesOverlay($overlay)
                 ComposerView(
-                    store: store, machine: machine, height: screen.size.height, outsideTaps: outsideTaps, show: show, mapOpen: $mapOpen,
+                    store: store, machine: machine, height: screen.size.height, headerHeight: headerHeight, outsideTaps: outsideTaps, show: show, mapOpen: $mapOpen,
                     overlay: $overlay, openLink: openLink, focus: $focus)
             }
-            .overlay(alignment: .topTrailing) { topOverlay.padding(.top, RowHeight.topBar + Space.xs) }
+            .overlay(alignment: .topTrailing) { topOverlay.padding(.top, headerHeight + Space.xs) }
             .coordinateSpace(name: ComposerView.space)
         }
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.25, bounce: 0.15), value: overlay)

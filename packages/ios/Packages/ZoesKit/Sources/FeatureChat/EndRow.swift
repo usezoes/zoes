@@ -35,8 +35,8 @@ struct EndRow: View {
         case .done(let footer?):
             // The time goes first when the line runs out of room.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: Space.m) { buttons(footer); Spacer(minLength: 0); stats(footer) }
-                HStack(spacing: Space.m) { buttons(footer); Spacer(minLength: 0) }
+                HStack(spacing: Space.xs) { buttons(footer); Spacer(minLength: 0); stats(footer) }
+                HStack(spacing: Space.xs) { buttons(footer); Spacer(minLength: 0) }
             }
         case .done(nil):
             Color.clear.frame(height: 0)
@@ -62,7 +62,7 @@ struct EndRow: View {
             Button {
                 selecting = true
             } label: {
-                Image(systemName: "text.cursor").frame(minWidth: 28, minHeight: 28).contentShape(Rectangle())
+                Image(systemName: "text.cursor").hitTarget()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Select text")
@@ -75,7 +75,7 @@ struct EndRow: View {
                 Haptics.tap()
                 actions.retryTurn(turn)
             } label: {
-                Image(systemName: "arrow.clockwise").frame(minWidth: 28, minHeight: 28).contentShape(Rectangle())
+                Image(systemName: "arrow.clockwise").hitTarget()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Retry this turn")

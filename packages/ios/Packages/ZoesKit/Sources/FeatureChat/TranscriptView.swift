@@ -6,7 +6,6 @@ import SwiftUI
 
 /// Where a laid-out row sits in the chat's viewport; the list reports only rows it built.
 struct RowFrame: Equatable {
-    static let top = -1
     static let end = Int.max
     let ix: Int
     let minY: CGFloat
@@ -140,7 +139,6 @@ struct TranscriptView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        marker(RowFrame.top)
                         if store.hasOlder && !ids.isEmpty {
                             if store.olderFailed {
                                 Button("Load earlier") { store.loadOlder() }
@@ -510,11 +508,14 @@ private struct Entering: ViewModifier {
 private struct JumpOverlay: View {
     let floating: Floating
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ZStack {
             if floating.jump { JumpButton(action: action).padding(.bottom, Space.m) }
         }
+        .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .center)
+        .padding(.horizontal, Space.l)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.18), value: floating.jump)
     }
 }

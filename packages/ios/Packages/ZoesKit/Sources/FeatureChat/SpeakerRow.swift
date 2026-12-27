@@ -10,7 +10,7 @@ struct SpeakerRow: View {
     var body: some View {
         HStack(spacing: Space.s) {
             AgentTile(provider, size: 22)
-            Text(who).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text.color)
+            Text(who).font(Typography.groupHeader).foregroundStyle(Palette.text.color)
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
