@@ -361,7 +361,7 @@ count() {
 }
 {
   for p in "$@"; do (cd "$p" && cd "$(git rev-parse --git-common-dir)" && pwd -P); done
-  find "$(cd "$home" && pwd -P)" -mindepth 1 -name '*.git' -type d -exec test -f '{}/HEAD' ';' -prune -print -o -name '.*' -prune -o -name node_modules -prune 2>/dev/null || true
+  find "$(cd "$home" && pwd -P)" -mindepth 1 -name '*.git' -type d -exec test -f '{}/HEAD' ';' -prune -print -o -name '.*' -prune -o -name node_modules -prune
 } | sort -u | while IFS= read -r p; do count "$p"; done
 echo done`
 

@@ -133,14 +133,14 @@ func (s *Service) create(ctx context.Context, id string) error {
 		} else if !instabox.Refused(err) && !errors.Is(err, hosts.ErrNoSandboxAccount) {
 			m.Lost = true
 			if s.changeMachine(id, func(m *Machine) { m.Lost = true }) == ErrUnknown {
-				logged("remove", s.remove(m))
+				s.abandon(m)
 			}
 		}
 		return err
 	}
 	if err := s.changeMachine(id, func(m *Machine) { m.Host, m.Lost = host, false }); err != nil {
-		// With no record of it, nothing would ever delete it.
-		logged("remove", s.Machines.Remove(host, false))
+		m.Host, m.Lost = host, false
+		s.abandon(m)
 		return err
 	}
 	return s.online(ctx, host, false, failed)

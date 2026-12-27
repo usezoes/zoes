@@ -256,6 +256,24 @@ func (s *Service) remove(m Machine) error {
 	return nil
 }
 
+// abandon removes a machine made after its sessions were closed. One that can't be is on record again, since a look
+// deletes only what is.
+func (s *Service) abandon(m Machine) {
+	err := s.remove(m)
+	if err == nil {
+		return
+	}
+	logged("remove", err)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.machine(m.ID) != nil {
+		return
+	}
+	logged("keep the machine", s.saveMachine(&m))
+	s.machines = append(s.machines, &m)
+	s.tellMachines()
+}
+
 // end deletes a machine already marked going, then has settle save what becomes of its sessions; s.mu is held but for
 // the calls to Instabox.
 func (s *Service) end(id string, settle func() error) error {

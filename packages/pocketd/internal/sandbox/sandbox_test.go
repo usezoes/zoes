@@ -59,6 +59,8 @@ type world struct {
 	agents map[string]string
 	keys   map[string]string
 	closed []string
+	// stuck is how many of the next removals fail.
+	stuck int
 	// sent is each agent at work on a host that was launched from here.
 	sent []string
 	// working is what each host last said is at work there, and stats its load.
@@ -188,6 +190,10 @@ func (w *world) Remove(id string, _ bool) error {
 	i := slices.IndexFunc(w.hosts, func(e hosts.Entry) bool { return e.ID == id })
 	if i < 0 {
 		return hosts.ErrUnknown
+	}
+	if w.stuck > 0 {
+		w.stuck--
+		return errors.New("Instabox is down")
 	}
 	w.srv.Forget(w.hosts[i].Sandbox.ID)
 	w.hosts = slices.Delete(w.hosts, i, i+1)
@@ -565,6 +571,28 @@ func TestDeletingASandboxStillBeingMadeLeavesNothingBehind(t *testing.T) {
 	eventually(t, "job end", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.jobs) == 0 })
 	if len(s.List().Sandboxes) != 0 || w.srv.Count() != 0 || len(w.List()) != 0 {
 		t.Fatalf("left %+v, %d on Instabox, hosts %+v", s.List(), w.srv.Count(), w.List())
+	}
+}
+
+func TestAMachineMadeAfterItsSessionClosedIsKeptTrackOfUntilItIsDeleted(t *testing.T) {
+	w, s, _ := setup(t)
+	w.making, w.stuck = make(chan struct{}), 1
+	run(t, s)
+	if err := s.Start("r1", w.spec("claude")); err != nil {
+		t.Fatal(err)
+	}
+	<-w.making
+	if err := deleteSession(s, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	w.making <- struct{}{}
+	eventually(t, "job end", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.jobs) == 0 })
+	if w.srv.Count() != 1 || len(s.MachineList().Machines) != 1 || s.Disconnect() == nil {
+		t.Fatalf("%d on Instabox, listed %+v", w.srv.Count(), s.MachineList().Machines)
+	}
+	s.look(context.Background(), time.Now().Add(DeleteAfter+time.Second))
+	if w.srv.Count() != 0 || len(s.MachineList().Machines) != 0 {
+		t.Fatalf("%d on Instabox, listed %+v", w.srv.Count(), s.MachineList().Machines)
 	}
 }
 
@@ -998,6 +1026,20 @@ func TestUnpushedWorkCountsNewFilesInARepositoryThatHidesThem(t *testing.T) {
 	work, each, err := s.unpushed(context.Background(), machineOf(s, "r1"))
 	if want := (proto.SandboxWork{Files: 1}); err != nil || *work != want || *each["r1"] != want {
 		t.Fatalf("work %+v, its own %+v, %v", work, each["r1"], err)
+	}
+}
+
+func TestUnpushedWorkIsUnknownWhenAFolderCantBeRead(t *testing.T) {
+	w, s, repo := started(t, time.Minute)
+	shut := w.there + "/shut"
+	w.git(w.there, "clone", "-q", repo, shut+"/repo")
+	w.git(shut+"/repo", "commit", "-q", "--allow-empty", "-m", "two")
+	if err := os.Chmod(shut, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(shut, 0o755) })
+	if work, _, err := s.unpushed(context.Background(), machineOf(s, "r1")); err == nil {
+		t.Fatalf("counted %+v", work)
 	}
 }
 
