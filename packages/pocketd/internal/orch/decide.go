@@ -782,6 +782,14 @@ func blocked(t Delegation, requestID string, payload json.RawMessage) Decision {
 
 // QuestionText is the first question an AskUserQuestion-shaped payload asks.
 func QuestionText(raw json.RawMessage) string {
+	if qs := Questions(raw); len(qs) > 0 {
+		return qs[0]
+	}
+	return ""
+}
+
+// Questions are what an AskUserQuestion-shaped payload asks.
+func Questions(raw json.RawMessage) (out []string) {
 	var q struct {
 		Questions []struct {
 			Question string `json:"question"`
@@ -789,10 +797,13 @@ func QuestionText(raw json.RawMessage) string {
 		Question string `json:"question"`
 	}
 	json.Unmarshal(raw, &q)
-	if len(q.Questions) > 0 {
-		return q.Questions[0].Question
+	for _, x := range q.Questions {
+		out = append(out, x.Question)
 	}
-	return q.Question
+	if out == nil && q.Question != "" {
+		out = []string{q.Question}
+	}
+	return out
 }
 
 // Access is what a child of a parent at access runs at on target: the

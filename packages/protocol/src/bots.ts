@@ -95,6 +95,8 @@ export const BotMessage = Schema.Struct({
   error: Schema.optional(Schema.String),
   /** Open until `closed`; closed without an answer it went away. */
   ask: Schema.optional(PermissionRequest),
+  /** A question the bot went on without an answer to, which still takes one until `closed`. */
+  late: Schema.optional(Schema.Boolean),
   closed: Schema.optional(Schema.Boolean),
   answer: Schema.optional(BotAnswer),
 });

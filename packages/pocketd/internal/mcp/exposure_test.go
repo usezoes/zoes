@@ -91,6 +91,32 @@ func TestAnUnknownOldNameIsRefusedUnderTheNameItWasCalledBy(t *testing.T) {
 	}
 }
 
+type botsHost struct {
+	*host
+	botHost
+	bot string
+}
+
+func (h botsHost) BotIn(string) (string, bool) { return h.bot, h.bot != "" }
+
+func TestOnlyABotOnCodexIsListedTheSchedulingToolsUnasked(t *testing.T) {
+	for _, x := range []struct {
+		bot    string
+		direct bool
+		want   int
+	}{{"scout", true, len(Scheduling)}, {"", true, 0}, {"scout", false, 0}} {
+		got := 0
+		for _, tool := range NewToolkit(botsHost{host: &host{}, bot: x.bot}).List(Grant{Terminal: "t"}, x.direct) {
+			if slices.Contains(Scheduling, tool.Name) {
+				got++
+			}
+		}
+		if got != x.want {
+			t.Errorf("%+v: %d", x, got)
+		}
+	}
+}
+
 func TestNoToolIsListedUnderTheOldAnywhereName(t *testing.T) {
 	k := NewToolkit(nil)
 	for _, query := range []string{"", "thread", "queue", "environment", "pending request", "workflow", "background"} {

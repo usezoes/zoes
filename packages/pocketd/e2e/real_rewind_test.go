@@ -36,6 +36,24 @@ func realAgents(h *Harness) {
 		_, set := env[name]
 		return set && name != "HOME" || name == "CLAUDE_CODE_SANDBOXED"
 	})
+	// Without the user's connected apps, so that no test acts in one.
+	codex := ""
+	for _, dir := range path {
+		if found, err := exec.LookPath(filepath.Join(dir, "codex")); err == nil && codex == "" {
+			codex = found
+		}
+	}
+	if codex != "" {
+		dir := filepath.Join(h.Home, "real")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			h.t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "codex"), fmt.Appendf(nil, "#!/bin/sh\nexec '%s' -c features.apps=false \"$@\"\n", codex), 0o755); err != nil {
+			h.t.Fatal(err)
+		}
+		path = slices.Insert(path, 0, dir)
+		env["PATH"] = strings.Join(path, string(os.PathListSeparator))
+	}
 	var sh, fish strings.Builder
 	// Keep later Fish logins on the harness profile after HOME changes.
 	fish.WriteString("set -q XDG_CONFIG_HOME; or set -gx XDG_CONFIG_HOME \"$HOME/.config\"\n")

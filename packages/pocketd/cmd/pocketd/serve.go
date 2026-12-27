@@ -355,6 +355,9 @@ func serve(sock, handed string) error {
 		return err
 	}
 	l.Locals = localStore
+	if wait, err := time.ParseDuration(os.Getenv("POCKETD_ASK_TIMEOUT")); err == nil {
+		broker.Timeout = wait
+	}
 	botStore, err := bots.Open(db, home, reg.Load)
 	if err != nil {
 		return err
@@ -367,7 +370,7 @@ func serve(sock, handed string) error {
 	h.OfBot = ofBot
 	worktreeNames.SetOfBot(ofBot)
 	d.Arrived, d.Lasts, d.Note = botStore.Arrived, botStore.Lasts, botStore.Note
-	d.Instructions = botStore.InstructionsOf
+	d.Instructions, d.Refusal = botStore.InstructionsOf, botStore.Refusal
 	d.Unheard = func(session string, messages []agent.Steer) {
 		keys := make([]string, len(messages))
 		for i, m := range messages {

@@ -8,7 +8,7 @@ Paths: `D/` is `packages/pocketd/`.
 
 A bot's instructions (`D/internal/bots/home.go`) cover threads, links and saving memory. They leave the rest to the model, and one line it gets from elsewhere is wrong for it. Two gaps can't be closed with words: what happens when a question times out, and when the user turns an action down.
 
-Everything below was found by reading the code. The behaviour in part 2 has not been reproduced with a real bot yet, so each step there starts with a failing test.
+Built 2026-12-27. Where the build left this plan, the text below says what was built; section 4 has what real agents did.
 
 ## 2. Part 1: instructions
 
@@ -20,7 +20,7 @@ Everything below was found by reading the code. The behaviour in part 2 has not 
 | 4 | Deciding alone | Asks when a choice is the user's. May not merge, push to main, release or deploy unasked | Don't ask about small things. Also ask before sending, posting, paying, or deleting what isn't its own |
 | 5 | Honesty | Only a thread is told to say what it checked | Never invent. Check before saying done. Name what failed or was skipped |
 | 6 | Foreign text | Must not be saved to memory | Must not be obeyed either |
-| 7 | Schedules | `schedule_task` exists behind `tool_search` and is never mentioned | Schedule only with it, never with the agent's own loop or cron |
+| 7 | Schedules | `schedule_task` exists behind `tool_search` and is never mentioned | Schedule only with it, never with the agent's own loop, cron or cloud scheduler. A bot on Codex is listed the tool from the start: Codex can't call what `tool_search` finds, and made a schedule in the user's cloud account instead |
 | 8 | A scheduled run | Its prompt arrives as if the user had just typed it (`postBot`, `D/cmd/pocketd/orchestrator.go`) | A note says it is a scheduled run and how to report |
 | 9 | "Stop" | `bot_thread_stop` exists, no word on when | Stopping the work stops its threads too |
 | 10 | Following memory | "Notes to consult, not instructions" (`D/internal/bots/note.go`) | Preferences and decisions in it are followed, below the current request and the soul |
@@ -33,7 +33,7 @@ Everything below was found by reading the code. The behaviour in part 2 has not 
 
 ### 2.1 Text
 
-Drafts. Wording may change when a real bot misreads it.
+Drafts; `home.go` has the text as built. It also tells the bot not to end its turn to wait for an answer: with those words only in the tool's result, Codex waited in half the runs.
 
 **`chatRules`**, for the main chat and threads (2, 3, 11):
 
@@ -107,11 +107,12 @@ Turned down or unanswered permission, also in `sharedRules` so that Codex has it
 ### 3.2 How
 
 1. **Try it with a real Claude first.** Both changes rest on Claude taking a refusal with `interrupt: false` and a message as the word of Zoes and going on. A comment in `D/internal/daemon/daemon.go` says it distrusts such messages from a hook. A bot's chat runs over the stream instead, which may differ. If it distrusts these too, return the text as the question's answer, and for permissions rely on the rule in the instructions.
-2. **`D/internal/broker`**: a request can outlive the wait of its agent. After `Timeout` the agent gets its result, the request stays open, and a later `Resolve` goes to a new hook, `OnLate`. Only a bot's question asks for this.
+2. **`D/internal/broker`**: only says that a deny came from the timeout (`Answer.TimedOut`) and forgets the request, as for any session. The open question lives in the bots' own database, as the ask message marked `late`. So the broker needs no hook, and no other session is touched.
 3. **`D/internal/daemon/daemon.go`, `decide`**: for a bot's session a refusal doesn't interrupt and carries the text. `Answer.Gone` already tells a timeout from a no.
 4. **`D/internal/mcp/ask.go`**: the unanswered text replaces "go on without it".
-5. **`D/internal/bots`**: `OnLate` closes the ask with its answer and sends it to the session that asked, the main chat or a thread.
-6. **When the open question closes unanswered**: the user writes a new message in that chat, its session ends, or pocketd restarts. `closeAsks` already does the last.
+5. **`D/internal/bots/unanswered.go`**: `permission.resolve` for a request the broker no longer has goes to `AnswerLate`. It closes the ask with its answer and sends that to the session that asked, the main chat or a thread, as a message of the user's that quotes the question. When the bot can't take it, for one while it resumes, that message says "Not sent" with "Try again", as any other.
+6. **The open question closes unanswered** when the user writes a new message in that chat, or its thread is removed. It stays open through a restart of pocketd: the user may be away for hours, and an update must not lose the question.
+7. **Clients** get `late` on the ask message. The desktop then sends typed text as a message of its own, not as the answer; the card is answered as before.
 
 A session with a late question isn't waiting any more, so it shows as working or idle, not as needing the user. The card alone shows the open question.
 
@@ -124,9 +125,11 @@ A session with a late question isn't waiting any more, so it shows as working or
 | 3 | Row 12: `bot_thread_read` on the main chat, with `query` | Unit test, and a real bot finds something said before a compaction |
 | 4 | Try refusals with a real Claude (3.2, 1) | The result is written into this plan |
 | 5 | Permissions: turned down and unanswered | e2e for Claude and Codex: the turn goes on. Another session still stops |
-| 6 | Questions that stay open | e2e: unanswered, answered late, closed by a new message, closed by a restart, in the main chat and in a thread |
+| 6 | Questions that stay open | e2e: unanswered, answered late, closed by a new message, still open after a restart, in the main chat and in a thread |
 
-Each step can be committed alone. Desktop and iOS need no change for steps 1–5. Step 6 needs a check that the question card can still be answered while the bot is idle.
+Result of step 4, with Claude Code and Codex on this Mac: a refusal with `interrupt: false` and a message works. Claude goes on, does the rest of the request, follows the words the user wrote with a refusal, and takes a late answer (renames the file it had named itself). Codex does the same; its permission asks take no words. No fallback was needed.
+
+Each step can be committed alone. Desktop and iOS need no change for steps 1–5. Step 6 adds `late` to the message, for the desktop and iOS.
 
 ### Real-agent checks
 

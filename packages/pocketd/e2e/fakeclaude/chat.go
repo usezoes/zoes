@@ -415,6 +415,7 @@ func (c *chatter) run(model, id, cmd string) (failed bool) {
 			c.s.write(user("[Request interrupted by user for tool use]"))
 			return true
 		}
+		c.reply(model, "went on: "+msg)
 		return false
 	}
 	c.s.write(toolResult(id, "ran: "+cmd, false))
@@ -628,6 +629,11 @@ func (c *chatter) askUser(model, id, q string) {
 	input := map[string]any{"questions": []map[string]any{{"question": q, "header": "Q", "multiSelect": false, "options": []map[string]any{{"label": "Yes", "description": "yes"}, {"label": "No", "description": "no"}}}}}
 	c.s.write(assistant(map[string]any{"type": "tool_use", "id": id, "name": "AskUserQuestion", "input": input}))
 	d := c.ask(map[string]any{"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": input, "tool_use_id": id})
+	if msg, _ := d["message"].(string); d["behavior"] == "deny" && d["interrupt"] != true {
+		c.s.write(toolResult(id, msg, true))
+		c.reply(model, "went on: "+msg)
+		return
+	}
 	updated, _ := d["updatedInput"].(map[string]any)
 	answers, _ := json.Marshal(updated["answers"])
 	c.s.write(toolResult(id, "answers: "+string(answers), false))
@@ -688,10 +694,12 @@ func (c *chatter) ask(request map[string]any) map[string]any {
 
 // cutNote parts what Zoes put ahead of a prompt from it.
 func cutNote(text string) (note, prompt string) {
-	if rest, ok := strings.CutPrefix(text, "<zoes-note>\n"); ok {
-		if note, prompt, ok := strings.Cut(rest, "\n</zoes-note>\n\n"); ok {
-			return note, prompt
+	for {
+		rest, ok := strings.CutPrefix(text, "<zoes-note>\n")
+		told, prompt, whole := strings.Cut(rest, "\n</zoes-note>\n\n")
+		if !ok || !whole {
+			return note, text
 		}
+		note, text = note+told, prompt
 	}
-	return "", text
 }

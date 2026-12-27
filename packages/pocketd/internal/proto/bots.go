@@ -224,9 +224,11 @@ type BotMessage struct {
 	// Queued is a user's message that waits for the turn under way to end.
 	Queued bool `json:"queued,omitempty"`
 	// Ask is an ask's question or permission, open until Closed.
-	Ask    *PermissionRequest `json:"ask,omitempty"`
-	Closed bool               `json:"closed,omitempty"`
-	Answer *BotAnswer         `json:"answer,omitempty"`
+	Ask *PermissionRequest `json:"ask,omitempty"`
+	// Late is a question the bot went on without an answer to. It still takes one.
+	Late   bool       `json:"late,omitempty"`
+	Closed bool       `json:"closed,omitempty"`
+	Answer *BotAnswer `json:"answer,omitempty"`
 }
 
 // BotAnswer is how the user answered an ask; none on a closed one is an ask that went away.

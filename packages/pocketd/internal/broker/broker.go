@@ -31,8 +31,10 @@ type Answer struct {
 	Decision, Option, Message string
 	Who                       string
 	// Gone is a deny nobody gave: the request timed out, or its session ended.
-	Gone    bool
-	Answers map[string]string
+	Gone bool
+	// TimedOut is a deny nobody gave in time, while the session goes on.
+	TimedOut bool
+	Answers  map[string]string
 }
 
 type Broker struct {
@@ -80,18 +82,18 @@ func (b *Broker) Ask(ctx context.Context, req proto.PermissionRequest, key strin
 	case d := <-p.answer:
 		return d
 	case <-ctx.Done():
-		return b.giveUp(p, "")
+		return b.giveUp(p, Answer{Gone: true})
 	case <-timer.C:
-		return b.giveUp(p, "deny")
+		return b.giveUp(p, Answer{Decision: "deny", Gone: true, TimedOut: true})
 	}
 }
 
 // giveUp denies p unless an answer already won the race to close it.
-func (b *Broker) giveUp(p *pending, decision string) Answer {
-	if _, ok := b.finish(p.req.RequestID, Answer{Decision: "deny", Gone: true}); !ok {
+func (b *Broker) giveUp(p *pending, a Answer) Answer {
+	if _, ok := b.finish(p.req.RequestID, Answer{Decision: "deny", Gone: true, TimedOut: a.TimedOut}); !ok {
 		return <-p.answer
 	}
-	return Answer{Decision: decision, Gone: true}
+	return a
 }
 
 // finish closes the request for every phone; false if it was already closed.

@@ -111,8 +111,8 @@ func botTools() []Tool {
 			Schema:      `{"type":"object","properties":{"all":{"type":"boolean"}}}`,
 			Run:         botThreadList},
 		{Name: "bot_thread_read", Group: "A", Bots: true,
-			Description: "Read what was said in one of your threads, the last messages first in time order. before takes an older page.",
-			Schema:      `{"type":"object","required":["thread"],"properties":{"thread":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":100},"before":{"type":"integer"}}}`,
+			Description: "Read what was said in your main chat, or in one of your threads: the last messages, in time order. query keeps those that hold the words. before takes an older page.",
+			Schema:      `{"type":"object","properties":{"thread":{"type":"string","description":"The id of a thread. Leave it out for your main chat."},"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":100},"before":{"type":"integer"}}}`,
 			Run:         botThreadRead},
 		{Name: "bot_thread_stop", Group: "A", Bots: true, Main: true,
 			Description: "Stop what one of your threads is doing.",
@@ -133,6 +133,7 @@ type threadArgs struct {
 	Thread  string `json:"thread"`
 	Message string `json:"message"`
 	All     bool   `json:"all"`
+	Query   string `json:"query"`
 	Limit   int    `json:"limit"`
 	Before  int64  `json:"before"`
 }
@@ -180,10 +181,7 @@ func botThreadRead(_ context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if p.Thread == "" {
-		return nil, fail(orch.CodeInvalid, "thread is the id of one of your threads")
-	}
-	said, older, err := chats.Chat(c.Caller.BotID, p.Thread, p.Before, min(max(p.Limit, 0), 100))
+	said, older, err := chats.Find(c.Caller.BotID, p.Thread, strings.TrimSpace(p.Query), p.Before, min(max(p.Limit, 0), 100))
 	if err != nil {
 		return nil, err
 	}

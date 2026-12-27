@@ -854,6 +854,8 @@ func (h *Host) CodexConfig(terminal string, handedDown bool) map[string]any {
 	direct["omit_tools_from"] = []string{"code_mode", "deferred"}
 	config := map[string]any{"mcp_servers.zoes": main, "mcp_servers.zoes-direct": direct}
 	if bot, _ := h.BotIn(terminal); bot != "" {
+		tools := slices.Concat(mcp.DirectOnly, mcp.Scheduling)
+		main["disabled_tools"], direct["enabled_tools"] = tools, tools
 		// A bot asks with ask_user, which waits for the user.
 		direct["tool_timeout_sec"] = int(broker.Timeout.Seconds()) + 60
 		config["tools.experimental_request_user_input"] = map[string]any{"enabled": false}

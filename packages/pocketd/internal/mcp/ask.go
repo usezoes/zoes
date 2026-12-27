@@ -37,7 +37,8 @@ func askUser(ctx context.Context, c *Call) (any, error) {
 	}
 	a := c.Host.(botHost).AskUser(ctx, c.Caller.ID, timeline.Detail("AskUserQuestion", c.Args))
 	if a.Decision != "allow" {
-		return nil, fail(orch.CodeForbidden, cmp.Or(a.Message, "The user left it unanswered. Don't ask again, go on without it."))
+		why := c.Host.(botHost).BotChats().Refusal(c.Caller.ID, "AskUserQuestion", a)
+		return map[string]any{"answers": map[string]string{}, "note": cmp.Or(why, "This session is over.")}, nil
 	}
 	return map[string]any{"answers": a.Answers}, nil
 }

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"pocketd/internal/broker"
 	"pocketd/internal/events"
 	"pocketd/internal/launch"
 	"pocketd/internal/orch"
@@ -161,6 +162,12 @@ func failureReply(err error) error {
 func (c *conn) resolve(e *orch.Engine, m proto.ClientMessage) error {
 	agentID := c.asker(m.RequestID)
 	gone := errors.New("Permission request is no longer open")
+	if agentID == "" && c.servesBots() {
+		answer := broker.Answer{Decision: m.Decision, Option: m.Option, Message: m.Message, Answers: m.Answers}
+		if late, err := c.s.Bots.AnswerLate(m.RequestID, answer); late {
+			return failureReply(err)
+		}
+	}
 	if agentID == "" || c.hidden(agentID) {
 		return gone
 	}

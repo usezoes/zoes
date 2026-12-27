@@ -39,6 +39,7 @@ import (
 	"pocketd/internal/proto"
 	"pocketd/internal/rewind"
 	"pocketd/internal/state"
+	"pocketd/internal/timeline"
 	"pocketd/internal/worktree"
 	"pocketd/internal/wsserver"
 )
@@ -581,7 +582,7 @@ func postBot(reg *agent.Registry, e *orch.Engine, store *bots.Bots) func(proto.A
 					mode = "queue"
 				}
 				var r orch.Receipt
-				r, err = e.Dispatch(orch.NewCommand(bots.PostID(), orch.CmdMessageSend, b.AgentID, orch.SendPayload{Text: a.Prompt, Mode: mode, Origin: orch.OriginUser}))
+				r, err = e.Dispatch(orch.NewCommand(bots.PostID(), orch.CmdMessageSend, b.AgentID, orch.SendPayload{Text: scheduled(a), Mode: mode, Origin: orch.OriginUser}))
 				if err == nil {
 					err = e.Wait(r.Effects, botChatTakes)
 				}
@@ -604,6 +605,14 @@ func postBot(reg *agent.Registry, e *orch.Engine, store *bots.Bots) func(proto.A
 	}
 }
 
+// scheduled is a's prompt behind a note that says what it is. A command goes without one, which would hide it.
+func scheduled(a proto.Automation) string {
+	if strings.HasPrefix(strings.TrimSpace(a.Prompt), "/") {
+		return a.Prompt
+	}
+	return timeline.Noted(bots.ScheduledNote(a.Name), a.Prompt)
+}
+
 // queuedEntry is automation.Entry over the store's queue.
 func queuedEntry(store *orch.Store) automation.Entry {
 	return func(session, id string) (string, string) {
@@ -612,7 +621,7 @@ func queuedEntry(store *orch.Store) automation.Entry {
 		if i < 0 {
 			return "", ""
 		}
-		return q[i].Text, q[i].State
+		return timeline.WithoutNote(q[i].Text), q[i].State
 	}
 }
 

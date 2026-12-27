@@ -38,6 +38,7 @@ A bot's **thread** is not a session and not a `zoes_thread_*` thread: it has its
 - *The bot had asked for it* is a flag on the thread, set by start and send and taken off by the report. A thread with messages still queued isn't reported yet.
 - Reports wait in the database until the main chat is idle and go out together. They stay there until the turn that hears them is over, and one a restart cut short hears them again.
 - What a thread and the main chat write to each other is a centred line, "Answer from" or "Passed to" and the thread, which opens to the message in place; the thread's title opens the thread. Three or more answers in a row are one line. In a thread the lines are "Scout asked" and "Scout added". What a thread was started with opens from its row on the card. Questions, permissions and errors are never folded.
+- Under a thread's last answer in the main chat, and under its last word in the thread, a card shows what it made once it rests. Code without a pull request lists its files and offers Create PR (the thread is asked to open it), Review and Ask for changes. With a pull request it says what holds the merge back and offers Merge once ready, and Approve on someone else's: GitHub takes no approval from whoever opened it. Nothing of it is on the wire: the desktop draws it from git and `gh`.
 - As the answer is folded, the bot always says the result itself.
 - At most 8 threads of a bot work at once; another start is refused with the reason.
 
@@ -72,13 +73,13 @@ Migration 056: `zoes_bot_threads` is rebuilt (`id`, `bot_id`, `session`, `title`
 | `bots.steps.get` → `bots.steps` | The timeline items behind a message |
 | `bots.thread.rename`, `.done`, `.delete` | Take `threadId` |
 
-Asks are answered with `permission.resolve`, as everywhere. Capability stays `bots.v3`; nothing has shipped.
+Asks are answered with `permission.resolve`, as everywhere. One nobody answers in 10 minutes doesn't stop the bot: a question stays open as `late`, a permission closes ([2026-12-27](2026-12-27-zoes-bot-instructions.md)). Capability stays `bots.v3`; nothing has shipped.
 
 Tools, given only to a bot's sessions: `bot_thread_start`, `_send`, `_list`, `_read`, `_stop`, `_done`, and `remember`. A thread gets `_list`, `_read`, `_send` and `remember`. `delegate_task` and the tools that start sessions are refused in the main chat.
 
 ## 5. Desktop
 
-`P/bots/chat.rs` with one file per component under `P/bots/chat/`: bubble, look (how a message's markdown is drawn), links (a link led by what it opens), typed (the user's own words), relay (the folded lines), card, ask, doing, glide, composer. A chat's state (`Talk`) sits in `Bots`; grouping, times and card states are plain functions in `agents/src/bot_chat.rs`. It reuses the markdown, code and image pieces, not the transcript view. Ordinary sessions' chat doesn't change. `doing` draws the line under the messages from `bots.doing`: the mascot and what the agent thinks or does, with a band of light over it. The chat fills its panel, a bubble at most 80% of it. A message sent stays at the end: the chat glides up (`glide`) by its height and by one row, which is kept from then on for `doing`. The box holds the bot's model, picked in the menu sessions use (`P/bots/model.rs`) with the agents a bot can run on, dictation and a button that writes the paths of picked files; no commands or `@` files yet.
+`P/bots/chat.rs` with one file per component under `P/bots/chat/`: bubble, look (how a message's markdown is drawn), links (a link led by what it opens), typed (the user's own words), relay (the folded lines), card, made (what a thread made), ask, doing, glide, composer. A chat's state (`Talk`) sits in `Bots`; grouping, times and card states are plain functions in `agents/src/bot_chat.rs`. It reuses the markdown, code and image pieces, not the transcript view. Ordinary sessions' chat doesn't change. `doing` draws the line under the messages from `bots.doing`: the mascot and what the agent thinks or does, with a band of light over it. The chat fills its panel, a bubble at most 80% of it. A message sent stays at the end: the chat glides up (`glide`) by its height and by one row, which is kept from then on for `doing`. The box holds the bot's model, picked in the menu sessions use (`P/bots/model.rs`) with the agents a bot can run on, dictation and a button that writes the paths of picked files; no commands or `@` files yet.
 
 Claude keeps its thoughts to itself unless launched with `--settings {"showThinkingSummaries":true}`, which only bots' sessions get.
 

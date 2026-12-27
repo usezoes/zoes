@@ -67,6 +67,8 @@ public struct BotMessage: Codable, Hashable, Sendable, Identifiable {
     public var queued: Bool?
     public var error: String?
     public var ask: PermissionRequest?
+    /// A question the bot went on without an answer to, which still takes one until `closed`.
+    public var late: Bool?
     public var closed: Bool?
     public var answer: BotAnswer?
 }

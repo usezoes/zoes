@@ -76,6 +76,8 @@ type Daemon struct {
 	Instructions func(agentID string) string
 	// Note is what an agent is told ahead of its next turn, "" for nothing, and told notes that it was.
 	Note func(agentID string) (note string, told func())
+	// Refusal is what a session goes on with once tool wasn't allowed; "" stops its turn. Set it before the first Hook.
+	Refusal func(agentID, tool string, a broker.Answer) string
 
 	mu       sync.Mutex
 	revivals map[string]revival // by agent id; under mu
@@ -451,6 +453,12 @@ func (d *Daemon) decide(ctx context.Context, pr *presence, in hookInput) *hookDe
 		decision = hookDecision{Behavior: "allow", UpdatedInput: in.withAnswers(a.Answers), UpdatedPermissions: in.updates(a.Option)}
 		pr.working("")
 	case "deny":
+		if d.Refusal != nil {
+			if why := d.Refusal(ag.ID(), in.ToolName, a); why != "" {
+				pr.working("")
+				return &hookDecision{Behavior: "deny", Message: why}
+			}
+		}
 		decision = hookDecision{Behavior: "deny", Message: "Denied from phone", Interrupt: true}
 		ag.Clear()
 		if a.Message != "" {
