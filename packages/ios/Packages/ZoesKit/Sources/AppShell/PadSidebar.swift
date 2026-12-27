@@ -45,7 +45,7 @@ struct PadSidebar: View {
             .toolbar { leadingTitle }
         #endif
         .navigationTitle("Zoes")
-        .navigationSplitViewColumnWidth(min: 220, ideal: 260)
+        .navigationSplitViewColumnWidth(min: 240, ideal: 300)
         .onGeometryChange(for: Bool.self) { $0.size.width < 240 } action: { narrow = $0 }
         .onChange(of: macId, initial: true) { if let macId { folds.openMacs.insert(macId) } }
         .safeAreaInset(edge: .bottom, spacing: 0) { settings }
@@ -81,7 +81,8 @@ struct PadSidebar: View {
                 HStack(spacing: Space.s) {
                     Icon.laptop.image(size: 16).foregroundStyle(Palette.text3.color)
                     HStack(spacing: narrow ? 6 : Space.s) {
-                        Text(host.name).font(Typography.body.bold()).foregroundStyle(Palette.text.color).lineLimit(1)
+                        Text(host.name).font(Typography.body.bold()).foregroundStyle(Palette.text.color)
+                            .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.85)
                         LinkDot(reach.tone)
                     }
                     Spacer(minLength: 0)
@@ -89,13 +90,13 @@ struct PadSidebar: View {
                         if reach == .online {
                             if host.sessions.needsYouCount > 0 { SidebarCount(host.sessions.needsYouCount) }
                         } else if reach != .connecting {
-                            Text(reach == .reconnecting ? reach.label : "Offline").font(Typography.footnote).foregroundStyle(Palette.text3.color).lineLimit(1)
+                            Text(reach == .reconnecting ? "Retrying" : "Offline").font(Typography.footnote).foregroundStyle(Palette.text3.color).lineLimit(1)
                         }
                     }
                     SidebarChevron(open: isOpen)
                 }
                 .padding(.horizontal, Space.m)
-                .frame(height: 40)
+                .frame(minHeight: HitTarget.minimum)
                 .background(Palette.fill2.color, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                 .contentShape(Rectangle())
             }
@@ -120,7 +121,7 @@ struct PadSidebar: View {
                     EmptyView()
                 }
                 .padding(.horizontal, Space.m)
-                .frame(height: 36)
+                .frame(minHeight: HitTarget.minimum)
                 .background((selected ? Palette.accentBackground : Palette.fill2).color, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                 .contentShape(Rectangle())
             }

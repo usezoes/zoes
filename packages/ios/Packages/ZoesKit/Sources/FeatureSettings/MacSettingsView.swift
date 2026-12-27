@@ -30,6 +30,8 @@ struct MacSettingsView: View {
                 }
                 .padding(.horizontal, Space.l)
                 .padding(.bottom, Space.xl)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
             }
         }
         .screenBackground()
@@ -40,7 +42,7 @@ struct MacSettingsView: View {
                 app.forget(host.id)
             }
         } message: {
-            Text("This iPhone stops connecting to \(host.name). To remove it on the machine too, revoke it in Zoes → Settings → Phone.")
+            Text("This device stops connecting to \(host.name). To remove it on the machine too, revoke it in Zoes → Settings → Phone.")
         }
     }
 
@@ -94,7 +96,7 @@ struct MacSettingsView: View {
 
     private var grants: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader("This iPhone can")
+            SectionHeader("This device can")
             GroupCard(MacFacts.grants(host.hello?.scopes), separatorInset: Space.m) { grant in
                 GroupRow(grant.title, leading: { EmptyView() }, trailing: {
                     if grant.allowed {

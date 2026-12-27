@@ -51,7 +51,7 @@ struct HomeView: View {
     var body: some View {
         let built = host.homeList(sort: sort, projectSort: projectSort)
         VStack(spacing: 0) {
-            if only == nil { topBar }
+            if showsHomeBar { topBar }
             if showsNoConnection {
                 FirstLoad(host: host, showSaved: hasSaved ? { showsSaved = true } : nil)
             } else {
@@ -64,7 +64,8 @@ struct HomeView: View {
             if link == .online { showsSaved = true }
         }
         #if os(iOS)
-            .toolbar(only == nil ? .hidden : .automatic, for: .navigationBar)
+            .toolbar(showsHomeBar ? .hidden : .visible, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
             if only != nil, let section = section(built) {
@@ -85,7 +86,7 @@ struct HomeView: View {
         List {
             if only == nil { title(built).padding(.horizontal, Space.l).padding(.top, Space.s).bareRow() }
             // Elsewhere (a pushed project, the iPad's column) the shell draws it above the screen.
-            if only == nil && projects { ConnectionBanner(host: host).padding(.horizontal, Space.l).padding(.top, Space.m).bareRow() }
+            if showsHomeBar { ConnectionBanner(host: host).padding(.horizontal, Space.l).padding(.top, Space.m).bareRow() }
             content(built)
             Color.clear.frame(height: Space.xl).bareRow()
         }
@@ -102,9 +103,10 @@ struct HomeView: View {
         .modifier(HomeDock(query: $query, offline: { !Self.canStart(host.reachability(at: .now)) }, marks: host.reachabilityMarks) { open?(.newSession(mac: mac, project: scopeProject)) })
     }
 
+    private var showsHomeBar: Bool { only == nil && projects }
+
     private var topBar: some View {
-        // The iPad's sidebar holds Settings.
-        HomeBar(host: host, settings: projects ? open.map { open in { open(.settings) } } : nil)
+        HomeBar(host: host, settings: open.map { open in { open(.settings) } })
     }
 
     private func title(_ built: HomeList.Built) -> some View {
@@ -290,6 +292,17 @@ enum TreeRow {
 }
 
 extension HostModel {
+    public func newSession(in route: Route?) -> Route {
+        let project: String?
+        switch route {
+        case .project(_, let path): project = path
+        case .worktree(_, let path): project = workspace.place(of: path)?.project
+        case .local(_, let id): project = workspace.locals.first { $0.id == id }?.project
+        default: project = nil
+        }
+        return .newSession(mac: mac, project: project, place: route?.tree)
+    }
+
     /// The chats of the worktree or Local `route` names, in its list's order; of a project, those of its main checkout.
     public func chats(in route: Route) -> [Route] {
         let trees = homeList().sections.flatMap { section in section.trees.map { (section, $0) } }

@@ -12,7 +12,6 @@ import SwiftUI
 struct PadRoot: View {
     let app: AppModel
     @Bindable var navigator: Navigator
-    @State private var columns = NavigationSplitViewVisibility.all
     /// Here, as the sidebar is built anew between Settings' two columns and the sections' three.
     @State private var folds = PadSidebar.Folds()
 
@@ -36,41 +35,55 @@ struct PadRoot: View {
     }
 
     private var settings: some View {
-        NavigationSplitView(columnVisibility: $columns) {
+        NavigationSplitView {
             sidebar
         } detail: {
-            NavigationStack(path: path) {
-                SettingsView(app: app, pair: pair).routeDestinations(app: app, navigator: navigator)
+            NavigationStack(path: path(.settings)) {
+                SettingsView(app: app, pair: pair, isColumn: true).routeDestinations(app: app, navigator: navigator)
             }
         }
+        .navigationSplitViewStyle(.balanced)
     }
 
     private var sections: some View {
-        NavigationSplitView(columnVisibility: $columns) {
+        NavigationSplitView {
             sidebar
         } content: {
-            Destination.root(navigator.tab, host: host, app: app, tree: navigator.tree, upNext: true, pair: pair, open: navigator.push,
-                             leave: navigator.leave)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    VStack(spacing: 0) {
-                        if let host { ConnectionBanner(host: host).padding(.horizontal, Space.l) }
-                        if navigator.tab == .sessions, let text = HeldLinkRow.text(navigator.held, app: app) {
-                            HeldLinkRow(text: text, dismiss: navigator.dropHeld)
-                        }
-                    }
+            ScrollViewReader { list in
+                sessionList.onAppear {
+                    if case .chat(_, let id) = navigator.selectedSession { list.scrollTo(id) }
                 }
-                .environment(\.showInDetail, ShowInDetail(owner: navigator) { navigator.setPath([$0], for: navigator.tab) })
-                .navigationSplitViewColumnWidth(min: 320, ideal: 380)
+            }
+            .navigationSplitViewColumnWidth(min: 320, ideal: 380)
         } detail: {
-            NavigationStack(path: path) {
-                EmptyState("Pick a session", mood: .waiting).frame(maxHeight: .infinity).screenBackground()
+            NavigationStack(path: path(.sessions)) {
+                EmptyState("Pick a session", actionTitle: host?.link == .online ? "New session" : nil) {
+                    if let host { navigator.push(host.newSession(in: navigator.tree)) }
+                }
+                .frame(maxHeight: .infinity).screenBackground()
                 .routeDestinations(app: app, navigator: navigator)
             }
         }
+        .navigationSplitViewStyle(.balanced)
     }
 
-    private var path: Binding<[Route]> {
-        Binding(get: { navigator.path(navigator.tab) }, set: { navigator.setPath($0, for: navigator.tab) })
+    private var sessionList: some View {
+        Destination.root(navigator.tab, host: host, app: app, tree: navigator.tree, upNext: true, pair: pair, open: navigator.push,
+                         leave: navigator.leave)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    if let host { ConnectionBanner(host: host).padding(.horizontal, Space.l) }
+                    if navigator.tab == .sessions, let text = HeldLinkRow.text(navigator.held, app: app) {
+                        HeldLinkRow(text: text, dismiss: navigator.dropHeld)
+                    }
+                }
+            }
+            .environment(\.showInDetail, ShowInDetail(owner: navigator) { navigator.setPath([$0], for: .sessions) })
+            .environment(\.selectedSession, navigator.selectedSession)
+    }
+
+    private func path(_ tab: Tab) -> Binding<[Route]> {
+        Binding(get: { navigator.path(tab) }, set: { navigator.setPath($0, for: tab) })
     }
 
     private var host: HostModel? {

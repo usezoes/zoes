@@ -26,30 +26,32 @@ public struct SettingsView: View {
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var forgetting: HostModel?
     @State private var collapsed = false
-    /// Pushed on iPhone; on iPad it is a column's root.
+    private let isColumn: Bool
     @Environment(\.isPresented) private var isPresented
 
     /// `pair` shows the pairing flow; the shell owns it because features don't import each other.
-    public init(app: AppModel, pair: (@MainActor () -> Void)? = nil) {
+    public init(app: AppModel, pair: (@MainActor () -> Void)? = nil, isColumn: Bool = false) {
         self.app = app
         self.pair = pair
+        self.isColumn = isColumn
     }
 
     init(app: AppModel, center: PushCenter, alerts: [NotificationsSection.Row], scrolled: Bool = false) {
-        self.app = app
-        self.pair = {}
+        self.init(app: app, pair: {})
         self.center = center
         self.alerts = alerts
         self.scrolled = scrolled
     }
 
-    public var body: some View {
+    private var form: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if isPresented { BackButton().frame(height: 52) }
-                        LargeTitle("Settings").padding(.top, isPresented ? Space.xs : 18).padding(.bottom, -Space.s)
+                    if !isColumn {
+                        VStack(alignment: .leading, spacing: 0) {
+                            if isPresented { BackButton().frame(height: 52) }
+                            LargeTitle("Settings").padding(.top, isPresented ? Space.xs : 18).padding(.bottom, -Space.s)
+                        }
                     }
                     if let cloud = app.cloud { CloudSection(app: app, account: cloud) }
                     macs
@@ -60,17 +62,27 @@ public struct SettingsView: View {
                 }
                 .padding(.horizontal, Space.l)
                 .padding(.bottom, Space.xl)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
             }
             .onAppear { if scrolled { proxy.scrollTo(NotificationsSection.alertsId, anchor: .top) } }
         }
-        .modifier(CollapsedTitle(collapsed: $collapsed, title: "Settings"))
+    }
+
+    public var body: some View {
+        Group {
+            if isColumn {
+                form.navigationTitle("Settings")
+            } else {
+                form.modifier(CollapsedTitle(collapsed: $collapsed, title: "Settings")).hidesNavigationBar()
+            }
+        }
         .task(id: app.hosts.filter { $0.link == .online }.map(\.id)) {
             await withTaskGroup { group in
                 for host in app.hosts { group.addTask { await host.loadMachines() } }
             }
         }
         .screenBackground()
-        .hidesNavigationBar()
         .tint(Palette.text.color)
         .confirmationDialog(
             "Forget \(forgetting?.name ?? "")?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
@@ -78,7 +90,7 @@ public struct SettingsView: View {
         ) { host in
             Button("Forget", role: .destructive) { app.forget(host.id) }
         } message: { _ in
-            Text("This iPhone stops connecting to it. Pair again to bring it back.")
+            Text("This device stops connecting to it. Pair again to bring it back.")
         }
     }
 

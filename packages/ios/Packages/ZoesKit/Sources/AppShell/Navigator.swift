@@ -50,6 +50,14 @@ public final class Navigator {
     public private(set) var macId: String?
     public var sessionsPath: [Route] = []
     public var settingsPath: [Route] = []
+
+    var activeLaunch: Route? { sessionsPath.last(where: \.startsSession) }
+
+    var selectedSession: Route? {
+        guard sessionsPath.last?.startsSession != true else { return nil }
+        return sessionsPath.last { if case .chat = $0 { true } else { false } }
+    }
+
     /// On iPad, the project, worktree or Local (a `.project`, `.worktree` or `.local` route) the sessions list is narrowed to.
     public var tree: Route? {
         didSet { if tree != oldValue { held = nil } }

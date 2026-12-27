@@ -7,6 +7,7 @@ import SwiftUI
 /// Search and New session under Home's list: the system's own bottom bar on iOS 26, and one drawn like it before.
 @MainActor
 struct HomeDock: ViewModifier {
+    @Environment(\.showInDetail) private var showInDetail
     @Binding var query: String
     let offline: () -> Bool
     let marks: [Date]
@@ -14,7 +15,7 @@ struct HomeDock: ViewModifier {
 
     func body(content: Content) -> some View {
         #if os(iOS) && compiler(>=6.2)
-            if #available(iOS 26, *) {
+            if #available(iOS 26, *), showInDetail == nil {
                 content
                     .background(SearchCloser(empty: query.isEmpty))
                     .searchable(text: $query, prompt: "Search sessions")

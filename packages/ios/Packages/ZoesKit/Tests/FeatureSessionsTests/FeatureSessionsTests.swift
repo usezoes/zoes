@@ -516,6 +516,39 @@ struct PlaceChatsTests {
 @Suite("A new session's project")
 @MainActor
 struct NewSessionProjectTests {
+    @Test("starting in the empty detail keeps the sidebar's project, worktree or Local")
+    func fromSidebar() {
+        let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
+        let project = Sample.projects[1]
+        let tree = project.worktrees[1].path
+        let local = Sample.locals[0]
+        let mac = host.mac
+        #expect(host.newSession(in: nil) == .newSession(mac: mac, project: nil))
+        #expect(host.newSession(in: .project(mac: mac, path: project.path)) == .newSession(mac: mac, project: project.path))
+        #expect(host.newSession(in: .worktree(mac: mac, path: tree)) == .newSession(mac: mac, project: project.path, place: tree))
+        #expect(host.newSession(in: .local(mac: mac, id: local.id)) == .newSession(mac: mac, project: local.project, place: local.id))
+    }
+
+    @Test("a fold keeps the launch on this Mac until it leaves the stack")
+    func resumeDraft() {
+        let launch = SessionLaunch()
+        let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
+        let route = Route.newSession(mac: host.mac, project: nil)
+        func show(_ host: HostModel) -> LaunchForm {
+            let draft = NewSessionDraft(project: "", place: .newWorktree)
+            return launch.resume(LaunchForm(host: host, draft: draft, images: nil), for: route)
+        }
+        let form = show(host)
+        form.draft.prompt = "Trace the layout"
+        launch.keep(route)
+        #expect(show(host).draft.prompt == "Trace the layout")
+        #expect(show(host).images === form.images)
+        launch.keep(nil)
+        #expect(show(host).draft.prompt.isEmpty)
+        show(host).draft.prompt = "Try again"
+        #expect(show(HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)).draft.prompt.isEmpty)
+    }
+
     @Test("a new session from All still starts in the first project")
     func firstProject() {
         let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
