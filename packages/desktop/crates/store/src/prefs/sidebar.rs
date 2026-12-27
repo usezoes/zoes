@@ -37,14 +37,14 @@ pub enum InboxSort {
     Oldest,
 }
 
-/// Where the sidebar keeps the page buttons, and with them how it lists projects.
+/// Where the sidebar keeps the page buttons.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Pages {
-    /// A rail of their own at the window's left; projects list as the user sorts them.
+    /// A rail of their own at the window's left.
     #[default]
     Rail,
-    /// A bar under the list; projects and their threads list by recency, those at work first.
+    /// A bar under the list.
     Bottom,
 }
 

@@ -258,8 +258,7 @@ impl Desktop {
 
     pub(super) fn projects_header(&self, cx: &mut Context<Self>) -> Entity<ProjectsHeader> {
         let sections = &self.store.sections;
-        let sort = (!self.by_recency()).then_some(sections.sort);
-        let frame = HeaderFrame { sort, group_by: sections.group_by, host: self.space_host_name(&self.filtered_machine()) };
+        let frame = HeaderFrame { sort: sections.sort, group_by: sections.group_by, host: self.space_host_name(&self.filtered_machine()) };
         let header = self.sidebar.read(cx).header.clone();
         header.update(cx, |h, cx| h.set(frame, cx));
         header
@@ -285,7 +284,7 @@ impl Desktop {
 
     /// Moves the dragged project `path` into `to`, beside the project `beside` names, before or after it, while the order is the user's.
     pub(super) fn drop_into(&mut self, path: &str, to: Section, beside: Option<&(String, bool)>) {
-        if let Some((key, after)) = beside.filter(|_| self.store.sections.sort == Sort::Manual && !self.by_recency()) {
+        if let Some((key, after)) = beside.filter(|_| self.store.sections.sort == Sort::Manual) {
             self.store.put_project(self.aside.merges.checkouts(path), key, *after);
         }
         let sections = &mut self.store.sections;
@@ -480,7 +479,7 @@ impl Desktop {
             lit: self.sidebar.read(cx).lit(cx, p, None),
             flashed: self.aside.flashed.lit(p, Instant::now()),
             section,
-            manual: self.store.sections.sort == Sort::Manual && !self.by_recency(),
+            manual: self.store.sections.sort == Sort::Manual,
             rows,
         }
     }

@@ -74,8 +74,8 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Boat cloud machines", "Boat 云端机器"),
     ("Bottom bar", "底部栏"),
     (
-        "Bottom bar moves the page buttons under the list, and lists projects by recent activity with working agents first",
-        "底部栏将页面按钮移到列表下方，并按最近活动排列项目，运行中的智能体优先",
+        "Bottom bar moves the page buttons under the list. Sorting by recent activity there puts working agents first",
+        "底部栏将页面按钮移到列表下方。此时按最近活动排序，运行中的智能体优先",
     ),
     ("Both keys", "两个键"),
     ("Branch, ahead/behind and changed files", "分支、领先/落后和已更改文件"),

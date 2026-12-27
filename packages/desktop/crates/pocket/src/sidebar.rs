@@ -458,9 +458,9 @@ impl Desktop {
         self.store.sidebar.pages == Pages::Rail
     }
 
-    /// Whether the sidebar lists projects by recency, those at work first, rather than as the user sorts them.
+    /// Whether the sidebar lists its rows by recency, those at work first.
     pub(super) fn by_recency(&self) -> bool {
-        !self.has_rail()
+        recency::orders(self.store.sidebar.pages, self.store.sections.sort)
     }
 
     pub(super) fn rail_width(&self) -> f32 {
