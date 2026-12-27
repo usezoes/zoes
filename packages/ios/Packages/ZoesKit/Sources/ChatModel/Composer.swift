@@ -57,7 +57,7 @@ public enum Composer {
 
     /// What stands in place of the box on a phone that may only watch.
     public static func viewOnly(mac: String) -> String {
-        "This iPhone can only watch on \(mac). Pair it again to send prompts."
+        "This device can only watch on \(mac). Pair it again to send prompts."
     }
 
     /// The input's rows in a chat `height` pt tall: those that fit 28% of it, up to the limit.

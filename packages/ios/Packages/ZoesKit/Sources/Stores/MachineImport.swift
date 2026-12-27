@@ -81,14 +81,14 @@ public struct MachineStatus: Hashable, Sendable {
         case .added?:
             (text, help, addable) = ("Paired", nil, false)
         case .unreachable?:
-            (text, help, addable) = ("Can’t reach it", "Check that Tailscale is on, on both \(name) and this iPhone, with the same account.", true)
+            (text, help, addable) = ("Can’t reach it", "Check that Tailscale is running on both \(name) and this device, with the same account.", true)
         case .failed(let message)?:
             (text, help, addable) = (message, nil, true)
         case nil where !machine.online:
             (text, help, addable) = ("Offline", nil, false)
         case .noTailscale?,
             nil where !machine.tailnet:
-            (text, help, addable) = ("Needs Tailscale", "Install Tailscale on \(name) and sign in to the same account as this iPhone. Then add it here.", false)
+            (text, help, addable) = ("Needs Tailscale", "Install Tailscale on \(name) and sign in to the same account as this device. Then add it here.", false)
         case nil:
             (text, help, addable) = (count == 0 ? "Ready to add" : "\(count) project\(count == 1 ? "" : "s")", nil, true)
         }
