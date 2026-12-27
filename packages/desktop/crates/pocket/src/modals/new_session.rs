@@ -976,14 +976,11 @@ impl Desktop {
         };
         let mut spec = pick.spec(&project, agents::locals::checkout(&tree), sent.trim());
         self.fill_launch(&mut spec, pick, &project, cx);
-        let chat = spec["chat"] == true;
         self.store.save();
         let Some(request) = self.send_create(spec.clone(), cx) else { return cx.notify() };
-        self.terminals.update(cx, |t, _| {
-            let tabs = if chat { &mut t.tab_chats } else { &mut t.tab_terms };
-            tabs.insert(request.clone(), workspace::Place::Top);
-        });
-        let create = self.create_in_place(request, tree, spec);
+        let mut create = self.create_in_place(request, tree, spec);
+        create.top_tab = true;
+        self.terminals.update(cx, |t, _| t.place_create(&create));
         self.leave_for_create(create, window, cx);
     }
 

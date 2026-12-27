@@ -92,7 +92,7 @@
 // FIXTURE_LOST_ECHO=1 never lets it reach the transcript, as when Claude couldn't write its transcript on a full disk;
 // FIXTURE_CREATE_MS holds pocketd's answer to a create that long, as starting a terminal takes a moment;
 // FIXTURE_AGENT_MS starts a new session's agent that long after its terminal, as Claude takes seconds to attach;
-// FIXTURE_REFUSE_CREATE=1 refuses every create as pocketd does when it can't start a terminal;
+// FIXTURE_REFUSE_CREATE=<n> refuses the first n creates as pocketd does when it can't start a terminal;
 // FIXTURE_LIST_MS leaves a created terminal out of pocketd's terminal list that long after it answers;
 // FIXTURE_THINK_MS holds a new session's reply that long after its prompt echoes, as Claude thinks before it answers;
 // FIXTURE_REFUSE_QUEUE=1 refuses every queue edit, cancel, reorder and send-now as pocketd does once the entry went out.
@@ -470,6 +470,7 @@ let cloudDevices = [
   { id: "d3", kind: "desktop", name: "home-imac", lastSeenAt: Date.now() - 120_000, current: false },
   { id: "d4", kind: "desktop", name: "studio-mini", lastSeenAt: Date.now() - 60_000, current: false },
 ];
+let refusals = Number(process.env.FIXTURE_REFUSE_CREATE ?? 0);
 const SCOPES = process.env.FIXTURE_OBSERVE ? ["observe"] : ["observe", "drive", "approve", "spawn", "owner"];
 const port = 45000 + Math.floor(Math.random() * 5000);
 write(join(pocket, "config.json"), JSON.stringify({ token: "fixture", port }));
@@ -2377,7 +2378,7 @@ Bun.serve({
       // A session from the New session page: its terminal and agent appear, then the agent answers the prompt.
       if (f.type === "agent.create") {
         const create = () => {
-          if (process.env.FIXTURE_REFUSE_CREATE) return ws.send(JSON.stringify({ type: "error", id: f.id, code: "spawn_failed", message: "Couldn't start a terminal", detail: "fork/exec /bin/zsh: resource temporarily unavailable" }));
+          if (refusals-- > 0) return ws.send(JSON.stringify({ type: "error", id: f.id, code: "spawn_failed", message: "Couldn't start a terminal", detail: "fork/exec /bin/zsh: resource temporarily unavailable" }));
           const { project, checkout, provider, prompt } = f.spec;
           const id = `new-${f.requestId}`;
           const tree = checkout?.worktree ?? (checkout?.new?.name ? join(`${project}.worktrees`, checkout.new.name) : project);

@@ -74,6 +74,8 @@ pub(crate) struct Create {
     pub(crate) path: String,
     /// The name of the tree it starts in, when that is there already.
     starts_in: Option<String>,
+    /// Its session opens in a top tab of its own there.
+    pub(crate) top_tab: bool,
     terminal: Option<String>,
     spec: Value,
     lines: Vec<Line>,
@@ -102,6 +104,7 @@ impl Create {
             request,
             path,
             starts_in: None,
+            top_tab: false,
             terminal: None,
             spec,
             lines,
@@ -121,7 +124,7 @@ impl Create {
     }
 
     fn retried(&self, request: String, now: Instant) -> Self {
-        Self { starts_in: self.starts_in.clone(), ..Self::new(request, self.path.clone(), self.again(), now) }
+        Self { starts_in: self.starts_in.clone(), top_tab: self.top_tab, ..Self::new(request, self.path.clone(), self.again(), now) }
     }
 
     pub(crate) fn is_in_place(&self) -> bool {
@@ -338,6 +341,7 @@ pub(crate) fn dock_in(since: Duration, reduce_motion: bool) -> Option<f32> {
 struct Arrival {
     at: Instant,
     prompt: String,
+    terminal: Option<String>,
 }
 
 pub(crate) enum CreatesEvent {
@@ -387,9 +391,9 @@ impl Creates {
         }
     }
 
-    /// Whether `terminal` is one a create here still starts.
-    pub(crate) fn starting(&self, terminal: &str) -> bool {
-        self.list.iter().any(|c| c.terminal.as_deref() == Some(terminal))
+    /// Whether `terminal` is a create's, still going or handed off: pocketd may list it only after the agent.
+    pub(crate) fn started_terminal(&self, terminal: &str) -> bool {
+        self.list.iter().map(|c| &c.terminal).chain(self.arrivals.values().map(|a| &a.terminal)).any(|t| t.as_deref() == Some(terminal))
     }
 
     pub(crate) fn made_terminal(&mut self, request: &str, terminal: String) {
@@ -434,7 +438,7 @@ impl Creates {
         for c in &done {
             // Backdated past every rise, so a chat already on screen doesn't rise again.
             let at = c.ended.filter(|_| c.output).unwrap_or(now);
-            self.arrivals.insert(c.agent.clone().unwrap_or_default(), Arrival { at, prompt: c.prompt().to_string() });
+            self.arrivals.insert(c.agent.clone().unwrap_or_default(), Arrival { at, prompt: c.prompt().to_string(), terminal: c.terminal.clone() });
         }
         !done.is_empty()
     }
@@ -774,9 +778,10 @@ impl Desktop {
     fn retry_create(&mut self, request: &str, cx: &mut Context<Self>) {
         let Some(spec) = self.creates.read(cx).list.iter().find(|c| c.request == request).map(|c| c.again()) else { return };
         if let Some(sent) = self.send_create(spec, cx) {
-            self.creates.update(cx, |cs, _| {
+            self.creates.update(cx, |cs, cx| {
                 if let Some(c) = cs.get(request) {
                     *c = c.retried(sent, Instant::now());
+                    self.terminals.update(cx, |t, _| t.place_create(c));
                 }
             });
         }
@@ -941,8 +946,10 @@ mod tests {
     #[test]
     fn a_retry_in_place_starts_in_the_same_tree_as_the_first_try() {
         let (mut c, t0) = local();
+        c.top_tab = true;
         c.fail("Couldn't start a terminal".into(), String::new(), t0);
         let again = c.retried("r2".into(), t0);
+        assert!(again.top_tab);
         assert_eq!((again.request.as_str(), again.path.as_str(), again.name().as_str()), ("r2", "local-2", "Local 2"));
         assert_eq!((&again.spec["checkout"], again.prompt(), again.failed.is_none()), (&json!({"local": "local-2"}), "Fix CI", true));
     }
@@ -968,6 +975,17 @@ mod tests {
         assert!(creates.hand_off(|_| true, now));
         assert_eq!((creates.arriving("a1", BUBBLE, now, false), creates.docking("a1", now, false)), (None, None));
         assert_eq!(creates.unsent("a1", "t1", now), Some("Fix CI"));
+    }
+
+    #[test]
+    fn a_terminal_stays_its_creates_after_the_hand_off() {
+        let (mut c, t0) = local();
+        c.finish("a1".into(), t0);
+        let mut creates = Creates { list: vec![c], ..Default::default() };
+        creates.made_terminal("r1", "t1".into());
+        assert!(creates.started_terminal("t1") && !creates.started_terminal("t2"));
+        assert!(creates.hand_off(|_| true, t0 + Duration::from_millis(410)));
+        assert!(creates.started_terminal("t1") && !creates.started_terminal("t2"));
     }
 
     #[test]
