@@ -10,7 +10,7 @@ const STRIP_X: f32 = super::CARD_INSET + 1. + super::STRIP_PAD;
 /// What the panes' top corners hold in place of a bar: room for the traffic lights and the sidebar toggle at the left; the
 /// side panel's toggle at the right.
 pub(super) struct Head {
-    pub(super) lead: Div,
+    pub(super) lead: Option<Div>,
     pub(super) trail: AnyElement,
 }
 
@@ -28,7 +28,8 @@ impl Panels {
         let BarFrame { pad, toggle, side_toggle, caption } = bar;
         let inset = pad - STRIP_X;
         let lights = (inset > 0.).then(|| move_area(div()).w(px(inset)).h_full().flex_none());
-        let lead = div().h_full().flex().flex_none().items_center().gap(px(4.)).mr(px(4.)).children(lights).children(toggle);
+        let lead = (lights.is_some() || toggle.is_some())
+            .then(|| div().h_full().flex().flex_none().items_center().gap(px(4.)).mr(px(4.)).children(lights).children(toggle));
         let trail = div().self_stretch().flex().flex_none().items_center().pl(px(2.)).child(side_toggle).children(caption.map(super::strip_end));
         Head { lead, trail: trail.into_any_element() }
     }

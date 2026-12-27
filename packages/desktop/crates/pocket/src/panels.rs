@@ -313,8 +313,12 @@ impl Panels {
         draw.seams &= zoomed.is_none() && self.flip.is_none();
         let head = self.head(bar);
         let layout = self.workspaces.read(cx)[tree.as_str()].tree.drawn_layout(self.bounds);
-        let ends = head::ends(&layout, self.bounds);
-        (draw.lead, draw.trail) = (ends.map(|(first, _)| (first, head.lead)), ends.map(|(_, last)| (last, head.trail)));
+        if let Some((first, last)) = head::ends(&layout, self.bounds) {
+            // A bare pane still needs its title bar for dragging the window.
+            let lead = head.lead.or_else(|| self.bare.contains(&first).then(div));
+            draw.lead = lead.map(|l| (first, l));
+            draw.trail = Some((last, head.trail));
+        }
         let body = match (self.flip_view(&mut draw, &tree, card, window, cx), zoomed) {
             (Some(flying), _) => flying,
             (None, Some(p)) => self.pane_view(&mut draw, &tree, &p, window, cx).into_any_element(),
@@ -346,7 +350,7 @@ impl Panels {
     pub(crate) fn page(&mut self, mut bar: BarFrame, side: Option<AnyElement>, body: AnyElement) -> Div {
         let caption = bar.caption.take().map(|c| strip_end(c).into_any_element());
         let head::Head { lead, .. } = self.head(bar);
-        let top = head_row(Some(lead), caption).absolute().top_0().left_0().right_0();
+        let top = head_row(lead, caption).absolute().top_0().left_0().right_0();
         let card = div().relative().size_full().flex().child(body).child(top);
         shell([card.into_any_element()], side)
     }
@@ -473,14 +477,18 @@ impl Panels {
                     this.toggle_zoom(p, cx);
                 }
             }));
+        let rule = 1.;
+        // Centering the tabs above the bottom rule takes half its thickness off the top inset.
+        let left = if lead.is_some() { STRIP_PAD } else { STRIP_PAD - rule / 2. };
         div()
             .h(px(drop::STRIP_H))
             .flex_none()
             .flex()
             .items_center()
             .gap(px(2.))
-            .px(px(STRIP_PAD))
-            .border_b(px(1.))
+            .pl(px(left))
+            .pr(px(STRIP_PAD))
+            .border_b(px(rule))
             .border_color(SEPARATOR)
             .children(lead)
             .child(self.strip_tabs(draw, tree, pane, faces.tabs, compact(width), window, cx))
@@ -601,7 +609,7 @@ fn empty_pane() -> Div {
         .child(i18n::t("Press + to open a panel here."))
 }
 
-/// A strip's inset from each side of its pane.
+/// The strip's side inset before accounting for the bottom rule.
 const STRIP_PAD: f32 = 6.;
 
 /// Whether the strip of a pane `width` px wide shows only its active tab's label, the rest as icons.
