@@ -124,9 +124,10 @@ fn note_made(seen: &mut HashMap<Key, Seen>, project: &Key, tree: git::Worktree) 
 }
 
 impl Desktop {
-    /// Hands the sidebar what each project and thread does, for the order it lists them in.
+    /// Hands the sidebar what each project and thread does, for the order it lists them in; under every sort, so picking
+    /// recent activity starts from what they do now.
     pub(super) fn sync_recency(&self, cx: &mut Context<Self>) {
-        if !self.by_recency() {
+        if self.has_rail() {
             return;
         }
         let mut seen: HashMap<Key, Seen> = HashMap::new();
