@@ -162,7 +162,10 @@ extension NewSessionView {
     }
 
     private var branchRow: some View {
-        Button { worktreeOptions = true } label: {
+        Button {
+            worktreeDraft = draft
+            worktreeOptions = true
+        } label: {
             SetupRow("From", value: branchLabel, mark: .opens) { branchIcon.image(size: 15).font(.system(size: 13)) }
         }
     }
