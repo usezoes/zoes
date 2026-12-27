@@ -23,6 +23,9 @@ const MaxWorking = 8
 // sendWait is how long the main chat waits for a thread to take what it wrote.
 const sendWait = 30 * time.Second
 
+// turnShows is how long the turn of a thread's brief has to show up.
+const turnShows = 3 * time.Second
+
 // thread is one piece of a bot's work. A session runs it, and is told apart from it.
 type thread struct {
 	proto.BotThread
@@ -33,6 +36,8 @@ type thread struct {
 	untold *report
 	// heard says the main chat's turn that hears untold has begun.
 	heard bool
+	// launching is until its session has its brief, and stop says to stop it then: no turn is there to stop before.
+	launching, stop bool
 }
 
 // report is what came of a thread's work, for the main chat.
@@ -252,7 +257,7 @@ func (b *Bots) StartThread(bot string, w Work) (proto.BotThread, error) {
 	case !slices.Contains(b.files().Projects, project):
 		return invalid(fmt.Sprintf("%s isn't a project in Zoes; project is the absolute path of one", project))
 	}
-	t := &thread{BotThread: proto.BotThread{ID: newID("bt_"), BotID: bot, Title: title, CreatedAt: time.Now().UnixMilli()}, owed: true}
+	t := &thread{BotThread: proto.BotThread{ID: newID("bt_"), BotID: bot, Title: title, CreatedAt: time.Now().UnixMilli()}, owed: true, launching: true}
 	b.mu.Lock()
 	if b.full(bot) {
 		b.mu.Unlock()
@@ -272,8 +277,21 @@ func (b *Bots) StartThread(bot string, w Work) (proto.BotThread, error) {
 	started := t.BotThread
 	go func() {
 		err := b.Sessions.Launch(t.ID, proto.LaunchSpec{BotThread: t.ID, Title: title, Prompt: brief, Project: project, Provider: x.Provider, Model: x.Model, Effort: x.Effort, Access: x.Access, Chat: true})
-		if err != nil {
+		b.mu.Lock()
+		t.launching = false
+		stop, session := t.stop, t.AgentID
+		b.mu.Unlock()
+		switch {
+		case err != nil:
 			b.settle(bot, t.ID, report{Outcome: workFailed, Error: err.Error()})
+		case stop:
+			// Its turn shows up a moment after it has the brief, and can't be stopped before.
+			for until := time.Now().Add(turnShows); !busy(b.Sessions.Status(session)) && time.Now().Before(until); {
+				time.Sleep(20 * time.Millisecond)
+			}
+			if err := b.Sessions.Stop(session); err != nil {
+				log.Printf("bot %s: stopping thread %s as it started: %v", bot, t.ID, err)
+			}
 		}
 	}()
 	return started, nil
@@ -326,6 +344,7 @@ func (b *Bots) showStarted(t *thread) error {
 func (b *Bots) SendThread(from, id, text string) error {
 	b.mu.Lock()
 	m, _ := b.member(from)
+	starting := b.threads[id] != nil && b.threads[id].launching
 	b.mu.Unlock()
 	t, err := b.Thread(m.bot, id)
 	if err != nil {
@@ -337,7 +356,7 @@ func (b *Bots) SendThread(from, id, text string) error {
 	if t.Error != "" {
 		return &orch.Failure{Code: orch.CodeUnavailable, Message: "That thread never started. Start another"}
 	}
-	if t.AgentID == "" {
+	if t.AgentID == "" || starting {
 		return &orch.Failure{Code: orch.CodeUnavailable, Message: "That thread is still starting; try again in a moment"}
 	}
 	said := proto.BotMessage{ID: newID("bm_"), ThreadID: id, From: proto.FromMain, Kind: proto.SaysText, Text: text}
@@ -387,7 +406,7 @@ func (b *Bots) SendThread(from, id, text string) error {
 			return err
 		}
 	case <-time.After(sendWait):
-		// It still waits for the thread, so it isn't refused: sent again, it would arrive twice.
+		// The message may still arrive, so this is no error: sent again, it would arrive twice.
 		if m.thread == "" {
 			go func() {
 				if err := <-sent; err != nil {
@@ -402,6 +421,18 @@ func (b *Bots) SendThread(from, id, text string) error {
 	return b.put(m.bot, proto.BotMessage{ID: newID("bm_"), From: proto.FromBot, Kind: proto.SaysPassed, Text: text, ThreadIDs: []string{id}})
 }
 
+// stopsLater has the thread id stop once it has started; false for one that has.
+func (b *Bots) stopsLater(id string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	t := b.threads[id]
+	if t == nil || !t.launching {
+		return false
+	}
+	t.stop = true
+	return true
+}
+
 // StopThread stops the thread's turn for the main chat, which then hears nothing of it.
 func (b *Bots) StopThread(bot, id string) error {
 	t, err := b.Thread(bot, id)
@@ -411,7 +442,7 @@ func (b *Bots) StopThread(bot, id string) error {
 	if err := b.edit(bot, id, func(t *thread) { t.owed, t.untold = false, nil }); err != nil {
 		return err
 	}
-	if t.AgentID == "" {
+	if b.stopsLater(id) || t.AgentID == "" {
 		return nil
 	}
 	return b.Sessions.Stop(t.AgentID)

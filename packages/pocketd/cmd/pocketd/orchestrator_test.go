@@ -285,3 +285,19 @@ func TestAWorkersResultNamesOnlyAPullRequestGhConfirmedOpen(t *testing.T) {
 		}
 	}
 }
+
+func TestABotsRunIsToldOfByAPushOnlyWhenItsChatNeverHadIt(t *testing.T) {
+	for _, c := range []struct {
+		run  proto.Run
+		want bool
+	}{
+		{proto.Run{Status: "failed", Why: "Unknown bot"}, true},
+		{proto.Run{Status: "failed", AgentID: "a"}, false},
+		{proto.Run{Status: "succeeded", AgentID: "a"}, false},
+		{proto.Run{Status: "skipped", Why: "The bot is paused"}, false},
+	} {
+		if got := unposted(c.run); got != c.want {
+			t.Errorf("%+v: %v", c.run, got)
+		}
+	}
+}

@@ -367,11 +367,22 @@ func (d *Daemon) restartSaved(pr *presence, e state.Terminal, ok func(proto.Agen
 	return true
 }
 
+// turnShows is how long the turn a message starts has to show up.
+const turnShows = 3 * time.Second
+
 // moved sends a moved agent's resend, once it has settled on its new account.
 func (d *Daemon) moved(h *hint) {
-	for _, m := range h.unheard {
-		if err := h.a.Driver().Prompt(m.Text); err != nil {
+	for i, m := range h.unheard {
+		// Only one sent into a turn is tracked, and the turn of the first shows up a moment after it.
+		for until := time.Now().Add(turnShows); i > 0 && !midTurn(h.a.Turn()) && time.Now().Before(until); {
+			time.Sleep(50 * time.Millisecond)
+		}
+		if err := resend(h.a, m); err != nil {
 			log.Printf("agent %s: sending a message again: %v", h.a.ID(), err)
+			if d.Unheard != nil {
+				d.Unheard(h.a.ID(), h.unheard[i:])
+			}
+			break
 		}
 	}
 	if h.resend == "" {

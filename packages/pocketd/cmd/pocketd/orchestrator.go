@@ -605,6 +605,9 @@ func postBot(reg *agent.Registry, e *orch.Engine, store *bots.Bots) func(proto.A
 	}
 }
 
+// unposted is whether r, of a bot's automation, failed before the bot's chat had it, so that nothing there tells of it.
+func unposted(r proto.Run) bool { return r.Status == "failed" && r.AgentID == "" }
+
 // scheduled is a's prompt behind a note that says what it is. A command goes without one, which would hide it.
 func scheduled(a proto.Automation) string {
 	if strings.HasPrefix(strings.TrimSpace(a.Prompt), "/") {

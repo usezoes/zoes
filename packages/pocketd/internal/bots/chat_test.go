@@ -26,13 +26,19 @@ type agents struct {
 	failed error
 	open   int
 	late   bool // the start of a turn isn't heard of
+	// setup holds a launch until it is closed, before its session shows up; nil for none.
+	setup chan struct{}
 }
 
 func (a *agents) Launch(thread string, s proto.LaunchSpec) error {
 	a.mu.Lock()
 	err := a.failed
 	a.open++
+	setup := a.setup
 	a.mu.Unlock()
+	if setup != nil {
+		<-setup
+	}
 	if err != nil {
 		return err
 	}
@@ -465,6 +471,28 @@ func TestWhatAnAgentWritesGrowsOneMessageAndCountsItsSteps(t *testing.T) {
 	}
 	if rest, older, _ := a.b.Chat(bot, "", newest[0].Seq, 10); older || len(rest) != 4 || rest[3].Text != "2" {
 		t.Fatalf("%+v %v", rest, older)
+	}
+}
+
+func TestAThreadStoppedWhileItStartsStopsAsSoonAsItHasStarted(t *testing.T) {
+	for by, stop := range map[string]func(b *Bots, bot, thread string) error{"the bot": (*Bots).StopThread, "the user": (*Bots).StopTurn} {
+		t.Run(by, func(t *testing.T) {
+			a, bot, _ := scoutAtWork(t)
+			a.setup = make(chan struct{})
+			th, err := a.b.StartThread(bot, Work{Title: "login", Brief: "do login"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := stop(a.b, bot, th.ID); err != nil {
+				t.Fatal(err)
+			}
+			close(a.setup)
+			eventually(t, "stop of it", func() bool {
+				a.mu.Lock()
+				defer a.mu.Unlock()
+				return slices.Contains(a.sent, "s-login stops")
+			})
+		})
 	}
 }
 

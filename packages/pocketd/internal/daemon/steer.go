@@ -287,6 +287,25 @@ func (s *stream) dropSteers() {
 	s.steering.drop()
 }
 
+// resend sends a the message m again, tracked until it is read where a's driver can.
+func resend(a *agent.Agent, m agent.Steer) error {
+	if s, ok := a.Driver().(agent.Steerer); ok {
+		return s.Steer(m)
+	}
+	return a.Driver().Prompt(m.Text)
+}
+
+// sendHeld sends what waits for the end of a reply: nothing carries it to the next pocketd.
+func (d *Daemon) sendHeld() {
+	for _, pr := range d.presences() {
+		if s := pr.stream; s != nil {
+			s.mu.Lock()
+			s.sendAll(s.steering.release(false, false))
+			s.mu.Unlock()
+		}
+	}
+}
+
 // unheard is the messages the agent of pr had yet to read when it ended.
 func (pr *presence) unheard() (out []agent.Steer) {
 	if pr.stream == nil {

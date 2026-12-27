@@ -70,6 +70,8 @@ pub(crate) struct Bots {
     models: Entity<Composer>,
     pub(crate) dialog: Option<Dialog>,
     fields: Fields,
+    /// What `fields.title` holds the name of.
+    named: Option<settings::Named>,
     memory: HashMap<String, Memory>,
     editing_soul: bool,
     folded: HashSet<Section>,
@@ -123,7 +125,10 @@ impl Bots {
             cx.subscribe(&fields.text, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.subscribe(&fields.time, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.subscribe_in(&fields.title, window, |this, _, ev: &InputEvent, window, cx| match ev {
-                InputEvent::PressEnter { .. } => window.focus(&this.root, cx),
+                InputEvent::PressEnter { .. } => {
+                    this.save_bot_name(cx);
+                    window.focus(&this.root, cx);
+                }
                 InputEvent::Blur => this.save_bot_name(cx),
                 _ => {}
             }),
@@ -148,6 +153,7 @@ impl Bots {
             models,
             dialog: None,
             fields,
+            named: None,
             memory: HashMap::new(),
             editing_soul: false,
             folded: HashSet::from([Section::Done]),
@@ -372,7 +378,7 @@ impl Desktop {
         self.show_bot_panel(true, cx);
     }
 
-    /// Opens the Bots page on session `id`: the one behind a bot's main chat or a thread, or one of those delegated to.
+    /// Opens the Bots page on session `id`: the one behind a bot's main chat or a thread, or one they delegated to.
     /// False for any other session.
     pub(crate) fn open_bot_session(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(session) = logic::bot_session(&self.agents.list, id) else { return false };

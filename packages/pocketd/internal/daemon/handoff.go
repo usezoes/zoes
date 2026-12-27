@@ -19,6 +19,7 @@ import (
 // this one stops while holders keep the Terminals running. Release lets the
 // tails go on when this pocketd does.
 func (d *Daemon) Carry() []handoff.Terminal {
+	d.sendHeld()
 	d.holdTails()
 	saved := map[string]state.Terminal{}
 	for _, e := range d.Snapshot().Terminals {

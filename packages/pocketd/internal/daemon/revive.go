@@ -112,6 +112,14 @@ func (d *Daemon) relaunch(h *hint) {
 			return
 		}
 	}
+	d.mu.Lock()
+	listed = d.restoring[e.TerminalID] == h
+	d.mu.Unlock()
+	if !listed && !d.lasts(h.a.ID()) {
+		// Its bot was deleted meanwhile.
+		t.Close()
+		return
+	}
 	h.a.SetTerminal(e.TerminalID)
 	go func() {
 		<-t.Done()

@@ -1,6 +1,7 @@
 package bots
 
 import (
+	"cmp"
 	"encoding/json"
 	"log"
 	"slices"
@@ -274,13 +275,37 @@ func (b *Bots) Find(bot, thread, words string, before int64, limit int) (page []
 	}
 	page, err = b.messages(`bot_id = ?1 AND (thread_id = ?2 OR ?2 = '' AND main) AND (?3 = 0 OR seq < ?3) ORDER BY seq DESC LIMIT ?4`, bot, thread, before, most)
 	if words = strings.ToLower(words); words != "" {
-		page = slices.DeleteFunc(page, func(m proto.BotMessage) bool { return !strings.Contains(strings.ToLower(m.Text), words) })
+		page = slices.DeleteFunc(page, func(m proto.BotMessage) bool { return !strings.Contains(strings.ToLower(Words(m)), words) })
 	}
 	if older = len(page) > limit; older {
 		page = page[:limit]
 	}
 	slices.Reverse(page)
 	return page, older, err
+}
+
+// Words are m's text, or what it asks with the user's answers.
+func Words(m proto.BotMessage) string {
+	if m.Kind != proto.SaysAsk || m.Ask == nil {
+		return m.Text
+	}
+	answer := cmp.Or(m.Answer, &proto.BotAnswer{})
+	asked := orch.Questions(m.Ask.Detail.Input)
+	if len(asked) == 0 {
+		asked = []string{m.Ask.ToolName}
+		answer = &proto.BotAnswer{Message: cmp.Or(answer.Message, answer.Decision)}
+	}
+	var lines []string
+	for _, q := range asked {
+		lines = append(lines, "[asks the user] "+q)
+		if said := answer.Answers[q]; said != "" {
+			lines = append(lines, "The user: "+said)
+		}
+	}
+	if answer.Message != "" {
+		lines = append(lines, "The user: "+answer.Message)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Say has the user write text in the bot's thread, or in its main chat for "". id names the message: one said before
@@ -402,7 +427,7 @@ func messageOf(key string) string {
 	return id[:max(at, 0)]
 }
 
-// StopTurn stops the turn of the bot's thread, or of its main chat for "".
+// StopTurn stops the turn of the bot's thread, or of its main chat for "". A thread that starts stops once it has.
 func (b *Bots) StopTurn(bot, thread string) error {
 	x, ok := b.Get(bot)
 	if !ok {
@@ -413,6 +438,9 @@ func (b *Bots) StopTurn(bot, thread string) error {
 		t, err := b.Thread(bot, thread)
 		if err != nil {
 			return err
+		}
+		if b.stopsLater(thread) {
+			return nil
 		}
 		session = t.AgentID
 	}

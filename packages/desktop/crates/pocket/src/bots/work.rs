@@ -72,9 +72,11 @@ pub(super) fn find(cwd: &str) -> Option<Found> {
     Some(Found { branch: repo.branch.clone(), base, files: open.chain(committed.into_iter().map(|file| Changed { file, open: false })).collect() })
 }
 
-/// A file's diff, and the counts it was read at.
+/// When a file's diff was read: at which counts, and when its thread's session had last moved.
+type Read = (usize, usize, i64);
+
 struct Diff {
-    stat: (usize, usize),
+    read: Read,
     lines: Vec<Line>,
     colors: Vec<Spans>,
 }
@@ -118,6 +120,8 @@ pub(super) struct Work {
     thread: Option<String>,
     /// The worktree the rest was read from.
     tree: String,
+    /// When the thread's session had last moved as git was asked.
+    moved: i64,
     base: Option<String>,
     /// `None` until git has answered for `tree`.
     files: Option<Vec<Changed>>,
@@ -134,6 +138,7 @@ impl Default for Work {
         Self {
             thread: None,
             tree: String::new(),
+            moved: 0,
             base: None,
             files: None,
             asked: None,
@@ -173,7 +178,7 @@ impl Work {
         }
     }
 
-    fn found(&mut self, tree: &str, found: Option<Found>) {
+    fn found(&mut self, tree: &str, moved: i64, found: Option<Found>) {
         if self.tree != tree {
             return;
         }
@@ -183,15 +188,19 @@ impl Work {
         };
         let keys: HashSet<String> = files.iter().map(Changed::key).collect();
         self.diffs.retain(|k, _| keys.contains(k));
-        (self.base, self.files) = (base, Some(files));
+        (self.moved, self.base, self.files) = (moved, base, Some(files));
         self.lay_out();
     }
 
-    /// The file `i` when its diff was never read, or read before its counts changed.
+    fn now(&self, f: &Changed) -> Read {
+        (f.file.added, f.file.removed, self.moved)
+    }
+
+    /// The file `i` when its diff was never read, or its lines may have changed since.
     fn unread(&self, i: usize) -> Option<&Changed> {
         let f = self.files.as_ref()?.get(i)?;
         let key = f.key();
-        let fresh = self.diffs.get(&key).is_some_and(|d| d.stat == (f.file.added, f.file.removed));
+        let fresh = self.diffs.get(&key).is_some_and(|d| d.read == self.now(f));
         (!fresh && !self.reading.contains(&key)).then_some(f)
     }
 }
@@ -370,13 +379,13 @@ impl Desktop {
 
     /// The Changes tab: what one thread changed, file by file.
     pub(super) fn bot_changes(&mut self, bot: &Bot, cx: &mut Context<Self>) -> AnyElement {
-        let Some(tree) = self.changed_thread(bot).and_then(|t| Some(t.session?.tree.clone())) else {
+        let Some((tree, moved)) = self.changed_thread(bot).and_then(|t| t.session).map(|s| (s.tree.clone(), s.updated_at)) else {
             return empty("branch", "No changes yet", "Code a thread changes shows up here.").flex_1().into_any_element();
         };
         self.bots.work.show(&tree);
         let bar = self.changed_thread(bot).map(|t| self.changes_bar(t, &tree, cx));
         if self.bots.work.due(Instant::now()) {
-            self.read_changes(tree, cx);
+            self.read_changes(tree, moved, cx);
         }
         let body = match &self.bots.work.files {
             None => div().flex_1().flex().items_center().justify_center().text_size(px(13.)).text_color(TEXT_3).child(i18n::t("Reading…")).into_any_element(),
@@ -423,13 +432,13 @@ impl Desktop {
             .child(open)
     }
 
-    fn read_changes(&self, tree: String, cx: &mut Context<Self>) {
+    fn read_changes(&self, tree: String, moved: i64, cx: &mut Context<Self>) {
         let cwd = tree.clone();
         let read = cx.background_executor().spawn(async move { find(&cwd) });
         cx.spawn(async move |this, cx| {
             let found = read.await;
             this.update(cx, |this, cx| {
-                this.bots.work.found(&tree, found);
+                this.bots.work.found(&tree, moved, found);
                 cx.notify();
             })
             .ok();
@@ -447,7 +456,7 @@ impl Desktop {
         };
         self.bots.work.reading.insert(key.clone());
         let (cwd, options) = (tree.clone(), options(&self.store.diff));
-        let stat = (f.file.added, f.file.removed);
+        let at_read = self.bots.work.now(&f);
         let read = cx.background_executor().spawn(async move { read_diff(&cwd, f.file.path, at, HashSet::new(), options, &[]).lines() });
         cx.spawn(async move |this, cx| {
             let (lines, colors) = read.await;
@@ -455,7 +464,7 @@ impl Desktop {
                 let work = &mut this.bots.work;
                 if work.tree == tree {
                     work.reading.remove(&key);
-                    work.diffs.insert(key, Diff { stat, lines, colors });
+                    work.diffs.insert(key, Diff { read: at_read, lines, colors });
                     work.lay_out();
                     cx.notify();
                 }
@@ -467,7 +476,7 @@ impl Desktop {
 
     fn change_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(&row) = self.bots.work.rows.get(ix) else { return Empty.into_any_element() };
-        if let Row::Head(i) | Row::Pending(i) = row {
+        if let Row::Head(i) | Row::Pending(i) | Row::Line(i, _) = row {
             self.read_change(i, cx);
         }
         let work = &self.bots.work;
@@ -569,16 +578,21 @@ mod tests {
     }
 
     #[test]
-    fn a_diff_is_read_again_once_its_counts_change_and_an_answer_for_another_worktree_is_dropped() {
+    fn a_diff_is_read_again_once_its_counts_change_or_the_thread_worked_on_and_an_answer_for_another_worktree_is_dropped() {
+        let found = |added| Some(Found { branch: String::new(), base: None, files: vec![changed("a.rs", true, added)] });
         let mut work = Work::default();
         work.show("/w/a");
-        work.found("/w/a", Some(Found { branch: String::new(), base: None, files: vec![changed("a.rs", true, 1)] }));
+        work.found("/w/a", 7, found(1));
         assert!(work.unread(0).is_some());
-        work.diffs.insert("+a.rs".into(), Diff { stat: (1, 0), lines: vec![], colors: vec![] });
+        work.diffs.insert("+a.rs".into(), Diff { read: (1, 0, 7), lines: vec![], colors: vec![] });
+        work.found("/w/a", 7, found(1));
         assert!(work.unread(0).is_none());
-        work.found("/w/a", Some(Found { branch: String::new(), base: None, files: vec![changed("a.rs", true, 2)] }));
+        work.found("/w/a", 8, found(1));
+        assert!(work.unread(0).is_some(), "one line may have taken another's place");
+        work.diffs.insert("+a.rs".into(), Diff { read: (1, 0, 8), lines: vec![], colors: vec![] });
+        work.found("/w/a", 8, found(2));
         assert!(work.unread(0).is_some());
-        work.found("/w/b", Some(Found { branch: String::new(), base: None, files: vec![] }));
+        work.found("/w/b", 9, Some(Found { branch: String::new(), base: None, files: vec![] }));
         assert_eq!(work.files.as_ref().map(Vec::len), Some(1));
     }
 

@@ -13,8 +13,9 @@ const HEIGHT: f32 = 36.;
 const FACE: f32 = 32.;
 /// How long a line stands before another takes its place, so that quick steps can be read.
 const STAND: Duration = Duration::from_millis(700);
-/// How long the last line stays once the work ended, and how long it then takes to fade.
+/// How long the last line stays once the work ended.
 const LINGER: Duration = Duration::from_millis(250);
+/// How long it then takes to fade.
 const FADE: Duration = Duration::from_millis(240);
 const POP: Duration = Duration::from_millis(420);
 const ENTER: Duration = Duration::from_millis(350);

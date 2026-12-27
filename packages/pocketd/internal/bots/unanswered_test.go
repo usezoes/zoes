@@ -215,3 +215,19 @@ func TestWordsAreFoundInAnyCaseInTheMainChatOrAThread(t *testing.T) {
 		t.Fatalf("%+v %v", page, older)
 	}
 }
+
+func TestAQuestionIsFoundByItsWordsAndByTheAnswerItGot(t *testing.T) {
+	a, bot, _ := scoutAtWork(t)
+	req := proto.PermissionRequest{RequestID: "r1", AgentID: "main", ToolName: "AskUserQuestion", Detail: flag}
+	a.b.Asked(req)
+	a.b.Answered(req, broker.Answer{Decision: "allow", Answers: map[string]string{"Flag?": "Behind it"}})
+	for _, words := range []string{"flag?", "behind"} {
+		page, _, err := a.b.Find(bot, "", words, 0, 1)
+		if err != nil || len(page) != 1 {
+			t.Fatalf("%q finds %+v %v", words, page, err)
+		}
+		if got := Words(page[0]); got != "[asks the user] Flag?\nThe user: Behind it" {
+			t.Fatalf("%q", got)
+		}
+	}
+}

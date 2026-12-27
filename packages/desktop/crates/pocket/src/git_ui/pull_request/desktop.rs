@@ -3,7 +3,6 @@ use crate::chat::Route;
 use crate::desktop::Desktop;
 use crate::git_ui::changes::push;
 use crate::git_ui::diff::At;
-use crate::git_ui::gh_accounts::Gh;
 use crate::git_ui::pull_requests::PrItem;
 use crate::removal::Asked;
 use crate::util::now_ms;
@@ -35,7 +34,7 @@ impl Desktop {
             asking: tree.as_deref().is_some_and(|t| self.prs.asking(t)),
             observe_only: self.agents.observe_only(),
             deletable: tree.as_deref().is_some_and(|t| self.deletable(t)),
-            me: shown.map(|t| self.login(&self.gh_in(t, cx))).unwrap_or_default(),
+            me: shown.map(|t| self.login(t, cx)).unwrap_or_default(),
             ai: self.store.git.ai,
             draft: self.store.git.draft,
             writer: provider_name(&self.store.git.agent),
@@ -248,7 +247,7 @@ impl Desktop {
 
     /// Approves the PR of the worktree `tree` as the account `gh` acts as there.
     pub(crate) fn approve_pr_in(&mut self, tree: String, cx: &mut Context<Self>) {
-        let Some(me) = self.known_login(&self.gh_in(&tree, cx)) else { return };
+        let Some(me) = self.known_login(&tree, cx) else { return };
         let Some(number) = self.prs.get(&tree).filter(|pr| pr.approvable_by(&me)).map(|pr| pr.number) else { return };
         self.run_gh_in(tree.clone(), "Approving…", github::approve_argv(number), cx, move |d, _, cx| {
             d.prs.edit(&tree, |pr| {
@@ -435,7 +434,7 @@ impl Desktop {
     pub(crate) fn send_reply(&mut self, thread: String, body: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(dir) = self.cwd(cx) else { return };
         let gh = self.gh_in(&dir, cx);
-        let me = self.login(&gh);
+        let me = self.login(&dir, cx);
         let at = now_ms() as u64;
         self.prs.edit(&dir, |pr| {
             if let Some(t) = pr.thread_mut(&thread) {
@@ -461,18 +460,9 @@ impl Desktop {
         .detach();
     }
 
-    /// Who `gh` acts as, as a comment it posts names its author.
-    pub(crate) fn login(&self, gh: &Gh) -> String {
-        self.known_login(gh).unwrap_or_else(|| "You".into())
-    }
-
-    /// The account `gh` acts as, once that is known.
-    pub(crate) fn known_login(&self, gh: &Gh) -> Option<String> {
-        match (gh.account(), &self.prs.gh) {
-            (Some(account), _) => Some(account.to_string()),
-            (None, Some(Some(github::GhStatus::Ready { login, .. }))) => Some(login.clone()),
-            _ => None,
-        }
+    /// Who `gh` acts as in `dir`, as a comment it posts names its author.
+    pub(crate) fn login(&self, dir: &str, cx: &App) -> String {
+        self.known_login(dir, cx).unwrap_or_else(|| "You".into())
     }
 
     /// Asks `gh` about the PR on screen now, rather than at its next poll.
@@ -487,7 +477,7 @@ impl Desktop {
         let Some(number) = self.prs.get(&tree).map(|pr| pr.number) else { return };
         let dir = tree.clone();
         let gh = self.gh_in(&dir, cx);
-        let note = Note { author: self.login(&gh), body: body.clone(), at: now_ms() as u64, ..Note::default() };
+        let note = Note { author: self.login(&dir, cx), body: body.clone(), at: now_ms() as u64, ..Note::default() };
         self.prs.edit(&dir, |pr| pr.notes.push(note.clone()));
         self.pr.update(cx, |p, cx| p.cancel_comment(window, cx));
         let (argv, input) = (github::comment_argv(number), body.clone());
@@ -563,7 +553,7 @@ impl Desktop {
 
     pub(crate) fn fetch_avatars(&mut self, tree: &str, cx: &mut Context<Self>) {
         let Some(pr) = self.prs.handle(tree) else { return };
-        let me = self.login(&self.gh_in(tree, cx));
+        let me = self.login(tree, cx);
         let (dir, pictures) = (self.store.home().join("avatars"), self.store.home().join("pr-images"));
         self.pr.update(cx, |p, cx| {
             p.fetch_avatars(&pr, &me, dir, cx);

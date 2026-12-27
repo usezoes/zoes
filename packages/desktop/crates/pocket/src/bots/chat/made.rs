@@ -222,7 +222,7 @@ impl Desktop {
             run: !self.agents.observe_only(),
             create: matches!(self.prs.item(&tree, &code.branch, code.base.as_deref()), Some(PrItem::Create)),
         };
-        let me = pr.as_ref().and_then(|_| self.known_login(&self.gh_in(&tree, cx)));
+        let me = pr.as_ref().and_then(|_| self.known_login(&tree, cx));
         let mut card = theirs(Near { over: false, under: false }).w_full().max_w(px(440.)).px(px(14.)).py(px(12.)).flex().flex_col().gap(px(10.));
         match &pr {
             Some(pr) => {

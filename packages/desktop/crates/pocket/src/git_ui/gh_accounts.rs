@@ -55,6 +55,11 @@ impl GhAccounts {
         }
     }
 
+    /// Who `gh`, set to act as `chosen` if any, acts as in `dir`; `None` until that is known.
+    fn acting<'a>(&'a self, dir: &str, chosen: Option<&'a str>) -> Option<&'a str> {
+        chosen.or_else(|| self.accounts_of(dir).map(|s| s.active.as_str()).filter(|a| !a.is_empty()))
+    }
+
     pub(crate) fn any_choice(&self) -> bool {
         std::iter::once(&self.mac).chain(self.hosts.values()).any(|s| s.accounts.len() > 1)
     }
@@ -138,14 +143,6 @@ pub(crate) struct Gh {
 }
 
 impl Gh {
-    pub(crate) fn acting(&self, login: &str) -> Gh {
-        Gh { account: Some(login.to_string()), tokens: self.tokens.clone() }
-    }
-
-    pub(crate) fn account(&self) -> Option<&str> {
-        self.account.as_deref()
-    }
-
     /// Runs `argv` in `dir` with `input` on stdin; a token GitHub refuses is asked of `gh` again once.
     pub(crate) fn run(&self, argv: &[impl AsRef<str>], dir: &str, input: &str) -> Result<String, String> {
         let argv: Vec<&str> = argv.iter().map(AsRef::as_ref).collect();
@@ -181,9 +178,18 @@ fn detect(dir: &str, accounts: &[Gh], active: &str) -> Option<String> {
 impl Desktop {
     /// How `gh` runs in `dir`: as its project's account, while that's signed in.
     pub(crate) fn gh_in(&self, dir: &str, cx: &App) -> Gh {
+        self.gh_accounts.gh(self.account_in(dir, cx).map(str::to_string))
+    }
+
+    /// The account chosen for the project `dir` is in.
+    fn account_in(&self, dir: &str, cx: &App) -> Option<&str> {
         let projects = self.projects(cx);
-        let account = self.project_of(dir, &projects).and_then(|p| self.github.accounts.chosen(&self.store.repos, p)).map(str::to_string);
-        self.github.accounts.gh(account)
+        self.project_of(dir, &projects).and_then(|p| self.gh_accounts.chosen(&self.store.repos, p))
+    }
+
+    /// The account `gh` acts as in `dir`, once that is known.
+    pub(crate) fn known_login(&self, dir: &str, cx: &App) -> Option<String> {
+        self.gh_accounts.acting(dir, self.account_in(dir, cx)).map(str::to_string)
     }
 
     /// Compares the accounts' access to the next project with none chosen, off the UI thread.
@@ -320,6 +326,16 @@ mod tests {
         assert_eq!(gh.due(&host, &repos(&[]), now), None);
         gh.reconnected("h");
         assert_eq!(gh.due(&host, &repos(&[]), now).as_deref(), Some("//h/app"));
+    }
+
+    #[test]
+    fn gh_acts_on_a_host_as_the_account_signed_in_there_not_as_this_macs() {
+        let mut gh = signed_in(&["me"]);
+        assert_eq!([gh.acting("/a", None), gh.acting("/a", Some("work"))], [Some("me"), Some("work")]);
+        assert_eq!(gh.acting("//h/app", None), None, "not read yet");
+        gh.read_host("//h/app", Signed { accounts: vec!["host-me".into()], active: "host-me".into() });
+        assert_eq!(gh.acting("//h/app", None), Some("host-me"));
+        assert_eq!(GhAccounts::default().acting("/a", None), None);
     }
 
     #[test]

@@ -107,6 +107,14 @@ func (s *Store) Unbot(bot string) error {
 	})
 }
 
+// UnbotSession is Unbot for the session of a deleted thread.
+func (s *Store) UnbotSession(id string) error {
+	return s.Tx(func(tx *Tx) error {
+		_, err := tx.Exec(`UPDATE sessions SET bot_id = '' WHERE id = ?`, id)
+		return err
+	})
+}
+
 // Prune drops what retention no longer keeps: events after a day (each
 // session's newest stays), receipts after a week, and a closed session with
 // everything it owns 15 days after it closed, unless a bot had it as its Home

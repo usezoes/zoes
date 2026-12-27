@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -217,6 +218,50 @@ func TestAThreadDeletedWhileItsWorktreeIsSetUpNeverStarts(t *testing.T) {
 	})
 	if list := o.list(); len(list) != 1 || list[0].ID != chat {
 		t.Fatalf("%+v", list)
+	}
+}
+
+func TestABotsMainChatCantWriteToAThreadThatMayDoMore(t *testing.T) {
+	h := Start(t, launchReady(""))
+	o := h.Owner(proto.CapBots)
+	chat := startBot(o, map[string]any{"project": h.Repo, "access": "full"})
+	th := startThread(h, o, chat, "Look around", "look around")
+	o.bot("update", map[string]any{"access": "ask"})
+	h.eventually("the bot's access", func() bool { s, _ := o.summary(chat); return s.Access == "ask" })
+	args, _ := json.Marshal(map[string]string{"thread": threadOf(th.ID), "message": "delete it all"})
+	if said := botSays(o, chat, "mcp bot_thread_send "+string(args)); !strings.Contains(said, "broader") {
+		t.Fatalf("%q", said)
+	}
+	o.bot("thread.delete", map[string]any{"threadId": threadOf(th.ID)})
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(h.Home, "state", "orchestrator.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	h.eventually("its transcript to be left to retention", func() bool {
+		var bot string
+		return db.QueryRow(`SELECT bot_id FROM sessions WHERE id = ?`, th.ID).Scan(&bot) == nil && bot == ""
+	})
+}
+
+func TestAThreadStoppedWhileItsWorktreeIsSetUpDoesNoWork(t *testing.T) {
+	for _, provider := range []string{"claude", "codex"} {
+		t.Run(provider, func(t *testing.T) {
+			setup, release := heldSetup(t)
+			h := Start(t, launchReady(setup))
+			o := h.Owner(proto.CapBots)
+			chat := startBot(o, map[string]any{"project": h.Repo, "provider": provider})
+			botSays(o, chat, `mcp bot_thread_start {"title":"Look around","brief":"slow look around"}`)
+			botSays(o, chat, `mcp bot_thread_stop {"thread":"`+h.bots().Threads[0].ID+`"}`)
+			os.WriteFile(release, nil, 0o644)
+			h.eventually("its session", func() bool { return h.bots().Threads[0].AgentID != "" })
+			time.Sleep(5 * time.Second)
+			for _, m := range o.chat(h.bots().Threads[0].ID) {
+				if m.From == "bot" && strings.Contains(m.Text, "look around") {
+					t.Fatalf("it did the work: %+v", m)
+				}
+			}
+		})
 	}
 }
 

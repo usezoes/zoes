@@ -62,6 +62,8 @@ func TestARunOfABotNeverStartsASession(t *testing.T) {
 				t.Error("a session was started")
 				return launch.Result{}
 			}, nil)
+			told := make(chan proto.Run, 1)
+			sched.OnFinish = func(r proto.Run) { told <- r }
 			sched.PostBot = func(got proto.Automation) Posted {
 				if got.ID != a.ID {
 					t.Errorf("%+v", got)
@@ -82,7 +84,16 @@ func TestARunOfABotNeverStartsASession(t *testing.T) {
 			if got := runOf(t, s, run.ID); got.Why != c.why || got.Access != c.posted.Access || got.AgentID != c.posted.AgentID {
 				t.Fatalf("%+v", got)
 			}
-			time.Sleep(10 * time.Millisecond)
+			select {
+			case r := <-told:
+				if r.Status != c.status || c.status == "skipped" {
+					t.Fatalf("told of %+v", r)
+				}
+			case <-time.After(100 * time.Millisecond):
+				if c.status != "skipped" {
+					t.Fatal("its end wasn't told")
+				}
+			}
 		})
 	}
 }

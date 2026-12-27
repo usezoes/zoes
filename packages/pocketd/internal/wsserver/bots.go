@@ -310,7 +310,10 @@ func (s *Server) deleteThread(bot, id string) error {
 			return fmt.Errorf("The thread is still ending")
 		}
 	}
-	return s.Bots.DropThread(bot, id)
+	if err := s.Bots.DropThread(bot, id); err != nil || t.AgentID == "" {
+		return err
+	}
+	return s.Orch.Store().UnbotSession(t.AgentID)
 }
 
 func (s *Server) closeSession(id string) error {

@@ -162,6 +162,15 @@ func botThreadSend(_ context.Context, c *Call) (any, error) {
 	if strings.TrimSpace(p.Message) == "" {
 		return nil, fail(orch.CodeInvalid, "message can't be empty")
 	}
+	t, err := chats.Thread(c.Caller.BotID, p.Thread)
+	if err != nil {
+		return nil, err
+	}
+	if sum, live := c.Host.Summary(t.AgentID); live {
+		if err := ceiling(c, sum); err != nil {
+			return nil, err
+		}
+	}
 	if err := chats.SendThread(c.Caller.ID, p.Thread, p.Message); err != nil {
 		return nil, err
 	}
@@ -192,11 +201,8 @@ func botThreadRead(_ context.Context, c *Call) (any, error) {
 	}
 	lines := []line{}
 	for _, m := range said {
-		switch {
-		case m.Kind == proto.SaysAsk && m.Ask != nil:
-			lines = append(lines, line{m.Seq, m.From, "[asks the user] " + m.Ask.ToolName})
-		case m.Text != "":
-			lines = append(lines, line{m.Seq, m.From, clip(m.Text, 4000)})
+		if text := bots.Words(m); text != "" {
+			lines = append(lines, line{m.Seq, m.From, clip(text, 4000)})
 		}
 	}
 	return map[string]any{"messages": lines, "older": older}, nil

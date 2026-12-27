@@ -53,7 +53,7 @@ func (n *Names) Subscribe() (<-chan []byte, func()) { return n.hub.Subscribe() }
 
 func (n *Names) SubscribeTo(t hub.Takes) (<-chan []byte, func()) { return n.hub.SubscribeTo(t) }
 
-// SetOfBot is hub.Hub's OfBot, for Failed.
+// SetOfBot keeps a bot session's messages, such as Failed, from clients that don't take bots.
 func (n *Names) SetOfBot(is func(session string) bool) { n.hub.OfBot = is }
 
 // Titles is every non-empty display name, by path.

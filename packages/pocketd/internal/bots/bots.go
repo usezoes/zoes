@@ -39,7 +39,7 @@ type Bots struct {
 	home  string
 	files func() registry.File
 	hub   *hub.Hub
-	// Peers describes the threads that are running of agents, at most MaxPeers. Set it before a session starts.
+	// Peers describes the running sessions among agents, at most MaxPeers. Set it before a session starts.
 	Peers func(agents []string) []Peer
 	// Sessions run the bots' chats. Set it before a session starts.
 	Sessions Sessions

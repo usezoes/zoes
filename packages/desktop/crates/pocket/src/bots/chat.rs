@@ -327,7 +327,7 @@ impl Desktop {
         let mut working = busy;
         if let (Some(c), Some(talk)) = (held, self.bots.talks.get_mut(&chat)) {
             working = talk.at_work(busy, c.messages.last().is_none_or(|m| m.id == talk.sent && !m.unsent));
-            // An empty main chat says so in its middle.
+            // An empty main chat shows the work in its middle, not in a row.
             let working = working && !(empty && thread.is_empty());
             talk.works |= working;
             talk.lay_out(c.revision, &c.messages, thread.is_empty(), !cx.reduce_motion());

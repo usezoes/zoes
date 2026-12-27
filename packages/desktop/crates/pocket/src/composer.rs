@@ -34,7 +34,7 @@ pub(crate) struct Composer {
     /// Narrows the model menu's list.
     pub(crate) search: Entity<InputState>,
     pub(crate) draft: Draft,
-    /// Whether it picks for a bot, which runs on `bots::AGENTS` alone, and takes nothing it isn't told from Settings.
+    /// Whether it picks for a bot: only `bots::AGENTS`, and no defaults from Settings.
     pub(crate) bot: bool,
 }
 

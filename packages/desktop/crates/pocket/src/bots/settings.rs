@@ -6,7 +6,7 @@ use super::panel::{boxed, group};
 use crate::composer::launch::access_shown;
 use crate::desktop::Desktop;
 use crate::models::{effort_label, model_or_default};
-use agents::bots::{Bot, Edit};
+use agents::bots::{Bot, Edit, Verb};
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -14,21 +14,43 @@ use theme::*;
 
 const NAME_MAX: usize = 40;
 
+/// The bot the name field was filled for.
+pub(super) struct Named {
+    id: String,
+    /// The name it had then.
+    name: String,
+    /// The name last asked for from here, or `name`.
+    saved: String,
+}
+
 impl Desktop {
-    /// Puts the bot on screen's name in its settings' field, unless the user is typing there.
+    /// Puts the bot on screen's name in its settings' field. This draw can come before the field hears that it lost
+    /// focus, so what was typed there stays until it is saved.
     pub(super) fn name_bot_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self.bot_shown().map(|b| b.name.clone()) else { return };
-        let field = &self.bots.fields.title;
-        if field.read(cx).value() != name.as_str() && !field.read(cx).focus_handle(cx).is_focused(window) {
-            field.update(cx, |s, cx| s.set_value(name, window, cx));
+        let Some((id, name)) = self.bot_shown().map(|b| (b.id.clone(), b.name.clone())) else { return };
+        let field = self.bots.fields.title.clone();
+        match &self.bots.named {
+            Some(n) if n.id == id && (n.name == name || field.read(cx).focus_handle(cx).is_focused(window)) => return,
+            Some(n) if n.id != id => self.save_bot_name(cx),
+            _ => {}
         }
+        field.update(cx, |s, cx| s.set_value(name.clone(), window, cx));
+        self.bots.named = Some(Named { id, saved: name.clone(), name });
     }
 
+    /// Saves the name typed for the bot the field is of, which may be off screen by now.
     pub(super) fn save_bot_name(&mut self, cx: &mut Context<Self>) {
-        let Some(bot) = self.bot_shown().cloned() else { return };
-        let name: String = self.bots.fields.title.read(cx).value().trim().chars().take(NAME_MAX).collect();
-        if !name.is_empty() && name != bot.name {
-            self.edit_bot(&bot.id, Edit { name: Some(name), ..Edit::default() }, cx);
+        let typed = self.bots.fields.title.read(cx).value();
+        let Some(named) = &self.bots.named else { return };
+        if let Some(name) = renamed(&named.saved, &typed) {
+            let id = named.id.clone();
+            if self.ask_bot(&id, Verb::Update(Edit { name: Some(name.clone()), ..Edit::default() }), cx)
+                && let Some(named) = &mut self.bots.named
+            {
+                named.saved = name;
+            }
+        } else if typed.trim().is_empty() {
+            self.bots.named = None;
         }
         cx.notify();
     }
@@ -129,6 +151,12 @@ impl Desktop {
     }
 }
 
+/// The name `typed` gives a bot called `was`; `None` for no other one.
+fn renamed(was: &str, typed: &str) -> Option<String> {
+    let name: String = typed.trim().chars().take(NAME_MAX).collect();
+    (!name.is_empty() && name != was).then_some(name)
+}
+
 fn value(text: String) -> Div {
     div().min_w_0().truncate().text_size(px(12.5)).text_color(TEXT_3).child(text)
 }
@@ -147,4 +175,16 @@ fn line(lead: impl IntoElement, title: &str, hint: Option<&str>) -> Div {
         .child(lead)
         .child(div().flex_1().flex_none().flex().flex_col().gap(px(2.)).child(title).children(hint))
         .child(div().flex_1())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NAME_MAX, renamed};
+
+    #[test]
+    fn a_bot_is_renamed_only_to_another_name_that_fits() {
+        assert_eq!(renamed("Scout", " Ranger "), Some("Ranger".into()));
+        assert_eq!([renamed("Scout", "Scout "), renamed("Scout", "  ")], [None, None]);
+        assert_eq!(renamed("Scout", &"é".repeat(NAME_MAX + 1)), Some("é".repeat(NAME_MAX)));
+    }
 }

@@ -138,6 +138,31 @@ func TestAMessageWaitsForWhatABotIsWriting(t *testing.T) {
 	}
 }
 
+func TestAMessageThatWaitsForWhatABotIsWritingOutlivesAnUpgrade(t *testing.T) {
+	s := steer(t, nil)
+	s.say("steer-write letter")
+	s.h.WaitScreen(s.term, "writes text")
+	s.say("and then?")
+	s.h.Upgrade()
+	s.o = s.h.Owner(proto.CapBots)
+	s.let("letter")
+	s.hears("and then?")
+}
+
+func TestAMessageSentAgainIsSentOnceMoreWhenItsBotEndsAgain(t *testing.T) {
+	s := steer(t, nil)
+	s.say("hang")
+	s.h.eventually("its turn", func() bool { return s.status() == "working" })
+	s.say("hang")
+	s.say("still there?")
+	killHeld(s.h, holdersOf(t, s.h.cmd.Process.Pid)[0])
+	s.h.eventually("the end of its turn", func() bool { return s.status() != "working" })
+	s.h.eventually("its next process at work", func() bool { return s.status() == "working" })
+	time.Sleep(200 * time.Millisecond) // for the second message to go into that turn
+	killHeld(s.h, holdersOf(t, s.h.cmd.Process.Pid)[0])
+	s.hears("still there?")
+}
+
 func TestAMessageABotNeverReadIsSentAgainOnceItIsBack(t *testing.T) {
 	s := steer(t, nil)
 	s.say("hang")

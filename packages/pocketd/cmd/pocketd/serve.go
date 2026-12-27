@@ -412,7 +412,7 @@ func serve(sock, handed string) error {
 			return l.Create(launch.Who{Owner: true, Key: "automation:" + a.ID}, runID, automation.Spec(a, runID), func(string, string) {}, func(launch.Creating) {})
 		},
 		OnFinish: func(r proto.Run) {
-			if a, _ := autos.Automation(r.AutomationID); a.BotID == "" {
+			if a, _ := autos.Automation(r.AutomationID); a.BotID == "" || unposted(r) {
 				notifier.Automation(r, a.Name)
 			}
 		}}

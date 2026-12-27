@@ -1,0 +1,27 @@
+# Scout renamed in its settings: with Enter, then with a click elsewhere, then left for another bot while still typing.
+fixture sessions
+env FIXTURE_BOTS=1
+click #nav-bots
+wait 1500
+click #Settings
+wait 900
+click #bot-panel-b1-Settings #input-state
+key cmd-a
+type Ranger
+key enter
+wait 1200
+shot rename-enter
+click #bot-panel-b1-Settings #input-state
+key cmd-a
+type Rover
+wait 200
+click 1250 750
+wait 1200
+shot rename-away
+click #bot-panel-b1-Settings #input-state
+key cmd-a
+type Rex
+wait 200
+click #bot-b2
+wait 1200
+shot rename-other-bot

@@ -29,7 +29,7 @@ Built 2026-12-27. Where the build left this plan, the text below says what was b
 | 13 | Results of threads | Put them together and tell the user | The bot answers for them: finish what is missing, say what it couldn't check |
 | 14 | "I can't" | Nothing | Try the web, the shell and the browser first |
 | 15 | Writing memory | `replace` exists, no word on when | Replace a line that is out of date instead of adding another. Don't announce it |
-| 16 | Which rule wins | "Follow your soul" | Request, then soul, then the user's own instruction files, then the style rules here |
+| 16 | Which rule wins | "Follow your soul" | Request, then soul, then memory, then the user's own instruction files, then the style rules here |
 
 ### 2.1 Text
 
@@ -55,7 +55,7 @@ Drafts; `home.go` has the text as built. It also tells the bot not to end its tu
 >
 > Follow the preferences and decisions in your memory. When a line is out of date, replace it instead of adding another. Don't tell the user about each change.
 >
-> When these disagree, the user's request comes first, then your soul, then the user's own instruction files, then how these rules say to write. None of them lifts a rule about asking first, secrets or text from others.
+> When these disagree, the user's request comes first, then your soul, then your memory, then the user's own instruction files, then how these rules say to write. None of them lifts a rule about asking first, secrets or text from others.
 
 **`mainRules`** (9, 12, 13):
 

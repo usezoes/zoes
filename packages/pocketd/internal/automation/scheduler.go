@@ -177,7 +177,11 @@ func (s *Scheduler) post(run proto.Run, a proto.Automation) {
 	if err != nil {
 		log.Printf("automations: run %s: %v", run.ID, err)
 	}
-	if p.Skipped == "" && p.Err == nil {
+	switch {
+	case p.Skipped != "":
+	case p.Err != nil:
+		s.finished(run.ID)
+	default:
 		s.observe(run.ID, s.Turn(p.After, a.Prompt, p.Entry), false, 0)
 	}
 }

@@ -75,13 +75,13 @@ Migration 056: `zoes_bot_threads` is rebuilt (`id`, `bot_id`, `session`, `title`
 
 Asks are answered with `permission.resolve`, as everywhere. One nobody answers in 10 minutes doesn't stop the bot: a question stays open as `late`, a permission closes ([2026-12-27](2026-12-27-zoes-bot-instructions.md)). Capability stays `bots.v3`; nothing has shipped.
 
-Tools, given only to a bot's sessions: `bot_thread_start`, `_send`, `_list`, `_read`, `_stop`, `_done`, and `remember`. A thread gets `_list`, `_read`, `_send` and `remember`. `delegate_task` and the tools that start sessions are refused in the main chat.
+Tools, given only to a bot's sessions: `bot_thread_start`, `_send`, `_list`, `_read`, `_stop`, `_done`, and `remember`. A thread gets `_list`, `_read`, `_send` and `remember`. A bot on Codex, which has no question tool of its own, gets `ask_user` too. `delegate_task` and the tools that start sessions are refused in the main chat.
 
 ## 5. Desktop
 
 `P/bots/chat.rs` with one file per component under `P/bots/chat/`: bubble, look (how a message's markdown is drawn), links (a link led by what it opens), typed (the user's own words), relay (the folded lines), card, made (what a thread made), ask, doing, glide, composer. A chat's state (`Talk`) sits in `Bots`; grouping, times and card states are plain functions in `agents/src/bot_chat.rs`. It reuses the markdown, code and image pieces, not the transcript view. Ordinary sessions' chat doesn't change. `doing` draws the line under the messages from `bots.doing`: the mascot and what the agent thinks or does, with a band of light over it. The chat fills its panel, a bubble at most 80% of it. A message sent stays at the end: the chat glides up (`glide`) by its height and by one row, which is kept from then on for `doing`. The box holds the bot's model, picked in the menu sessions use (`P/bots/model.rs`) with the agents a bot can run on, dictation and a button that writes the paths of picked files; no commands or `@` files yet.
 
-Claude keeps its thoughts to itself unless launched with `--settings {"showThinkingSummaries":true}`, which only bots' sessions get.
+Claude keeps its thoughts to itself unless launched with `--settings {"showThinkingSummaries":true}`, which only bots' sessions get. Codex's reasoning summaries stream the same way, in every chat on Codex.
 
 ## 6. Steps
 
