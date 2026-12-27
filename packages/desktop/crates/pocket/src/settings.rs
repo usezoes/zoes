@@ -1027,7 +1027,7 @@ fn dropdown_menu(
             this.choose(setting, i, cx);
         }))
     });
-    let menu = ui::pop(div()).min_w(px(160.)).p(px(4.)).flex().flex_col().children(rows);
+    let menu = ui::pop(div()).min_w(px(160.)).p(px(4.)).flex().flex_col().occlude().children(rows);
     ui::menu_in(SharedString::from(format!("{}-menu-in", setting.id)), dropdown::shuts(menu, setting.id, cx))
 }
 
