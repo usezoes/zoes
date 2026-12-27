@@ -166,16 +166,14 @@ pub fn sort(cards: &mut [Card], by: SessionSort) {
 }
 
 pub struct Rank {
-    pub name: String,
     pub status: Status,
     pub created: i64,
     pub at: i64,
 }
 
 impl Rank {
-    pub fn new(name: &str, made_ms: i64, cards: &[Card]) -> Self {
+    pub fn new(made_ms: i64, cards: &[Card]) -> Self {
         Self {
-            name: name.to_lowercase(),
             status: cards.iter().map(|c| c.status).min().unwrap_or(Status::Idle),
             created: cards.iter().map(|c| c.created).max().unwrap_or(made_ms),
             at: cards.iter().map(|c| c.at).max().unwrap_or(made_ms),
@@ -191,11 +189,11 @@ impl Rank {
             status => status,
         };
         let time = |at: i64| if at == 0 && (failed || setting) { i64::MAX } else { at };
-        Self { status, created: time(self.created), at: time(self.at), ..self }
+        Self { status, created: time(self.created), at: time(self.at) }
     }
 }
 
-pub fn sort_rows<T>(rows: &mut [T], by: SessionSort, rank: impl Fn(&T) -> Rank) {
+pub fn sort_rows<T>(rows: &mut [T], by: SessionSort, name: impl Fn(&T) -> &str, rank: impl Fn(&T) -> Rank) {
     match by {
         SessionSort::Manual => {}
         SessionSort::Newest => rows.sort_by_cached_key(|r| Reverse(rank(r).created)),
@@ -204,7 +202,7 @@ pub fn sort_rows<T>(rows: &mut [T], by: SessionSort, rank: impl Fn(&T) -> Rank) 
             (rank.status, Reverse(rank.created))
         }),
         SessionSort::Activity => rows.sort_by_cached_key(|r| Reverse(rank(r).at)),
-        SessionSort::Name => rows.sort_by_cached_key(|r| rank(r).name),
+        SessionSort::Name => rows.sort_by_cached_key(|r| name(r).to_lowercase()),
     }
 }
 
@@ -369,7 +367,7 @@ mod tests {
         ];
         let order = |by| {
             let mut rows = rows.clone();
-            sort_rows(&mut rows, by, |(name, made, cards)| Rank::new(name, *made, cards));
+            sort_rows(&mut rows, by, |r| r.0, |(_, made, cards)| Rank::new(*made, cards));
             rows.map(|r| r.0)
         };
         assert_eq!(order(SessionSort::Manual), ["fix/ota", "Chore/hooks", "feat/empty", "docs/ask"]);
@@ -383,7 +381,7 @@ mod tests {
     fn a_row_ranks_by_what_its_mark_shows_and_one_being_made_is_the_newest() {
         let working = [card(&Summary { created_at: 5, updated_at: 7, ..agent("t", "working") }, "/w")];
         let rank = |made, cards: &[Card], failed, setting, offline| {
-            let r = Rank::new("w", made, cards).marked(failed, setting, offline);
+            let r = Rank::new(made, cards).marked(failed, setting, offline);
             (r.status, r.created, r.at)
         };
         assert_eq!(rank(1, &working, false, false, false), (Status::Working, 5, 7));

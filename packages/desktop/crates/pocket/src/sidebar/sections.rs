@@ -201,15 +201,16 @@ impl Desktop {
             SessionSort::Manual if self.by_recency() => self.sidebar.read(cx).recency.sort(&mut rows, |(_, r)| Key::Tree(r.key.clone())),
             by => {
                 let setups = self.creates.read(cx).setups(&self.terminals.read(cx).setups);
-                status::sort_rows(&mut rows, by, |(c, r)| self.row_rank(c, r, &setups, cx));
+                status::sort_rows(&mut rows, by, |(_, r)| r.label.as_str(), |(c, r)| self.row_rank(c, r, &setups, cx));
             }
         }
         rows
     }
 
     fn row_rank(&self, p: &str, row: &TreeRow, setups: &HashMap<String, String>, cx: &App) -> Rank {
-        let (failed, setting) = (self.creates.read(cx).failed(&row.key), setting_up(setups, &row.key));
-        Rank::new(&row.label, row.made_ms, &self.tree_cards(p, &row.key, cx)).marked(failed, setting, self.checkout_offline(p))
+        let worktree = row.kind == Kind::Worktree;
+        let (failed, setting) = (worktree && self.creates.read(cx).failed(&row.key), worktree && setting_up(setups, &row.key));
+        Rank::new(row.made_ms, &self.tree_cards(p, &row.key, cx)).marked(failed, setting, self.checkout_offline(p))
     }
 
     fn merged_trees(&self, id: &str, cx: &App) -> Option<Vec<git::Worktree>> {
