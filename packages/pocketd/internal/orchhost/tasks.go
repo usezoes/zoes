@@ -340,6 +340,7 @@ func (h *Host) runHostTask(ctx context.Context, p orch.LaunchPayload, result *pr
 	}
 	result.MachineID, _ = launched["environmentId"].(string)
 	result.MachineName, _ = launched["machineName"].(string)
+	result.Access, _ = launched["access"].(string)
 	child, _ := launched["childId"].(string)
 	defer func() {
 		if ctx.Err() != nil {
@@ -364,7 +365,6 @@ func (h *Host) waitHostTask(ctx context.Context, id, child string, result *proto
 		}
 		s, ok := h.Summary(child)
 		if ok && s.Status != "working" && s.Status != "needsYou" {
-			result.Access = s.Access
 			for _, item := range h.Items(child) {
 				if item.Kind == "assistant" {
 					result.Summary = item.Text

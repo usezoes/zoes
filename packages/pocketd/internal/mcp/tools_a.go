@@ -461,9 +461,10 @@ func machineLimitWarning(c *Call, t orch.Delegation) []string {
 	if !t.SteppedDownByMachine {
 		return nil
 	}
-	name := cmp.Or(t.MachineName, t.Environment)
-	if e, ok := environmentOf(c, t); ok && t.MachineName == "" {
-		name = cmp.Or(e.Label, e.ID)
+	name := t.MachineName
+	if name == "" {
+		e, _ := environmentOf(c, t)
+		name = cmp.Or(e.Label, t.Environment)
 	}
 	return []string{fmt.Sprintf("This task gets %s access, less than yours, so it may stop for permission prompts. The limit is Settings › Machines › %s › Highest access for their tasks; only the user can raise it.", t.SteppedDown, name)}
 }
@@ -483,7 +484,10 @@ func environmentOf(c *Call, t orch.Delegation) (Environment, bool) {
 
 // unreachable warns that a running task's host isn't online, which a task there waits through.
 func unreachable(c *Call, t orch.Delegation) []string {
-	if e, ok := environmentOf(c, t); ok && !t.Terminal() && e.State != "online" {
+	if t.Terminal() {
+		return nil
+	}
+	if e, ok := environmentOf(c, t); ok && e.State != "online" {
 		return []string{"Host " + cmp.Or(e.Label, e.ID) + " is unreachable; the task keeps waiting."}
 	}
 	return nil
