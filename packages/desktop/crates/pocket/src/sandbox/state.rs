@@ -1,5 +1,6 @@
 //! What pocketd last said of the account, the machines and the sessions on them, and what is asked of it; plain data.
 
+use agents::Summary;
 use agents::sandbox::{AGENT_LOGIN, Account, Action, Login, Machine, Machines, Next, Reply, Sandbox, State as Stage, Work};
 use i18n::{t, tf};
 use serde_json::Value;
@@ -104,6 +105,8 @@ pub(crate) struct State {
     logins: HashMap<String, AgentLogin>,
     /// The deletes pocketd hasn't done yet, by session, with the message that asked.
     deletes: HashMap<String, String>,
+    /// The panes of the sessions asked to close, by session: the agent may be gone before its session is.
+    panes: HashMap<String, String>,
     pushes: HashMap<String, Push>,
 }
 
@@ -214,10 +217,23 @@ impl State {
         self.list.iter().find(|s| s.host.as_deref() == Some(host) && s.worktree.as_deref() == Some(path))
     }
 
-    /// The project and worktree of each session in `before` that has been closed since.
-    pub fn closed_since(&self, before: &[Sandbox]) -> Vec<(String, String)> {
-        let closed = before.iter().filter(|s| self.get(&s.request).is_none());
-        closed.filter_map(|s| Some((s.project.clone(), hosts::place(s.host.as_deref()?, s.worktree.as_deref()?)))).collect()
+    /// The project and worktree of each session in `before` that has been closed since, but for a worktree its machine
+    /// keeps because another session, or one of `agents`, works there.
+    pub fn closed_since(&self, before: &[Sandbox], agents: &[Summary]) -> Vec<(String, String)> {
+        let closed: Vec<&Sandbox> = before.iter().filter(|s| self.get(&s.request).is_none()).collect();
+        let stays = |s: &Sandbox, tree: &str| {
+            let joined = self.beside(s).any(|o| o.worktree == s.worktree);
+            let worked_in = agents.iter().any(|a| std::path::Path::new(&a.cwd).starts_with(tree) && !closed.iter().any(|c| c.agent.as_deref() == Some(&*a.id)));
+            joined || worked_in && self.beside(s).next().is_some()
+        };
+        let placed = closed.iter().filter_map(|s| Some((s, hosts::place(s.host.as_deref()?, s.worktree.as_deref()?))));
+        placed.filter(|(s, tree)| !stays(s, tree)).map(|(s, tree)| (s.project.clone(), tree)).collect()
+    }
+
+    /// The panes of the sessions asked to close that now are.
+    pub fn closed_panes(&mut self) -> Vec<String> {
+        let list = &self.list;
+        self.panes.extract_if(|request, _| !list.iter().any(|s| s.request == *request)).map(|(_, pane)| pane).collect()
     }
 
     /// The project on this machine that `path` on `host` is a copy of.
@@ -267,8 +283,9 @@ impl State {
         self.list.iter().filter(|s| s.state == Stage::Starting && self.starts.contains_key(&s.request)).map(|s| s.request.clone()).collect()
     }
 
-    pub fn deleting(&mut self, request: String, message: String) {
+    pub fn deleting(&mut self, request: String, message: String, pane: Option<String>) {
         self.pushes.remove(&request);
+        self.panes.extend(pane.map(|p| (request.clone(), p)));
         self.deletes.insert(request, message);
     }
 
@@ -508,6 +525,7 @@ pub(crate) fn work_line(work: Work) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{Ask, Blocker, Part, Stage, State, Then, Wait, agents_working, blocker, next_does, work_line};
+    use agents::Summary;
     use agents::sandbox::{AGENT_LOGIN, Account, Action, Github, Login, Machine, Next, Reply, Sandbox, Size, Work};
     use serde_json::json;
 
@@ -658,7 +676,7 @@ mod tests {
         let mut s = State::default();
         s.apply(Reply::List(vec![waiting("r1")]));
         s.signing_in("h".into(), "sandbox-1".into());
-        s.deleting("r1".into(), "sandbox-2".into());
+        s.deleting("r1".into(), "sandbox-2".into(), None);
         s.reconnected();
         assert_eq!(s.wait(s.get("r1").unwrap()), None);
     }
@@ -678,8 +696,8 @@ mod tests {
     fn a_delete_shows_until_the_sandbox_is_gone_or_the_delete_fails() {
         let mut s = State::default();
         s.apply(Reply::List(vec![sandbox("r1"), sandbox("r2")]));
-        s.deleting("r1".into(), "sandbox-1".into());
-        s.deleting("r2".into(), "sandbox-2".into());
+        s.deleting("r1".into(), "sandbox-1".into(), None);
+        s.deleting("r2".into(), "sandbox-2".into(), None);
         assert_eq!(s.apply(failed("sandbox-2", "Instabox is down")), Then::Fail("Instabox is down".into()));
         let wait = |s: &State, r: &str| s.wait(&sandbox(r));
         assert_eq!((wait(&s, "r1"), wait(&s, "r2")), (Some(Wait::Close), None));
@@ -762,7 +780,36 @@ mod tests {
         let before = [at("r1"), at("r2"), sandbox("never-placed")];
         let mut s = State::default();
         s.apply(Reply::List(vec![at("r2")]));
-        assert_eq!(s.closed_since(&before), [("/p".to_string(), "//h/w/r1".to_string())]);
+        assert_eq!(s.closed_since(&before, &[]), [("/p".to_string(), "//h/w/r1".to_string())]);
+    }
+
+    #[test]
+    fn a_session_that_was_asked_to_close_takes_its_pane_once_it_is_gone() {
+        let mut s = State { list: vec![sandbox("r1"), sandbox("r2")], ..State::default() };
+        s.deleting("r1".into(), "sandbox-1".into(), Some("h/t1".into()));
+        assert!(s.closed_panes().is_empty(), "not closed yet");
+        s.apply(Reply::List(vec![sandbox("r2")]));
+        assert_eq!(s.closed_panes(), ["h/t1"]);
+        assert!(s.closed_panes().is_empty(), "told once");
+    }
+
+    #[test]
+    fn a_worktree_someone_still_works_in_outlives_a_session_closed_in_it() {
+        let at = |request: &str, tree: &str| Sandbox {
+            project: "/p".into(),
+            host: Some("h".into()),
+            agent: Some(format!("h/{request}")),
+            worktree: Some(tree.into()),
+            ..sandbox(request)
+        };
+        let agent = |id: &str, cwd: &str| Summary { id: id.into(), cwd: cwd.into(), ..Summary::default() };
+        let before = [at("r1", "/w/fix"), at("r2", "/w/fix"), at("r3", "/w/other")];
+        let left = |list: &[Sandbox], agents: &[Summary]| State { list: list.to_vec(), ..State::default() }.closed_since(&before, agents).len();
+        assert_eq!(left(&before[1..], &[]), 0, "another session is in it");
+        assert_eq!(left(&before[2..], &[agent("h/child", "//h/w/fix/src")]), 0, "an agent is in a folder of it");
+        assert_eq!(left(&before[2..], &[agent("h/r1", "//h/w/fix"), agent("h/r2", "//h/w/fix")]), 2, "only the closed ones are listed yet");
+        assert_eq!(left(&before[2..], &[agent("h/child", "//h/w/fix-2")]), 2, "the agent is in a worktree named alike");
+        assert_eq!(left(&[], &[agent("h/child", "//h/w/fix")]), 3, "the machine went with its last session");
     }
 
     #[test]

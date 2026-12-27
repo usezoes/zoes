@@ -207,7 +207,10 @@ impl Desktop {
             Then::Close(request) => self.delete_sandbox(&request),
             Then::Nothing => {}
         }
-        for (project, tree) in self.fleet.sandboxes.state.closed_since(&before) {
+        for pane in self.fleet.sandboxes.state.closed_panes() {
+            self.close_pane(&pane, cx);
+        }
+        for (project, tree) in self.fleet.sandboxes.state.closed_since(&before, &self.agents.list) {
             if self.worktree.as_deref() == Some(&*tree) {
                 self.select_tree(project, None, cx);
             }
@@ -318,7 +321,9 @@ impl Desktop {
             return;
         }
         let message = self.outbox.local.sandbox_delete(request);
-        self.fleet.sandboxes.state.deleting(request.to_string(), message);
+        let agent = self.fleet.sandboxes.state.get(request).and_then(|s| self.agents.get(s.agent.as_deref()?));
+        let pane = agent.map(|a| a.terminal_id.clone());
+        self.fleet.sandboxes.state.deleting(request.to_string(), message, pane);
     }
 
     fn start_again(&mut self, request: &str, window: &mut Window, cx: &mut Context<Self>) {
