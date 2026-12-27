@@ -94,6 +94,7 @@ struct NewSessionView: View {
     @FocusState var focused: Bool
     @Environment(\.openURL) private var openURL
     @Environment(\.projectFace) var face
+    @Environment(\.sessionLaunch) private var launch
     @Environment(\.launchHosts) private var launchHosts
     @Environment(\.colorScheme) var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -173,7 +174,7 @@ struct NewSessionView: View {
             if failed { Haptics.warning() }
         }
         .onDisappear {
-            if let requestId { workspace.watch(requestId, false) }
+            form.stopWatching(unlessKeptBy: launch)
             chat?.disappear()
         }
         .onChange(of: workspace.ownProjects.map(\.path)) { _, paths in

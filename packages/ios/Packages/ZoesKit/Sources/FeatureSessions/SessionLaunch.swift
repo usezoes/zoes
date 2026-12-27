@@ -5,7 +5,9 @@ import Stores
 /// The window keeps the draft while a fold replaces its navigation stack.
 @MainActor
 package final class SessionLaunch {
-    private var active: (route: Route, host: HostModel, form: LaunchForm)?
+    fileprivate var active: (route: Route, host: HostModel, form: LaunchForm)? {
+        willSet { active?.form.stopWatching() }
+    }
 
     package init() {}
 
@@ -30,6 +32,11 @@ final class LaunchForm {
     var accessPicked = false
     var wantedProject: String?
     var followUp = ""
+
+    func stopWatching(unlessKeptBy launch: SessionLaunch? = nil) {
+        guard let requestId, launch?.active?.form !== self else { return }
+        host.workspace.watch(requestId, false)
+    }
 
     init(host: HostModel, draft: NewSessionDraft, images: LaunchImages?, requestId: String? = nil) {
         self.host = host
