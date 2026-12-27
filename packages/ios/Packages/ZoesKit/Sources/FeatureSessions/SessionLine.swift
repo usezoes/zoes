@@ -77,7 +77,7 @@ struct SessionLineView: View {
 
 /// A project's icon at a line of text's height, without the tile.
 @MainActor
-private struct ProjectMark: View {
+struct ProjectMark: View {
     let name: String
     let face: ProjectFace
 

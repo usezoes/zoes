@@ -7,7 +7,7 @@ public enum Icon: String, CaseIterable, Hashable, Sendable {
     case prOpen, merged, closed, draft, remote
     case plus, chevronRight, chevronDown, chevronLeft, more, close, arrowUp, stop, mic
     case photo, camera, clip, at, slash, gear, sessions, terminal
-    case pin, archive, qr, keyboard, laptop, server, refresh, unlink, bell
+    case pin, archive, qr, keyboard, laptop, machines, server, refresh, unlink, bell
     case appearance, shieldCheck, shieldBolt, lock, cpu, gauge, target, layers
     case queue, map, automation, copy, quote, trash, discard, folder
     case eye, filter, external, newSession, question, hand, list, tree
@@ -58,6 +58,7 @@ public enum Icon: String, CaseIterable, Hashable, Sendable {
         case .keyboard: "keyboard"
         case .server: "server.rack"
         case .laptop: "laptop"
+        case .machines: "desktopcomputer.and.macbook"
         case .refresh: "arrow.clockwise"
         case .unlink: "personalhotspot.slash"
         case .bell: "bell"

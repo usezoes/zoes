@@ -90,13 +90,12 @@ public struct RootView: View {
         .onChange(of: macs, initial: true) { _, macs in settle(macs) }
         .onChange(of: app.awaitsCloud) { _, _ in settle(macs) }
         .onChange(of: selected?.agentsListed) { _, _ in dropClosedChats() }
-        .onChange(of: navigator.chats) { _, chats in
-            for host in app.hosts { host.keepChats(host.id == navigator.macId ? chats : []) }
-        }
         .onChange(of: app.lastPaired) { _, id in
             if let id { navigator.select(mac: id) }
         }
         .onChange(of: navigator.saved) { _, _ in
+            let chats = navigator.chats
+            for host in app.hosts { host.keepChats(host.id == navigator.macId ? chats : []) }
             if restored { savedNavigation = navigator.encoded() }
         }
         .onChange(of: scenePhase) { _, phase in

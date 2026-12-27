@@ -8,16 +8,16 @@ enum RowAction: Identifiable, Hashable {
     case rename(HomeList.Tree)
     case delete(HomeList.Tree)
     /// Deleting the worktree's branch was refused: `removal.unpushed` commits on it are nowhere else.
-    case forceDelete(Removal)
-    case close(sessionId: String, title: String)
+    case forceDelete(machine: String, Removal)
+    case close(machine: String, sessionId: String, title: String)
     case newLocal(project: String)
 
     var id: String {
         switch self {
         case .rename(let t): "rename:" + t.id
         case .delete(let t): "delete:" + t.id
-        case .forceDelete(let r): "force:" + r.id
-        case .close(let id, _): "close:" + id
+        case .forceDelete(let machine, let r): "force:\(machine):\(r.id)"
+        case .close(let machine, let id, _): "close:\(machine):\(id)"
         case .newLocal(let project): "local:" + project
         }
     }
@@ -38,12 +38,15 @@ enum RowAction: Identifiable, Hashable {
 struct RowActions: ViewModifier {
     let host: HostModel
     @Binding var action: RowAction?
+    var machines: [HostModel]?
     var deleting: (() -> Void)?
     @State private var name = ""
     @State private var failure: String?
     @State private var toast: Toast?
     @State private var visible = false
     @Environment(\.openURL) private var openURL
+
+    private var hosts: [HostModel] { machines ?? [host] }
 
     func body(content: Content) -> some View {
         content
@@ -59,14 +62,18 @@ struct RowActions: ViewModifier {
                     if let branch = tree.branch { Button("Delete Worktree and \(branch)", role: .destructive) { delete(tree, branch: true) } }
                 case .delete(let tree):
                     Button("Delete \(tree.label)", role: .destructive) { delete(tree, branch: false) }
-                case .forceDelete(let removal):
+                case .forceDelete(let machine, let removal):
                     Button("Delete Anyway", role: .destructive) {
+                        guard let owner = hosts.first(where: { $0.id == machine }) else { return }
                         var forced = removal
                         forced.force = true
-                        remove(forced)
+                        remove(forced, on: owner)
                     }
-                case .close(let id, _):
-                    Button("Close Session", role: .destructive) { close(id) }
+                case .close(let machine, let id, _):
+                    Button("Close Session", role: .destructive) {
+                        guard let owner = hosts.first(where: { $0.id == machine }) else { return }
+                        run(on: owner) { try await owner.sessions.close(id) }
+                    }
                 case .rename, .newLocal:
                     EmptyView()
                 }
@@ -74,7 +81,7 @@ struct RowActions: ViewModifier {
                 switch action {
                 case .delete(let tree) where tree.kind == .worktree: Text("Its terminals close and its folder is removed.")
                 case .delete: Text("Its terminals close. The project's files stay.")
-                case .forceDelete(let removal): Text(Self.lostMessage(removal.unpushed ?? 0))
+                case .forceDelete(_, let removal): Text(Self.lostMessage(removal.unpushed ?? 0))
                 case .close: Text("The agent and its terminal end.")
                 case .rename, .newLocal: EmptyView()
                 }
@@ -90,10 +97,12 @@ struct RowActions: ViewModifier {
                 notice()
             }
             .onDisappear { visible = false }
-            .onChange(of: host.workspace.removals) { notice() }
-            .onChange(of: host.workspace.creations) { notice() }
+            .onChange(of: hosts.map(\.workspace.removals)) { notice() }
+            .onChange(of: hosts.map(\.workspace.creations)) { notice() }
+            .onChange(of: toast?.id) { _, id in if id == nil { notice() } }
             .onChange(of: action) { _, new in
                 switch new {
+                case nil: notice()
                 case .rename(let tree)?:
                     name = tree.label
                 case .newLocal(let project)?:
@@ -108,8 +117,8 @@ struct RowActions: ViewModifier {
     private var title: String {
         switch action {
         case .delete(let tree)?: "Delete \(tree.label)?"
-        case .forceDelete(let removal)?: Self.lostTitle(removal.unpushed ?? 0, branch: removal.branch ?? removal.label)
-        case .close(_, let title)?: "Close \(title)?"
+        case .forceDelete(_, let removal)?: Self.lostTitle(removal.unpushed ?? 0, branch: removal.branch ?? removal.label)
+        case .close(_, _, let title)?: "Close \(title)?"
         default: ""
         }
     }
@@ -130,27 +139,30 @@ struct RowActions: ViewModifier {
 
     /// Says what happened while this list was out of sight, or since: one list says it, the one on screen.
     private func notice() {
-        guard visible else { return }
-        let workspace = host.workspace
-        if let failed = workspace.takeFailedRemoval() {
+        guard visible, action == nil, toast?.lasts == nil else { return }
+        for machine in hosts {
+            guard let failed = machine.workspace.takeFailedRemoval() else { continue }
             Haptics.warning()
             if failed.unpushed != nil {
                 toast = nil
-                action = .forceDelete(failed)
+                action = .forceDelete(machine: machine.id, failed)
             } else {
-                toast = Toast(failed.error ?? "", lasts: .seconds(6), actionTitle: "Try Again") { remove(failed) }
+                toast = Toast(failed.error ?? "", lasts: .seconds(6), actionTitle: "Try Again") { remove(failed, on: machine) }
             }
-        } else if let going = workspace.removals.values.first(where: { !$0.failed }) {
+            return
+        }
+        if let going = hosts.lazy.compactMap({ $0.workspace.removals.values.first { !$0.failed } }).first {
             let text = "Deleting \(going.label)…"
             if toast?.text != text { toast = Toast(text, lasts: nil) }
         } else if toast?.lasts == nil {
             toast = nil
         }
-        for started in workspace.takeStarted() {
-            guard let agentId = started.agentId else { continue }
+        for machine in hosts {
+            guard let agentId = machine.workspace.takeStarted().last?.agentId else { continue }
             Haptics.success()
-            let mac = host.mac
+            let mac = machine.mac
             toast = Toast("Session started", actionTitle: "Open") { openURL(DeepLink.agent(mac: mac, agentId: agentId).url) }
+            return
         }
     }
 
@@ -167,25 +179,21 @@ struct RowActions: ViewModifier {
 
     private func delete(_ tree: HomeList.Tree, branch: Bool) {
         deleting?()
-        remove(Removal(id: tree.id, label: tree.label, local: tree.kind == .local, branch: tree.branch, deleteBranch: branch))
+        remove(Removal(id: tree.id, label: tree.label, local: tree.kind == .local, branch: tree.branch, deleteBranch: branch), on: host)
     }
 
-    private func remove(_ removal: Removal) {
-        let workspace = host.workspace
+    private func remove(_ removal: Removal, on machine: HostModel) {
+        let workspace = machine.workspace
         Task {
             await workspace.remove(removal)
             if workspace.removals[removal.id] == nil { Haptics.success() }
         }
     }
 
-    private func close(_ id: String) {
-        run { try await host.sessions.close(id) }
-    }
-
-    private func run(_ work: @escaping @MainActor () async throws -> Void) {
+    private func run(on machine: HostModel? = nil, _ work: @escaping @MainActor () async throws -> Void) {
         Task {
             do { try await work() } catch {
-                guard let text = ErrorText.describe(error, mac: host.name) else { return }
+                guard let text = ErrorText.describe(error, mac: (machine ?? host).name) else { return }
                 Haptics.warning()
                 failure = text
             }
@@ -195,13 +203,14 @@ struct RowActions: ViewModifier {
 
 extension View {
     @MainActor
-    func rowActions(_ host: HostModel, _ action: Binding<RowAction?>, deleting: (() -> Void)? = nil) -> some View {
-        modifier(RowActions(host: host, action: action, deleting: deleting))
+    func rowActions(_ host: HostModel, _ action: Binding<RowAction?>, machines: [HostModel]? = nil, deleting: (() -> Void)? = nil) -> some View {
+        modifier(RowActions(host: host, action: action, machines: machines, deleting: deleting))
     }
 }
 
 @MainActor
 struct SessionActions: ViewModifier {
+    let machine: String
     let session: SessionModel
     @Binding var action: RowAction?
 
@@ -210,7 +219,7 @@ struct SessionActions: ViewModifier {
             // No long-press menu: holding a row before a drag would open it instead of scrolling the list.
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 // Not the destructive role, which takes the row away before the dialog has asked.
-                Button { action = .close(sessionId: session.id, title: SessionText.title(session.summary)) } label: {
+                Button { action = .close(machine: machine, sessionId: session.id, title: SessionText.title(session.summary)) } label: {
                     Image(systemName: "xmark").accessibilityLabel("Close")
                 }
                     .tint(Palette.redBar.color)

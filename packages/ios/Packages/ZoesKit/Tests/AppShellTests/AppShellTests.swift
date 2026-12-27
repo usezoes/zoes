@@ -411,6 +411,30 @@ struct MacSwitcherTests {
 @Suite("Selected Mac")
 @MainActor
 struct SelectedHostTests {
+    @Test("opening a chat on another machine keeps All machines selected through Back and restoration")
+    func allMachines() throws {
+        let app = AppModel()
+        for ref in [online, offline] {
+            app.add(Credentials(host: "localhost", deviceToken: "t", deviceId: ref.id, macName: ref.id, clientId: "c", serverId: ref.serverId), start: false)
+        }
+        let nav = Navigator()
+        nav.select(mac: online.id)
+        nav.tree = .worktree(mac: "mbp", path: "/p")
+        MacMenu.macSwitch(app: app, navigator: nav).selectAll()
+        #expect(nav.allMachines && nav.tree == nil)
+        #expect(MacMenu.macSwitch(app: app, navigator: nav).macs.map(\.current) == [false, false])
+        let chat = Route.chat(mac: "studio", agentId: "a1")
+        nav.openFromHome(chat, in: app)
+        #expect(nav.allMachines && nav.macId == offline.id && nav.sessionsPath == [chat])
+        let restored = Navigator()
+        restored.restore(try #require(nav.encoded()), macs: [online, offline])
+        #expect(restored.allMachines && restored.macId == offline.id && restored.selectedSession == chat)
+        restored.setPath([], for: .sessions)
+        #expect(restored.allMachines)
+        restored.select(mac: offline.id)
+        #expect(!restored.allMachines && restored.macId == offline.id)
+    }
+
     @Test("the navigator's Mac is the host with its device id, and none while nothing is selected")
     func host() {
         let app = AppModel()
@@ -418,8 +442,8 @@ struct SelectedHostTests {
             app.add(Credentials(host: "100.64.0.1:4517", deviceToken: "t", deviceId: id, macName: id, clientId: "c"), start: false)
         }
         let nav = Navigator()
-        #expect(nav.host(in: app) == nil)
+        #expect(nav.homeHost(in: app) == nil)
         nav.select(mac: "d2")
-        #expect(nav.host(in: app)?.id == "d2")
+        #expect(nav.homeHost(in: app)?.id == "d2")
     }
 }

@@ -20,6 +20,15 @@ struct PadSidebar: View {
 
     var body: some View {
         List(selection: $selection) {
+            let all = PadRoot.Item.allMachines
+            SidebarRow("All machines", selected: selection == all) {
+                Icon.machines.image(size: 16)
+            } trailing: {
+                let count = app.sessionHosts.reduce(0) { $0 + $1.sessions.upNext.count }
+                if count > 0 { SidebarCount(count) }
+            }
+            .sidebarListRow(selected: selection == all, indent: Space.m)
+            .tag(all)
             ForEach(app.hosts) { host in
                 Section {
                     // A row, as a section header adds 24pt the sidebar has no way to take back.
@@ -58,7 +67,7 @@ struct PadSidebar: View {
 
     @ViewBuilder
     private func rows(_ host: HostModel) -> some View {
-        let sessions = PadRoot.Item(tab: .sessions, mac: host.id)
+        let sessions = PadRoot.Item.sessions(mac: host.id)
         SidebarRow("Sessions", selected: sessions == selection) {
             Icon.sessions.image(size: 16)
         } trailing: {
@@ -67,7 +76,7 @@ struct PadSidebar: View {
         .sidebarListRow(selected: sessions == selection, indent: Self.indent)
         .tag(sessions)
         TreeSidebar(host: host, selected: selection, folded: $folds.foldedProjects, projectIndent: Self.indent, treeIndent: narrow ? 40 : 48) {
-            PadRoot.Item(tab: .sessions, mac: host.id, tree: $0)
+            PadRoot.Item.sessions(mac: host.id, tree: $0)
         }
     }
 
@@ -110,7 +119,7 @@ struct PadSidebar: View {
     }
 
     private var settings: some View {
-        let item = PadRoot.Item(tab: .settings, mac: nil)
+        let item = PadRoot.Item.settings
         let selected = item == selection
         return VStack(spacing: Space.s) {
             Rectangle().fill(Palette.line.color).frame(height: Border.width)

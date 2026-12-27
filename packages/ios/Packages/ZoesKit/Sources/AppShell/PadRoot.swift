@@ -15,12 +15,10 @@ struct PadRoot: View {
     /// Here, as the sidebar is built anew between Settings' two columns and the sections' three.
     @State private var folds = PadSidebar.Folds()
 
-    struct Item: Hashable {
-        var tab: Tab
-        /// nil for Settings, which belongs to no Mac.
-        var mac: String?
-        /// The project, worktree or Local the sessions list is narrowed to.
-        var tree: Route?
+    enum Item: Hashable {
+        case allMachines
+        case sessions(mac: String, tree: Route? = nil)
+        case settings
     }
 
     var body: some View {
@@ -51,14 +49,16 @@ struct PadRoot: View {
         } content: {
             ScrollViewReader { list in
                 sessionList.onAppear {
-                    if case .chat(_, let id) = navigator.selectedSession { list.scrollTo(id) }
+                    if let route = navigator.selectedSession, case .chat(_, let id) = route {
+                        if navigator.tree?.tree != nil { list.scrollTo(id) } else { list.scrollTo(route) }
+                    }
                 }
             }
             .navigationSplitViewColumnWidth(min: 320, ideal: 380)
         } detail: {
             NavigationStack(path: path(.sessions)) {
                 EmptyState("Pick a session", actionTitle: host?.link == .online ? "New session" : nil) {
-                    if let host { navigator.push(host.newSession(in: navigator.tree)) }
+                    if let host { navigator.openFromHome(host.newSession(in: navigator.tree), in: app) }
                 }
                 .frame(maxHeight: .infinity).screenBackground()
                 .routeDestinations(app: app, navigator: navigator)
@@ -68,17 +68,18 @@ struct PadRoot: View {
     }
 
     private var sessionList: some View {
-        Destination.root(navigator.tab, host: host, app: app, tree: navigator.tree, upNext: true, pair: pair, open: navigator.push,
+        Destination.root(navigator.tab, host: host, app: app, allMachines: navigator.allMachines, tree: navigator.tree, upNext: true, pair: pair,
+                         open: { navigator.openFromHome($0, in: app) },
                          leave: navigator.leave)
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
-                    if let host { ConnectionBanner(host: host).padding(.horizontal, Space.l) }
+                    if let host, !navigator.allMachines { ConnectionBanner(host: host).padding(.horizontal, Space.l) }
                     if navigator.tab == .sessions, let text = HeldLinkRow.text(navigator.held, app: app) {
                         HeldLinkRow(text: text, dismiss: navigator.dropHeld)
                     }
                 }
             }
-            .environment(\.showInDetail, ShowInDetail(owner: navigator) { navigator.setPath([$0], for: .sessions) })
+            .environment(\.showInDetail, ShowInDetail(owner: navigator) { navigator.openFromHome($0, in: app, inDetail: true) })
             .environment(\.selectedSession, navigator.selectedSession)
     }
 
@@ -87,18 +88,30 @@ struct PadRoot: View {
     }
 
     private var host: HostModel? {
-        navigator.macId.flatMap { id in app.hosts.first { $0.id == id } }
+        navigator.homeHost(in: app)
     }
 
     private var selection: Binding<Item?> {
         Binding(
-            get: { Item(tab: navigator.tab, mac: navigator.tab == .settings ? nil : navigator.macId, tree: navigator.tab == .sessions ? navigator.tree : nil) },
+            get: {
+                if navigator.tab == .settings { return .settings }
+                if navigator.allMachines { return .allMachines }
+                return navigator.macId.map { .sessions(mac: $0, tree: navigator.tree) }
+            },
             set: { item in
                 guard let item else { return }
-                if let mac = item.mac { navigator.select(mac: mac) }
-                navigator.tab = item.tab
-                let chats = item.tree.flatMap { place in host?.chats(in: place) } ?? []
-                navigator.select(place: item.tree, chats: chats)
+                switch item {
+                case .settings:
+                    navigator.tab = .settings
+                    navigator.select(place: nil, chats: [])
+                case .allMachines:
+                    navigator.selectAllMachines()
+                    navigator.tab = .sessions
+                case .sessions(let mac, let tree):
+                    navigator.select(mac: mac)
+                    navigator.tab = .sessions
+                    navigator.select(place: tree, chats: tree.flatMap { host?.chats(in: $0) } ?? [])
+                }
             })
     }
 

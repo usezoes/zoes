@@ -10,6 +10,7 @@ struct SessionRow: View {
     let session: SessionModel
     let line: SessionLine
     let git: GitStore
+    var machine: String?
     @Environment(\.staleSince) private var stale
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 17
@@ -45,6 +46,7 @@ struct SessionRow: View {
                     }
                     .frame(minHeight: 18)
                 }
+                if let machine { MachineLabel(name: machine) }
             }
         }
         .padding(.horizontal, FlatRow.margin)
@@ -59,6 +61,18 @@ struct SessionRow: View {
         case .failed, .done: Dot(Dot.unread, size: 9)
         default: EmptyView()
         }
+    }
+}
+
+struct MachineLabel: View {
+    let name: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Icon.laptop.image(size: 14).accessibilityHidden(true)
+            Text(name).lineLimit(1).truncationMode(.middle)
+        }
+        .font(Typography.meta).foregroundStyle(Palette.text3.color)
     }
 }
 

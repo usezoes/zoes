@@ -258,7 +258,8 @@ struct HomeTests {
         ]
         let groups = SessionGroups(upNext: ["elsewhere", "done"], cards: cards, ids: ["idle", "run", "done"])
         #expect(groups.upNext == ["done"] && groups.working == ["run"] && groups.recent == ["idle"])
-        #expect(SessionGroups(upNext: ["elsewhere"], cards: cards, ids: []).isEmpty)
+        let empty = SessionGroups(upNext: ["elsewhere"], cards: cards, ids: [])
+        #expect(empty.upNext.isEmpty && empty.working.isEmpty && empty.recent.isEmpty)
     }
 
     @MainActor
@@ -267,15 +268,16 @@ struct HomeTests {
         func detail(_ upNext: [String], _ working: [String] = []) -> String {
             var groups = SessionGroups(upNext: upNext, cards: [], ids: Set(upNext))
             groups.working = working
-            return ScopeChoice(scope: .all, name: "All projects", face: .icon(.layers), groups: groups).detail
+            return ScopeChoice(scope: .all, name: "All projects", face: .icon(.layers), groups: [groups]).detail
         }
         #expect(detail([]) == "No sessions")
         #expect(detail([], ["run"]) == "1 session")
         #expect(detail(["done"], ["run"]) == "1 up next · 2 sessions")
         let host = HomeSample.host()
-        let choices = HomeView(host: host, mac: "m").scopeChoices(host.homeList())
+        let view = HomeView(host: host, mac: "m")
+        let choices = view.scopeChoices(view.sources)
         #expect(choices.map(\.name) == ["All projects"] + host.homeList().sections.map(\.name) + ["Threads"])
-        #expect(choices.last?.detail != "No sessions" && choices[0].groups.recent.count >= choices[1].groups.recent.count)
+        #expect(choices.last?.detail != "No sessions" && choices[0].groups[0].recent.count >= choices[1].groups[0].recent.count)
     }
 
     @Test("a search needs every word, in any of a session's fields, whatever the case or accent")
@@ -283,6 +285,75 @@ struct HomeTests {
         let fields = ["Réglages to SwiftData", "Lumen", "settings-swiftdata", "Claude Code"]
         #expect(Workspaces.matches("lumen reglages", in: fields) && Workspaces.matches("  ", in: fields))
         #expect(!Workspaces.matches("lumen codex", in: fields))
+    }
+
+    @Test("All machines interleaves sessions by status without losing identical ids, and keeps project filters machine-specific")
+    func allMachines() {
+        var hello = Sample.hello
+        hello.serverId = "studio"
+        hello.hostname = "Studio"
+        var other = Sample.agents
+        for i in other.indices { other[i].updatedAt += 1 }
+        let studio = HostModel.offline(hello: hello, messages: [.projectList(.init(projects: Sample.projects)), .agentList(.init(agents: other))])
+        let view = HomeView(host: host, mac: host.mac, machines: [host, studio])
+        let sources = view.sources
+        let choices = view.scopeChoices(sources)
+        #expect(choices.first?.detail == "8 up next · 20 sessions")
+        #expect(Set(choices.map(\.scope)).count == choices.count)
+        let status = HomeSection.build(sources, grouping: .status, scope: .all, query: "")
+        #expect(status.map(\.id) == [.upNext, .working, .recent])
+        #expect(status.map(\.count) == [8, 6, 6])
+        #expect(status[0].rows.prefix(2).map(\.id) == [.chat(mac: host.mac, agentId: "a-needs-old"), .chat(mac: studio.mac, agentId: "a-needs-old")])
+        #expect(status[1].rows.prefix(2).map(\.id) == [.chat(mac: studio.mac, agentId: "a-working"), .chat(mac: host.mac, agentId: "a-working")])
+        let projects = HomeSection.build(sources, grouping: .project, scope: .all, query: "")
+        #expect(projects.map(\.title) == ["zoes", "website", "zoes", "website"])
+        #expect(projects.map(\.machine) == [host.name, host.name, studio.name, studio.name])
+        let ids = projects.flatMap(\.rows).map(\.id)
+        #expect(ids.count == 20 && Set(ids) == Set(status.flatMap(\.rows).map(\.id)))
+        let selection = Scope.project(Sample.projects[0].path, machine: studio.id)
+        let filtered = HomeSection.build(sources, grouping: .project, scope: selection, query: "commit graph")
+        #expect(filtered.flatMap(\.rows).map(\.id) == [.chat(mac: studio.mac, agentId: "a-working")])
+    }
+
+    @Test("a delegated question stays with the original project when grouped, filtered or searched")
+    func delegatedProject() {
+        let root = Sample.agents[4]
+        var child = Sample.agents[5], question = Sample.agents[0]
+        (child.parent, child.relationship) = (root.id, "subagent")
+        (question.parent, question.relationship) = (child.id, "subagent")
+        let host = HostModel.offline(hello: Sample.hello, messages: [
+            .projectList(.init(projects: Sample.projects)), .agentList(.init(agents: [root, child, question])),
+        ])
+        let sources = HomeView(host: host, mac: host.mac).sources
+        let sections = HomeSection.build(sources, grouping: .project, scope: .all, query: "")
+        #expect(sections.map(\.title) == ["zoes"])
+        #expect(sections.first?.rows.map(\.session.id) == [question.id, root.id])
+        let project = Scope.project(Sample.projects[0].path)
+        #expect(sources[0].groups(in: project, matching: "zoes").upNext == [question.id])
+    }
+
+    @Test("a worktree being deleted does not move its sessions into Threads")
+    func hiddenWorktree() {
+        let tree = Sample.projects[0].worktrees[1].path
+        let sessions = host.sessions.recent.compactMap { host.sessions.session($0)?.listing }
+        let built = HomeList.build(projects: Sample.projects, names: [:], locals: [], localOfTerminal: [:], sessions: sessions, terminalCwds: [], hiding: [tree])
+        let source = HomeSource(host: host, mac: host.mac, built: built)
+        #expect(source.groups(in: .threads).upNext.isEmpty)
+        let projects = HomeSection.build([source], grouping: .project, scope: .all, query: "")
+        #expect(!projects.contains { $0.id == .threads })
+    }
+
+    @Test("grouping by project leaves out empty projects and keeps sessions outside a checkout in Threads")
+    func projectGroups() {
+        let host = HomeSample.host()
+        let sources = HomeView(host: host, mac: host.mac).sources
+        let sections = HomeSection.build(sources, grouping: .project, scope: .all, query: "")
+        #expect(sections.map(\.title) == ["Ferry", "Atlas", "Quill", "Lumen", "Threads"])
+        #expect(sections.first?.rows.map(\.session.id) == ["wallet", "pay", "golden", "backoff"])
+        #expect(sections.flatMap(\.rows).count == host.sessions.recent.count)
+        let threads = HomeSection.build(sources, grouping: .project, scope: .threads, query: "sqlite")
+        #expect(threads.map(\.id) == [.threads])
+        #expect(threads.flatMap(\.rows).map(\.session.id) == ["sqlite"])
     }
 
     @Test("a row's second line says in a few words what a session wants, or what it is doing")
@@ -309,7 +380,7 @@ struct HomeTests {
         #expect(working.name == "Phone terminal" && branch != working.name)
         #expect(places.parts("a-working", .idle, state: nil, inProject: false) == [.project("zoes"), .text(branch)])
         #expect(places.parts("a-working", .idle, state: nil, inProject: true) == [.branch(branch)])
-        places.places["here"] = SessionPlace(project: "zoes", kind: .own, name: "Local", branch: nil)
+        places.places["here"] = SessionPlace(project: "zoes", projectPath: "/zoes", kind: .own, name: "Local", branch: nil)
         #expect(places.parts("here", .idle, state: nil, inProject: false) == [.project("zoes")])
         #expect(places.parts("here", .idle, state: nil, inProject: true) == [.local("Local")])
         places.threads = ["t"]

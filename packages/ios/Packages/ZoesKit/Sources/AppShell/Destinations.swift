@@ -82,7 +82,7 @@ struct Destination: View {
     /// With `upNext`, a Mac's sessions leave out its projects, as the iPad's sidebar holds them.
     @ViewBuilder
     static func root(
-        _ tab: Tab, host: HostModel?, app: AppModel, tree: Route? = nil, upNext: Bool = false, pair: @escaping @MainActor () -> Void,
+        _ tab: Tab, host: HostModel?, app: AppModel, allMachines: Bool = false, tree: Route? = nil, upNext: Bool = false, pair: @escaping @MainActor () -> Void,
         open: @escaping @MainActor (Route) -> Void, leave: @escaping @MainActor (String) -> Void
     ) -> some View {
         switch tab {
@@ -92,6 +92,8 @@ struct Destination: View {
             if let host {
                 if host.reachability(at: .now).isFinal {
                     EndedView(app: app, host: host)
+                } else if allMachines {
+                    SessionsView.allMachines(app.sessionHosts, host: host, sidebar: upNext, open: open)
                 } else if upNext && tree == nil {
                     UpNextList(host: host, open: open)
                 } else {

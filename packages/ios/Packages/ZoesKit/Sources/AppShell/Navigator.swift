@@ -48,6 +48,7 @@ public final class Navigator {
     }
     /// The selected Mac's device id.
     public private(set) var macId: String?
+    public private(set) var allMachines = false
     public var sessionsPath: [Route] = []
     public var settingsPath: [Route] = []
 
@@ -162,9 +163,14 @@ public final class Navigator {
 
     public func dropHeld() { held = nil }
 
+    func selectAllMachines() {
+        if let macId { select(mac: macId, allMachines: true) }
+    }
+
     /// Selects a Mac. Routes belong to one Mac, so switching clears the Mac's stacks, and drops a held link as any move does.
-    public func select(mac id: String) {
-        guard id != macId else { return }
+    public func select(mac id: String, allMachines: Bool = false) {
+        guard self.allMachines != allMachines || id != macId else { return }
+        self.allMachines = allMachines
         held = nil
         switchMac(to: id)
     }
@@ -184,6 +190,7 @@ public final class Navigator {
         if let first = macs.first {
             switchMac(to: first.id)
         } else {
+            allMachines = false
             macId = nil
             sessionsPath = []
             tree = nil
@@ -212,7 +219,7 @@ public final class Navigator {
                 return
             }
             tab = .sessions
-            select(mac: ref.id)
+            select(mac: ref.id, allMachines: allMachines)
             tree = nil
             guard ref.online else {
                 held = link
@@ -241,16 +248,18 @@ public final class Navigator {
         public var sessions: [Route]
         public var settings: [Route]
         public var tree: Route?
+        public var allMachines: Bool?
     }
 
     public var saved: Saved {
         // What a new session's screen holds is gone by the next launch.
-        Saved(tab: tab, macId: macId, sessions: sessionsPath.filter { !$0.startsSession }, settings: settingsPath, tree: tree)
+        Saved(tab: tab, macId: macId, sessions: sessionsPath.filter { !$0.startsSession }, settings: settingsPath, tree: tree, allMachines: allMachines)
     }
 
     public func restore(_ saved: Saved, macs: [MacRef]) {
         tab = saved.tab
         settingsPath = saved.settings
+        allMachines = saved.allMachines ?? false
         guard let id = saved.macId, macs.contains(where: { $0.id == id }) else { return keepSelection(macs) }
         macId = id
         sessionsPath = saved.sessions

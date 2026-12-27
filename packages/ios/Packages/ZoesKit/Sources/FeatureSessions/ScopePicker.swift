@@ -6,15 +6,16 @@ struct ScopeChoice: Identifiable {
     let scope: Scope
     let name: String
     let face: ProjectFace
-    let groups: SessionGroups
+    let groups: [SessionGroups]
 
     var id: Scope { scope }
 
     var detail: String {
-        let count = groups.upNext.count + groups.working.count + groups.recent.count
+        let upNext = groups.reduce(0) { $0 + $1.upNext.count }
+        let count = upNext + groups.reduce(0) { $0 + $1.working.count + $1.recent.count }
         guard count > 0 else { return "No sessions" }
         let sessions = count == 1 ? "1 session" : "\(count) sessions"
-        return groups.upNext.isEmpty ? sessions : "\(groups.upNext.count) up next · \(sessions)"
+        return upNext == 0 ? sessions : "\(upNext) up next · \(sessions)"
     }
 }
 
