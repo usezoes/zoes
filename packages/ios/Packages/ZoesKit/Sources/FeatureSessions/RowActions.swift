@@ -9,7 +9,7 @@ enum RowAction: Identifiable, Hashable {
     case delete(HomeList.Tree)
     /// Deleting the worktree's branch was refused: `removal.unpushed` commits on it are nowhere else.
     case forceDelete(machine: String, Removal)
-    /// `tree` is the worktree or Local to delete with it, when it is the only session there.
+    /// `tree` is the worktree or Local to delete with it, when no session there would be left.
     case close(machine: String, sessionId: String, title: String, tree: HomeList.Tree?)
     case newLocal(project: String)
 
@@ -138,11 +138,12 @@ struct RowActions: ViewModifier {
     }
 
     nonisolated static func closeMessage(with tree: HomeList.Tree?) -> String {
-        switch tree?.kind {
-        case nil: "The agent and its terminal end."
-        case .worktree: "It's the only session there. Its terminals close and its folder is removed, with any uncommitted changes."
-        default: "It's the only session there. Its terminals close. The project's files stay."
-        }
+        guard let tree else { return "The agent and its terminal end." }
+        let count = tree.sessions.count
+        let sessions = count > 1 ? "All \(count) sessions there share a terminal and close." : "It's the only session there."
+        return tree.kind == .worktree
+            ? "\(sessions) Its terminals close and its folder is removed, with any uncommitted changes."
+            : "\(sessions) Its terminals close. The project's files stay."
     }
 
     private func shown(_ matches: @escaping (RowAction) -> Bool) -> Binding<Bool> {

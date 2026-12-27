@@ -100,6 +100,9 @@ struct RowActionsTests {
         #expect(RowActions.closeTitle("Fix login", with: local) == "Close Fix login and delete its Local?")
         #expect(RowActions.closeMessage(with: nil) == "The agent and its terminal end.")
         #expect(RowActions.closeMessage(with: worktree) == "It's the only session there. Its terminals close and its folder is removed, with any uncommitted changes.")
+        var shared = worktree
+        shared.sessions = ["s", "t"]
+        #expect(RowActions.closeMessage(with: shared) == "All 2 sessions there share a terminal and close. Its terminals close and its folder is removed, with any uncommitted changes.")
         #expect(RowActions.closeMessage(with: local) == "It's the only session there. Its terminals close. The project's files stay.")
     }
 
