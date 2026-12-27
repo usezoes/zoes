@@ -39,7 +39,7 @@ jobs:
           echo "protocol=$(touched '^((packages/protocol|packages/pocketd/internal/proto/testdata)/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$)')" >> "$GITHUB_OUTPUT"
           echo "ios=$(touched '^(packages/ios/Packages|packages/pocketd/internal/proto/testdata)/')" >> "$GITHUB_OUTPUT"
           # Desktop tests read pocketd's golden frames and the chat fixture.
-          echo "desktop=$(touched '^(packages/desktop|packages/pocketd/internal/proto/testdata|\.ui-review/fixture|\.github/actions/setup-mbx)/')" >> "$GITHUB_OUTPUT"
+          echo "desktop=$(touched '^(packages/desktop|packages/pocketd/internal/proto/testdata|\.ui-review/fixture|\.github/actions/setup-(mbx|zig))/')" >> "$GITHUB_OUTPUT"
           echo "cloud=$(touched '^(packages/cloud/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-cloud\.yml)$)')" >> "$GITHUB_OUTPUT"
 
   go:
