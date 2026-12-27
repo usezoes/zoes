@@ -111,6 +111,7 @@ struct HomeListTests {
         #expect(emptied(sessions, "own") == nil)
         #expect(emptied(sessions, "lost") == nil)
         #expect(emptied([session("a", login, terminal: "t"), session("b", login, terminal: "t")], "a") == login, "a terminal's sessions close together")
+        #expect(build(sessions).emptied(closing: "alone", starting: [otter]) { $0 } == nil, "one is starting there")
         #expect(emptied([session("a", login, terminal: ""), session("b", login, terminal: "")], "a") == nil, "no terminal isn't a shared one")
     }
 

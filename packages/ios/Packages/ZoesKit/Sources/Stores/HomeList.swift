@@ -81,8 +81,10 @@ public enum HomeList {
         }
 
         /// The worktree or Local that closing session `id` would leave without one. Sessions in one terminal close together.
-        public func emptied(closing id: String, terminalOf: (String) -> String?) -> Tree? {
-            guard let tree = sections.lazy.flatMap(\.trees).first(where: { $0.sessions.contains(id) }), tree.kind != .own else { return nil }
+        /// A place in `starting` has another on its way.
+        public func emptied(closing id: String, starting: Set<String> = [], terminalOf: (String) -> String?) -> Tree? {
+            guard let tree = sections.lazy.flatMap(\.trees).first(where: { $0.sessions.contains(id) }), tree.kind != .own, !starting.contains(tree.id)
+            else { return nil }
             let closing = terminalOf(id) ?? ""
             return tree.sessions.allSatisfy { $0 == id || !closing.isEmpty && terminalOf($0) == closing } ? tree : nil
         }
