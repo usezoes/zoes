@@ -7,9 +7,8 @@ extension View {
         modifier(Glass(shape: shape, interactive: interactive))
     }
 
-    /// A solid card floating over content, as toasts, banners and bottom bars sit: a hairline edge and a soft shadow.
-    public func raised<S: InsettableShape>(in shape: S, fill: Token = Palette.popover) -> some View {
-        background(fill.color, in: shape)
+    public func raised<S: InsettableShape>(in shape: S) -> some View {
+        background(Palette.popover.color, in: shape)
             .overlay(shape.strokeBorder(Palette.line.color, lineWidth: Border.width))
             .floatingShadow()
     }
