@@ -91,6 +91,18 @@ struct RowActionsTests {
         #expect(RowActions.lostMessage(3) == "Those 3 commits are on no other branch, remote or tag, so they will be lost.")
     }
 
+    @Test("closing a worktree's or Local's only session says that it goes too")
+    func closing() {
+        let worktree = HomeList.Tree(id: "/w/otter", kind: .worktree, label: "Fix login", sessions: ["s"], branch: "fix-login")
+        let local = HomeList.Tree(id: "review", kind: .local, label: "Review", sessions: ["s"])
+        #expect(RowActions.closeTitle("Fix login", with: nil) == "Close Fix login?")
+        #expect(RowActions.closeTitle("Fix login", with: worktree) == "Close Fix login and delete its worktree?")
+        #expect(RowActions.closeTitle("Fix login", with: local) == "Close Fix login and delete its Local?")
+        #expect(RowActions.closeMessage(with: nil) == "The agent and its terminal end.")
+        #expect(RowActions.closeMessage(with: worktree) == "It's the only session there. Its terminals close and its folder is removed, with any uncommitted changes.")
+        #expect(RowActions.closeMessage(with: local) == "It's the only session there. Its terminals close. The project's files stay.")
+    }
+
     @Test("a pull to refresh that failed says why, but not while offline or once cancelled")
     func refreshNote() {
         #expect(HomeView.refreshNote(DaemonError.timedOut, mac: "Studio", online: true) == "Couldn't refresh · Studio didn't answer in time")

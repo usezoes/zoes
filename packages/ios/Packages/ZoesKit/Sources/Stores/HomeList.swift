@@ -79,6 +79,13 @@ public enum HomeList {
             let byTitle = Set(titles)
             return titles + shown.filter { !byTitle.contains($0) } + (only == nil ? elsewhere : [])
         }
+
+        /// The worktree or Local that closing session `id` would leave without one. Sessions in one terminal close together.
+        public func emptied(closing id: String, terminalOf: (String) -> String?) -> Tree? {
+            guard let tree = sections.lazy.flatMap(\.trees).first(where: { $0.sessions.contains(id) }), tree.kind != .own else { return nil }
+            let closing = terminalOf(id) ?? ""
+            return tree.sessions.allSatisfy { $0 == id || !closing.isEmpty && terminalOf($0) == closing } ? tree : nil
+        }
     }
 
     /// `localOfTerminal` places a session opened in a Local there; the rest go to the tree holding their folder.

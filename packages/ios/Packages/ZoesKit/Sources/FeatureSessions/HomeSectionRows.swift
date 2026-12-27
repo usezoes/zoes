@@ -80,7 +80,7 @@ struct SessionListRow: View {
             if let ask { AnswerRow(host: host, request: ask) }
         }
         .flatRow(first: first)
-        .modifier(SessionActions(machine: host.id, session: session, action: $action))
+        .modifier(SessionActions(host: host, session: session, action: $action))
     }
 }
 
