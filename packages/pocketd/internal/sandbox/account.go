@@ -134,6 +134,9 @@ func (s *Service) Account(ctx context.Context, id string) proto.SandboxAccount {
 	s.tellMachines()
 	s.mu.Unlock()
 	size := saved.sizeOf(a.Sizes)
+	if size != saved.Size {
+		logged("size", s.SetSize(size))
+	}
 	for _, z := range a.Sizes {
 		out.Sizes = append(out.Sizes, proto.SandboxSize{VCPUs: z.VCPUs, MemMiB: z.MemMiB, Hourly: z.Hourly(), Chosen: z == size})
 	}

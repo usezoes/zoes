@@ -734,6 +734,22 @@ func TestDisconnectIsRefusedWhileASandboxWouldBeLeftRunning(t *testing.T) {
 	}
 }
 
+func TestASizeTheAccountNoLongerHasGivesWayToItsDefaultForNewMachinesToo(t *testing.T) {
+	_, s, _ := setup(t)
+	if err := s.SetSize(instabox.Size{VCPUs: 64, MemMiB: 131072}); err != nil {
+		t.Fatal(err)
+	}
+	var shown proto.SandboxSize
+	for _, z := range s.Account(context.Background(), "").Sizes {
+		if z.Chosen {
+			shown = z
+		}
+	}
+	if got := s.Store.Load().Size; shown.VCPUs == 0 || got != (instabox.Size{VCPUs: shown.VCPUs, MemMiB: shown.MemMiB}) {
+		t.Fatalf("shows %+v, makes %+v", shown, got)
+	}
+}
+
 func TestAnotherAccountsKeyIsRefusedWhileThereAreSandboxes(t *testing.T) {
 	w, s, _ := started(t, 0)
 	w.srv.SetKey("ibk_new")
