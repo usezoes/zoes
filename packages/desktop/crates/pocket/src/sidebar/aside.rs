@@ -232,7 +232,7 @@ pub(crate) struct AsideFrame {
 pub(crate) enum SidebarEvent {
     Bell,
     Collapse,
-    SelectTree { project: String, tree: Option<String>, progress: bool },
+    SelectTree { project: String, tree: Option<String> },
     NewPlace(String),
     ToggleProject(String),
     OpenChanges,
@@ -416,7 +416,7 @@ impl Sidebar {
                     return cx.emit(SidebarEvent::Rename(path.clone()));
                 }
                 let tree = (kind != Kind::Own).then(|| path.clone());
-                cx.emit(SidebarEvent::SelectTree { project: target.clone(), tree, progress: kind == Kind::Worktree });
+                cx.emit(SidebarEvent::SelectTree { project: target.clone(), tree });
             }))
             .when(f.sub.is_some() && at.is_none(), |row| row.pl(px(6.)))
             .when(f.lit, |row| row.bg(FILL_3))
@@ -464,7 +464,7 @@ impl Sidebar {
                 if git {
                     cx.emit(SidebarEvent::ToggleProject(target.clone()));
                 } else {
-                    cx.emit(SidebarEvent::SelectTree { project: target.clone(), tree: None, progress: false });
+                    cx.emit(SidebarEvent::SelectTree { project: target.clone(), tree: None });
                 }
             }))
             .on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx));
@@ -741,7 +741,7 @@ impl Sidebar {
         let key = path.to_string();
         ui::worktree_row(id(format!("aside-tree:{path}")), "terminal", label, selected, mark)
             .pl(px(6.))
-            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::SelectTree { project: key.clone(), tree: None, progress: false })))
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::SelectTree { project: key.clone(), tree: None })))
     }
 
     #[expect(clippy::too_many_arguments, reason = "a view helper takes each part it draws")]
@@ -776,7 +776,7 @@ impl Sidebar {
                 if ev.click_count() > 1 && renames {
                     return cx.emit(SidebarEvent::Rename(key.clone()));
                 }
-                cx.emit(SidebarEvent::SelectTree { project: key.clone(), tree: None, progress: false });
+                cx.emit(SidebarEvent::SelectTree { project: key.clone(), tree: None });
             }))
             .on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx))
     }

@@ -700,9 +700,7 @@ impl Desktop {
             }
             Some(_) if self.idle_here(cx).is_some() => {
                 cx.defer_in(window, |this, window, cx| {
-                    // A new Local is on screen before pocketd answers its create.
-                    let form = this.new_form.read(cx);
-                    if let Some(tree) = this.idle_here(cx).filter(|_| !form.shown() && !form.waiting() && this.overlay.is_none()) {
+                    if let Some(tree) = this.idle_here(cx).filter(|_| !this.new_form.read(cx).shown() && this.overlay.is_none()) {
                         this.start_here_action(tree, window, cx);
                     }
                 });

@@ -351,10 +351,8 @@ impl Desktop {
 
     fn on_sidebar_event(&mut self, _: &Entity<Sidebar>, ev: &SidebarEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            SidebarEvent::SelectTree { project, tree, progress } => {
-                if let Some(tree) = tree.as_ref().filter(|_| *progress) {
-                    self.creates.update(cx, |c, _| c.show_progress(tree));
-                }
+            SidebarEvent::SelectTree { project, tree } => {
+                self.creates.update(cx, |c, _| c.show_progress(tree.as_ref().unwrap_or(project)));
                 self.select_tree(project.clone(), tree.clone(), cx);
             }
             SidebarEvent::NewPlace(project) => self.new_place(project.clone(), window, cx),

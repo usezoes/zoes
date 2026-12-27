@@ -428,7 +428,9 @@ impl Desktop {
 
     pub(crate) fn adopt_terminal(&mut self, id: String, tree: String, place: Place, activation: Activation, window: &mut Window, cx: &mut Context<Self>) {
         self.workspace(&tree, cx, |w| w.open_term(id.clone(), place));
-        if activation.reveals(self.place(cx).as_deref(), &tree) {
+        // New session opened while this one started: it stays, with what's typed in it.
+        let covered = self.new_form.read(cx).shown() && self.creates.read(cx).starting(&id);
+        if !covered && activation.reveals(self.place(cx).as_deref(), &tree) {
             self.show_tree(&tree, cx);
             self.load_active(cx);
             self.focus_chat_or_terminal(id, window, cx);
