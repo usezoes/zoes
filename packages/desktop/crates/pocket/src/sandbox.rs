@@ -41,6 +41,8 @@ fn row_name(s: &Sandbox) -> String {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Act {
     Wake(String),
+    /// Opens this page in the browser.
+    Open(String),
     /// Goes to this agent's session.
     Show(String),
     Retry(String),
@@ -147,13 +149,13 @@ impl Desktop {
                 sandboxes.clear_field(window, cx);
             }
             SandboxAct::Forget(part) => {
-                let asked = match part {
-                    Part::Key => (out.sandbox_disconnect(), Ask::Disconnect),
-                    Part::Claude => (out.sandbox_sign_out(Login::Claude), Ask::SignOut),
-                    Part::Github => (out.sandbox_sign_out(Login::Github), Ask::SignOut),
+                let message = match part {
+                    Part::Key => out.sandbox_disconnect(),
+                    Part::Claude => out.sandbox_sign_out(Login::Claude),
+                    Part::Github => out.sandbox_sign_out(Login::Github),
                 };
                 sandboxes.state.just_ready = false;
-                sandboxes.state.ask(asked.0, asked.1);
+                sandboxes.state.ask(message, Ask::Forget(*part));
             }
             SandboxAct::Size { vcpus, mem_mib } => {
                 let message = out.sandbox_size(*vcpus, *mem_mib);
@@ -257,6 +259,7 @@ impl Desktop {
     pub(crate) fn on_sandbox_act(&mut self, act: &Act, window: &mut Window, cx: &mut Context<Self>) {
         match act {
             Act::Wake(host) => self.wake_host(host),
+            Act::Open(url) => self.open_link(url, cx),
             Act::Show(agent) => self.focus_agent(agent, window, cx),
             Act::Retry(request) => self.retry_sandbox(request),
             Act::SignIn(request) => {

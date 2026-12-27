@@ -1,7 +1,7 @@
 //! Settings › Sandboxes: the Instabox account machines are made on, what they are signed in to, and the machines there are.
 
 use super::catalog::Setting;
-use super::cloud::{icon_tile, tiled_row};
+use super::cloud::{tile, tiled_row};
 use super::machines::{Item, form_error, input, more, small};
 use super::{SandboxAct, Section, Settings, SettingsEvent, card, footnote, row, segmented_control, titled};
 use crate::desktop::chrome::Screen;
@@ -13,6 +13,7 @@ use i18n::{t, tf};
 use theme::*;
 
 const DOCS: &str = "https://zoes.dev/docs/sandboxes";
+const NEW_TOKEN: &str = "https://github.com/settings/personal-access-tokens/new?name=Zoes&contents=write&pull_requests=write";
 const PROVIDER: &str = "Provider";
 const SIGN_INS: &str = "Sign-ins";
 const MACHINES: &str = "Machines";
@@ -31,8 +32,9 @@ pub(super) const ROWS: &[Setting] = &[
 struct Words {
     id: &'static str,
     name: &'static str,
-    glyph: &'static str,
     hint: &'static str,
+    /// The line in place of `hint` while its form is open.
+    asks: &'static str,
     anchor: &'static str,
     begin: &'static str,
     save: &'static str,
@@ -46,8 +48,8 @@ const fn words(part: Part) -> Words {
         Part::Key => Words {
             id: "key",
             name: "Instabox",
-            glyph: "cloud",
             hint: "Rents the machines and bills you directly.",
+            asks: "Rents the machines and bills you directly.",
             anchor: "instabox",
             begin: "Add API key",
             save: "Connect",
@@ -58,8 +60,8 @@ const fn words(part: Part) -> Words {
         Part::Claude => Words {
             id: "claude",
             name: "Claude Code",
-            glyph: "claude",
             hint: "Runs on your Claude plan.",
+            asks: "Approve in your browser, then paste the code.",
             anchor: "claude",
             begin: "Sign in with Claude",
             save: "Check and save",
@@ -70,8 +72,8 @@ const fn words(part: Part) -> Words {
         Part::Github => Words {
             id: "github",
             name: "GitHub",
-            glyph: "github-mark",
             hint: "Clones your repos, pushes branches and opens pull requests.",
+            asks: "Make a token at the link, then paste it.",
             anchor: "github",
             begin: "Add a token",
             save: "Check and save",
@@ -79,6 +81,14 @@ const fn words(part: Part) -> Words {
             forget: "Sign out",
             done: "Signed in",
         },
+    }
+}
+
+fn mark(part: Part) -> AnyElement {
+    match part {
+        Part::Key => icon("instabox", 16., TEXT).into_any_element(),
+        Part::Claude => provider_icon("claude", 14., TEXT),
+        Part::Github => icon("github-mark", 14., TEXT).into_any_element(),
     }
 }
 
@@ -113,8 +123,23 @@ fn note(text: impl Into<SharedString>) -> AnyElement {
     div().text_size(px(12.)).text_color(TEXT_3).child(text.into()).into_any_element()
 }
 
+fn wait_spinner(id: &'static str, ink: Token, still: bool) -> AnyElement {
+    if still { icon("spinner", 12., ink).into_any_element() } else { ui::own_view(id, move || spinner(id, 12., ink).into_any_element()).into_any_element() }
+}
+
+fn waiting(id: &'static str, text: &'static str, still: bool) -> AnyElement {
+    div().flex().items_center().gap(px(6.)).child(wait_spinner(id, TEXT_3, still)).child(note(t(text))).into_any_element()
+}
+
+/// The button `label` was pressed on, as wide as it was so the field beside it doesn't move.
+fn checking_button(label: &'static str, still: bool) -> AnyElement {
+    let wait = div().absolute().inset_0().flex().items_center().justify_center().child(wait_spinner("sandbox-checking", ON_PRIMARY, still));
+    let held = div().relative().child(div().opacity(0.).child(t(label))).child(wait);
+    small("sandbox-save", ui::Variant::Primary, held).opacity(0.6).cursor_default().into_any_element()
+}
+
 fn codex_row(setting: &'static Setting) -> Div {
-    tiled_row(icon_tile("openai"), setting.label, t(setting.hint.unwrap_or_default()), [ui::tag(t("Later version")).into_any_element()])
+    tiled_row(tile(provider_icon("codex", 14., TEXT)), setting.label, t(setting.hint.unwrap_or_default()), [ui::tag(t("Later version")).into_any_element()])
 }
 
 fn machine_row(m: &Machine, sessions: usize) -> Div {
@@ -168,7 +193,7 @@ impl Settings {
     }
 
     fn part_row(&mut self, part: Part, cx: &mut Context<Self>) -> Div {
-        let (side, w) = (&self.side.sandbox, words(part));
+        let (side, w, still) = (&self.side.sandbox, words(part), cx.reduce_motion());
         let account = side.account.as_ref();
         let open = side.form == Some(part);
         let done = part.done(account);
@@ -181,12 +206,16 @@ impl Settings {
                 (name, line(&about).when(warns, |d| d.text_color(WAITING_TEXT)))
             }
             (Part::Key, _) if done && account.is_some_and(|a| a.free) => (w.name.to_string(), line(t("Free plan, one machine at a time."))),
-            _ => (w.name.to_string(), line(t(w.hint))),
+            _ => (w.name.to_string(), line(t(if open { w.asks } else { w.hint }))),
         };
         let controls = match () {
             _ if !side.offered => vec![],
-            _ if account.is_none() => vec![note(t("Checking\u{2026}"))],
-            _ if open => self.form_controls(w.anchor, cx),
+            _ if account.is_none() => vec![waiting("sandbox-account", "Checking\u{2026}", still)],
+            _ if open => self.form_controls(part, w.anchor, cx),
+            _ if side.forgetting == Some(part) => {
+                let doing = if part == Part::Key { "Disconnecting\u{2026}" } else { "Signing out\u{2026}" };
+                vec![waiting("sandbox-forget", doing, still)]
+            }
             _ if done => vec![ui::tag(t(w.done)).gap(px(6.)).child(ui::dot(6., SUCCESS)).into_any_element(), self.part_more(part, &w, cx)],
             _ => {
                 let leads = side.form.is_none() && next_part(account) == Some(part);
@@ -195,24 +224,38 @@ impl Settings {
             }
         };
         let picture = github.and(side.avatar.clone()).map(|p| img(p).size(px(28.)).flex_none().rounded_full().into_any_element());
-        let tile = picture.unwrap_or_else(|| icon_tile(w.glyph).into_any_element());
+        let lead = picture.unwrap_or_else(|| tile(mark(part)).into_any_element());
         let form = open.then(|| self.part_form(part, w.save, cx));
         let error = side.error.clone().filter(|_| part == Part::Key && side.form.is_none());
         let error = error.map(|e| div().pl(px(54.)).pr(px(14.)).pb(px(10.)).child(form_error("sandbox-error", e)));
-        div().flex().flex_col().child(tiled_row(tile, title, line, controls)).children(form).children(error)
+        div().flex().flex_col().child(tiled_row(lead, title, line, controls)).children(form).children(error)
     }
 
-    fn form_controls(&self, anchor: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn form_controls(&self, part: Part, anchor: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let side = &self.side.sandbox;
+        let page = match part {
+            Part::Key => None,
+            Part::Claude => side.claude_link.clone(),
+            Part::Github => Some(NEW_TOKEN.to_string()),
+        };
+        let link = page.map(|url| {
+            small("sandbox-link", ui::Variant::Secondary, t("Open link"))
+                .child(icon("external", 11., TEXT_3))
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenUrl(url.clone()))))
+                .into_any_element()
+        });
+        let link =
+            link.or_else(|| (part == Part::Claude && side.opening).then(|| waiting("sandbox-opening", "Opening your browser\u{2026}", cx.reduce_motion())));
         let url = format!("{DOCS}#{anchor}");
         let docs = small("sandbox-docs", ui::Variant::Ghost, t("Docs"))
             .child(icon("external", 11., TEXT_3))
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenUrl(url.clone()))));
-        let cancel = if self.side.sandbox.checking {
+        let cancel = if side.checking {
             small("sandbox-cancel", ui::Variant::Ghost, t("Cancel")).opacity(0.42).cursor_default().into_any_element()
         } else {
             self.sandbox_button("sandbox-cancel", ui::Variant::Ghost, "Cancel", SandboxAct::Cancel, cx)
         };
-        vec![docs.into_any_element(), cancel]
+        link.into_iter().chain([docs.into_any_element(), cancel]).collect()
     }
 
     fn part_form(&self, part: Part, save: &'static str, cx: &mut Context<Self>) -> Div {
@@ -220,7 +263,7 @@ impl Settings {
         let Some(field) = &side.field else { return div() };
         let over = part == Part::Claude && !side.wants_code && !side.checking;
         let button = if side.checking {
-            small("sandbox-save", ui::Variant::Primary, t("Checking")).opacity(0.6).cursor_default().into_any_element()
+            checking_button(save, cx.reduce_motion())
         } else if over {
             self.sandbox_button("sandbox-claude-again", ui::Variant::Primary, "Open claude.ai again", SandboxAct::Open(Part::Claude), cx)
         } else {

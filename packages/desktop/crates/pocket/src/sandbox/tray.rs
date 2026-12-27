@@ -72,8 +72,12 @@ pub(crate) fn tray(s: &Sandbox, link: Option<&Link>, names: &Names, listed: bool
                 ..plain(Mark::Spinner, t("Pushing, then closing").into(), t("It stays open if anything is left").into())
             });
         }
-        Some(Wait::Browser) => {
-            return Some(plain(Mark::Spinner, t("Waiting for your browser…").into(), tf("Finish signing in to {}", &[&names.agent])));
+        Some(Wait::Browser(None)) => return Some(plain(Mark::Spinner, t("Opening your browser…").into(), String::new())),
+        Some(Wait::Browser(Some(url))) => {
+            return Some(Tray {
+                buttons: vec![(t("Open link").into(), Act::Open(url))],
+                ..plain(Mark::Spinner, t("Waiting for your browser…").into(), tf("Finish signing in to {}", &[&names.agent]))
+            });
         }
         None => {}
     }
@@ -242,7 +246,10 @@ mod tests {
     fn a_start_that_needs_the_agents_sign_in_offers_that_until_the_browser_has_it() {
         let s = Sandbox { state: State::Failed, code: Some(AGENT_LOGIN.into()), ..started() };
         assert_eq!(acts(&shown(&s, None).unwrap()), [Act::Close("r1".into()), Act::SignIn("r1".into())]);
-        assert_eq!(tray(&s, None, &names(), false, Some(Wait::Browser)).unwrap().title, "Waiting for your browser…");
+        let waits = |link: Option<&str>| tray(&s, None, &names(), false, Some(Wait::Browser(link.map(Into::into)))).unwrap();
+        assert_eq!((waits(None).title.as_str(), waits(None).buttons), ("Opening your browser…", vec![]));
+        assert_eq!(waits(Some("https://auth")).title, "Waiting for your browser…");
+        assert_eq!(acts(&waits(Some("https://auth"))), [Act::Open("https://auth".into())]);
     }
 
     #[test]

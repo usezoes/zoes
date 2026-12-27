@@ -57,6 +57,7 @@
 // with one session in that state; FIXTURE_SANDBOX=shared has four on zoes-1, three of them working, and FIXTURE_SANDBOX=full takes its last seat.
 // sandbox.start walks its steps, FIXTURE_SANDBOX_STEP_MS apart (400), and lands its session on the machine named next.
 // A key starts with ibk_, a GitHub token with github_pat_, and Claude's code holds a #; each is refused otherwise.
+// FIXTURE_SANDBOX_CHECK_MS is how long checking one (300) or signing out (0) takes, and FIXTURE_SANDBOX_PAGE_MS how long Claude's page takes to come (0).
 // FIXTURE_SANDBOX_FREE=1 makes the account free; FIXTURE_SANDBOX_DELETE=fail refuses sandbox.delete, as pocketd does while Instabox can't delete it.
 // FIXTURE_MOVE_RUN=1 carries a session.move to devbox through packing, sending and opening to moved, as pocketd does: while it
 // opens, devbox lists the worktree /home/dev/.zoes/worktrees/app-android/move-<id>, and once moved starts "moved" there.
@@ -799,10 +800,10 @@ const sandboxVerb = (ws: Ws, f: any) => {
   if (f.type === "sandbox.connect") check(f.key.startsWith("ibk_"), { connected: true }, "Instabox didn\u2019t accept this key. Copy it again and retry.");
   if (f.type === "sandbox.disconnect") account({ connected: false });
   if (f.type === "sandbox.github") check(f.token.startsWith("github_pat_"), { github: true }, "GitHub didn\u2019t accept this token");
-  if (f.type === "sandbox.signout") account({ [f.provider]: false });
+  if (f.type === "sandbox.signout") setTimeout(() => account({ [f.provider]: false }), Number(process.env.FIXTURE_SANDBOX_CHECK_MS) || 0);
   if (f.type === "sandbox.claude") {
     sandboxClaude = f.id;
-    ws.send(JSON.stringify({ type: "sandbox.claude", id: f.id, url: "https://claude.ai/oauth/authorize?fixture=1" }));
+    setTimeout(() => ws.send(JSON.stringify({ type: "sandbox.claude", id: f.id, url: "https://claude.ai/oauth/authorize?fixture=1" })), Number(process.env.FIXTURE_SANDBOX_PAGE_MS) || 0);
   }
   if (f.type === "sandbox.claude.code") {
     if (!f.code.includes("#")) return fail("That\u2019s only half of the code. Copy it again.");

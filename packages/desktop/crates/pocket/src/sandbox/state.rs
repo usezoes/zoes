@@ -11,8 +11,7 @@ pub(crate) enum Ask {
     Status,
     Connect,
     Github,
-    Disconnect,
-    SignOut,
+    Forget(Part),
     Size,
 }
 
@@ -40,7 +39,16 @@ impl Part {
 #[derive(Debug, PartialEq)]
 struct Claude {
     asked: String,
+    /// The page that gives the code, once there is one.
+    link: Option<String>,
     code: Option<String>,
+}
+
+/// An agent's sign-in on a machine: the message that began it, and its page once there is one.
+#[derive(Debug, PartialEq)]
+struct AgentLogin {
+    asked: String,
+    link: Option<String>,
 }
 
 /// How far pushing a session's work before closing it got.
@@ -53,9 +61,10 @@ enum Push {
 }
 
 /// What a session's machine is waited on for.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Wait {
-    Browser,
+    /// The page to sign in on, once there is one.
+    Browser(Option<String>),
     Push,
     Close,
 }
@@ -91,8 +100,8 @@ pub(crate) struct State {
     claude: Option<Claude>,
     /// The specs of starts pocketd hasn't taken, by session, with the message that asked.
     starts: HashMap<String, (String, Value)>,
-    /// The machines an agent signs in on, by host, with the message that asked.
-    logins: HashMap<String, String>,
+    /// The machines an agent signs in on, by host.
+    logins: HashMap<String, AgentLogin>,
     /// The deletes pocketd hasn't done yet, by session, with the message that asked.
     deletes: HashMap<String, String>,
     pushes: HashMap<String, Push>,
@@ -123,7 +132,7 @@ impl State {
     }
 
     pub fn claude_asked(&mut self, message: String) {
-        self.claude = Some(Claude { asked: message, code: None });
+        self.claude = Some(Claude { asked: message, link: None, code: None });
         self.error = None;
     }
 
@@ -137,6 +146,24 @@ impl State {
     /// Whether Claude's sign-in waits for its code.
     pub fn wants_code(&self) -> bool {
         self.claude.as_ref().is_some_and(|c| c.code.is_none())
+    }
+
+    /// Whether Claude's sign-in hasn't said which page to open yet.
+    pub fn opening(&self) -> bool {
+        self.claude.as_ref().is_some_and(|c| c.link.is_none())
+    }
+
+    /// The page Claude's sign-in under way opened.
+    pub fn claude_link(&self) -> Option<&str> {
+        self.claude.as_ref()?.link.as_deref()
+    }
+
+    /// The part being signed out of.
+    pub fn forgetting(&self) -> Option<Part> {
+        match self.asked {
+            Some((_, Ask::Forget(part))) => Some(part),
+            _ => None,
+        }
     }
 
     /// Whether what was pasted is being checked.
@@ -246,15 +273,15 @@ impl State {
     }
 
     pub fn signing_in(&mut self, host: String, message: String) {
-        self.logins.insert(host, message);
+        self.logins.insert(host, AgentLogin { asked: message, link: None });
     }
 
     pub fn wait(&self, s: &Sandbox) -> Option<Wait> {
-        let signs_in = s.state == Stage::Failed && needs_login(s) && s.host.as_ref().is_some_and(|h| self.logins.contains_key(h));
+        let login = s.host.as_ref().and_then(|h| self.logins.get(h)).filter(|_| s.state == Stage::Failed && needs_login(s));
         match () {
             _ if self.deletes.contains_key(&s.request) => Some(Wait::Close),
             _ if self.pushes.contains_key(&s.request) => Some(Wait::Push),
-            _ => signs_in.then_some(Wait::Browser),
+            _ => login.map(|l| Wait::Browser(l.link.clone())),
         }
     }
 
@@ -333,8 +360,13 @@ impl State {
                 (self.form, self.error, self.just_ready) = (None, None, !self.was_ready && self.ready());
                 Then::Saved
             }
-            Reply::ClaudePage { request, url } if self.claude.as_ref().is_some_and(|c| c.asked == request) => Then::Open(url),
-            Reply::ClaudePage { .. } => Then::Nothing,
+            Reply::ClaudePage { request, url } => match self.claude.as_mut().filter(|c| c.asked == request) {
+                Some(c) => {
+                    c.link = Some(url.clone());
+                    Then::Open(url)
+                }
+                None => Then::Nothing,
+            },
             Reply::Machines(machines) => {
                 self.machines = machines;
                 Then::Nothing
@@ -363,8 +395,13 @@ impl State {
                 }
                 kept.map_or(Then::Nothing, Then::Kept)
             }
-            Reply::AgentLogin { host, url } if self.logins.contains_key(&host) => Then::Open(url),
-            Reply::AgentLogin { .. } => Then::Nothing,
+            Reply::AgentLogin { host, url } => match self.logins.get_mut(&host) {
+                Some(l) => {
+                    l.link = Some(url.clone());
+                    Then::Open(url)
+                }
+                None => Then::Nothing,
+            },
             Reply::AgentLoginDone { host, ok, message } => match self.logins.remove(&host) {
                 Some(_) if ok => {
                     let waited = self.list.iter().filter(|s| s.state == Stage::Failed && needs_login(s) && s.host.as_deref() == Some(&host));
@@ -380,7 +417,7 @@ impl State {
                     return Then::Nothing;
                 }
                 self.deletes.retain(|_, asked| *asked != failed);
-                self.logins.retain(|_, asked| *asked != failed);
+                self.logins.retain(|_, l| l.asked != failed);
                 self.pushes.retain(|_, p| !matches!(p, Push::Checking(asked) if *asked == failed));
                 let start = self.starts.iter().find(|(_, (asked, _))| *asked == failed).map(|(request, _)| request.clone());
                 match start.and_then(|request| self.list.iter_mut().find(|s| s.request == request)) {
@@ -536,12 +573,23 @@ mod tests {
     }
 
     #[test]
+    fn a_part_is_being_signed_out_of_until_that_is_answered() {
+        let mut s = State::default();
+        s.ask("sandbox-1".into(), Ask::Forget(Part::Github));
+        assert_eq!(s.forgetting(), Some(Part::Github));
+        s.apply(answer("sandbox-1", connected()));
+        assert_eq!(s.forgetting(), None);
+    }
+
+    #[test]
     fn claudes_code_can_be_pasted_again_until_the_sign_in_itself_is_over() {
         let mut s = State::default();
         s.open(Part::Claude);
         s.claude_asked("sandbox-1".into());
         let page = || Reply::ClaudePage { request: "sandbox-1".into(), url: "https://claude.ai/oauth".into() };
+        assert_eq!((s.opening(), s.claude_link()), (true, None));
         assert_eq!(s.apply(page()), Then::Open("https://claude.ai/oauth".into()));
+        assert_eq!((s.opening(), s.claude_link()), (false, Some("https://claude.ai/oauth")));
         s.claude_code("sandbox-2".into());
         assert!(s.checking());
         s.apply(failed("sandbox-2", "Paste the whole code"));
@@ -549,6 +597,7 @@ mod tests {
         s.claude_code("sandbox-3".into());
         s.apply(failed("sandbox-1", "Claude didn\u{2019}t accept this code"));
         assert_eq!((s.wants_code(), s.checking(), s.form), (false, false, Some(Part::Claude)));
+        assert_eq!((s.opening(), s.claude_link()), (false, None), "its page takes no more codes");
         s.claude_asked("sandbox-4".into());
         s.claude_code("sandbox-5".into());
         s.apply(Reply::Done("sandbox-5".into()));
@@ -656,8 +705,9 @@ mod tests {
         let other = Sandbox { state: Stage::Failed, host: Some("h".into()), ..sandbox("r3") };
         s.apply(Reply::List(vec![waiting("r1"), waiting("r2"), other]));
         s.signing_in("h".into(), "sandbox-1".into());
-        assert_eq!((s.wait(s.get("r2").unwrap()), s.wait(s.get("r3").unwrap())), (Some(Wait::Browser), None));
+        assert_eq!((s.wait(s.get("r2").unwrap()), s.wait(s.get("r3").unwrap())), (Some(Wait::Browser(None)), None));
         assert_eq!(s.apply(Reply::AgentLogin { host: "h".into(), url: "https://auth".into() }), Then::Open("https://auth".into()));
+        assert_eq!(s.wait(s.get("r2").unwrap()), Some(Wait::Browser(Some("https://auth".into()))));
         assert_eq!(s.apply(done(true)), Then::Retry(vec!["r1".into(), "r2".into()]));
         s.signing_in("h".into(), "sandbox-1".into());
         assert_eq!(s.apply(done(false)), Then::Fail("It timed out".into()));

@@ -913,6 +913,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "image-off",
     "inbox",
     "info",
+    "instabox",
     "keyboard",
     "kimi",
     "kimi-dot",
