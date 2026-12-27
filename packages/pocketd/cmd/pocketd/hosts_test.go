@@ -7,7 +7,7 @@ import (
 	"pocketd/internal/statedb"
 )
 
-func TestAgentsAreNotOfferedASandboxToDelegateTo(t *testing.T) {
+func TestAgentsAreOfferedASandboxLikeAnyLinkedHost(t *testing.T) {
 	home := t.TempDir()
 	db, err := statedb.Open(home)
 	if err != nil {
@@ -26,7 +26,7 @@ func TestAgentsAreNotOfferedASandboxToDelegateTo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := (environments{m: m}).List(); len(got) != 1 || got[0].ID != "devbox" {
+	if got := (environments{m: m}).List(); len(got) != 2 || got[0].ID != "devbox" || got[1].ID != "zoes-1" {
 		t.Fatalf("offered %+v", got)
 	}
 }

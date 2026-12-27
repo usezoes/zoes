@@ -41,6 +41,8 @@ type Machines interface {
 	Folder(ctx context.Context, agent string) (string, error)
 	Agents(ctx context.Context, id string) ([]proto.AgentSummary, error)
 	DeleteWorktree(ctx context.Context, id, path string, sessions []string, d hosts.Deletion) error
+	// Sent is each agent at work there that this pocketd launched, and "" for one still starting.
+	Sent(id string) ([]string, error)
 	// Working is how many agents were working or waiting on the user when the host last said, and when that was.
 	Working(id string) (int, time.Time)
 	Stats(ctx context.Context, id string) (sysstat.Stats, error)
@@ -244,6 +246,8 @@ func (s *Service) Get(id string) (Sandbox, bool) {
 // ErrUnknown is a sandbox that isn't there, or no longer.
 var ErrUnknown = errors.New("That sandbox is gone")
 
+var errInUse = errors.New("An agent sent from another chat is still working on its machine, which goes with this session. Stop it or let it finish first.")
+
 // change saves what f does to the sandbox and tells everyone.
 func (s *Service) change(id string, f func(*Sandbox)) error {
 	s.mu.Lock()
@@ -385,7 +389,19 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if s.machine(sb.Machine) == nil {
 		return s.forget(id)
 	}
-	if !slices.ContainsFunc(s.on(sb.Machine), func(sb *Sandbox) bool { return !s.closing[sb.ID] }) {
+	if own := s.on(sb.Machine); !slices.ContainsFunc(own, func(sb *Sandbox) bool { return !s.closing[sb.ID] }) {
+		// A broken one never says its agents are done, and a paused one runs none.
+		if e, ok := s.entry(s.machine(sb.Machine).Host); ok && e.Link.State != hosts.StateFailed && e.Link.State != hosts.StateAsleep {
+			sent, err := s.Machines.Sent(e.ID)
+			if err != nil {
+				return err
+			}
+			if slices.ContainsFunc(sent, func(agent string) bool {
+				return agent == "" || !slices.ContainsFunc(own, func(sb *Sandbox) bool { return sb.Agent == agent })
+			}) {
+				return errInUse
+			}
+		}
 		s.going[sb.Machine] = true
 		on := sb.Machine
 		return s.end(on, func() error { return s.forgetAll(on) })

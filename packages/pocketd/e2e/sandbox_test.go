@@ -134,3 +134,93 @@ func TestTwoSessionsShareAMachineThatGoesWithTheLastAndNoSecretLeaks(t *testing.
 		}
 	}
 }
+
+// sandboxed is a Mac with one session on a sandbox, host its machine there, and a Claude chat on the Mac.
+func sandboxed(t *testing.T, access string) (mac *Harness, srv *instaboxtest.Server, host string, owner, phone *Phone, parent string) {
+	t.Helper()
+	srv = instaboxtest.New(instaboxKey)
+	t.Cleanup(srv.Close)
+	there := Start(t, launchReady(""), asHost)
+	mac = Start(t, fakeSSH, sandboxAPIs(t, srv))
+	reach(t, mac, there)
+	t.Cleanup(func() {
+		if t.Failed() {
+			for _, h := range []*Harness{mac, there} {
+				b, _ := os.ReadFile(filepath.Join(h.Home, "logs", "pocketd.log"))
+				t.Log(string(b))
+			}
+		}
+	})
+	// The harness's own project there sits where the worktrees of one called "repo" go.
+	theirs := there.Owner(proto.CapRegistryV2)
+	theirs.Send(map[string]any{"type": "project.remove", "id": "c-own", "path": there.Repo})
+	reply(theirs, "ack")
+	owner = mac.Owner(proto.CapHosts, proto.CapSandbox, proto.CapMachinePolicy)
+	var seen []string
+	sandboxAnswer(owner, "connect", map[string]any{"type": "sandbox.connect", "key": instaboxKey}, &seen)
+	raw := sandboxAnswer(owner, "start", map[string]any{"type": "sandbox.start", "requestId": "r1", "spec": inRepo(mac, map[string]any{"checkout": map[string]any{"new": map[string]any{"name": "fix-r1"}}, "provider": "codex", "prompt": "hello"})}, &seen)
+	if !strings.Contains(raw, `"ack"`) {
+		t.Fatal(raw)
+	}
+	host = sandboxOf(owner.WaitFor("the session on the sandbox", func(m Message) bool {
+		sb := sandboxOf(m.Raw)
+		if sb.State == proto.SandboxFailed {
+			t.Fatal(m.Raw)
+		}
+		return m.Type == "sandbox.update" && sb.State == proto.SandboxStarted
+	}).Raw).HostID
+	// What a sign-in to Claude in Settings › Sandboxes leaves there.
+	if err := os.WriteFile(filepath.Join(there.Home, "claude.token"), []byte("tok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	phone, parent = chatOn(t, mac, mac.Paired(proto.CapLaunch, proto.CapOrchestrator, proto.CapMachinePolicy), map[string]any{"chat": true, "access": access})
+	return mac, srv, host, owner, phone, parent
+}
+
+func TestAChatOnTheMacSendsTasksToASandboxThatOutlivesItsSessionsWhileTheyWork(t *testing.T) {
+	mac, srv, host, owner, phone, parent := sandboxed(t, "edits")
+	var seen []string
+	allow := func(action string) {
+		t.Helper()
+		card := machineCard(owner, action)
+		if card.Machine.MachineID != host || card.Machine.Access != "edits" {
+			t.Fatalf("not the sandbox with its parent's access: %+v", card.Machine)
+		}
+		answerMachine(owner, card, "allow")
+	}
+	shut := func(id string) string {
+		return sandboxAnswer(owner, id, map[string]any{"type": "sandbox.delete", "requestId": "r1"}, &seen)
+	}
+
+	phone.Prompt(parent, `mcp delegate_task {"task":"hang","title":"Named","target":{"environmentId":"`+host+`"}}`)
+	allow("run")
+	named := hostTask(mac, phone, parent, 1, "working")
+	if raw := shut("early"); !strings.Contains(raw, "still working") || srv.Count() != 1 {
+		t.Fatalf("closed under a task: %d machines, %s", srv.Count(), raw)
+	}
+	phone.Prompt(parent, `mcp task_cancel {"taskId":"`+named.TaskID+`"}`)
+	allow("remove")
+	hostTask(mac, phone, parent, 1, "cancelled")
+
+	phone.Prompt(parent, `mcp delegate_task {"task":"say hi","title":"Fails","target":{"environmentId":"`+host+`","agent":"codex","model":"bogus"}}`)
+	allow("run")
+	if failed := hostTask(mac, phone, parent, 2, "failed"); !strings.Contains(failed.Error, "'bogus' model is not supported") {
+		t.Fatalf("its parent isn't told why: %+v", failed)
+	}
+
+	mac.eventually("the session closed with its machine", func() bool { return strings.Contains(shut("late"), `"ack"`) })
+	if srv.Count() != 0 {
+		t.Fatal("the machine outlives its last session")
+	}
+}
+
+func TestAnyMachineMayBeASandboxSignedInToClaudeFromTheMac(t *testing.T) {
+	mac, _, host, owner, phone, parent := sandboxed(t, "ask")
+	owner.Send(map[string]any{"type": "machine.policy.set", "id": "policy", "policy": proto.MachinePolicy{MachineID: host, AgentsFromOthers: "run", HighestAccess: "full"}})
+	owner.WaitFor("policy saved", func(m Message) bool { return m.Type == "ack" && m.ID == "policy" })
+	// The Mac isn't signed in to Claude, so the sandbox is the one machine that is.
+	phone.Prompt(parent, `mcp delegate_task {"task":"say hi","target":{"environmentId":"auto"}}`)
+	if task := hostTask(mac, phone, parent, 1, "completed"); task.EnvironmentID != host {
+		t.Fatalf("placed on %q: %+v", task.EnvironmentID, task)
+	}
+}

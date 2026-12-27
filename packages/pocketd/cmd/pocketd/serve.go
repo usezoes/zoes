@@ -280,7 +280,7 @@ func serve(sock, handed string) error {
 		return err
 	}
 	userHome, _ := os.UserHomeDir()
-	d.Accounts = &accounts.Store{Root: config.AccountsDir(), Home: userHome}
+	d.Accounts = &accounts.Store{Root: config.AccountsDir(), Home: userHome, ClaudeTokenFile: d.ClaudeTokenFile()}
 	if runtime.GOOS == "darwin" {
 		d.Accounts.Secret = accounts.Keychain
 	}

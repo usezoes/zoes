@@ -62,6 +62,8 @@ func (m machines) Stats(ctx context.Context, id string) (sysstat.Stats, error) {
 	return *r.Stats, nil
 }
 
+func (m machines) Sent(id string) ([]string, error) { return m.rt.o.store.WorkingOn(id) }
+
 // idleMeter keeps wall time: a paused sandbox's monotonic clock may stop.
 type idleMeter struct{ last atomic.Int64 }
 

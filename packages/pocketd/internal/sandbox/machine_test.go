@@ -514,3 +514,47 @@ func TestAStartThatCannotMakeAMachineTriesAnotherOnRetry(t *testing.T) {
 		t.Fatalf("%d machine records: %s", len(s.machines), fmt.Sprint(s.machines))
 	}
 }
+
+func TestTheLastSessionStaysOpenWhileAnAgentSentFromElsewhereWorksThere(t *testing.T) {
+	w, s, _ := setup(t)
+	run(t, s)
+	startAll(t, w, s, "r1")
+	sb, _ := s.Get("r1")
+	refused := func(when string) {
+		t.Helper()
+		if err := deleteSession(s, "r1"); !errors.Is(err, errInUse) || w.srv.Count() != 1 || len(w.closed) != 0 || state(s, "r1") != proto.SandboxStarted {
+			t.Fatalf("%s: %v, %d machines, closed %q", when, err, w.srv.Count(), w.closed)
+		}
+	}
+	w.sent = []string{sb.Agent, "h1/sent"}
+	refused("working")
+	w.link(hosts.StateRetrying)
+	refused("out of reach")
+	w.link(hosts.StateOnline)
+	w.sent = []string{""}
+	refused("starting")
+	if err := s.change("r1", func(sb *Sandbox) { sb.Agent = "" }); err != nil {
+		t.Fatal(err)
+	}
+	refused("starting beside a session whose agent is unheard of")
+	if err := s.change("r1", func(own *Sandbox) { own.Agent = sb.Agent }); err != nil {
+		t.Fatal(err)
+	}
+	w.sent = []string{sb.Agent}
+	if err := deleteSession(s, "r1"); err != nil || w.srv.Count() != 0 {
+		t.Fatalf("%v, %d machines", err, w.srv.Count())
+	}
+}
+
+func TestABrokenOrPausedMachineGoesWithItsLastSessionWhateverWasSentThere(t *testing.T) {
+	for _, state := range []hosts.LinkState{hosts.StateFailed, hosts.StateAsleep} {
+		w, s, _ := setup(t)
+		run(t, s)
+		startAll(t, w, s, "r1")
+		w.sent = []string{"h1/sent"}
+		w.link(state)
+		if err := deleteSession(s, "r1"); err != nil || w.srv.Count() != 0 {
+			t.Fatalf("%s: %v, %d machines", state, err, w.srv.Count())
+		}
+	}
+}

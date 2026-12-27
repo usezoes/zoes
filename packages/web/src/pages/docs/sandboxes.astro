@@ -53,11 +53,16 @@ import Docs from "../../layouts/Docs.astro";
 				<ul>
 					<li>After 10 minutes with no agent working, it pauses. Your files stay, and your next message wakes it. An agent waiting for your answer counts as working. A command left running in the background doesn't.</li>
 					<li>When you close its last session, it's deleted. If a session has work that isn't on GitHub, Zoes asks first and offers to push it.</li>
+					<li>While an agent sent there from another chat is working, its last session can't be closed. Stop that agent or let it finish first.</li>
 					<li>After 12 idle hours, it's deleted if everything is pushed. Otherwise it stays paused, and its sessions say so.</li>
 				</ul>
 				<div class="callout">
 					<p><span class="callout-title">Note</span>A session you close from your phone keeps its place on the machine until you close it on your computer too, or the machine is deleted.</p>
 				</div>
+
+				<h2 id="send-tasks-to-a-machine">Send tasks to a machine</h2>
+				<p>A chat on this computer can <a href="/docs/delegation#run-on-another-machine">delegate a task</a> to a machine that is running, as to any linked host. The project must already be there, which it is once you started a session for it on that machine. Zoes doesn't make a machine or copy a project for a task.</p>
+				<p>You're asked before an agent uses the machine, unless you chose <strong>Always</strong> for that project. The task then runs with the access of the chat that sent it.</p>
 
 				<h2 id="where-sign-ins-are-kept">Where your sign-ins are kept</h2>
 				<p>Zoes keeps the Instabox key and both tokens on this computer. It sends the Claude and GitHub tokens to a machine each time it connects, so a new token reaches every machine. The Instabox key never leaves this computer except to reach Instabox.</p>

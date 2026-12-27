@@ -189,8 +189,10 @@ func (d *Daemon) LoginEnv() []string {
 	if d.env != nil {
 		env = d.env.Env
 	}
-	return withClaudeToken(env, filepath.Join(d.Home, "claude.token"))
+	return withClaudeToken(env, d.ClaudeTokenFile())
 }
+
+func (d *Daemon) ClaudeTokenFile() string { return filepath.Join(d.Home, "claude.token") }
 
 // withClaudeToken is env with the login in file, which a sandbox gets when it is made, unless env has one of its own.
 func withClaudeToken(env []string, file string) []string {

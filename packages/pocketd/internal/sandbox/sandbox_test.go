@@ -59,6 +59,8 @@ type world struct {
 	agents map[string]string
 	keys   map[string]string
 	closed []string
+	// sent is each agent at work on a host that was launched from here.
+	sent []string
 	// working is what each host last said is at work there, and stats its load.
 	working map[string]int
 	stats   map[string]sysstat.Stats
@@ -120,6 +122,8 @@ func (w *world) List() []hosts.Entry {
 func (w *world) Changed() <-chan struct{} { w.mu.Lock(); defer w.mu.Unlock(); return w.changed }
 
 func (w *world) LastUsed(string) time.Time { w.mu.Lock(); defer w.mu.Unlock(); return w.used }
+
+func (w *world) Sent(string) ([]string, error) { w.mu.Lock(); defer w.mu.Unlock(); return w.sent, nil }
 
 func (w *world) Working(id string) (int, time.Time) {
 	w.mu.Lock()
