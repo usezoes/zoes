@@ -210,12 +210,13 @@ func (d Delegation) Terminal() bool {
 	return d.Status == TaskCompleted || d.Status == TaskFailed || d.Status == TaskCancelled
 }
 
-func (d *Delegation) takeMachineAccess(access string) {
+// takeLaunchAccess blames the machine only for access below parent's own, which the user may have lowered since the task was sent.
+func (d *Delegation) takeLaunchAccess(access string, parent *Session) {
 	if access == "" {
 		return
 	}
 	if Broader(d.Access, access) {
-		d.SteppedDown, d.SteppedDownByMachine = access, true
+		d.SteppedDown, d.SteppedDownByMachine = access, parent == nil || Broader(parent.Access, access)
 	}
 	d.Access = access
 }

@@ -466,7 +466,7 @@ func machineLimitWarning(c *Call, t orch.Delegation) []string {
 		e, _ := environmentOf(c, t)
 		name = cmp.Or(e.Label, t.Environment)
 	}
-	return []string{fmt.Sprintf("This task gets %s access, less than yours, so it may stop for permission prompts. The limit is Settings › Machines › %s › Highest access for their tasks; only the user can raise it.", t.SteppedDown, name)}
+	return []string{fmt.Sprintf("This task is limited to %s access, so it may stop for permission prompts. The limit is Settings › Machines › %s › Highest access for their tasks; only the user can raise it.", t.SteppedDown, name)}
 }
 
 func environmentOf(c *Call, t orch.Delegation) (Environment, bool) {

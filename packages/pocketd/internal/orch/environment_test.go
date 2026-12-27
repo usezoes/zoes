@@ -393,6 +393,24 @@ func TestAPlacedTaskKeepsTheAccessItsMachineActuallyAllowed(t *testing.T) {
 	}
 }
 
+func TestATaskWhoseCallerWasLoweredBeforeTheLaunchDoesNotBlameTheMachine(t *testing.T) {
+	for _, c := range []struct {
+		parent    string
+		byMachine bool
+	}{{"full", true}, {"edits", true}, {"ask", false}} {
+		st := parentState("working", 0)
+		st.Parent = &Session{ID: "p", Access: c.parent}
+		st.Task = &Delegation{TaskID: "task", ParentID: "p", Status: TaskStarting, Access: "full"}
+		d, err := decide(st, NewCommand("started", CmdDelegateStarted, "p", TaskPayload{TaskID: "task", ChildID: "vps/child", Environment: "vps", MachineName: "vps", Access: "ask"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := d.Delegations[0]; got.Access != "ask" || got.SteppedDown != "ask" || got.SteppedDownByMachine != c.byMachine {
+			t.Errorf("caller at %s: %+v", c.parent, got)
+		}
+	}
+}
+
 func TestAnOSRequirementSurvivesTheQueueToTheLaunch(t *testing.T) {
 	full := parentState("working", 0)
 	full.Running = full.Limits.PerMac

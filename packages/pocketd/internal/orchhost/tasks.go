@@ -248,7 +248,10 @@ func (h *Host) launchTask(ctx context.Context, e orch.Effect, p orch.LaunchPaylo
 		sessionmove.Undo(dst, placed)
 		return nil, err
 	}
-	result["environmentId"], result["machineName"], result["access"] = machine, name, access
+	result["environmentId"], result["machineName"] = machine, name
+	if machine == "" {
+		result["access"] = access
+	}
 	transfer.ChildID, _ = result["childId"].(string)
 	if err := h.Tasks.Save(p.TaskID, transfer); err != nil {
 		return nil, err

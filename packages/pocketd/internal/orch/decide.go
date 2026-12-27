@@ -936,7 +936,7 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 			return Decision{Lineage: lineage, Effects: []Effect{effect(p.ChildID, EffClose, nil)}}, nil
 		}
 		t.ChildID, t.Status = p.ChildID, TaskWorking
-		t.takeMachineAccess(p.Access)
+		t.takeLaunchAccess(p.Access, st.Parent)
 		if p.MachineName != "" {
 			t.Environment, t.MachineName = p.Environment, p.MachineName
 		}
@@ -960,7 +960,7 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 		if p.MachineName != "" {
 			t.Environment, t.MachineName = p.Environment, p.MachineName
 		}
-		t.takeMachineAccess(p.Access)
+		t.takeLaunchAccess(p.Access, st.Parent)
 		t.ResultBranch, t.Diff = p.ResultBranch, p.Diff
 		return settle(st, t, p.Status, p.Summary, p.Error, p.Stopped)
 	case CmdDelegateFollow:
