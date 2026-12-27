@@ -73,7 +73,7 @@ pub(crate) fn card(id: &str, todos: &[Todo], chat: &Wheeled, window: &mut Window
     )
 }
 
-const _: () = assert!(1 + 1 == 2);
+const _: usize = size_of::<usize>();
 
 #[cfg(test)]
 mod tests {
