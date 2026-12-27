@@ -961,7 +961,7 @@ impl Desktop {
 
     fn leave_for_create(&mut self, create: Create, window: &mut Window, cx: &mut Context<Self>) {
         let (project, tree) = (create.project().to_string(), create.path.clone());
-        self.creates.update(cx, |c, _| c.list.push(create));
+        self.creates.update(cx, |c, _| c.add(create));
         self.clear_new_form(window, cx);
         self.leave_new_session(window, cx);
         self.select_tree(project, Some(tree), cx);

@@ -380,9 +380,15 @@ impl Creates {
         Some(self.list.remove(i))
     }
 
-    /// The create whose progress shows for `tree`.
+    /// Adds `create`, in place of one that failed in the same tree.
+    pub(crate) fn add(&mut self, create: Create) {
+        self.list.retain(|c| c.failed.is_none() || c.path != create.path);
+        self.list.push(create);
+    }
+
+    /// The create whose progress shows for `tree`: the last one sent there.
     pub(crate) fn shown(&self, tree: &str) -> Option<&Create> {
-        self.list.iter().find(|c| c.path == tree && !c.output)
+        self.list.iter().rfind(|c| c.path == tree && !c.output)
     }
 
     pub(crate) fn show_progress(&mut self, tree: &str) {
@@ -952,6 +958,20 @@ mod tests {
         assert!(again.top_tab);
         assert_eq!((again.request.as_str(), again.path.as_str(), again.name().as_str()), ("r2", "local-2", "Local 2"));
         assert_eq!((&again.spec["checkout"], again.prompt(), again.failed.is_none()), (&json!({"local": "local-2"}), "Fix CI", true));
+    }
+
+    #[test]
+    fn a_new_start_shows_over_an_earlier_one_in_its_tree_and_replaces_a_failed_one() {
+        let start = |request: &str| Create { request: request.into(), ..local().0 };
+        let mut creates = Creates::default();
+        creates.add(start("r1"));
+        creates.add(start("r2"));
+        assert_eq!(creates.shown("local-2").map(|c| c.request.as_str()), Some("r2"));
+        creates.fail("r1", "No".into(), String::new(), true, Instant::now());
+        creates.add(create(false, false).0);
+        assert!(creates.get("r1").is_some_and(|c| c.failed.is_some()), "a start elsewhere leaves it");
+        creates.add(start("r3"));
+        assert_eq!(creates.list.iter().filter(|c| c.path == "local-2").map(|c| c.request.as_str()).collect::<Vec<_>>(), ["r2", "r3"]);
     }
 
     #[test]
