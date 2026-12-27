@@ -137,6 +137,20 @@ fn float<E: Styled>(e: E) -> E {
     e.rounded(px(R_POPOVER)).shadow(vec![edge, top, shadow(SHADOW, 18., 50.), shadow(rgba(0x0000000f), 2., 6.)])
 }
 
+/// A round button that floats over what it scrolls.
+pub fn floating(id: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .rounded_full()
+        .border_1()
+        .border_color(SEPARATOR)
+        .bg(POPOVER)
+        .hover(|d| d.bg(Hsla::from(POPOVER).blend(ink(0.06))))
+        .active(|d| d.bg(Hsla::from(POPOVER).blend(ink(0.10))))
+        .shadow(vec![shadow(SHADOW, 4., 12.)])
+        .cursor_pointer()
+}
+
 pub fn menu_in<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, menu: E) -> AnimationElement<E> {
     menu.with_animation(id, Animation::new(MENU_IN).with_easing(ease_out_quint()), |e, t| e.opacity(t).mt(px(-4. * (1. - t))))
 }

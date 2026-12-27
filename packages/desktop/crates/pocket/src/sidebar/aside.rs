@@ -877,6 +877,7 @@ impl Sidebar {
 impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.slide_rows(window, cx);
+        self.glide_list(window, cx);
         let root = div().size_full().flex().flex_col();
         let Some(f) = self.frame.as_ref() else { return root };
         // The sidebar's stretch of the title bar: past the traffic lights, which overhang it from the rail, the sidebar
@@ -946,7 +947,7 @@ impl Render for Sidebar {
             .child(new_session)
             .children(scratch)
             .child(self.header.clone())
-            .child(body)
+            .child(self.with_jump(body, cx))
             .child(self.agent_cli.clone())
             .children(self.notice(f, cx))
             .children(f.pages.as_ref().map(bottom_bar))
