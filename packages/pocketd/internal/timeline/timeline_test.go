@@ -876,6 +876,8 @@ func TestAPathAloneInCodeSendsItsFile(t *testing.T) {
 		{"a path from the session's folder", "assistant", "See `../out/report.pdf`.", true},
 		{"a command", "assistant", "Run `cat /home/me/out/report.pdf`.", false},
 		{"a command that climbs out of its own words", "assistant", "Run `cat ../../../out/report.pdf`.", false},
+		{"a flag that climbs out of its own name", "assistant", "Pass `--out=../../../out/report.pdf`.", false},
+		{"a path that climbs after naming a folder", "assistant", "See `src/../../out/report.pdf`.", false},
 		{"code in an image's alt text", "assistant", "![`/home/me/out/report.pdf`](/home/me/out/shot.png)", false},
 		{"a code block", "assistant", "```\n/home/me/out/report.pdf\n```", false},
 		{"the user's code", "user", "`/home/me/out/report.pdf`", false},

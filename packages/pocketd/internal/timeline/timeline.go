@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"unicode"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -939,8 +938,7 @@ func links(text, path, cwd string) bool {
 		}
 		file := linkedFile(link)
 		if cwd != "" && !filepath.IsAbs(file) && !otherScheme.MatchString(file) {
-			// A command's words would join into a path: `cat ../../x` names no file.
-			if span && strings.ContainsFunc(file, unicode.IsSpace) {
+			if span && climbs(file) {
 				return ast.WalkContinue, nil
 			}
 			file = filepath.Join(cwd, file)
@@ -951,6 +949,24 @@ func links(text, path, cwd string) bool {
 		return ast.WalkContinue, nil
 	})
 	return found
+}
+
+// climbs says whether a relative path goes up after it has named something. Code that isn't a path does: joined to a
+// folder, `cat ../../x` and `--out=../../x` would name a file their words climb out to.
+func climbs(rel string) bool {
+	named := false
+	for seg := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
+		switch seg {
+		case "..":
+			if named {
+				return true
+			}
+		case "", ".":
+		default:
+			named = true
+		}
+	}
+	return false
 }
 
 var (
