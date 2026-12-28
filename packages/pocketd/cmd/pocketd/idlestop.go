@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"log"
 	"time"
 
 	"pocketd/internal/hostop"
@@ -23,6 +24,9 @@ func watchIdle(ctx context.Context, home string, busy func() bool, env func() []
 			code, _, stderr, err := hostop.Run(ctx, env(), "", []string{"boat", "stop", cfg.Sandbox}, nil, time.Minute)
 			if err == nil && code != 0 {
 				err = fmt.Errorf("boat stop: exit %d: %s", code, bytes.TrimSpace(stderr))
+			}
+			if err == nil {
+				log.Printf("idlestop: idle %d minutes, stopped the machine", cfg.IdleMinutes)
 			}
 			return err
 		}}

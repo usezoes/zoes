@@ -1,5 +1,5 @@
-// Package idlestop stops the Boat machine pocketd runs on once nothing has run or been typed for a while, so the
-// user pays only while it works.
+// Package idlestop stops what costs while it sits unused: the Boat machine pocketd runs on, which the user pays for,
+// and the emulators pocketd started, which hold memory.
 package idlestop
 
 import (
@@ -33,11 +33,11 @@ func Load(home string) (Config, bool) {
 }
 
 type Watchdog struct {
-	// Busy is true while an agent works or waits on the user.
+	// Busy is true while what Stop would stop is in use, as while an agent works or waits on the user.
 	Busy  func() bool
 	Idle  time.Duration
 	Every time.Duration
-	// Stop asks Boat to stop this machine.
+	// Stop runs after each idle spell.
 	Stop func(context.Context) error
 	Now  func() time.Time
 
@@ -45,7 +45,7 @@ type Watchdog struct {
 	last time.Time
 }
 
-// Used counts as activity: someone typed into a terminal here.
+// Used counts as activity, as someone typing into a terminal here does.
 func (w *Watchdog) Used() {
 	w.mu.Lock()
 	w.last = w.Now()
@@ -79,12 +79,9 @@ func (w *Watchdog) Run(ctx context.Context) {
 			continue
 		}
 		if err := w.Stop(ctx); err != nil {
-			// Tried again after another idle spell, not every tick.
 			log.Printf("idlestop: %v", err)
-			w.Used()
-			continue
 		}
-		log.Printf("idlestop: idle %s, stopped the machine", quiet.Round(time.Second))
+		// Tried again after another idle spell, not every tick.
 		w.Used()
 	}
 }

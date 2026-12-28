@@ -267,7 +267,8 @@ func serve(sock, handed string) error {
 	if err := d.WritePlugin(); err != nil {
 		return err
 	}
-	used := watchIdle(ctx, home, func() bool { return d.Agents.Busy() || d.Commanding() }, d.LoginEnv)
+	busy := func() bool { return d.Agents.Busy() || d.Commanding() }
+	used := watchIdle(ctx, home, busy, d.LoginEnv)
 	d.Terminals.OnInput = func(id string, b []byte) {
 		used()
 		d.Input(id, b)
@@ -427,6 +428,7 @@ func serve(sock, handed string) error {
 		return err
 	}
 	o.tools.Add(ws.Sim.Tools()...)
+	go ws.Sim.TurnOffIdle(ctx, busy)
 	go ws.Ports.Run(ctx)
 	direct.Handler = ws.DirectHandler()
 	lan.Handler = ws
