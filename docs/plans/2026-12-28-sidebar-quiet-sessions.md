@@ -26,7 +26,7 @@ A worktree whose pull request merged is quiet as soon as its mark says nothing, 
 3. **Working rows fold too**, once a project has two or more that aren't open, pinned or kept. One that asks, fails or finishes comes back as a row.
 4. **Quiet projects**, a shelf at the bottom, holds the projects with nothing active, and those of a group all of whose projects are quiet. A pinned project and the open one stay where they are. An empty group keeps its hint.
 5. **Grouped by None or Status**, quiet rows go on the shelf as rows, and working ones stay in the list. A pinned project keeps its own line.
-6. **Leaving.** A row that turns quiet, or joins the working count, stays two seconds, and until the pointer is off the list. Switching, or picking a menu item, folds at once.
+6. **Leaving.** A row that turns quiet, or joins the working count, stays two seconds, and until the pointer is off the list. So the row you just left stays while you click through the list. Changing between Active and All, or picking a menu item, folds at once.
 7. **Filtering** searches everything, as now.
 8. **Agent icon.** With Model on in Settings › Details on each row, the agent's icon comes before the model.
 
