@@ -47,7 +47,8 @@ fi
 git -C "$DIR" checkout --quiet "$REV"
 cd "$DIR"
 # translate_c takes aro from codeberg.org, whose outages failed the build. Zig looks packages up by hash, so it uses this copy.
-zig fetch "git+https://github.com/Vexu/arocc#$ARO"
+# A failure isn't fatal: offline, the build can still find aro in Zig's cache.
+zig fetch "git+https://github.com/Vexu/arocc#$ARO" || true
 case "$TARGET" in
   # The xcframework's macOS lib is universal (arm64 + x86_64); it needs xcodebuild.
   "") zig build -Demit-lib-vt -Demit-xcframework=true -Doptimize=ReleaseFast ;;
