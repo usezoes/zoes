@@ -478,9 +478,10 @@ impl Panels {
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(2.))
-            .px(px(STRIP_PAD))
-            .border_b(px(1.))
+            .gap(px(strip::GAP))
+            .when(lead.is_none(), |d| d.pl(px(TAB_INSET)))
+            .pr(px(STRIP_PAD))
+            .border_b(px(STRIP_RULE))
             .border_color(SEPARATOR)
             .children(lead)
             .child(self.strip_tabs(draw, tree, pane, faces.tabs, compact(width), window, cx))
@@ -601,8 +602,10 @@ fn empty_pane() -> Div {
         .child(i18n::t("Press + to open a panel here."))
 }
 
-/// A strip's inset from each side of its pane.
 const STRIP_PAD: f32 = 6.;
+const STRIP_RULE: f32 = 1.;
+/// Centering the tab above the bottom rule takes half its thickness off the top inset.
+const TAB_INSET: f32 = STRIP_PAD - STRIP_RULE / 2.;
 
 /// Whether the strip of a pane `width` px wide shows only its active tab's label, the rest as icons.
 fn compact(width: f32) -> bool {
@@ -657,7 +660,7 @@ fn head_row(lead: Option<Div>, trail: Option<AnyElement>) -> Div {
         .flex_none()
         .flex()
         .items_center()
-        .px(px(STRIP_PAD))
+        .pr(px(STRIP_PAD))
         .children(lead)
         .child(caption::drag_space(drag_area(div().flex_1().self_stretch())))
         .children(trail)

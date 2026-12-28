@@ -35,13 +35,22 @@ struct TreeView: View {
                     .padding(.horizontal, Space.l)
                     .bareRow()
                     FlatHeader("Sessions", count: tree.sessions.count)
-                    StartingRows(host: host, mac: mac, starting: creations, open: open)
+                    ForEach(creations) { item in
+                        CreationRow(host: host, item: item)
+                            .onTapGesture { open?(.starting(mac: mac, requestId: item.id)) }
+                            .flatRow(first: item.id == creations.first?.id)
+                    }
                     if tree.sessions.isEmpty && creations.isEmpty {
                         Text("No sessions here yet.").textStyle(.body).foregroundStyle(Palette.text2.color)
                             .padding(.horizontal, FlatRow.margin).padding(.vertical, Space.m)
                             .bareRow()
                     }
-                    SessionRows(host: host, mac: mac, ids: tree.sessions, follows: !creations.isEmpty, open: open, action: $action, line: Self.line)
+                    ForEach(tree.sessions, id: \.self) { id in
+                        if let session = host.sessions.session(id) {
+                            SessionListRow(host: host, session: session, route: .chat(mac: mac, agentId: id), first: creations.isEmpty && id == tree.sessions.first,
+                                           open: open, action: $action, line: Self.line)
+                        }
+                    }
                 }
                 .flatList()
                 .screenBackground()

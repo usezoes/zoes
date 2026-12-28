@@ -23,11 +23,13 @@ enum StartProject: Hashable {
 extension EnvironmentValues {
     /// The machines a new session can start on, which the app shell sets.
     @Entry public var launchHosts: [HostModel] = []
+    @Entry package var sessionLaunch: SessionLaunch?
 }
 
 /// Once sent, the same screen looks like the chat it is about to be, and the chat takes its place.
 @MainActor
 public struct NewSessionScreen: View {
+    @Environment(\.sessionLaunch) private var launch
     let host: HostModel
     let route: Route
     let picked: (HostModel) -> Void
@@ -41,14 +43,18 @@ public struct NewSessionScreen: View {
         self.sent = sent
     }
 
+    private func resume(_ form: LaunchForm) -> LaunchForm {
+        launch?.resume(form, for: route) ?? form
+    }
+
     public var body: some View {
         switch route {
         case .newSession(_, let project, let place, let prompt):
             NewSessionView(
                 host: host, project: project.map(StartProject.path) ?? .first,
-                place: place.map { Places.place(key: $0, locals: host.workspace.locals) }, prompt: prompt ?? "", picked: picked, sent: sent)
+                place: place.map { Places.place(key: $0, locals: host.workspace.locals) }, prompt: prompt ?? "", resume: resume, picked: picked, sent: sent)
         case .starting(_, let requestId):
-            NewSessionView(host: host, starting: requestId, picked: picked, sent: sent)
+            NewSessionView(host: host, starting: requestId, resume: resume, picked: picked, sent: sent)
         default:
             EmptyView()
         }
@@ -57,44 +63,50 @@ public struct NewSessionScreen: View {
 
 @MainActor
 struct NewSessionView: View {
-    @State private(set) var host: HostModel
+    @State var form: LaunchForm
+    var host: HostModel { form.host }
+    var images: LaunchImages { form.images }
+    var requestId: String? { form.requestId }
+    var draft: NewSessionDraft {
+        get { form.draft }
+        nonmutating set { form.draft = newValue }
+    }
     let preview: NewSessionPreview
     let picked: (HostModel) -> Void
     let sent: (String, [String]) -> AnyView
     @State var confirmingFull = false
     /// The machine's agents came since it was picked, and the draft was checked against them.
     @State private var checked = false
-    @State var accessPicked = false
     @State var confirmingStart = false
-    @State var draft: NewSessionDraft
-    @State var images: LaunchImages
-    @State var requestId: String?
     /// The start as last seen, kept once the store has let it go.
     @State private var last: Creation?
-    /// Typed while the session starts, for its chat.
-    @State var next = ""
     @State private var chat: ChatStore?
     /// How far down the prompt starts its way up to where the chat shows it.
     @State private var rise: CGFloat = 0
     @State var worktreeOptions = false
+    @State var worktreeDraft = NewSessionDraft(project: "", place: .newWorktree)
+    @State private var confirmingDiscard = false
     @State var providersError: String?
     @State var effortOpen = false
     @State var attachSource: AttachSource?
     @State private var composerTop: CGFloat?
-    /// The project picked before the machine changed, until the new one lists its own.
-    @State private var wantedProject: String?
+    /// How much taller the composer can get, with the note still over it.
+    @State var headroom: CGFloat = 0
+    @State var composerExpanded = false
     @FocusState var focused: Bool
     @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.projectFace) var face
+    @Environment(\.sessionLaunch) private var launch
     @Environment(\.launchHosts) private var launchHosts
     @Environment(\.colorScheme) var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         host: HostModel, project: StartProject, place: NewSessionDraft.Place?, prompt: String = "", images: LaunchImages? = nil,
-        preview: NewSessionPreview = NewSessionPreview(), picked: @escaping (HostModel) -> Void = { _ in }, sent: @escaping (String, [String]) -> AnyView = { text, _ in AnyView(Text(text)) }
+        preview: NewSessionPreview = NewSessionPreview(), resume: (LaunchForm) -> LaunchForm = { $0 },
+        picked: @escaping (HostModel) -> Void = { _ in }, sent: @escaping (String, [String]) -> AnyView = { text, _ in AnyView(Text(text)) }
     ) {
-        _host = State(initialValue: host)
         self.preview = preview
         self.picked = picked
         self.sent = sent
@@ -103,19 +115,17 @@ struct NewSessionView: View {
         draft.prompt = prompt
         if let provider = preview.provider { draft.provider = provider }
         (draft.model, draft.effort) = (preview.model, preview.effort)
-        _draft = State(initialValue: draft)
-        _images = State(initialValue: images ?? LaunchImages(files: host.files, macName: host.name))
+        _form = State(initialValue: resume(LaunchForm(host: host, draft: draft, images: images)))
     }
 
-    init(host: HostModel, starting requestId: String, preview: NewSessionPreview = NewSessionPreview(), picked: @escaping (HostModel) -> Void = { _ in }, sent: @escaping (String, [String]) -> AnyView) {
+    init(host: HostModel, starting requestId: String, preview: NewSessionPreview = NewSessionPreview(), resume: (LaunchForm) -> LaunchForm = { $0 },
+         picked: @escaping (HostModel) -> Void = { _ in }, sent: @escaping (String, [String]) -> AnyView) {
         let creation = preview.creation ?? host.workspace.creations[requestId]
-        _host = State(initialValue: host)
         self.preview = preview
         self.picked = picked
         self.sent = sent
-        _draft = State(initialValue: creation?.draft ?? NewSessionDraft(project: creation?.project ?? "", place: .newWorktree))
-        _images = State(initialValue: creation?.images ?? LaunchImages(files: host.files, macName: host.name))
-        _requestId = State(initialValue: requestId)
+        let draft = creation?.draft ?? NewSessionDraft(project: creation?.project ?? "", place: .newWorktree)
+        _form = State(initialValue: resume(LaunchForm(host: host, draft: draft, images: creation?.images, requestId: requestId)))
     }
 
     var workspace: WorkspaceStore { host.workspace }
@@ -130,7 +140,7 @@ struct NewSessionView: View {
     var taken: Set<String> { Places.taken(project: project, branches: branches) }
     var canSpawn: Bool { host.hello?.scopes?.contains(.spawn) ?? true }
     var problem: String? {
-        canSpawn ? draft.problem(taken: taken) : "Your machine doesn't let this phone start sessions"
+        canSpawn ? draft.problem(taken: taken) : "Your machine doesn't let this device start sessions"
     }
     var places: [Places.Option] { Places.options(canManage: workspace.canManage, canSpawn: canSpawn) }
     var existing: Places.Option? {
@@ -143,16 +153,14 @@ struct NewSessionView: View {
 
     var body: some View {
         screen
-        .hidesNavigationBar()
-        .sheet(isPresented: $worktreeOptions) {
-            NavigationStack {
-                WorktreeSheet(
-                    project: project?.name, draft: $draft, branches: branches, branchError: workspace.branchErrors[mainTree],
-                    retryBranches: { Task { await loadBranches() } }, canChooseSource: workspace.canManage, taken: taken,
-                    setup: nil, actionTitle: "Done", cancel: { worktreeOptions = false }, action: { worktreeOptions = false })
-            }
-            .presentationDetents([.height(470), .large])
-        }
+        .navigationTitle("New session")
+        #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden(hasDraft)
+        #endif
+        .toolbar { navigation }
+        .sheet(isPresented: $worktreeOptions) { worktreeEditor }
+        .onChange(of: ObjectIdentifier(host), initial: true) { _, _ in picked(host) }
         .task(id: host.id) { await load() }
         .task(id: [host.id, draft.provider.rawValue, online ? "online" : ""]) { await loadModels(workspace, draft.provider) }
         .task(id: creation?.agentId) {
@@ -166,13 +174,13 @@ struct NewSessionView: View {
             if failed { Haptics.warning() }
         }
         .onDisappear {
-            if let requestId { workspace.watch(requestId, false) }
+            form.stopWatching(unlessKeptBy: launch)
             chat?.disappear()
         }
         .onChange(of: workspace.ownProjects.map(\.path)) { _, paths in
-            guard let wantedProject, !paths.isEmpty else { return }
+            guard let wantedProject = form.wantedProject, !paths.isEmpty else { return }
             draft.move(from: wantedProject, to: workspace.ownProjects, listed: workspace.models[draft.provider.rawValue] ?? [])
-            self.wantedProject = nil
+            form.wantedProject = nil
         }
         .onChange(of: places) { _, _ in settlePlace() }
         .onChange(of: hosts.map(ObjectIdentifier.init)) { _, _ in
@@ -194,33 +202,68 @@ struct NewSessionView: View {
 
     nonisolated static let screenSpace = "screen"
 
-    private var screen: some View {
-        VStack(spacing: 0) {
-            TopBar {
-                VStack(spacing: 2) {
-                    Text(starting && creation?.title.isEmpty == false ? creation?.title ?? "" : "New session")
-                        .font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text.color).accessibilityAddTraits(.isHeader)
-                    if starting, let plan = creation?.plan {
-                        Text(SessionText.launchPlace(plan, project: workspace.project(plan.spec.project)))
-                            .font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.text2.color).truncationMode(.middle)
+    private var hasDraft: Bool {
+        !starting && (!draft.prompt.isEmpty || !images.list.isEmpty)
+    }
+
+    @ToolbarContentBuilder
+    private var navigation: some ToolbarContent {
+        if hasDraft {
+            ToolbarItem(placement: .navigation) {
+                Button("Back", systemImage: "chevron.backward") { confirmingDiscard = true }
+                    .labelStyle(.iconOnly)
+                    .alert("Discard this draft?", isPresented: $confirmingDiscard) {
+                        Button("Discard", role: .destructive) { dismiss() }
+                        Button("Keep Editing", role: .cancel) {}
                     }
+            }
+        }
+        if starting, let creation, let plan = creation.plan {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 2) {
+                    Text(creation.title.isEmpty ? "New session" : creation.title).font(Typography.headline)
+                    Text(SessionText.launchPlace(plan, project: workspace.project(plan.spec.project)))
+                        .font(.caption.monospaced()).foregroundStyle(Palette.text2.color).truncationMode(.middle)
                 }
                 .lineLimit(1)
             }
+        }
+    }
+
+    private var worktreeEditor: some View {
+        let problem = worktreeDraft.problem(taken: taken)
+        return NavigationStack {
+            WorktreeSheet(
+                project: project?.name, draft: $worktreeDraft, branches: branches, branchError: workspace.branchErrors[mainTree],
+                retryBranches: { Task { await loadBranches() } }, canChooseSource: workspace.canManage, taken: taken,
+                setup: nil, actionTitle: "Done", actionEnabled: problem == nil, problem: problem, cancel: { worktreeOptions = false }
+            ) {
+                (draft.source, draft.base, draft.name) = (worktreeDraft.source, worktreeDraft.base, worktreeDraft.name)
+                worktreeOptions = false
+            }
+        }
+        .presentationDetents([.height(470), .large])
+    }
+
+    private var screen: some View {
+        VStack(spacing: 0) {
             ZStack {
                 if starting {
                     StartingThread(creation: creation, rise: rise, sent: sentPrompt, edit: editSetup) { requestId.map(workspace.runKept) }
                         .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 } else {
-                    form.transition(.opacity)
+                    setupForm.transition(.opacity)
                 }
             }
             .frame(maxHeight: .infinity)
             VStack(spacing: Space.m) {
-                if !starting { note }
+                if !starting {
+                    note.offset(y: composerExpanded ? -headroom : 0).animation(reduceMotion ? nil : .composer, value: composerExpanded)
+                }
                 composer
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.screenSpace)).minY } action: { composerTop = $0 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.screenSpace)).minY } action: { headroom = max($0 - Space.s, 0) }
             .padding(.horizontal, Space.l)
             .padding(.bottom, Space.s)
             .frame(maxWidth: 744)
@@ -230,7 +273,7 @@ struct NewSessionView: View {
         .screenBackground()
     }
 
-    private var form: some View {
+    private var setupForm: some View {
         GeometryReader { room in
             ScrollView {
                 VStack(spacing: 0) {
@@ -268,7 +311,7 @@ struct NewSessionView: View {
         guard let requestId, let creation else { return }
         draft = draft.resumed(after: creation)
         workspace.forget(creation: requestId)
-        withAnimation(.easeOut(duration: 0.32)) { self.requestId = nil }
+        withAnimation(.easeOut(duration: 0.32)) { form.requestId = nil }
     }
 
     /// Opens the chat in this screen's place once it has the prompt to show, which the agent writes only once it's up; or
@@ -283,7 +326,7 @@ struct NewSessionView: View {
         while !(chat.folded && (sentPrompt == nil || !chat.session.ids.isEmpty)), chat.requests.isEmpty, !chat.closed, .now < deadline {
             guard (try? await Task.sleep(for: .milliseconds(30))) != nil else { break }
         }
-        if !next.isEmpty { chat.draft.text = next }
+        if !form.followUp.isEmpty { chat.draft.text = form.followUp }
         guard !Task.isCancelled else { return }
         chat.opensOnPrompt = true
         chat.opensTyping = focused
@@ -297,21 +340,20 @@ struct NewSessionView: View {
     func pick(host new: HostModel) {
         guard new !== host else { return }
         let name = project?.name
-        images = images.moved(to: new.files, macName: new.name)
-        host = new
-        picked(new)
+        form.images = images.moved(to: new.files, macName: new.name)
+        form.host = new
         providersError = nil
         draft.move(from: name, to: new.workspace.ownProjects, listed: new.workspace.models[draft.provider.rawValue] ?? [])
-        wantedProject = draft.project.isEmpty ? name ?? "" : nil
+        form.wantedProject = draft.project.isEmpty ? name ?? "" : nil
         settlePlace()
-        (checked, accessPicked) = (false, false)
+        (checked, form.accessPicked) = (false, false)
         draft.access = NewSessionDraft.defaultAccess()
         if let providers { check(providers) }
     }
 
     /// Drops what this machine's agents don't offer.
     private func check(_ providers: AgentProviders) {
-        if !accessPicked { draft.access = NewSessionDraft.defaultAccess(mac: providers.defaultAccess) }
+        if !form.accessPicked { draft.access = NewSessionDraft.defaultAccess(mac: providers.defaultAccess) }
         if !providers.providers.contains(where: { $0.id == draft.provider.rawValue && $0.available }),
            let first = providers.providers.first(where: \.available) {
             draft.pick(provider: ProviderId(rawValue: first.id))
@@ -357,7 +399,7 @@ struct NewSessionView: View {
             confirmingFull = true
         } else {
             draft.access = Access(rawValue: value)
-            accessPicked = true
+            form.accessPicked = true
         }
     }
 
@@ -403,8 +445,9 @@ struct NewSessionView: View {
             plan, requestId: id, title: Self.title(draft.prompt), place: Self.key(plan.spec.checkout, makesWorktree: plan.worktree != nil),
             draft: draft, images: images)
         focused = false
+        composerExpanded = false
         rise = composerTop ?? 0
-        withAnimation(.easeOut(duration: 0.32)) { requestId = id }
+        withAnimation(.easeOut(duration: 0.32)) { form.requestId = id }
         workspace.runKept(id)
     }
 

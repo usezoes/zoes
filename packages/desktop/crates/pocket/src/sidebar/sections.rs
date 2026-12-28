@@ -6,13 +6,16 @@ use crate::sidebar::aside::{
 use crate::sidebar::filter::FIELD_H;
 use crate::sidebar::fold::Fold;
 use crate::sidebar::header::{HeaderFrame, ProjectsHeader};
-use crate::sidebar::recency::Key;
+use crate::sidebar::recency::{Key, made_ms};
 use crate::sidebar::rename::rename_field;
-use crate::sidebar::{ProjectRow, Sidebar, rolled, rolled_state, tree_label, tree_place};
-use crate::status::{Card, Status};
+use crate::sidebar::row_details::RowDetails;
+use crate::sidebar::{ProjectRow, Sidebar, rolled, rolled_state, setting_up, tree_label, tree_place};
+use crate::status::{self, Card, Rank, Status};
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
+use std::collections::HashMap;
 use std::time::Instant;
+use store::prefs::sidebar::SessionSort;
 use store::sections::{GroupBy, Lane, Pin, Sort};
 
 #[derive(Default)]
@@ -77,6 +80,7 @@ pub(crate) struct TreeRow {
     pub(crate) kind: Kind,
     /// Its place among its project's rows.
     pub(crate) ix: usize,
+    pub(crate) made_ms: i64,
 }
 
 pub(super) fn matches(text: &str, query: &str) -> bool {
@@ -161,12 +165,19 @@ impl Desktop {
         let tip = trees.iter().find(|w| w.main).map(tree_place).unwrap_or_default();
         let mut rows = Vec::new();
         if self.in_use(&main, cx) {
-            rows.push(TreeRow { label: self.local_name(&main), key: main, tip: tip.clone(), kind: Kind::Own, ix: 0 });
+            rows.push(TreeRow { label: self.local_name(&main), key: main, tip: tip.clone(), kind: Kind::Own, ix: 0, made_ms: 0 });
         }
-        rows.extend(self.agents.locals_in(p).map(|l| TreeRow { key: l.id.clone(), label: self.local_name(&l.id), tip: tip.clone(), kind: Kind::Local, ix: 0 }));
+        rows.extend(self.agents.locals_in(p).map(|l| TreeRow {
+            key: l.id.clone(),
+            label: self.local_name(&l.id),
+            tip: tip.clone(),
+            kind: Kind::Local,
+            ix: 0,
+            made_ms: 0,
+        }));
         rows.extend(trees.iter().filter(|w| !w.main).map(|w| {
             let (label, tip) = tree_label(w, &self.agents);
-            TreeRow { key: w.path.clone(), label, tip, kind: Kind::Worktree, ix: 0 }
+            TreeRow { key: w.path.clone(), label, tip, kind: Kind::Worktree, ix: 0, made_ms: made_ms(w.created) }
         }));
         rows
     }
@@ -189,10 +200,20 @@ impl Desktop {
     /// The project's rows in the order the sidebar lists them.
     fn listed_rows(&self, id: &str, cx: &App) -> Vec<(String, TreeRow)> {
         let mut rows = self.project_rows(id, cx);
-        if self.by_recency() {
-            self.sidebar.read(cx).recency.sort(&mut rows, |(_, r)| Key::Tree(r.key.clone()));
+        match self.store.sidebar.sort {
+            SessionSort::Manual if self.by_recency() => self.sidebar.read(cx).recency.sort(&mut rows, |(_, r)| Key::Tree(r.key.clone())),
+            by => {
+                let setups = self.creates.read(cx).setups(&self.terminals.read(cx).setups);
+                status::sort_rows(&mut rows, by, |(_, r)| r.label.as_str(), |(c, r)| self.row_rank(c, r, &setups, cx));
+            }
         }
         rows
+    }
+
+    fn row_rank(&self, p: &str, row: &TreeRow, setups: &HashMap<String, String>, cx: &App) -> Rank {
+        let worktree = row.kind == Kind::Worktree;
+        let (failed, setting) = (worktree && self.creates.read(cx).failed(&row.key), worktree && setting_up(setups, &row.key));
+        Rank::new(row.made_ms, &self.tree_cards(p, &row.key, cx)).marked(failed, setting, self.unreachable(p))
     }
 
     fn merged_trees(&self, id: &str, cx: &App) -> Option<Vec<git::Worktree>> {
@@ -260,8 +281,7 @@ impl Desktop {
 
     pub(super) fn projects_header(&self, cx: &mut Context<Self>) -> Entity<ProjectsHeader> {
         let sections = &self.store.sections;
-        let sort = (!self.by_recency()).then_some(sections.sort);
-        let frame = HeaderFrame { sort, group_by: sections.group_by, host: self.space_host_name(&self.filtered_machine()) };
+        let frame = HeaderFrame { sort: sections.sort, group_by: sections.group_by, host: self.space_host_name(&self.filtered_machine()) };
         let header = self.sidebar.read(cx).header.clone();
         header.update(cx, |h, cx| h.set(frame, cx));
         header
@@ -287,7 +307,7 @@ impl Desktop {
 
     /// Moves the dragged project `path` into `to`, beside the project `beside` names, before or after it, while the order is the user's.
     pub(super) fn drop_into(&mut self, path: &str, to: Section, beside: Option<&(String, bool)>) {
-        if let Some((key, after)) = beside.filter(|_| self.store.sections.sort == Sort::Manual && !self.by_recency()) {
+        if let Some((key, after)) = beside.filter(|_| self.store.sections.sort == Sort::Manual) {
             self.store.put_project(self.aside.merges.checkouts(path), key, *after);
         }
         let sections = &mut self.store.sections;
@@ -334,6 +354,8 @@ impl Desktop {
         let cards = self.calm_cards(p, cx);
         let name = self.repo_name(p);
         let selected = self.screen == Screen::Sessions && self.project.as_deref().is_some_and(|c| self.aside.merges.id_of(c) == p);
+        let age = super::row_age::row_age(&cards, rolled_state(&cards), crate::util::now_ms());
+        let RowDetails { under, age, .. } = RowDetails::new(self.store.sidebar.details, &name, "", &cards, None, age);
         TreeFrame {
             project: p.to_string(),
             key: p.to_string(),
@@ -347,8 +369,9 @@ impl Desktop {
             state: rolled_state(&cards),
             mark: RowMark::Status,
             pr: None,
+            under,
             diff: None,
-            age: super::row_age::row_age(&cards, rolled_state(&cards), crate::util::now_ms()),
+            age,
             was: None,
             lit: self.sidebar.read(cx).lit(cx, p, Some(p)),
             renames: false,
@@ -483,7 +506,7 @@ impl Desktop {
             lit: self.sidebar.read(cx).lit(cx, p, None),
             flashed: self.aside.flashed.lit(p, Instant::now()),
             section,
-            manual: self.store.sections.sort == Sort::Manual && !self.by_recency(),
+            manual: self.store.sections.sort == Sort::Manual,
             rows,
         }
     }

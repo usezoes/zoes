@@ -6,7 +6,6 @@ import SwiftUI
 
 /// Where a laid-out row sits in the chat's viewport; the list reports only rows it built.
 struct RowFrame: Equatable {
-    static let top = -1
     static let end = Int.max
     let ix: Int
     let minY: CGFloat
@@ -67,6 +66,27 @@ final class ScrollState {
     var settled = false
     /// The spinner above the rows is built: the lazy stack builds it a little before it scrolls into view.
     var olderBuilt = false
+
+    func laidOut(distance: CGFloat) {
+        self.distance = distance
+        followAtEnd()
+    }
+
+    /// The user took the list, or let it come to rest: it follows the tail again only once they bring it back to the end.
+    func userMoves(_ moving: Bool) {
+        dragging = moving
+        if moving {
+            gliding = false
+            following = false
+        } else {
+            // A flick's last frame is laid out before it rests, and none may follow.
+            followAtEnd()
+        }
+    }
+
+    private func followAtEnd() {
+        if !dragging && !parked && distance <= 2 { following = true }
+    }
 }
 
 /// The jump button, read only by its overlay: a change to it redraws that, not the list.
@@ -140,7 +160,6 @@ struct TranscriptView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        marker(RowFrame.top)
                         if store.hasOlder && !ids.isEmpty {
                             if store.olderFailed {
                                 Button("Load earlier") { store.loadOlder() }
@@ -266,10 +285,9 @@ struct TranscriptView: View {
         let viewport = scroll.viewport
         let end = frames.first { $0.ix == RowFrame.end }
         let distance = end.map { $0.minY - viewport } ?? .infinity
-        scroll.distance = distance
         if distance <= 2 && !scroll.settled { settle() }
         if scroll.parked && !store.busy { scroll.parked = false }
-        if !scroll.dragging && !scroll.parked && distance <= 2 { scroll.following = true }
+        scroll.laidOut(distance: distance)
         // Rows grew under a list that keeps to its end: it's back there below, so the pill stays as it was.
         // The end above the viewport's bottom: the viewport grew as the keyboard went down.
         let snaps = scroll.following && abs(distance) > 2 && !scroll.dragging && !scroll.gliding
@@ -303,21 +321,11 @@ struct TranscriptView: View {
         Task { @MainActor in store.loadOlder() }
     }
 
-    /// The user took the list: it follows the tail again only once they bring it back to the end.
     private func userScrolls(_ moving: Bool) {
         guard moving != scroll.dragging else { return }
-        scroll.dragging = moving
-        if moving {
-            left()
-            // Drawn on the screen rather than from its row, the prompt would stay put as the list moves under it.
-            entrance.from = nil
-        }
-    }
-
-    /// The list moved off the end by the user's doing: it follows the tail again once they bring it back.
-    private func left() {
-        scroll.gliding = false
-        scroll.following = false
+        scroll.userMoves(moving)
+        // Drawn on the screen rather than from its row, the prompt would stay put as the list moves under it.
+        if moving { entrance.from = nil }
     }
 
     /// A prompt went out: the chat goes back to its end, and the prompt comes in once its row is held. Read off the store
@@ -510,11 +518,14 @@ private struct Entering: ViewModifier {
 private struct JumpOverlay: View {
     let floating: Floating
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ZStack {
             if floating.jump { JumpButton(action: action).padding(.bottom, Space.m) }
         }
+        .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .center)
+        .padding(.horizontal, Space.l)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.18), value: floating.jump)
     }
 }

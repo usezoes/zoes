@@ -14,14 +14,18 @@ struct ChatHeader: View {
     let more: [ChatMenuItem]
     @Binding var overlay: ChatOverlay?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ScreenBar(back: { dismiss() }) {
             VStack(spacing: 2) {
-                Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text.color)
+                Text(title).font(Typography.headline).foregroundStyle(Palette.text.color)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                    .multilineTextAlignment(.center)
                 HeaderDetail(subtitle: subtitle, branch: branch, git: git)
+                    .lineLimit(1)
             }
-            .lineLimit(1)
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
         } trailing: {
             HStack(spacing: Space.s) {
@@ -52,12 +56,12 @@ private struct HeaderDetail: View {
         } else if let branch, !branch.isEmpty {
             line(branch)
         } else {
-            Text(subtitle).font(.system(size: 13)).foregroundStyle(Palette.text2.color)
+            Text(subtitle).font(Typography.footnote).foregroundStyle(Palette.text2.color)
         }
     }
 
     private func line(_ branch: String) -> some View {
-        Text(branch).font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.text2.color).truncationMode(.middle)
+        Text(branch).font(.caption.monospaced()).foregroundStyle(Palette.text2.color).truncationMode(.middle)
     }
 }
 

@@ -269,6 +269,28 @@ func TestAPromptStartingWithACommandClaudeDoesNotKnowShowsAsSent(t *testing.T) {
 	}
 }
 
+func TestASlashWithASpaceAfterItIsAPromptNotACommand(t *testing.T) {
+	for _, c := range []struct{ raw, text string }{
+		{`/ hello`, "/ hello"},
+		{`/\u2007grill\u2011me test`, "/\u2007grill\u2011me test"},
+	} {
+		var turns Turns
+		var got []timeline.Event
+		for _, l := range []string{
+			`{"type":"user","entrypoint":"sdk-cli","promptId":"p1","message":{"role":"user","content":"` + c.raw + `"}}`,
+			`{"type":"assistant","entrypoint":"sdk-cli","message":{"content":[{"type":"text","text":"On it."}]}}`,
+		} {
+			got = append(got, turns.Map([]byte(l))...)
+		}
+		if want := []string{"user", "assistant_text"}; !reflect.DeepEqual(kinds(got), want) {
+			t.Fatalf("%q: got %v want %v", c.text, kinds(got), want)
+		}
+		if got[0].Text != c.text {
+			t.Fatalf("%q: prompt %q", c.text, got[0].Text)
+		}
+	}
+}
+
 func TestACommandClaudeCantRunWithoutItsTerminalSaysSo(t *testing.T) {
 	var turns Turns
 	var got []timeline.Event

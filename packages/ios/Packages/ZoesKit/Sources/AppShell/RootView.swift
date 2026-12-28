@@ -8,29 +8,38 @@ import FileIcons
 import Stores
 import SwiftUI
 import Wire
+#if os(iOS)
+    import UIKit
+#endif
 
-/// The app's root: pairing until a Mac is paired, then tabs on iPhone and a split view on iPad. It opens deep links,
+/// The app's root: pairing until a Mac is paired, then a stack or a split view. It opens deep links,
 /// restores where the user was, keeps only the chats on a stack, and tells each Mac when the app goes to the background.
 @MainActor
 public struct RootView: View {
     public enum Layout: Sendable {
         case phone
         case pad
+
+        static func fitting(width: CGFloat, regular: Bool) -> Self {
+            regular && width >= 700 ? .pad : .phone
+        }
     }
 
     let app: AppModel
     let layout: Layout?
     @State private var navigator: Navigator
+    @State private var launch = SessionLaunch()
     @State private var restored = false
     @State private var importing: Importing?
     @SceneStorage("navigation") private var savedNavigation: Data?
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
-        @Environment(\.horizontalSizeClass) private var sizeClass
+        @Environment(\.horizontalSizeClass) private var horizontal
+        @Environment(\.verticalSizeClass) private var vertical
     #endif
 
-    /// `layout` forces one layout, as the gallery does; nil follows the size class.
+    /// `layout` forces one layout, as the gallery does; nil fits the window.
     public init(app: AppModel, layout: Layout? = nil, navigator: Navigator = Navigator()) {
         self.app = app
         self.layout = layout
@@ -38,15 +47,22 @@ public struct RootView: View {
     }
 
     public var body: some View {
-        Group {
-            if app.needsPairing {
-                firstPairing
-            } else if resolvedLayout == .pad {
-                PadRoot(app: app, navigator: navigator)
-            } else {
-                PhoneRoot(app: app, navigator: navigator)
+        GeometryReader { window in
+            let fit = resolvedLayout(width: window.size.width)
+            Group {
+                if app.needsPairing {
+                    firstPairing
+                } else if fit == .pad {
+                    PadRoot(app: app, navigator: navigator)
+                } else {
+                    PhoneRoot(app: app, navigator: navigator)
+                }
             }
+            .padding(.top, fit == .phone ? windowInset(window) : 0)
+            .screenBackground()
         }
+        .environment(\.sessionLaunch, launch)
+        .onChange(of: navigator.activeLaunch) { _, route in launch.keep(route) }
         .environment(\.launchHosts, app.hosts)
         .preferredColorScheme(appearance.colorScheme)
         .tint(Palette.accent.color)
@@ -74,13 +90,12 @@ public struct RootView: View {
         .onChange(of: macs, initial: true) { _, macs in settle(macs) }
         .onChange(of: app.awaitsCloud) { _, _ in settle(macs) }
         .onChange(of: selected?.agentsListed) { _, _ in dropClosedChats() }
-        .onChange(of: navigator.chats) { _, chats in
-            for host in app.hosts { host.keepChats(host.id == navigator.macId ? chats : []) }
-        }
         .onChange(of: app.lastPaired) { _, id in
             if let id { navigator.select(mac: id) }
         }
         .onChange(of: navigator.saved) { _, _ in
+            let chats = navigator.chats
+            for host in app.hosts { host.keepChats(host.id == navigator.macId ? chats : []) }
             if restored { savedNavigation = navigator.encoded() }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -153,10 +168,19 @@ public struct RootView: View {
         navigator.dropClosedChats(listed: Set(selected.sessions.sessions.keys))
     }
 
-    private var resolvedLayout: Layout {
+    private func windowInset(_ window: GeometryProxy) -> CGFloat {
+        #if os(iOS) && compiler(>=6.2)
+            if #available(iOS 26, *), UIDevice.current.userInterfaceIdiom == .pad {
+                return max(0, window.containerCornerInsets.topLeading.height - window.safeAreaInsets.top)
+            }
+        #endif
+        return 0
+    }
+
+    private func resolvedLayout(width: CGFloat) -> Layout {
         if let layout { return layout }
         #if os(iOS)
-            return sizeClass == .regular ? .pad : .phone
+            return .fitting(width: width, regular: horizontal == .regular && vertical != .compact)
         #else
             return .pad
         #endif

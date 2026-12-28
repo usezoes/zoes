@@ -5,6 +5,7 @@ mod filter;
 pub(crate) mod fold;
 pub(crate) mod header;
 pub(crate) mod host;
+mod jump;
 pub(crate) mod machine_menu;
 pub(crate) mod merged;
 pub(crate) mod open;
@@ -14,6 +15,7 @@ mod recency;
 pub(crate) mod rename;
 mod reorder;
 mod row_age;
+mod row_details;
 pub(crate) mod row_menu;
 mod scratch;
 pub(crate) mod sections;
@@ -31,11 +33,13 @@ use crate::region;
 use crate::renames::{self, Renames, Slot};
 use crate::sidebar::fold::{Closing, Fold};
 use crate::sidebar::header::{HeaderEvent, ProjectsHeader};
+use crate::sidebar::jump::Jump;
 use crate::sidebar::machine_menu::MachineMenu;
 use crate::sidebar::rail::Rail;
 use crate::sidebar::recency::Recency;
 use crate::sidebar::rename::Rename;
 use crate::sidebar::reorder::Reorder;
+use crate::sidebar::row_details::RowDetails;
 use crate::sidebar::sections::{Kind, Organize, TreeRow};
 use crate::sidebar::sessions::SessionList;
 use crate::sidebar::tree_card::Hover;
@@ -51,7 +55,7 @@ use gpui_kit::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use store::prefs::sidebar::Pages;
+use store::prefs::sidebar::{Pages, SessionSort};
 use theme::*;
 
 pub(crate) struct State {
@@ -214,6 +218,7 @@ pub struct Sidebar {
     /// The lead column, between its `lead_stop`s.
     pub(crate) lead: Glide,
     reorder: Reorder,
+    jump: Jump,
     pub(crate) drawer: drawer::Drawer,
 }
 
@@ -244,6 +249,7 @@ impl Sidebar {
             frame: None,
             lead: Glide::default().response(LEAD_RESPONSE),
             reorder: Reorder::default(),
+            jump: Jump::default(),
             drawer: Default::default(),
         }
     }
@@ -351,10 +357,8 @@ impl Desktop {
 
     fn on_sidebar_event(&mut self, _: &Entity<Sidebar>, ev: &SidebarEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            SidebarEvent::SelectTree { project, tree, progress } => {
-                if let Some(tree) = tree.as_ref().filter(|_| *progress) {
-                    self.creates.update(cx, |c, _| c.show_progress(tree));
-                }
+            SidebarEvent::SelectTree { project, tree } => {
+                self.creates.update(cx, |c, _| c.show_progress(tree.as_ref().unwrap_or(project)));
                 self.select_tree(project.clone(), tree.clone(), cx);
             }
             SidebarEvent::NewPlace(project) => self.new_place(project.clone(), window, cx),
@@ -458,9 +462,13 @@ impl Desktop {
         self.store.sidebar.pages == Pages::Rail
     }
 
-    /// Whether the sidebar lists projects by recency, those at work first, rather than as the user sorts them.
+    /// Whether the sidebar lists its rows by recency, those at work first.
     pub(super) fn by_recency(&self) -> bool {
-        !self.has_rail()
+        recency::orders(self.store.sidebar.pages, self.store.sections.sort)
+    }
+
+    pub(super) fn trees_by_hand(&self) -> bool {
+        self.store.sidebar.sort == SessionSort::Manual && !self.by_recency()
     }
 
     pub(super) fn rail_width(&self) -> f32 {
@@ -496,8 +504,12 @@ impl Desktop {
 
     /// `state` of a tree in `p`, as a row shows it: a host that can't be reached has nothing working, so its spinners stop.
     pub(super) fn calm(&self, p: &str, state: Option<ui::State>) -> Option<ui::State> {
-        let unreachable = hosts::split(p).0.is_some_and(|h| !self.fleet.hosts.links.online(h));
+        let unreachable = self.unreachable(p);
         state.filter(|s| !(unreachable && *s == ui::State::Working))
+    }
+
+    pub(super) fn unreachable(&self, p: &str) -> bool {
+        hosts::split(p).0.is_some_and(|h| !self.fleet.hosts.links.online(h))
     }
 
     pub(super) fn tree_cards(&self, project: &str, tree: &str, cx: &App) -> Vec<Card> {
@@ -532,6 +544,7 @@ impl Desktop {
             toggle: title.toggle,
             pages,
             by_recency: self.by_recency(),
+            trees_by_hand: self.trees_by_hand(),
             rule: title.rule,
             head_pad: crate::desktop::chrome::aside_head_pad(HAS_LIGHTS, self.has_rail(), self.store.appearance.zoom_factor()),
             tools: self
@@ -598,6 +611,7 @@ impl Desktop {
             state,
             mark,
             pr,
+            under: None,
             diff: None,
             age: None,
             lit,
@@ -620,7 +634,8 @@ impl Desktop {
                 };
                 let diff = self.repos.get(key).filter(|r| !r.files.is_empty()).map(|r| r.totals);
                 let age = row_age::row_age(&cards, state, crate::util::now_ms());
-                TreeFrame { diff, sub, age, ..base(row.label.clone(), state, mark, self.pr_mark(key), self.agents.names_offered(), true, true) }
+                let RowDetails { under, diff, age } = RowDetails::new(self.store.sidebar.details, &row.label, &row.tip, &cards, diff, age);
+                TreeFrame { under, diff, sub, age, ..base(row.label.clone(), state, mark, self.pr_mark(key), self.agents.names_offered(), true, true) }
             }
             Kind::Own | Kind::Local => {
                 let own = row.kind == Kind::Own;
@@ -633,7 +648,8 @@ impl Desktop {
                     sub => (self.local_name(key), sub),
                 };
                 let age = row_age::row_age(&cards, state, crate::util::now_ms());
-                TreeFrame { sub, age, ..base(label, state, RowMark::Status, self.pr_mark(key).filter(|_| own), renames, pins || renames, own) }
+                let RowDetails { under, age, .. } = RowDetails::new(self.store.sidebar.details, &label, &row.tip, &cards, None, age);
+                TreeFrame { under, sub, age, ..base(label, state, RowMark::Status, self.pr_mark(key).filter(|_| own), renames, pins || renames, own) }
             }
         }
     }
@@ -649,6 +665,19 @@ fn with_sub(label: AnyElement, sub: Option<String>, editing: bool) -> AnyElement
             .min_w_0()
             .child(div().min_w_0().truncate().when(editing, |d| d.flex_1()).child(label))
             .child(div().flex_none().text_size(px(12.)).text_color(TEXT_3).child(sub))
+            .into_any_element(),
+        None => label,
+    }
+}
+
+fn with_under(label: AnyElement, under: Option<String>) -> AnyElement {
+    match under {
+        Some(under) => div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .child(div().min_w_0().line_height(px(18.)).truncate().child(label))
+            .child(div().min_w_0().line_height(px(15.)).truncate().text_size(px(11.)).font_weight(FontWeight::NORMAL).text_color(TEXT_3).child(under))
             .into_any_element(),
         None => label,
     }

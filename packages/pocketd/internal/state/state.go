@@ -67,8 +67,7 @@ type Terminal struct {
 	Typed bool `json:"typed,omitempty"`
 	// Chat is whether the agent ran behind `pocketd pipe`, driven only by the chat.
 	Chat bool `json:"chat,omitempty"`
-	// KeepAccess resumes Full as Full: the agent moves to another account
-	// while it runs, rather than coming back from a restart.
+	// KeepAccess preserves Full when restoring a chat or replacing a running agent.
 	KeepAccess bool `json:"-"`
 	// ResumeAt is the message a restart resumes the conversation at, dropping every turn after it, as a rewind
 	// does. It is never saved: a later restart resumes the conversation as it is.

@@ -178,20 +178,10 @@ impl Rail {
         let (pages, settings) = self.buttons(f, side, cx);
         let update = f.update_ready.as_deref().map(|version| {
             let button = self.update_button(side, cx);
-            div().relative().ml_auto().child(button).when(self.update_open, |d| d.child(self.update_menu(version, true, cx)))
+            div().relative().child(button).when(self.update_open, |d| d.child(self.update_menu(version, true, cx)))
         });
-        div()
-            .relative()
-            .size_full()
-            .pt(px(BAR - NAV_SLOT))
-            .px(px(2.))
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .child(div().absolute().top_0().left(px(6.)).right(px(6.)).h(px(1.)).bg(SEPARATOR))
-            .child(settings)
-            .children(pages)
-            .children(update)
+        let corner = div().ml_auto().flex().gap(px(5.)).children(update).child(settings);
+        div().size_full().pt(px(BAR - NAV_SLOT)).px(px(2.)).flex().items_center().gap(px(5.)).children(pages).child(corner)
     }
 }
 

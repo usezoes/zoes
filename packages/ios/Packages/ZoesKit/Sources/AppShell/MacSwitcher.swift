@@ -21,6 +21,10 @@ private struct MacSwitcher: ViewModifier {
     }
 }
 
+extension AppModel {
+    var sessionHosts: [HostModel] { hosts.filter { !$0.reachability(at: .now).isFinal } }
+}
+
 enum OtherMacs {
     /// `upNext` is each Mac's Up next count by device id.
     nonisolated static func waiting(_ upNext: [String: Int], selected: String?) -> Bool {
@@ -36,10 +40,15 @@ enum MacMenu {
             let reachability = host.reachability(at: .now)
             return MacSwitch.Mac(
                 id: host.id, name: host.name, detail: detail(upNext: host.sessions.upNext.count, reachability: reachability),
-                tone: reachability.tone, current: host.id == navigator.macId)
+                tone: reachability.tone, current: !navigator.allMachines && host.id == navigator.macId)
         }
         return MacSwitch(
-            othersWaiting: OtherMacs.waiting(upNext, selected: navigator.macId), macs: macs,
+            othersWaiting: !navigator.allMachines && OtherMacs.waiting(upNext, selected: navigator.macId), macs: macs,
+            allMachines: navigator.allMachines,
+            selectAll: {
+                Haptics.tap()
+                navigator.selectAllMachines()
+            },
             select: { id in
                 Haptics.tap()
                 navigator.select(mac: id)

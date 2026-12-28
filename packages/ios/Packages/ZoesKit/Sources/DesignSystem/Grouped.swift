@@ -27,12 +27,17 @@ public struct MacSwitch {
 
     public let othersWaiting: Bool
     public let macs: [Mac]
+    public let allMachines: Bool
+    public let selectAll: @MainActor () -> Void
     public let select: @MainActor (String) -> Void
     public let pair: @MainActor () -> Void
 
-    public init(othersWaiting: Bool, macs: [Mac], select: @escaping @MainActor (String) -> Void, pair: @escaping @MainActor () -> Void) {
+    public init(othersWaiting: Bool, macs: [Mac], allMachines: Bool, selectAll: @escaping @MainActor () -> Void,
+                select: @escaping @MainActor (String) -> Void, pair: @escaping @MainActor () -> Void) {
         self.othersWaiting = othersWaiting
         self.macs = macs
+        self.allMachines = allMachines
+        self.selectAll = selectAll
         self.select = select
         self.pair = pair
     }

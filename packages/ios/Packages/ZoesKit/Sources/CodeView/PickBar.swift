@@ -14,6 +14,7 @@ struct PickBar: View {
     let copyText: String
     let ask: ((CodeQuote) -> Void)?
     let close: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var copied = false
 
     var body: some View {
@@ -25,13 +26,25 @@ struct PickBar: View {
                 .buttonStyle(BarButtonStyle(round: true))
                 .accessibilityLabel(copied ? "Copied" : "Copy")
             if let ask {
-                Button {
+                let button = Button {
                     ask(quote)
                     close()
                 } label: {
-                    Label("Ask about \(quote.title.lowercased())", systemImage: "text.quote").minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+                    Label("Ask about \(quote.title.lowercased())", systemImage: "text.quote")
+                        .foregroundStyle(Palette.textInverse.color)
+                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(BarButtonStyle(primary: true))
+                #if os(iOS) && compiler(>=6.2)
+                    if #available(iOS 26, *) {
+                        button.buttonStyle(.glassProminent).controlSize(.large).tint(Palette.text.color)
+                    } else {
+                        button.buttonStyle(BarButtonStyle(primary: true))
+                    }
+                #else
+                    button.buttonStyle(BarButtonStyle(primary: true))
+                #endif
             } else {
                 Spacer(minLength: 0)
             }

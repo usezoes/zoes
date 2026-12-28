@@ -6,15 +6,16 @@ struct ScopeChoice: Identifiable {
     let scope: Scope
     let name: String
     let face: ProjectFace
-    let groups: SessionGroups
+    let groups: [SessionGroups]
 
     var id: Scope { scope }
 
     var detail: String {
-        let count = groups.upNext.count + groups.working.count + groups.recent.count
+        let upNext = groups.reduce(0) { $0 + $1.upNext.count }
+        let count = upNext + groups.reduce(0) { $0 + $1.working.count + $1.recent.count }
         guard count > 0 else { return "No sessions" }
         let sessions = count == 1 ? "1 session" : "\(count) sessions"
-        return groups.upNext.isEmpty ? sessions : "\(groups.upNext.count) up next · \(sessions)"
+        return upNext == 0 ? sessions : "\(upNext) up next · \(sessions)"
     }
 }
 
@@ -35,12 +36,18 @@ struct ScopePicker: View {
         } label: {
             HStack(spacing: 6) {
                 ProjectIcon(face, size: 24)
-                Text(name).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text.color).lineLimit(1)
+                ViewThatFits(in: .horizontal) {
+                    Text(name)
+                    if picked == .all { Text("All") }
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Palette.text.color)
+                .lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.text2.color)
             }
             .padding(.leading, 6)
             .padding(.trailing, Space.m)
-            .frame(height: 36)
+            .frame(minHeight: 36)
             .glass(in: Capsule(), interactive: true)
             .hitTarget()
         }

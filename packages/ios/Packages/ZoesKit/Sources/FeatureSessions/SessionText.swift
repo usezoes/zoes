@@ -72,12 +72,12 @@ enum SessionText {
         }
     }
 
-    /// An ask answered with a plain yes or no and short enough to read whole on its row, so the row can offer them;
-    /// anything with a choice, or a long command nobody should approve from a list, opens its chat.
+    /// Changes need the machine, project and branch that only the chat shows together.
     static func answersInPlace(_ p: PermissionRequest) -> Bool {
+        if p.options?.isEmpty == false { return false }
         switch p.detail {
-        case .shell, .read, .edit, .write, .search, .task: ask(p).count <= 200
-        case .other, .unknown: false
+        case .read, .search: return ask(p).count <= 200
+        case .shell, .edit, .write, .task, .other, .unknown: return false
         }
     }
 

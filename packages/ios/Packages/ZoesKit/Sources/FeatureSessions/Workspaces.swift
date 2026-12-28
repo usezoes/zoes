@@ -4,6 +4,7 @@ import Stores
 
 struct SessionPlace: Hashable {
     let project: String
+    let projectPath: String
     let kind: HomeList.Tree.Kind
     let name: String
     /// A worktree's, or its folder when detached.
@@ -18,7 +19,9 @@ struct SessionPlaces {
         for section in built.sections {
             for tree in section.trees {
                 let branch = tree.kind == .worktree ? tree.branch ?? tree.place ?? tree.label : nil
-                for id in tree.sessions { places[id] = SessionPlace(project: section.name, kind: tree.kind, name: tree.label, branch: branch) }
+                for id in tree.sessions {
+                    places[id] = SessionPlace(project: section.name, projectPath: section.id, kind: tree.kind, name: tree.label, branch: branch)
+                }
             }
         }
         threads = Set(built.elsewhere)
@@ -65,12 +68,16 @@ enum Workspaces {
 
     /// The sessions working now, the last to move first.
     static func working(_ cards: [Sidebar.Card]) -> [String] {
-        cards.filter { $0.status == .working }.sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.id < $1.id }.map(\.id)
+        cards.filter { $0.status == .working }.sorted(by: latestFirst).map(\.id)
     }
 
     static func recent(_ cards: [Sidebar.Card], skipping: Set<String>) -> [String] {
         cards.filter { !skipping.contains($0.id) && $0.status != .working }
-            .sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.id < $1.id }.map(\.id)
+            .sorted(by: latestFirst).map(\.id)
+    }
+
+    static func latestFirst(_ a: Sidebar.Card, _ b: Sidebar.Card) -> Bool {
+        a.updatedAt != b.updatedAt ? a.updatedAt > b.updatedAt : a.id < b.id
     }
 
     /// Every word of `query` is in the session's title, project, branch or agent.

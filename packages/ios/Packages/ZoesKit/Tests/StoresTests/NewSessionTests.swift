@@ -18,7 +18,7 @@ struct NewSessionTests {
     func existing() {
         let plan = draft(.tree("/w")) { $0.prompt = "  fix it \n"; $0.model = ""; $0.account = "acc-work" }.plan(taken: [], localId: "l", localName: "Local 1", neverAsks: false)
         #expect(plan.local == nil && plan.worktree == nil)
-        #expect(plan.spec == LaunchSpec(project: project, checkout: .worktree("/w"), provider: .claude, access: .edits, plan: false,
+        #expect(plan.spec == LaunchSpec(project: project, checkout: .worktree("/w"), provider: .claude, access: .auto, plan: false,
                                         prompt: "fix it", account: "acc-work", chat: true))
         #expect(draft(.local("review")).plan(taken: [], localId: "l", localName: "x", neverAsks: false).spec.checkout == .local("review"))
     }
@@ -111,17 +111,17 @@ struct NewSessionTests {
         #expect(draft(.tree("/w")).problem(taken: []) == nil)
     }
 
-    @Test("a draft starts on the Mac's own default, else Edits")
+    @Test("a draft starts on the Mac's own default, else Auto")
     func access() {
-        #expect(NewSessionDraft.defaultAccess() == .edits)
-        #expect(NewSessionDraft.defaultAccess(mac: "auto") == .auto)
+        #expect(NewSessionDraft.defaultAccess() == .auto)
+        #expect(NewSessionDraft.defaultAccess(mac: "ask") == .ask)
         #expect(NewSessionDraft.defaultAccess(mac: "settings") == .settings)
-        #expect(NewSessionDraft.defaultAccess(mac: "nonsense") == .edits)
+        #expect(NewSessionDraft.defaultAccess(mac: "nonsense") == .auto)
     }
 
     @Test("a draft never starts on Full by itself, even when the Mac's default is Full")
     func neverStartsOnFull() {
-        #expect(NewSessionDraft.defaultAccess(mac: "full") == .edits)
+        #expect(NewSessionDraft.defaultAccess(mac: "full") == .auto)
     }
 
     @Test("picking another agent drops the model, effort and account picked for the last")

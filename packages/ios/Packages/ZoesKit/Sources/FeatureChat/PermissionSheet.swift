@@ -23,6 +23,7 @@ struct PermissionSheet: View {
     @State private var reply = ""
     @FocusState private var typing: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         FittedSheet {
@@ -48,9 +49,10 @@ struct PermissionSheet: View {
                         .padding(.top, Space.m)
                         .onAppear { typing = true }
                 }
+                if answerable && typeSize.isAccessibilitySize { buttons.padding(.top, Space.section) }
             }
         } footer: {
-            if answerable { buttons }
+            if answerable && !typeSize.isAccessibilitySize { buttons }
         }
     }
 
@@ -61,17 +63,21 @@ struct PermissionSheet: View {
 
     private var subject: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Icon.folder.image(size: 14)
-                Text(project)
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+            layout {
+                HStack(spacing: 6) {
+                    Icon.folder.image(size: 14)
+                    Text(project)
+                }
                 if let branch, !branch.isEmpty {
-                    Icon.branch.image(size: 13).padding(.leading, Space.xs)
-                    Text(branch).truncationMode(.middle)
+                    HStack(spacing: 6) {
+                        Icon.branch.image(size: 13)
+                        Text(branch)
+                    }
                 }
             }
             .font(Typography.footnote.weight(.medium))
             .foregroundStyle(Palette.text2.color)
-            .lineLimit(1)
             .padding(.horizontal, 14)
             .padding(.vertical, 11)
             Palette.line.color.frame(height: Border.width)
@@ -92,28 +98,49 @@ struct PermissionSheet: View {
             if let notice {
                 Text(notice).font(Typography.footnote).foregroundStyle(Palette.amber.color).frame(maxWidth: .infinity, alignment: .leading)
             }
-            ButtonRow(primary: 1.25) {
-                Button("Deny", role: .destructive) {
-                    Haptics.warning()
-                    deny(nil)
-                }
-                .buttonStyle(ActionButtonStyle(.secondary, shape: .capsule, fullWidth: true))
-                if feedback {
-                    Button(replying ? "Send" : "Reply") { if replying { deny(reply) } else { replying = true } }
-                        .disabled(replying && reply.allSatisfy(\.isWhitespace))
-                        .buttonStyle(ActionButtonStyle(.secondary, shape: .capsule, fullWidth: true))
-                }
-                Button {
-                    Haptics.success()
-                    allow()
-                } label: {
-                    if sent { RingSpinner(size: 16, tint: Palette.textInverse) } else { Text("Allow once") }
-                }
-                .buttonStyle(ActionButtonStyle(.primary, shape: .capsule, fullWidth: true))
-                // Return while typing a reply mustn't allow what the reply argues against.
-                .keyboardShortcut(replying ? nil : KeyboardShortcut(.return, modifiers: []))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.s) { actions }
+                VStack(spacing: Space.s) { actions }
             }
+            .font(Typography.groupHeader)
+            .controlSize(.large)
+            .buttonBorderShape(.capsule)
             .disabled(sent || !online)
         }
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        Button(role: .destructive) {
+            Haptics.warning()
+            deny(nil)
+        } label: {
+            Text("Deny").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .tint(Palette.red.color)
+        if feedback {
+            Button {
+                if replying { deny(reply) } else { replying = true }
+            } label: {
+                Text(replying ? "Send" : "Reply").frame(maxWidth: .infinity)
+            }
+            .disabled(replying && reply.allSatisfy(\.isWhitespace))
+            .buttonStyle(.bordered)
+        }
+        Button {
+            Haptics.success()
+            allow()
+        } label: {
+            Group {
+                if sent { RingSpinner(size: 16, tint: Palette.textInverse) } else { Text("Allow once").fixedSize(horizontal: true, vertical: false) }
+            }
+            .foregroundStyle(Palette.textInverse.color)
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(Palette.text.color)
+        // Return while typing a reply mustn't allow what the reply argues against.
+        .keyboardShortcut(replying ? nil : KeyboardShortcut(.return, modifiers: []))
     }
 }

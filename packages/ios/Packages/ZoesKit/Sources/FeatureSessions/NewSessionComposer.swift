@@ -8,7 +8,10 @@ import Wire
 
 extension NewSessionView {
     var composer: some View {
-        ComposerBox(plusLabel: "Attachments and access", plusEnabled: !starting) {
+        ComposerBox(
+            plusLabel: "Attachments and access", plusEnabled: !starting, text: starting ? form.followUp : draft.prompt, maxRows: 8,
+            headroom: headroom, expanded: $composerExpanded
+        ) {
             AttachButtons { attachSource = $0 }
             Section { accessChoice }
         } attached: {
@@ -18,22 +21,24 @@ extension NewSessionView {
             }
         } editor: {
             let hint = starting ? Composer.placeholder : "Message \(AgentName.label(draft.provider.rawValue))"
-            TextField(hint, text: starting ? $next : $draft.prompt, prompt: Text(hint).foregroundStyle(Palette.text3.color), axis: .vertical)
-                .lineLimit(1...8)
-                .textStyle(.body)
+            TextField(hint, text: starting ? $form.followUp : $form.draft.prompt, prompt: Text(hint).foregroundStyle(Palette.text3.color), axis: .vertical)
+                // Not `textStyle`: a field's line limit leaves its line spacing out, and cuts the first line off.
+                .font(Typography.body)
                 .foregroundStyle(Palette.text.color)
                 .textFieldStyle(.plain)
                 .focused($focused)
                 #if os(iOS)
                     .pastesImages(attach)
                 #endif
+        } sizer: { text in
+            Text(text).font(Typography.body)
         } trailing: {
             startButton
         }
         .attachPickers($attachSource, attach: attach, unreadable: { images.unreadable() })
         .confirmsFullAccess($confirmingFull, who: AgentName.label(draft.provider.rawValue)) {
             draft.access = .full
-            accessPicked = true
+            form.accessPicked = true
         }
     }
 
@@ -157,7 +162,10 @@ extension NewSessionView {
     }
 
     private var branchRow: some View {
-        Button { worktreeOptions = true } label: {
+        Button {
+            worktreeDraft = draft
+            worktreeOptions = true
+        } label: {
             SetupRow("From", value: branchLabel, mark: .opens) { branchIcon.image(size: 15).font(.system(size: 13)) }
         }
     }
@@ -167,7 +175,7 @@ extension NewSessionView {
         let named = accounts.map { AgentPicker.Account(id: $0.id, name: SessionText.account($0)) }
         return Menu {
             AgentPicker(
-                agents: available, provider: draft.provider.rawValue, supportsPlan: info?.plan == true, plan: $draft.plan, chat: $draft.chat,
+                agents: available, provider: draft.provider.rawValue, supportsPlan: info?.plan == true, plan: $form.draft.plan, chat: $form.draft.chat,
                 accounts: named.isEmpty ? [] : [.init(id: nil, name: "Default Account")] + named, account: draft.account,
                 pick: { draft.pick(provider: ProviderId(rawValue: $0)) }, pickAccount: { draft.account = $0 })
         } label: {

@@ -9,6 +9,8 @@ public struct MacSwitchMenu: View {
     }
 
     public var body: some View {
+        MenuChoice("All machines", icon: Icon.machines.image(size: 17), picked: macSwitch.allMachines, pick: macSwitch.selectAll)
+        Divider()
         ForEach(macSwitch.macs) { mac in
             MenuChoice(mac.name, detail: mac.detail, icon: Icon.laptop.image(size: 17), picked: mac.current) { macSwitch.select(mac.id) }
         }
