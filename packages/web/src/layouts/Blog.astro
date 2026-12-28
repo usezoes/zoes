@@ -41,7 +41,7 @@ const more = post ? related(post.slug) : [];
 					<p class="b-crumbs"><a href="/blog/">Blog</a><span aria-hidden="true">/</span><span>{post.category}</span></p>
 					<h1 class="b-title">{post.title}</h1>
 					<p class="b-byline">
-						<span><img src="/orbit/paper/zoes.webp" alt="" width="30" height="30">By {article.author}</span>
+						<span><img src="/assets/icon-144.webp" alt="" width="30" height="30">By {article.author}</span>
 						<span>Published <time datetime={article.published}>{formatDate(article.published, true)}</time></span>
 						<span>Updated <time datetime={article.modified}>{formatDate(article.modified, true)}</time></span>
 						<span>{post.minutes} min read</span>

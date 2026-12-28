@@ -13,7 +13,7 @@ const at = (section: Props["current"]): "page" | undefined => section === curren
 <header class="s-nav">
 	<slot />
 	<div class="s-container s-nav-inner">
-		<a class="s-brand" href="/" aria-current={at("home")}><img src={current ? "/orbit/paper/zoes.webp" : "/assets/icon-144.webp"} alt="" width="24" height="24">Zoes</a>
+		<a class="s-brand" href="/" aria-current={at("home")}><img src="/assets/icon-144.webp" alt="" width="24" height="24">Zoes</a>
 		<nav aria-label="Primary">
 			<ul class="s-nav-links" id="s-nav-links">
 				{current === "phone" ? <>

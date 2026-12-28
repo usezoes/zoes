@@ -28,7 +28,7 @@ const machines = [
 			{machines.map(({ name, chip = name, glyph, tint }, i) => (
 				<span class="chip" style={`--tint:${tint}`} data-machine={i} hidden={i !== 0}><Fragment set:html={glyph} />{chip}<Fragment set:html={icon("chevron-down", 12, "text-4")} /></span>
 			))}
-			<span class="chip"><img src="/orbit/paper/zoes.webp" width="20" height="20" alt="">Zoes</span>
+			<span class="chip"><img src="/assets/icon-144.webp" width="20" height="20" alt="">Zoes</span>
 		</div>
 		<div class="line" aria-live="polite">
 			<Fragment set:html={icon("bolt", 15, "#ffcf70")} />
