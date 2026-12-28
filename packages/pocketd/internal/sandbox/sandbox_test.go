@@ -68,6 +68,9 @@ type world struct {
 	stats   map[string]sysstat.Stats
 	// teardowns is how many of the next worktree deletes fail in their script.
 	teardowns int
+	// fresh is a machine in line that was never made, and left how many times one left it.
+	fresh bool
+	left  int
 	// stopped is each sleep so far, whether it was a stop.
 	stopped []bool
 	// commands is every command run, by host.
@@ -183,6 +186,14 @@ func (w *world) Sleep(_ context.Context, id string, stop bool) error {
 	w.mu.Unlock()
 	w.linkOf(id, hosts.StateAsleep)
 	return nil
+}
+
+func (w *world) LeaveLine(_ context.Context, id string) (bool, error) {
+	w.left++
+	if !w.fresh {
+		w.linkOf(id, hosts.StateAsleep)
+	}
+	return w.fresh, nil
 }
 
 func (w *world) Remove(id string, _ bool) error {

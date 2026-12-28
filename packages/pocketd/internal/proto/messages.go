@@ -39,7 +39,7 @@ type ClientMessage struct {
 	// VCPUs and MemMiB are sandbox.size's.
 	VCPUs  int
 	MemMiB int
-	// OS, GPU, GPUs and Wait are sandbox.machine.create's, and Machine a sandbox machine's name.
+	// OS, GPU, GPUs and Wait are sandbox.machine.create's, and Machine a sandbox machine's id.
 	OS, GPU, Machine  string
 	GPUs              int
 	Wait              bool

@@ -16,12 +16,11 @@ import (
 	"pocketd/internal/proto"
 )
 
-const (
-	// upWithin bounds a new sandbox's start and its install.
-	upWithin = 15 * time.Minute
-	// stepWithin bounds a step whose connection keeps dropping.
-	stepWithin = 30 * time.Minute
-)
+// stepWithin bounds a step whose connection keeps dropping.
+const stepWithin = 30 * time.Minute
+
+// upWithin bounds a new sandbox's start and its install.
+var upWithin = 15 * time.Minute
 
 // signInError is an agent that isn't signed in on the sandbox, which the user does with host.agent_login.
 type signInError struct{ provider string }
@@ -199,7 +198,11 @@ func (s *Service) online(ctx context.Context, host string, stale bool, failed <-
 		case err := <-failed:
 			return err
 		case <-deadline:
-			return errors.New("The sandbox didn't start in time")
+			// Nothing is said of one in line while its place stays the same.
+			if e, _ := s.entry(host); e.Link.Queue == 0 {
+				return errors.New("The sandbox didn't start in time")
+			}
+			deadline = time.After(upWithin)
 		case <-changed:
 		}
 	}
@@ -401,18 +404,8 @@ func (s *Service) Check(ctx context.Context, id string) (proto.Sandbox, error) {
 		return proto.Sandbox{}, ErrUnknown
 	}
 	m, _ := s.getMachine(sb.Machine)
-	if e, linked := s.entry(m.Host); linked && e.Link.State != hosts.StateAsleep {
-		var total *proto.SandboxWork
-		var each map[string]*proto.SandboxWork
-		if e.Link.State == hosts.StateOnline {
-			var err error
-			if total, each, err = s.unpushed(ctx, m); err != nil {
-				total, each = nil, nil
-			}
-		}
-		if err := s.saw(m.ID, each, func(m *Machine) { m.Work = total }); err != nil {
-			return proto.Sandbox{}, err
-		}
+	if err := s.check(ctx, m); err != nil {
+		return proto.Sandbox{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -420,6 +413,36 @@ func (s *Service) Check(ctx context.Context, id string) (proto.Sandbox, error) {
 		return s.wire(sb), nil
 	}
 	return proto.Sandbox{}, ErrUnknown
+}
+
+// CheckMachine is Check for a whole machine; the machine list says what it found.
+func (s *Service) CheckMachine(ctx context.Context, id string) error {
+	m, ok := s.getMachine(id)
+	if !ok {
+		return errMachineGone
+	}
+	if e, _ := s.entry(m.Host); e.Link.State == hosts.StateOnline {
+		if err := s.changeMachine(id, func(m *Machine) { m.Work = nil }); err != nil {
+			return err
+		}
+	}
+	return s.check(ctx, m)
+}
+
+func (s *Service) check(ctx context.Context, m Machine) error {
+	e, linked := s.entry(m.Host)
+	if !linked || e.Link.State == hosts.StateAsleep {
+		return nil
+	}
+	var total *proto.SandboxWork
+	var each map[string]*proto.SandboxWork
+	if e.Link.State == hosts.StateOnline {
+		var err error
+		if total, each, err = s.unpushed(ctx, m); err != nil {
+			total, each = nil, nil
+		}
+	}
+	return s.saw(m.ID, each, func(m *Machine) { m.Work = total })
 }
 
 // saw saves what each session's worktree was last seen to hold, by the session's id, and what f does to the machine.

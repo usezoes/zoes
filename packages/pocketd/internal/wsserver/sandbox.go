@@ -103,11 +103,15 @@ func (c *conn) sandboxAnswer(ctx context.Context, m proto.ClientMessage) any {
 		err = sb.Delete(ctx, m.RequestID)
 	case "sandbox.machine.create":
 		hs.UseDist(m.ArchiveDir)
-		name, err := sb.Make(ctx, instabox.Spec{Size: instabox.Size{VCPUs: m.VCPUs, MemMiB: m.MemMiB}, Kind: instabox.Kind{OS: m.OS, GPU: m.GPU, Count: m.GPUs}, Wait: m.Wait})
+		made, err := sb.Make(ctx, instabox.Spec{Size: instabox.Size{VCPUs: m.VCPUs, MemMiB: m.MemMiB}, Kind: instabox.Kind{OS: m.OS, GPU: m.GPU, Count: m.GPUs}, Wait: m.Wait})
 		if err != nil {
 			return sandboxError(m.ID, err)
 		}
-		return proto.NewSandboxMade(m.ID, name)
+		return proto.NewSandboxMade(m.ID, made.ID, made.Name)
+	case "sandbox.machine.leave":
+		err = sb.LeaveLine(ctx, m.Machine)
+	case "sandbox.machine.check":
+		err = sb.CheckMachine(ctx, m.Machine)
 	case "sandbox.machine.delete":
 		err = sb.DeleteMachine(m.Machine)
 	case "host.wake":

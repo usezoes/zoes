@@ -267,6 +267,40 @@ func (m *Manager) Sleep(ctx context.Context, id string, stop bool) error {
 	return m.Retry(id)
 }
 
+// ErrNotInLine is a sandbox that no longer waits for its GPU or Mac.
+var ErrNotInLine = errors.New("It isn't in line any more. It may be starting now.")
+
+// LeaveLine gives up the sandbox's place in line. One that ran before stays asleep; fresh is one that never did, which
+// Instabox deletes.
+func (m *Manager) LeaveLine(ctx context.Context, id string) (fresh bool, err error) {
+	h, ok := m.host(id)
+	if !ok {
+		return false, ErrUnknown
+	}
+	c := m.instabox()
+	if c == nil {
+		return false, ErrNoSandboxAccount
+	}
+	sb, err := c.Get(ctx, h.Sandbox.ID)
+	switch {
+	case err != nil:
+		return false, err
+	case sb.State() != instabox.Queued:
+		return false, ErrNotInLine
+	}
+	// Else its next connect would put it back in line.
+	m.mu.Lock()
+	delete(m.awake, id)
+	m.mu.Unlock()
+	if err := c.LeaveLine(ctx, sb); err != nil {
+		if instabox.Conflict(err) {
+			return false, ErrNotInLine
+		}
+		return false, err
+	}
+	return sb.Queue.Kind == "create", m.Retry(id)
+}
+
 // deleteSandbox removes the host's sandbox for good; a host that isn't one has none.
 func (m *Manager) deleteSandbox(ctx context.Context, h Host) error {
 	if h.Sandbox == (Sandbox{}) {

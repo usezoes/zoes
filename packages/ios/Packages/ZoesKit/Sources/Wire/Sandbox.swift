@@ -74,7 +74,7 @@ extension ClientMessage {
         }
     }
 
-    /// A machine, by name.
+    /// A machine, by id.
     public struct SandboxMachineRef: Codable, Hashable, Sendable {
         public var machine: String
         public init(machine: String) {
@@ -256,8 +256,9 @@ public struct SandboxUpdate: Codable, Hashable, Sendable {
     }
 }
 
-/// A machine sessions share. `hostId` is missing while it is made; `seats` is how many agents may work on it at once. `queue` is its place in line, and `stays` one that closing its last session doesn't delete.
+/// A machine sessions share. `id` is what messages call it, as a name can come back on another. `hostId` is missing while it is made; `seats` is how many agents may work on it at once. `queue` is its place in line, and `stays` one that closing its last session doesn't delete. `work` is what deleting it would lose, and `kept` one that its `work` keeps past its time.
 public struct SandboxMachine: Codable, Hashable, Sendable {
+    public var id: String
     public var hostId: String?
     public var name: String
     public var os: String?
@@ -273,7 +274,10 @@ public struct SandboxMachine: Codable, Hashable, Sendable {
     public var failed: Bool?
     public var queue: Int?
     public var stays: Bool?
-    public init(hostId: String? = nil, name: String, os: String? = nil, gpu: String? = nil, gpus: Int? = nil, vcpus: Int, memMiB: Int, hourly: Double, seats: Int, working: Int, paused: Bool? = nil, starting: Bool? = nil, failed: Bool? = nil, queue: Int? = nil, stays: Bool? = nil) {
+    public var work: SandboxWork?
+    public var kept: Bool?
+    public init(id: String, hostId: String? = nil, name: String, os: String? = nil, gpu: String? = nil, gpus: Int? = nil, vcpus: Int, memMiB: Int, hourly: Double, seats: Int, working: Int, paused: Bool? = nil, starting: Bool? = nil, failed: Bool? = nil, queue: Int? = nil, stays: Bool? = nil, work: SandboxWork? = nil, kept: Bool? = nil) {
+        self.id = id
         self.hostId = hostId
         self.name = name
         self.os = os
@@ -289,14 +293,18 @@ public struct SandboxMachine: Codable, Hashable, Sendable {
         self.failed = failed
         self.queue = queue
         self.stays = stays
+        self.work = work
+        self.kept = kept
     }
 }
 
-/// `sandbox.machine.made`: the new machine's name.
+/// `sandbox.machine.made`: the new machine's id and name.
 public struct SandboxMade: Codable, Hashable, Sendable {
     public var machine: String
-    public init(machine: String) {
+    public var name: String
+    public init(machine: String, name: String) {
         self.machine = machine
+        self.name = name
     }
 }
 

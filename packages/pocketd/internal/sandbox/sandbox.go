@@ -32,6 +32,8 @@ type Machines interface {
 	Rouse(id string) error
 	// Sleep pauses it, or with stop shuts it down.
 	Sleep(ctx context.Context, id string, stop bool) error
+	// LeaveLine gives up its place in line, and says whether that was to be made, so it is gone.
+	LeaveLine(ctx context.Context, id string) (fresh bool, err error)
 	Remove(id string, uninstall bool) error
 	Run(ctx context.Context, id, command string, stdin []byte) error
 	Host(ctx context.Context, id string) (*move.Host, error)
@@ -102,7 +104,7 @@ type Service struct {
 	going map[string]bool
 	turns map[string]chan struct{}
 	// tight is each machine short of memory or disk, sent the sign-ins each has, sending those being sent some, roused
-	// when each was last woken for a look, and unreached how many looks in a row couldn't reach it.
+	// when each was last woken for a look, or a Mac looked at, and unreached how many looks in a row couldn't reach it.
 	tight     map[string]bool
 	sent      map[string]string
 	sending   map[string]bool
@@ -295,8 +297,8 @@ func (s *Service) forget(id string) error {
 	return nil
 }
 
-// Start runs spec, whose project is a folder here, as a session on the machine called on, or for "" on a plain one with
-// room, making one when none has. The same id again is the same start.
+// Start runs spec, whose project is a folder here, as a session on the machine whose id is on, or for "" on a plain one
+// with room, making one when none has. The same id again is the same start.
 func (s *Service) Start(id string, spec proto.LaunchSpec, on string) error {
 	a := s.Store.Load()
 	switch {

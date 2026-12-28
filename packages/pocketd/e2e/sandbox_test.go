@@ -250,8 +250,11 @@ func TestAGPUMachineMadeByHandTakesASessionAndStaysUntilItIsDeleted(t *testing.T
 	srv.Busy(true)
 	want(sandboxAnswer(owner, "busy", order, &seen), proto.CodeSandboxNoCapacity)
 	srv.Busy(false)
-	want(sandboxAnswer(owner, "make", order, &seen), `"sandbox.machine.made"`, `"machine":"zoes-1"`)
-	want(sandboxAnswer(owner, "start", map[string]any{"type": "sandbox.start", "requestId": "r1", "machine": "zoes-1", "spec": inRepo(mac, map[string]any{"checkout": map[string]any{"new": map[string]any{"name": "fix-r1"}}, "provider": "codex", "prompt": "hello"})}, &seen), `"ack"`)
+	made := sandboxAnswer(owner, "make", order, &seen)
+	want(made, `"sandbox.machine.made"`, `"name":"zoes-1"`)
+	var machine struct{ Machine string }
+	json.Unmarshal([]byte(made), &machine)
+	want(sandboxAnswer(owner, "start", map[string]any{"type": "sandbox.start", "requestId": "r1", "machine": machine.Machine, "spec": inRepo(mac, map[string]any{"checkout": map[string]any{"new": map[string]any{"name": "fix-r1"}}, "provider": "codex", "prompt": "hello"})}, &seen), `"ack"`)
 	owner.WaitFor("the session on it", func(m Message) bool {
 		sb := sandboxOf(m.Raw)
 		if sb.State == proto.SandboxFailed {
@@ -259,12 +262,14 @@ func TestAGPUMachineMadeByHandTakesASessionAndStaysUntilItIsDeleted(t *testing.T
 		}
 		return m.Type == "sandbox.update" && sb.State == proto.SandboxStarted && sb.Machine == "zoes-1"
 	})
-	want(sandboxAnswer(owner, "in use", map[string]any{"type": "sandbox.machine.delete", "machine": "zoes-1"}, &seen), `"error"`)
+	want(sandboxAnswer(owner, "in use", map[string]any{"type": "sandbox.machine.delete", "machine": machine.Machine}, &seen), `"error"`)
 	want(sandboxAnswer(owner, "close", map[string]any{"type": "sandbox.delete", "requestId": "r1"}, &seen), `"ack"`)
 	if srv.Count() != 1 {
 		t.Fatal("a machine made by hand went with its last session")
 	}
-	want(sandboxAnswer(owner, "delete", map[string]any{"type": "sandbox.machine.delete", "machine": "zoes-1"}, &seen), `"ack"`)
+	want(sandboxAnswer(owner, "look", map[string]any{"type": "sandbox.machine.check", "machine": machine.Machine}, &seen), `"ack"`)
+	want(sandboxAnswer(owner, "leave", map[string]any{"type": "sandbox.machine.leave", "machine": machine.Machine}, &seen), `"error"`, "in line")
+	want(sandboxAnswer(owner, "delete", map[string]any{"type": "sandbox.machine.delete", "machine": machine.Machine}, &seen), `"ack"`)
 	if srv.Count() != 0 {
 		t.Fatal("the machine wasn't deleted")
 	}

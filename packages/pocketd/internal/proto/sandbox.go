@@ -73,7 +73,9 @@ var sandboxVerbs = map[string]verbDecoder{
 		}
 		return (m.OS == "" || slices.Contains(SandboxSystems, m.OS)) && f.get("vcpus", &m.VCPUs) && m.VCPUs > 0 && f.get("memMiB", &m.MemMiB) && m.MemMiB > 0
 	},
-	"sandbox.machine.delete": func(f fields, m *ClientMessage) bool { return f.text("machine", &m.Machine) },
+	"sandbox.machine.leave":  sandboxMachineID,
+	"sandbox.machine.check":  sandboxMachineID,
+	"sandbox.machine.delete": sandboxMachineID,
 	"sandbox.retry":          sandboxID,
 	"sandbox.check":          sandboxID,
 	"sandbox.delete":         sandboxID,
@@ -87,6 +89,8 @@ var sandboxVerbs = map[string]verbDecoder{
 func sandboxID(f fields, m *ClientMessage) bool {
 	return f.text("requestId", &m.RequestID) && ValidLocalID(m.RequestID) && len(m.RequestID) <= 64
 }
+
+func sandboxMachineID(f fields, m *ClientMessage) bool { return f.text("machine", &m.Machine) }
 
 // SandboxVerbs are the verbs sandbox.v1 adds, all owner only.
 func SandboxVerbs() []string { return slices.Sorted(maps.Keys(sandboxVerbs)) }
@@ -119,8 +123,8 @@ type SandboxOffer struct {
 
 // SandboxAccount answers sandbox.status, sandbox.connect, sandbox.disconnect, sandbox.github, sandbox.signout and
 // sandbox.size, and is pushed when the account changes. Claude says whether machines are signed in to it, and GitHub to
-// whose account. A Free account pays nothing and has one size, none of the Offers and room for one machine. Name, Sizes and Offers are missing while
-// Instabox can't be reached.
+// whose account. A Free account pays nothing and has one size, none of the Offers and room for one machine. Name, Sizes
+// and Offers are missing while Instabox can't be reached.
 type SandboxAccount struct {
 	Type      string         `json:"type"`
 	ID        string         `json:"id,omitempty"`
@@ -227,26 +231,31 @@ const (
 	SandboxFull SandboxAction = "full"
 )
 
-// SandboxMachine is a machine sessions share. HostID is missing while it is made. Seats is how many agents may work on
-// it at once, and Working how many do or are about to. OS is missing for Linux, and GPU, with how many, without one.
-// Starting is one being made or woken, Queue its place in line for that, and Failed one out of reach. Stays is one made
-// by hand, which closing its last session doesn't delete.
+// SandboxMachine is a machine sessions share. ID is what the sandbox.start and sandbox.machine.* verbs call it, as a
+// name can come back on another. HostID is missing while it is made. Seats is how many agents may work on it at once,
+// and Working how many do or are about to. OS is missing for Linux, and GPU, with how many, without one. Starting is one
+// being made or woken, Queue its place in line for that, and Failed one out of reach. Stays is one made by hand, which
+// closing its last session doesn't delete. Work is what deleting it would lose, as last looked at, missing while nobody
+// knows, and Kept is one idle for long enough to delete that its Work keeps.
 type SandboxMachine struct {
-	HostID   string  `json:"hostId,omitempty"`
-	Name     string  `json:"name"`
-	OS       string  `json:"os,omitempty"`
-	GPU      string  `json:"gpu,omitempty"`
-	GPUs     int     `json:"gpus,omitempty"`
-	VCPUs    int     `json:"vcpus"`
-	MemMiB   int     `json:"memMiB"`
-	Hourly   float64 `json:"hourly"`
-	Seats    int     `json:"seats"`
-	Working  int     `json:"working"`
-	Paused   bool    `json:"paused,omitempty"`
-	Starting bool    `json:"starting,omitempty"`
-	Failed   bool    `json:"failed,omitempty"`
-	Queue    int     `json:"queue,omitempty"`
-	Stays    bool    `json:"stays,omitempty"`
+	ID       string       `json:"id"`
+	HostID   string       `json:"hostId,omitempty"`
+	Name     string       `json:"name"`
+	OS       string       `json:"os,omitempty"`
+	GPU      string       `json:"gpu,omitempty"`
+	GPUs     int          `json:"gpus,omitempty"`
+	VCPUs    int          `json:"vcpus"`
+	MemMiB   int          `json:"memMiB"`
+	Hourly   float64      `json:"hourly"`
+	Seats    int          `json:"seats"`
+	Working  int          `json:"working"`
+	Paused   bool         `json:"paused,omitempty"`
+	Starting bool         `json:"starting,omitempty"`
+	Failed   bool         `json:"failed,omitempty"`
+	Queue    int          `json:"queue,omitempty"`
+	Stays    bool         `json:"stays,omitempty"`
+	Work     *SandboxWork `json:"work,omitempty"`
+	Kept     bool         `json:"kept,omitempty"`
 }
 
 // SandboxNext is where the next session goes, by the machine's name.
@@ -255,7 +264,8 @@ type SandboxNext struct {
 	Name   string        `json:"name"`
 }
 
-// SandboxMachines is every machine, where the next session goes, and what a machine made by hand would be called; sent after hello and when either changes.
+// SandboxMachines is every machine, where the next session goes, and what a machine made by hand would be called; sent
+// after hello and when any of it changes.
 type SandboxMachines struct {
 	Type     string           `json:"type"`
 	Machines []SandboxMachine `json:"machines"`
@@ -267,15 +277,16 @@ func NewSandboxMachines(all []SandboxMachine, next SandboxNext, newName string) 
 	return SandboxMachines{"sandbox.machines", all, next, newName}
 }
 
-// SandboxMade answers sandbox.machine.create with the new machine's name; it may still be starting or in line.
+// SandboxMade answers sandbox.machine.create with the new machine's id and name; it may still be starting or in line.
 type SandboxMade struct {
 	Type    string `json:"type"`
 	ID      string `json:"id"`
 	Machine string `json:"machine"`
+	Name    string `json:"name"`
 }
 
-func NewSandboxMade(id, machine string) SandboxMade {
-	return SandboxMade{"sandbox.machine.made", id, machine}
+func NewSandboxMade(id, machine, name string) SandboxMade {
+	return SandboxMade{"sandbox.machine.made", id, machine, name}
 }
 
 // HostAgentLogin answers host.agent_login: the address that signs the provider in on the host, once the user opens it

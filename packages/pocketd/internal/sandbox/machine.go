@@ -87,8 +87,8 @@ func (s stand) room() bool {
 	return s.taken < s.seats && !s.tight && s.state != hosts.StateFailed
 }
 
-// pick is where the next session goes when the user names no machine: the least busy plain one that is up or on its way, else the paused one used last,
-// else a new one, or nowhere when the account has its only machine.
+// pick is where the next session goes when the user names no machine: the least busy plain one that is up or on its way,
+// else the paused one used last, else a new one, or nowhere when the account has its only machine.
 func pick(all []stand, free bool) (proto.SandboxAction, stand) {
 	var up, paused *stand
 	for i := range all {
@@ -363,8 +363,12 @@ func (s *Service) machineList() proto.SandboxMachines {
 	for i, at := range all {
 		m := s.machine(at.id)
 		e, _ := s.entry(m.Host)
-		out[i] = proto.SandboxMachine{HostID: m.Host, Name: m.Name, OS: m.Kind.OS, GPU: m.Kind.GPU, GPUs: m.Kind.Count, VCPUs: m.Size.VCPUs, MemMiB: m.Size.MemMiB, Hourly: m.hourly(),
-			Seats: at.seats, Working: min(at.taken, at.seats), Paused: at.state == hosts.StateAsleep, Starting: at.state == hosts.StateWaking, Failed: at.state == hosts.StateFailed, Queue: e.Link.Queue, Stays: m.Asked}
+		work := m.Work
+		if m.Up.IsZero() && !m.Ran {
+			work = &proto.SandboxWork{}
+		}
+		out[i] = proto.SandboxMachine{ID: m.ID, HostID: m.Host, Name: m.Name, OS: m.Kind.OS, GPU: m.Kind.GPU, GPUs: m.Kind.Count, VCPUs: m.Size.VCPUs, MemMiB: m.Size.MemMiB, Hourly: m.hourly(),
+			Seats: at.seats, Working: min(at.taken, at.seats), Paused: at.state == hosts.StateAsleep, Starting: at.state == hosts.StateWaking, Failed: at.state == hosts.StateFailed, Queue: e.Link.Queue, Stays: m.Asked, Work: work, Kept: m.Kept}
 	}
 	action, at := pick(all, s.free)
 	next, name := proto.SandboxNext{Action: action, Name: at.name}, s.freeName()

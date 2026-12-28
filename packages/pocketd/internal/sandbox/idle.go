@@ -156,8 +156,11 @@ func (s *Service) lookAt(ctx context.Context, m Machine, now time.Time) error {
 	}
 	switch {
 	case e.Link.Queue > 0:
-		// It has yet to run, so it isn't idle.
-		if now.Sub(m.Used) < time.Minute {
+		s.mu.Lock()
+		ours := s.roused[m.ID].After(m.Used)
+		s.mu.Unlock()
+		// One in line for a last look is as idle as it was. Any other is wanted.
+		if ours || now.Sub(m.Used) < time.Minute {
 			return nil
 		}
 		return s.used(m.ID)
@@ -168,12 +171,11 @@ func (s *Service) lookAt(ctx context.Context, m Machine, now time.Time) error {
 		m.Up = now
 	}
 	idle := now.Sub(m.Used)
-	if m.Kind.OS == instabox.MacOS && (m.Kept || idle < DeleteAfter || m.Up.IsZero() || now.Sub(m.Up) < macPaidFor) {
-		// It can't be paused, and is paid for until then.
+	if m.Kind.OS == instabox.MacOS && !s.macDue(m, e.Link.State, now) {
 		return nil
 	}
-	if !m.Ran {
-		// No agent has run on it, so there is nothing to lose.
+	if !m.Ran && (!m.Asked || m.Up.IsZero()) {
+		// Nobody has worked on it, so there is nothing to lose.
 		switch {
 		case idle >= DeleteAfter:
 			return s.deleted(m.ID, "")
@@ -224,6 +226,29 @@ func (s *Service) lookAt(ctx context.Context, m Machine, now time.Time) error {
 		}
 	}
 	return nil
+}
+
+// macDue is whether a Mac, which can't be paused, has been idle for long enough and is past the hours it is paid for. One
+// kept for its work waits to be used, and one whose work couldn't be read is looked at again every hour.
+func (s *Service) macDue(m Machine, state hosts.LinkState, now time.Time) bool {
+	paidFrom := m.Up
+	if paidFrom.IsZero() {
+		// It never connected, and was last wanted when it was made or left the line.
+		paidFrom = m.Used
+	}
+	if m.Kept && m.Work != nil || now.Sub(m.Used) < DeleteAfter || now.Sub(paidFrom) < macPaidFor {
+		return false
+	}
+	if state != hosts.StateOnline {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if now.Sub(s.roused[m.ID]) < rouseWithin {
+		return false
+	}
+	s.roused[m.ID] = now
+	return true
 }
 
 // running notes when the machine's current run began, and that what was seen before it no longer holds.

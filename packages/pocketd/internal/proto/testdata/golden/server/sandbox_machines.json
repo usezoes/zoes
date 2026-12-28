@@ -2,6 +2,7 @@
   "type": "sandbox.machines",
   "machines": [
     {
+      "id": "m1",
       "hostId": "zoes-1",
       "name": "zoes-1",
       "vcpus": 4,
@@ -11,6 +12,7 @@
       "working": 2
     },
     {
+      "id": "m2",
       "hostId": "zoes-2",
       "name": "zoes-2",
       "vcpus": 2,
@@ -18,9 +20,16 @@
       "hourly": 0.017,
       "seats": 4,
       "working": 0,
-      "paused": true
+      "paused": true,
+      "stays": true,
+      "work": {
+        "files": 2,
+        "commits": 1
+      },
+      "kept": true
     },
     {
+      "id": "m3",
       "hostId": "zoes-3",
       "name": "zoes-3",
       "gpu": "l4",
@@ -35,6 +44,7 @@
       "stays": true
     },
     {
+      "id": "m4",
       "name": "zoes-4",
       "os": "macos",
       "vcpus": 12,

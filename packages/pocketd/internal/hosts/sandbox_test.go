@@ -448,4 +448,31 @@ func TestAStoppedGPUSandboxWaitsInLineToWake(t *testing.T) {
 	r.srv.Busy(true)
 	r.m.Wake(id)
 	eventually(t, "its place in line", func() bool { return r.link(id).Queue == 2 })
+
+	if fresh, err := r.m.LeaveLine(context.Background(), id); fresh || err != nil {
+		t.Fatalf("leaving the line: made anew %v, %v", fresh, err)
+	}
+	eventually(t, "it to sleep on", func() bool { return r.link(id) == Link{State: StateAsleep} })
+	h, _ := r.m.host(id)
+	if b, there := r.srv.Get(h.Sandbox.ID); !there || b.Queue != 0 || b.State != "stopped" {
+		t.Fatalf("on Instabox: %+v, there %v", b, there)
+	}
+	if _, err := r.m.LeaveLine(context.Background(), id); !errors.Is(err, ErrNotInLine) {
+		t.Fatalf("out of line already: %v", err)
+	}
+}
+
+func TestAGPUOrMacNeverMadeGoesWhenItLeavesTheLine(t *testing.T) {
+	r := newSandboxRig(t)
+	r.srv.Busy(true)
+	for key, kind := range map[string]instabox.Kind{"gpu": {GPU: "l4", Count: 1}, "mac": {OS: instabox.MacOS}} {
+		id, err := r.m.CreateSandbox(context.Background(), key, key, instabox.Spec{Kind: kind, Wait: true}, func(error) {})
+		if err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "its place in line", func() bool { return r.link(id).Queue == 2 })
+		if fresh, err := r.m.LeaveLine(context.Background(), id); !fresh || err != nil || r.srv.Count() != 0 {
+			t.Fatalf("%s: made anew %v, %v, %d left", key, fresh, err, r.srv.Count())
+		}
+	}
 }

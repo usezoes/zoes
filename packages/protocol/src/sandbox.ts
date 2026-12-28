@@ -88,7 +88,7 @@ export const SandboxClient = [
   Schema.Struct({ type: Schema.Literal("sandbox.github"), id: Schema.String, token: Schema.NonEmptyString }),
   Schema.Struct({ type: Schema.Literal("sandbox.signout"), id: Schema.String, provider: SandboxLogin }),
   Schema.Struct({ type: Schema.Literal("sandbox.size"), id: Schema.String, vcpus: Schema.Int, memMiB: Schema.Int }),
-  /** Answered with an ack; `sandbox.update` pushes follow it. `spec`'s project is a folder on this machine, and its checkout a new worktree. `machine` is the one to run on, by name; without it Zoes picks or makes a plain Linux one. */
+  /** Answered with an ack; `sandbox.update` pushes follow it. `spec`'s project is a folder on this machine, and its checkout a new worktree. `machine` is the id of the one to run on; without it Zoes picks or makes a plain Linux one. */
   Schema.Struct({ type: Schema.Literal("sandbox.start"), ...ref, spec: LaunchSpec, archiveDir: Schema.optional(Schema.String), machine: Schema.optional(Schema.String) }),
   /** Goes on with a failed start from the step that failed, on another machine when its own was never made. */
   Schema.Struct({ type: Schema.Literal("sandbox.retry"), ...ref }),
@@ -108,6 +108,10 @@ export const SandboxClient = [
     wait: Schema.optional(Schema.Boolean),
     archiveDir: Schema.optional(Schema.String),
   }),
+  /** Gives up a machine's place in line: one that ran before stays paused with its files, and one that never did goes. */
+  Schema.Struct({ type: Schema.Literal("sandbox.machine.leave"), id: Schema.String, machine: Schema.NonEmptyString }),
+  /** Looks afresh at a machine's `work`; answered with an ack once `sandbox.machines` says it. */
+  Schema.Struct({ type: Schema.Literal("sandbox.machine.check"), id: Schema.String, machine: Schema.NonEmptyString }),
   /** Deletes a machine no session is on, one in line too. */
   Schema.Struct({ type: Schema.Literal("sandbox.machine.delete"), id: Schema.String, machine: Schema.NonEmptyString }),
   Schema.Struct({ type: Schema.Literal("host.wake"), id: Schema.String, hostId: Schema.NonEmptyString }),
@@ -142,11 +146,12 @@ export const SandboxServer = [
   /** Every sandbox: after hello, and when one goes. */
   Schema.Struct({ type: Schema.Literal("sandbox.list"), sandboxes: Schema.Array(Sandbox) }),
   Schema.Struct({ type: Schema.Literal("sandbox.update"), id: Schema.optional(Schema.String), sandbox: Sandbox }),
-  /** Every machine, what the next session does, and `newName`, what one made by hand would be called: after hello, and when any changes. `hostId` is missing while one is made, `seats` is how many agents may work on it at once. `starting` is one being made or woken, `queue` its place in line for that, and `failed` one out of reach. `stays` is one made by hand, which closing its last session doesn't delete. */
+  /** Every machine, what the next session does, and `newName`, what one made by hand would be called: after hello, and when any changes. `id` is what the verbs call it, as a name can come back on another. `hostId` is missing while one is made, `seats` is how many agents may work on it at once. `starting` is one being made or woken, `queue` its place in line for that, and `failed` one out of reach. `stays` is one made by hand, which closing its last session doesn't delete. `work` is what deleting it would lose, missing while nobody knows, and `kept` one idle for long enough to delete that its `work` keeps. */
   Schema.Struct({
     type: Schema.Literal("sandbox.machines"),
     machines: Schema.Array(
       Schema.Struct({
+        id: Schema.String,
         hostId: Schema.optional(Schema.String),
         name: Schema.String,
         os: Schema.optional(SandboxSystem),
@@ -162,13 +167,15 @@ export const SandboxServer = [
         failed: Schema.optional(Schema.Boolean),
         queue: Schema.optional(Schema.Int),
         stays: Schema.optional(Schema.Boolean),
+        work: Schema.optional(SandboxWork),
+        kept: Schema.optional(Schema.Boolean),
       }),
     ),
     next: Schema.Struct({ action: Schema.Literal("join", "wake", "make", "full"), name: Schema.String }),
     newName: Schema.String,
   }),
   /** The machine is asked for; it may still be starting or in line. */
-  Schema.Struct({ type: Schema.Literal("sandbox.machine.made"), id: Schema.String, machine: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("sandbox.machine.made"), id: Schema.String, machine: Schema.String, name: Schema.String }),
   /** The address that signs the provider in on the host, once opened in a browser on this machine. */
   Schema.Struct({ type: Schema.Literal("host.agent_login"), id: Schema.String, hostId: Schema.String, provider: AgentLoginProvider, url: Schema.String }),
   /** The login on a host ended; `message` says why when it didn't work. */

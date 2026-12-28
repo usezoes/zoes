@@ -84,6 +84,9 @@ func Unauthorized(err error) bool { return failure(err).Status == http.StatusUna
 // NotFound is a sandbox Instabox doesn't have.
 func NotFound(err error) bool { return failure(err).Status == http.StatusNotFound }
 
+// Conflict is a request that came too late for the state its sandbox is in.
+func Conflict(err error) bool { return failure(err).Status == http.StatusConflict }
+
 // Refused is a request Instabox turned down, so it did nothing.
 func Refused(err error) bool {
 	status := failure(err).Status
@@ -308,6 +311,8 @@ type Sandbox struct {
 	} `json:"spec"`
 	Started time.Time `json:"runStartedAt"`
 	Queue   struct {
+		ID       string `json:"id"`
+		Kind     string `json:"kind"`
 		State    string `json:"state"`
 		Position int    `json:"position"`
 	} `json:"queue"`
@@ -397,6 +402,16 @@ func (c *Client) Resume(ctx context.Context, id string, wait bool) error {
 		body["queue"] = map[string]int{"maxWaitSeconds": maxGPUWait}
 	}
 	return c.do(ctx, "POST", machine(id)+"/start", body, nil, nil)
+}
+
+// LeaveLine gives up the place in line sb has. Instabox deletes one still to be created, and leaves one that waited to
+// start again stopped with its files.
+func (c *Client) LeaveLine(ctx context.Context, sb Sandbox) error {
+	line := "/v1/gpu-queue/"
+	if sb.Spec.GPUs == 0 {
+		line = "/v1/mac-queue/"
+	}
+	return c.do(ctx, "DELETE", line+url.PathEscape(sb.Queue.ID), nil, nil, nil)
 }
 
 // Delete removes the sandbox and its disk for good, a Mac before its paid hours are over too. One already gone counts as

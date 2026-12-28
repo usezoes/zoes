@@ -21,8 +21,9 @@ type Sandbox struct {
 	// GPU is what the create named, as "l4:2".
 	GPU, Template string
 	Keys          []string
-	// Queue is its place in line, 0 for none.
+	// Queue is its place in line, 0 for none, and Waits what for: "create" or "start".
 	Queue   int
+	Waits   string
 	Started time.Time
 }
 
@@ -127,9 +128,36 @@ func (s *Server) wire(b *Sandbox) map[string]any {
 		out["spec"] = map[string]any{"vcpus": b.VCPUs, "memMiB": b.MemMiB, "persistentDiskGiB": 200, "gpuType": kind, "gpus": n}
 	}
 	if b.Queue > 0 {
-		out["queue"] = map[string]any{"id": "gq_1", "state": "queued", "position": b.Queue}
+		out["queue"] = map[string]any{"id": b.entry(), "kind": b.Waits, "state": "queued", "position": b.Queue}
 	}
 	return out
+}
+
+// entry is the id of its place in line: Macs have a line of their own.
+func (b *Sandbox) entry() string {
+	if b.GPU != "" {
+		return "gq_" + b.ID
+	}
+	return "mq_" + b.ID
+}
+
+// leaveLine ends the wait of the entry called id, as Instabox does: one never made is deleted.
+func (s *Server) leaveLine(w http.ResponseWriter, id string) {
+	for _, b := range s.sandboxes {
+		if b.entry() != id {
+			continue
+		}
+		if b.Queue == 0 {
+			fail(w, http.StatusConflict, "operation_conflict")
+			return
+		}
+		if b.Queue = 0; b.Waits == "create" {
+			delete(s.sandboxes, b.ID)
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	fail(w, http.StatusNotFound, "not_found")
 }
 
 // templates is what Instabox answered on 2026-12-28, cut to what the client reads.
@@ -177,7 +205,7 @@ func (s *Server) kind(b *Sandbox, in map[string]any) (status int, code string) {
 		b.VCPUs, b.MemMiB = 12, 24576
 	}
 	if scarce && s.busy {
-		b.State, b.Queue = "stopped", 2
+		b.State, b.Queue, b.Waits = "stopped", 2, "create"
 	}
 	return 0, ""
 }
@@ -254,6 +282,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		reply(w, 202, map[string]any{"id": "op_" + b.ID, "machineId": b.ID, "state": "running"})
+	case r.Method == "DELETE" && len(parts) == 3 && (parts[1] == "gpu-queue" && strings.HasPrefix(last, "gq_") || parts[1] == "mac-queue" && strings.HasPrefix(last, "mq_")):
+		s.leaveLine(w, last)
 	case len(parts) >= 3 && parts[1] == "machines":
 		b, ok := s.sandboxes[parts[2]]
 		if !ok {
@@ -310,7 +340,7 @@ func (s *Server) machine(w http.ResponseWriter, r *http.Request, b *Sandbox, res
 				fail(w, http.StatusServiceUnavailable, "no_capacity")
 				return
 			}
-			b.Queue = 2
+			b.Queue, b.Waits = 2, "start"
 		} else {
 			b.State, b.Started = s.started(), time.Now()
 		}

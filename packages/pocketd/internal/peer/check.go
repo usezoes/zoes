@@ -113,6 +113,8 @@ var Needs = map[string]Scope{
 	"ws:sandbox.check":           Own,
 	"ws:sandbox.delete":          Own,
 	"ws:sandbox.machine.create":  Own,
+	"ws:sandbox.machine.leave":   Own,
+	"ws:sandbox.machine.check":   Own,
 	"ws:sandbox.machine.delete":  Own,
 	"ws:cloud.status":            Own,
 	"ws:cloud.login":             Own,
