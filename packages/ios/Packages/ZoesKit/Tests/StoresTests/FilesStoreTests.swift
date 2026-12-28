@@ -388,6 +388,36 @@ private func waitFor(_ done: @MainActor () -> Bool) async throws {
     #expect(sent.map(\.bytes) == [true, true, nil])
 }
 
+@Test("a file a chat here links inside a folder that is no project is asked for again by its whole path, naming the chat")
+@MainActor func readChatPreviewOutsideAnyProject() async throws {
+    let server = try await TestServer { peer, frame in
+        switch frame.message {
+        case .hello: peer.send(ServerFrame(id: frame.id, .helloOk(Sample.hello)))
+        case .fsRead(let r) where r.agentId == "a1" && r.path == "/scratch/out/report.pdf":
+            peer.send(ServerFrame(id: frame.id, .fsRead(FsRead(tree: r.tree, path: r.path, kind: .binary, size: 4, mtime: 1, data: Data("%PDF".utf8)))))
+        case .fsRead: peer.send(ServerFrame(id: frame.id, .error(.init(message: "This folder isn't a project on your Mac", code: "not_a_tree"))))
+        default: break
+        }
+    }
+    defer { server.stop() }
+    let connection = DaemonConnection(config: .init(host: server.host, token: "t", clientId: "c"))
+    await connection.start()
+    defer { Task { await connection.stop() } }
+    for _ in 0..<200 where await !connection.isOnline { try await Task.sleep(for: .milliseconds(5)) }
+    let files = FilesStore(connection: connection)
+    let preview = files.preview(tree: "/scratch", path: "out/report.pdf", agentId: "a1")
+    files.load(preview)
+    try await waitFor { preview.phase != .loading }
+    guard case .loaded(let read) = preview.phase else {
+        Issue.record("the linked file didn't load")
+        return
+    }
+    #expect(read.data == Data("%PDF".utf8))
+    let sent = server.received.compactMap { if case .fsRead(let r) = $0.message { r } else { nil } }
+    #expect(sent.map(\.path) == ["out/report.pdf", "/scratch/out/report.pdf"])
+    #expect(sent.map(\.agentId) == [nil, "a1"])
+}
+
 @Test("a file linked by a chat on another machine is asked for by its whole path, naming the chat, before its project here is read")
 @MainActor func readChatPreviewOnAnotherMachine() async throws {
     let server = try await TestServer { peer, frame in

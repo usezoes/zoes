@@ -879,6 +879,10 @@ func TestARelativeLinkSendsTheFileItNamesFromTheSessionsFolder(t *testing.T) {
 	if LinksFile(reply, "/home/me/app/out/report.pdf", "") {
 		t.Error("a session with no folder resolved a relative link")
 	}
+	web := []proto.Item{{Kind: "assistant", Text: "[docs](https://x.dev/../../../secret.txt)"}}
+	if LinksFile(web, "/home/me/secret.txt", "/home/me/app") {
+		t.Error("a web address sent a file")
+	}
 }
 
 func TestAPageIsOfferedOnlyByALinkOrCodeSpanInTheAgentsReply(t *testing.T) {

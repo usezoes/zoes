@@ -936,7 +936,7 @@ func links(text, path, cwd string, spans bool) bool {
 			return ast.WalkContinue, nil
 		}
 		file := linkedFile(link)
-		if cwd != "" && !filepath.IsAbs(file) {
+		if cwd != "" && !filepath.IsAbs(file) && !otherScheme.MatchString(file) {
 			file = filepath.Join(cwd, file)
 		}
 		if found = filepath.ToSlash(file) == filepath.ToSlash(path); found {
@@ -951,6 +951,8 @@ var (
 	// fileScheme and lineSuffix are what a link to a file may carry around its path.
 	fileScheme = regexp.MustCompile(`(?i)^file://`)
 	lineSuffix = regexp.MustCompile(`(:[0-9]+){1,2}$`)
+	// otherScheme is a web address or mailto:, which is no path under the session's folder. One letter is a drive.
+	otherScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]+:`)
 )
 
 // linkedFile is the path a link names, as the phone reads it (MarkdownLink.target): no file://, #heading or :line:col,

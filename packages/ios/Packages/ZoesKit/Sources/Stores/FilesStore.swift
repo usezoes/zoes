@@ -123,15 +123,18 @@ public final class FilesStore: HostStore {
 
     /// A preview's read; one a chat opened takes a binary file's bytes too. pocketd checks a chat linked the file only
     /// when named one, as a path outside the tree needs. A session whose id holds a "/" runs on another machine, where
-    /// its project is too, so its files are asked for the same way first.
+    /// its project is too, so its files are asked for the same way first; a chat here asks that way once its folder
+    /// turns out to be no project.
     private func read(tree: String, path: String, chat: String?) async throws -> ServerMessage {
-        let outside = FileText.isAbsolute(path)
         let plain = ClientMessage.FsRead(tree: tree, path: path, bytes: chat == nil ? nil : true)
-        guard let chat, outside || chat.contains("/") else { return try await request(.fsRead(plain)) }
+        guard let chat else { return try await request(.fsRead(plain)) }
+        let linked = ClientMessage.FsRead(tree: tree, path: FileText.absolute(tree: tree, path), agentId: chat, bytes: true)
+        if FileText.isAbsolute(path) { return try await request(.fsRead(linked)) }
+        let (first, second) = chat.contains("/") ? (linked, plain) : (plain, linked)
         do {
-            return try await request(.fsRead(.init(tree: tree, path: FileText.absolute(tree: tree, path), agentId: chat, bytes: true)))
-        } catch where !outside && Self.refused(error) {
-            return try await request(.fsRead(plain))
+            return try await request(.fsRead(first))
+        } catch where Self.refused(error) {
+            return try await request(.fsRead(second))
         }
     }
 
