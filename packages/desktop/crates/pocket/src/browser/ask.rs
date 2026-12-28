@@ -154,7 +154,7 @@ fn download_notice(d: &web::Download) -> Result<String, String> {
     }
 }
 
-fn downloads_dir() -> PathBuf {
+pub(crate) fn downloads_dir() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join("Downloads")
 }
 
@@ -236,7 +236,7 @@ impl Desktop {
         cx.spawn(async move |_, _| reply.send(chosen.await.ok().and_then(Result::ok).flatten())).detach();
     }
 
-    pub(super) fn downloaded(&mut self, d: web::Download, cx: &mut Context<Self>) {
+    pub(crate) fn downloaded(&mut self, d: web::Download, cx: &mut Context<Self>) {
         match download_notice(&d) {
             Ok(said) => self.show_notice(Notice::Said(said), cx),
             Err(failed) => self.fail(failed, cx),

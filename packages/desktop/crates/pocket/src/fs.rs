@@ -78,6 +78,15 @@ impl Fs {
         }
     }
 
+    /// The whole file, however large; a host's comes over in parts.
+    pub fn read_whole(&self, path: &Path) -> io::Result<Vec<u8>> {
+        match self {
+            Fs::Local => std::fs::read(path),
+            Fs::NotConnected => Err(not_connected()),
+            Fs::Remote(c) => handoff::Host::read(c.as_ref(), &text(path)),
+        }
+    }
+
     pub fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         match self {
             Fs::Local => std::fs::write(path, bytes),
@@ -110,6 +119,7 @@ mod tests {
         let key = hosts::place("devbox", &here.to_string_lossy());
         assert_eq!(fs_for(&key).local().unwrap_err().kind(), ErrorKind::NotConnected);
         assert_eq!(fs_for(&key).read(Path::new(&key), |_| true).unwrap_err().kind(), ErrorKind::NotConnected);
+        assert_eq!(fs_for(&key).read_whole(Path::new(&key)).unwrap_err().kind(), ErrorKind::NotConnected);
         assert!(fs_at(&here).local().is_ok());
     }
 

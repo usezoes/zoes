@@ -5,7 +5,7 @@ pub(crate) mod composer;
 mod diff;
 pub(super) mod drafts;
 mod end_row;
-mod files;
+pub(crate) mod files;
 mod find;
 mod find_bar;
 mod fold;
