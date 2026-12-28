@@ -2,7 +2,7 @@ use super::PrSide;
 use super::body::body_view;
 use super::{Branch, about, checks_summary, flipped, pr_repo, status_label};
 use crate::git_ui::pull_requests::MERGED_BG;
-use crate::util::{ago, now_ms};
+use crate::util::{ago_long, now_ms};
 use git::github::{Check, Outcome, Pr, PrState, Review, base_branch};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -119,7 +119,7 @@ fn summary_outcome(pr: &Pr) -> Option<Outcome> {
 
 impl PrSide {
     pub(crate) fn pr_main(&self, tree: &str, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
-        let opened = format!("opened {} ago", ago(pr.opened as i64, now_ms()));
+        let opened = format!("opened {}", ago_long(pr.opened as i64, now_ms()));
         let byline = div()
             .min_w_0()
             .flex()
@@ -302,7 +302,6 @@ impl PrSide {
         let tree = tree.to_string();
         div()
             .id("pr-delete-tree")
-            .group("pr-delete-tree")
             .ml_auto()
             .my(px(-2.))
             .h(px(24.))
@@ -313,12 +312,12 @@ impl PrSide {
             .gap(px(5.))
             .rounded(px(7.))
             .text_size(px(12.))
-            .text_color(TEXT_2)
+            .text_color(FAILED_TEXT)
             .whitespace_nowrap()
             .cursor_pointer()
-            .hover(|s| s.bg(FAILED_BG).text_color(FAILED_TEXT))
+            .hover(|s| s.bg(FAILED_BG))
             .active(|s| s.opacity(0.76))
-            .child(icon("trash", 13., TEXT_3).group_hover("pr-delete-tree", |s| s.text_color(FAILED_TEXT)))
+            .child(icon("trash", 13., FAILED_TEXT))
             .child("Delete worktree")
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.delete_merged(&tree, cx)))
     }
