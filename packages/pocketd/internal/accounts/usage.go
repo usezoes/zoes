@@ -74,7 +74,7 @@ func (s *Store) Report(provider, id string, u Usage) {
 // open is u without the windows that have reset since, whose use nobody has reported.
 func (u Usage) open(now int64) Usage {
 	for _, w := range []**Window{&u.Session, &u.Week} {
-		if *w != nil && (*w).ResetsAt < now {
+		if *w != nil && (*w).ResetsAt > 0 && (*w).ResetsAt < now {
 			*w = nil
 		}
 	}

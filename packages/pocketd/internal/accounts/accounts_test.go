@@ -395,6 +395,10 @@ func TestAnAccountSentToASandboxShowsTheUsageClaudeReports(t *testing.T) {
 	if u := usage(); u == nil || u.Session != nil || u.Week == nil || u.Week.Percent != 17 {
 		t.Fatalf("a window that has reset still shows: %+v", u)
 	}
+	s.Report("claude", BuiltIn, Usage{Week: &Window{Percent: 18}, At: now.UnixMilli()})
+	if u := usage(); u == nil || u.Week == nil || u.Week.Percent != 18 {
+		t.Fatalf("a window with no reset time is gone: %+v", u)
+	}
 }
 
 func TestALoginThatReadsItsOwnUsageTakesNoReport(t *testing.T) {
