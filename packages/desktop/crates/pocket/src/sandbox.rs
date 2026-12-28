@@ -6,15 +6,15 @@ pub(crate) mod seats;
 mod state;
 pub(crate) mod tray;
 
-pub(crate) use state::{Ask, Blocker, Part, State, Unmade, agents_working, blocker, login_name, next_does, no_room, work_line};
+pub(crate) use state::{Ask, Blocker, Part, State, Unmade, agents_working, blocker, kept_line, login_name, next_does, no_room, work_line};
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Confirm, Overlay};
+use crate::desktop::chrome::Confirm;
 use crate::modals::new_machine::NewMachine;
 use crate::settings::Section;
 use crate::status::Status;
 use agents::hosts::Link;
-use agents::sandbox::{Login, Reply, Sandbox, State as Stage};
+use agents::sandbox::{Login, Picked, Reply, Sandbox, State as Stage};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use serde_json::Value;
@@ -173,7 +173,11 @@ impl Desktop {
                 let message = out.sandbox_size(*vcpus, *mem_mib);
                 sandboxes.state.ask(message, Ask::Size);
             }
-            SandboxAct::NewMachine => return self.open(Overlay::NewMachine, window, cx),
+            SandboxAct::NewMachine => return self.open_new_machine(window, cx),
+            SandboxAct::DeleteMachine(id) => {
+                out.sandbox_machine_check(id);
+                self.ask(Confirm::DeleteMachine(id.clone()), cx);
+            }
             SandboxAct::Use => {
                 self.close_settings(cx);
                 self.new_session(None, true, window, cx);
@@ -217,8 +221,9 @@ impl Desktop {
             Then::Fail(message) => self.fail(message, cx),
             Then::Retry(requests) => requests.iter().for_each(|r| self.retry_sandbox(r)),
             Then::Kept(request) => self.tell_kept(&request, cx),
+            Then::KeptMachine(id) => self.tell_machine_kept(&id, cx),
             Then::Close(request) => self.delete_sandbox(&request),
-            Then::Made(name) => self.machine_made(name, window, cx),
+            Then::Made(machine) => self.machine_made(machine, window, cx),
             Then::NotMade(why) => self.machine_not_made(why, cx),
             Then::Nothing => {}
         }
@@ -251,18 +256,28 @@ impl Desktop {
         });
     }
 
-    /// Starts `spec` on the machine called `on`, else on the one pocketd named for it, and shows its progress.
-    pub(crate) fn start_sandbox(&mut self, spec: Value, on: Option<String>, cx: &mut Context<Self>) {
-        let sandbox = self.fleet.sandboxes.state.starting(agents::request_id(), &spec, on.as_deref());
+    fn tell_machine_kept(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(m) = self.fleet.sandboxes.state.machines.get(id).filter(|_| self.store.notifications.banners && !self.capturing) else { return };
+        cx.show_system_notification(SystemNotification {
+            tag: format!("{TREE}{id}").into(),
+            title: format!("Instabox \u{b7} {}", m.name).into(),
+            body: kept_line(m).into(),
+            actions: Vec::new(),
+        });
+    }
+
+    /// Starts `spec` on `on`, else on the machine pocketd named for it, and shows its progress.
+    pub(crate) fn start_sandbox(&mut self, spec: Value, on: Option<Picked>, cx: &mut Context<Self>) {
+        let sandbox = self.fleet.sandboxes.state.starting(agents::request_id(), &spec, on.as_ref());
         let (project, tree) = (sandbox.project.clone(), tree(&sandbox.request));
         self.track_session(crate::privacy::agent_of(&spec), cx);
         self.send_sandbox(sandbox, spec, on);
         self.select_tree(project, Some(tree), cx);
     }
 
-    fn send_sandbox(&mut self, sandbox: Sandbox, spec: Value, on: Option<String>) {
+    fn send_sandbox(&mut self, sandbox: Sandbox, spec: Value, on: Option<Picked>) {
         let archives = hosts::dist_dir().map(|d| d.display().to_string());
-        let message = self.outbox.local.sandbox_start(&sandbox.request, spec.clone(), on.as_deref(), archives.as_deref());
+        let message = self.outbox.local.sandbox_start(&sandbox.request, spec.clone(), on.as_ref().map(|m| &*m.id), archives.as_deref());
         self.fleet.sandboxes.state.started(sandbox, message, spec, on);
     }
 
@@ -270,7 +285,7 @@ impl Desktop {
         let state = &self.fleet.sandboxes.state;
         match (state.get(request).cloned(), state.refused(request)) {
             (Some(s), Some((spec, on))) => {
-                let (spec, on) = (spec.clone(), on.map(str::to_string));
+                let (spec, on) = (spec.clone(), on.cloned());
                 self.send_sandbox(Sandbox { state: Stage::Starting, reason: None, ..s }, spec, on)
             }
             _ => _ = self.outbox.local.sandbox_retry(request),

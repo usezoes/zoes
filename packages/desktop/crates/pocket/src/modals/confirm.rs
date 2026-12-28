@@ -175,16 +175,14 @@ impl ConfirmText {
         }
     }
 
-    /// `kept` is a machine made by hand, which outlives its last session.
-    fn close_sandbox(s: &agents::sandbox::Sandbox, others: usize, kept: bool) -> Self {
+    fn close_sandbox(s: &agents::sandbox::Sandbox, others: usize, by_hand: bool) -> Self {
         let machine = s.machine.as_deref().unwrap_or("its machine");
         let work = match s.work {
             _ if s.state != agents::sandbox::State::Started => None,
-            None => Some("It may hold work that isn\u{2019}t on GitHub".to_string()),
-            Some(w) => crate::sandbox::work_line(w).map(|w| format!("{w} not on GitHub will be lost")),
+            work => unpushed(work),
         };
         let stays = match others {
-            0 if kept => format!("{machine} stays, with no sessions on it"),
+            0 if by_hand => format!("{machine} stays, with no sessions on it"),
             0 => "It\u{2019}s the last session there, so the machine is deleted too".to_string(),
             1 => format!("The other session on {machine} stays open"),
             n => format!("The other {n} sessions on {machine} stay open"),
@@ -200,12 +198,13 @@ impl ConfirmText {
         }
     }
 
-    fn delete_machine(name: &str, least_hours: Option<u32>) -> Self {
+    fn delete_machine(m: &agents::sandbox::Machine, least_hours: Option<u32>) -> Self {
         let billed = least_hours.map(|h| format!("Instabox still bills its first {h} hours"));
+        let all = "Everything on it is deleted too".to_string();
         Self {
-            title: format!("Delete {name}?"),
+            title: format!("Delete {}?", m.name),
             action: "Delete",
-            facts: std::iter::once("Everything on it is deleted too".to_string()).chain(billed).collect(),
+            facts: unpushed(m.work).into_iter().chain([all]).chain(billed).collect(),
             dirty: 0,
             lost: 0,
             danger: true,
@@ -250,6 +249,14 @@ impl ConfirmText {
         let commits = (self.lost > 0).then(|| count(self.lost, "commit", "commits") + " on no other branch");
         let lost: Vec<String> = files.into_iter().chain(commits).collect();
         (!lost.is_empty()).then(|| format!("{} will be lost.", lost.join(" and ")))
+    }
+}
+
+/// What of `work` goes with a sandbox; None is work nobody has looked at.
+fn unpushed(work: Option<agents::sandbox::Work>) -> Option<String> {
+    match work {
+        None => Some("It may hold work that isn\u{2019}t on GitHub".into()),
+        Some(w) => crate::sandbox::work_line(w).map(|w| format!("{w} not on GitHub will be lost")),
     }
 }
 
@@ -636,15 +643,15 @@ impl Desktop {
             Confirm::CloseSandbox(request) => {
                 let state = &self.fleet.sandboxes.state;
                 let s = state.get(request)?;
-                let kept = s.machine.as_deref().and_then(|m| state.machines.named(m)).is_some_and(|m| m.stays);
+                let by_hand = s.machine.as_deref().and_then(|m| state.machines.named(m)).is_some_and(|m| m.stays);
                 let push = s.state == agents::sandbox::State::Started && s.agent.is_some() && s.work.is_none_or(|w| crate::sandbox::work_line(w).is_some());
-                return Some(Sheet::Unpushed { text: ConfirmText::close_sandbox(s, state.beside(s).count(), kept), push });
+                return Some(Sheet::Unpushed { text: ConfirmText::close_sandbox(s, state.beside(s).count(), by_hand), push });
             }
-            Confirm::DeleteMachine(name) => {
+            Confirm::DeleteMachine(id) => {
                 let state = &self.fleet.sandboxes.state;
-                let kind = state.machines.named(name)?.kind();
-                let offer = state.account.as_ref().and_then(|a| a.offers.iter().find(|o| o.kind() == kind));
-                ConfirmText::delete_machine(name, offer.and_then(|o| o.hours))
+                let m = state.machines.get(id)?;
+                let offer = state.account.as_ref().and_then(|a| a.offers.iter().find(|o| o.kind() == m.kind()));
+                ConfirmText::delete_machine(m, offer.and_then(|o| o.hours))
             }
             Confirm::RemoveAccount { key, name } => ConfirmText::remove_account(name, theme::provider_name(&key.provider), &self.machine_name(&key.host)),
             Confirm::SignOutAccount { key, name } => ConfirmText::sign_out_account(name, theme::provider_name(&key.provider), &self.machine_name(&key.host)),
@@ -732,7 +739,7 @@ impl Desktop {
             Confirm::CloudSignedOut { .. } => {}
             Confirm::RemoveHost { id, uninstall, .. } => self.remove_host(&id, uninstall, cx),
             Confirm::CloseSandbox(request) => self.delete_sandbox(&request),
-            Confirm::DeleteMachine(name) => _ = self.outbox.local.sandbox_machine_delete(&name),
+            Confirm::DeleteMachine(id) => _ = self.outbox.local.sandbox_machine_delete(&id),
             Confirm::UpdateHost { id, .. } => self.install_host(&id, true, cx),
             Confirm::RemoveAccount { key, .. } => self.account_op(key.host.clone(), key.op("accounts.remove"), cx),
             Confirm::SignOutAccount { key, .. } => self.account_op(key.host.clone(), key.op("accounts.signout"), cx),

@@ -4,7 +4,7 @@ use super::catalog::Setting;
 use super::cloud::{tile, tiled_row};
 use super::machines::{Item, form_error, input, more, small};
 use super::{SandboxAct, Section, Settings, SettingsEvent, card, footnote, row, segmented_control, titled_with};
-use crate::desktop::chrome::{Confirm, Screen};
+use crate::desktop::chrome::Screen;
 use crate::sandbox::kind::{condition, price, size_label, trait_of};
 use crate::sandbox::{Part, agents_working, seats};
 use agents::sandbox::{Account, Github, Machine};
@@ -184,24 +184,24 @@ impl Settings {
             "A machine pauses after 10 idle minutes and is deleted after 12 idle hours if everything is pushed. One Zoes made is also deleted when its last session closes. A Mac can\u{2019}t pause, so it bills until it\u{2019}s deleted.",
         ));
         let side = &self.side.sandbox;
-        let one = side.account.as_ref().is_some_and(|a| a.free) && !side.machines.is_empty();
+        let more = side.account.as_ref().is_some_and(|a| a.takes_more(side.machines.len()));
         let new = small("sandbox-new-machine", ui::Variant::Secondary, t("New machine"));
-        let new = if one {
-            new.opacity(0.42).cursor_default()
-        } else {
+        let new = if more {
             new.on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Sandbox(SandboxAct::NewMachine))))
+        } else {
+            new.opacity(0.42).cursor_default()
         };
         [titled_with(MACHINES, Some(div().child(new)), card(rows)), foot]
     }
 
     fn machine_row(&self, i: usize, m: &Machine, sessions: usize, cx: &mut Context<Self>) -> Div {
-        let name = m.name.clone();
+        let id = m.id.clone();
         let delete = Item::new("Delete\u{2026}", move |this: &mut Settings, cx: &mut Context<Settings>| {
             this.menu = None;
-            cx.emit(SettingsEvent::Ask(Confirm::DeleteMachine(name.clone())));
+            cx.emit(SettingsEvent::Sandbox(SandboxAct::DeleteMachine(id.clone())));
             cx.notify();
         });
-        let menu = more(Part::ALL.len() + i, format!("sandbox-machine-{}", m.name), &m.name, vec![delete.danger().enabled(sessions == 0)], self, cx);
+        let menu = more(Part::ALL.len() + i, format!("sandbox-machine-{}", m.id), &m.name, vec![delete.danger().enabled(sessions == 0)], self, cx);
         let bars = (!m.starting && !m.failed).then(|| seats::seats(m, false)).flatten();
         let state = condition(m).filter(|_| !m.full()).unwrap_or_else(|| agents_working(m));
         let line = machine_line(m, self.side.sandbox.account.as_ref(), sessions);

@@ -11,7 +11,7 @@ use crate::chat::mention;
 use crate::composer::{Composer, ComposerEvent};
 use crate::creating::Create;
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Overlay, Screen};
+use crate::desktop::chrome::Screen;
 use crate::field::Field;
 use crate::modals::form::default_base;
 use crate::modals::host_finder::Opener;
@@ -91,6 +91,7 @@ pub(crate) enum NewFormEvent {
     AddHost,
     NewMachine,
     /// Gives up this Instabox machine, which is still in line.
+    /// This machine, by id.
     LeaveLine(String),
     Machine(String),
     Setup(bool),
@@ -141,7 +142,7 @@ struct Draft {
     /// The session runs on Instabox, on a new branch or the one picked; kept for the next session.
     sandbox: bool,
     /// The Instabox machine picked for it, by name; None for the one pocketd picks.
-    sandbox_on: Option<String>,
+    sandbox_on: Option<agents::sandbox::Picked>,
     /// The pocketds taking Locals, this Mac's as "" and a host's by its id; in a project on any other, every session gets a Worktree, whatever was picked.
     locals_offered: HashSet<String>,
     /// The Local an earlier send made, so a retry after a failed create starts there instead of making another.
@@ -753,8 +754,8 @@ impl Desktop {
             NewFormEvent::OpenFolder => self.open_folder(Opener::NewSession, window, cx),
             NewFormEvent::CloneProject => self.clone_project(window, cx),
             NewFormEvent::AddHost => self.add_host_from_sidebar(window, cx),
-            NewFormEvent::NewMachine => self.open(Overlay::NewMachine, window, cx),
-            NewFormEvent::LeaveLine(machine) => _ = self.outbox.local.sandbox_machine_delete(machine),
+            NewFormEvent::NewMachine => self.open_new_machine(window, cx),
+            NewFormEvent::LeaveLine(machine) => _ = self.outbox.local.sandbox_machine_leave(machine),
             NewFormEvent::Machine(machine) => self.pick_machine(machine.clone(), window, cx),
             NewFormEvent::Setup(copy) => self.setup_project(*copy, window, cx),
             NewFormEvent::AddTo => self.open_add_to(window, cx),
@@ -786,7 +787,7 @@ impl Desktop {
         let worktree = worktree || self.store.agents.new_worktree;
         let locals = self.agents.locals_offered_by();
         let machines = &self.fleet.sandboxes.state.machines;
-        self.new_form.update(cx, |f, _| _ = f.draft.sandbox_on.take_if(|m| machines.named(m).is_none()));
+        self.new_form.update(cx, |f, _| _ = f.draft.sandbox_on.take_if(|m| machines.get(&m.id).is_none()));
         let (keep_project, none, repo) = self.new_form.update(cx, |f, cx| f.reopen(prompt, worktree, locals, window, cx));
         match reopen_project(keep_project, none, repo, self.project.clone()) {
             ReopenProject::Keep => {}

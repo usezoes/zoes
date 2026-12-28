@@ -569,11 +569,11 @@ impl Outbox {
         self.sandbox(json!({"type": "sandbox.size", "vcpus": vcpus, "memMiB": mem_mib}))
     }
 
-    /// On `machine`, by name, else on the one pocketd picks. `archive_dir` holds a dev build's pocketd.
+    /// On `machine`, by id, else on the one pocketd picks. `archive_dir` holds a dev build's pocketd.
     pub fn sandbox_start(&self, request: &str, spec: Value, machine: Option<&str>, archive_dir: Option<&str>) -> String {
         let mut msg = json!({"type": "sandbox.start", "requestId": request, "spec": spec});
-        if let Some(name) = machine {
-            msg["machine"] = name.into();
+        if let Some(id) = machine {
+            msg["machine"] = id.into();
         }
         if let Some(dir) = archive_dir {
             msg["archiveDir"] = dir.into();
@@ -581,7 +581,7 @@ impl Outbox {
         self.sandbox(msg)
     }
 
-    /// Answered with its name in `sandbox.machine.made`.
+    /// Answered with `sandbox.machine.made`.
     pub fn sandbox_machine_create(&self, order: &Order, archive_dir: Option<&str>) -> String {
         let mut msg = match &order.gpu {
             Some(gpu) => json!({"type": "sandbox.machine.create", "gpu": gpu, "gpus": order.gpus}),
@@ -597,6 +597,16 @@ impl Outbox {
             msg["archiveDir"] = dir.into();
         }
         self.sandbox(msg)
+    }
+
+    /// Gives up its place in line, which keeps one that ran before.
+    pub fn sandbox_machine_leave(&self, machine: &str) -> String {
+        self.sandbox(json!({"type": "sandbox.machine.leave", "machine": machine}))
+    }
+
+    /// Has the machine list say afresh what it holds that is on no remote.
+    pub fn sandbox_machine_check(&self, machine: &str) -> String {
+        self.sandbox(json!({"type": "sandbox.machine.check", "machine": machine}))
     }
 
     pub fn sandbox_machine_delete(&self, machine: &str) -> String {

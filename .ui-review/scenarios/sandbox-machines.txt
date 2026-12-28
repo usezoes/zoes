@@ -7,7 +7,15 @@ wait 1200
 hand-click #form-machine
 wait 500
 shot menu
-hand-click #machine-instabox-zoes-2
+hand-click #machine-instabox-m3
+wait 300
+shot waking-in-line
+hand-click #form-sandbox-leave
+wait 500
+hand-click #form-machine
+wait 500
+shot asleep-again
+hand-click #machine-instabox-m2
 wait 300
 shot picked
 hand-click #form-machine

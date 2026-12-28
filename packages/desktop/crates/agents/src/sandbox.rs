@@ -29,6 +29,20 @@ impl Account {
     pub fn size(&self) -> Option<&Size> {
         self.sizes.iter().find(|s| s.chosen).or(self.sizes.first())
     }
+
+    /// Whether another machine may be made beside the `machines` there are.
+    pub fn takes_more(&self, machines: usize) -> bool {
+        !self.free || machines == 0
+    }
+
+    /// The machines of `kind` to choose from, the cheapest first.
+    pub fn offers_of(&self, kind: Kind) -> Vec<Offer> {
+        let sizes = self.sizes.iter().filter(|_| kind == Kind::Linux);
+        let sizes = sizes.map(|s| Offer { vcpus: s.vcpus, mem_mib: s.mem_mib, hourly: s.hourly, seats: s.seats, ..Offer::default() });
+        let mut all: Vec<Offer> = sizes.chain(self.offers.iter().filter(|o| o.kind() == kind).cloned()).collect();
+        all.sort_by(|a, b| a.hourly.total_cmp(&b.hourly));
+        all
+    }
 }
 
 /// Whose GitHub token machines are sent.
@@ -101,6 +115,20 @@ pub struct Offer {
 impl Offer {
     pub fn kind(&self) -> Kind {
         Kind::of(self.os.as_deref(), self.gpu.as_deref())
+    }
+
+    /// The offer with `n` GPUs.
+    pub fn times(&self, n: u32) -> Self {
+        let n = n.max(1);
+        Self { vcpus: self.vcpus * n, mem_mib: self.mem_mib * n, hourly: self.hourly * f64::from(n), seats: self.seats * n, ..self.clone() }
+    }
+
+    /// It with `n` GPUs as it is asked for, and as it is shown until pocketd lists it.
+    pub fn order(&self, n: u32, wait: bool) -> (Order, Machine) {
+        let gpus = if self.gpu.is_some() { n } else { 0 };
+        let Self { os, gpu, vcpus, mem_mib, hourly, seats, .. } = self.times(gpus);
+        let order = Order { os: os.clone(), gpu: gpu.clone(), gpus, vcpus, mem_mib, wait };
+        (order, Machine { os, gpu, gpus, vcpus, mem_mib, hourly, seats, starting: true, stays: true, ..Machine::default() })
     }
 }
 
@@ -200,6 +228,8 @@ pub struct Sandbox {
 #[derive(Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Machine {
+    /// What messages call it, as a name can come back on another.
+    pub id: String,
     /// None while it is made.
     #[serde(rename = "hostId")]
     pub host: Option<String>,
@@ -219,11 +249,26 @@ pub struct Machine {
     pub queue: Option<u32>,
     /// Made by hand, so closing its last session doesn't delete it.
     pub stays: bool,
+    /// What deleting it would lose; None while nobody knows.
+    pub work: Option<Work>,
+    /// It was idle for long enough to delete, but for its `work`.
+    pub kept: bool,
+}
+
+/// A machine as it was picked: the name still says which once it is gone.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Picked {
+    pub id: String,
+    pub name: String,
 }
 
 impl Machine {
     pub fn kind(&self) -> Kind {
         Kind::of(self.os.as_deref(), self.gpu.as_deref())
+    }
+
+    pub fn picked(&self) -> Picked {
+        Picked { id: self.id.clone(), name: self.name.clone() }
     }
 
     pub fn full(&self) -> bool {
@@ -259,6 +304,10 @@ pub struct Machines {
 }
 
 impl Machines {
+    pub fn get(&self, id: &str) -> Option<&Machine> {
+        self.machines.iter().find(|m| m.id == id)
+    }
+
     pub fn named(&self, name: &str) -> Option<&Machine> {
         self.machines.iter().find(|m| m.name == name)
     }
@@ -277,10 +326,10 @@ pub enum Reply {
         url: String,
     },
     Machines(Machines),
-    /// The machine asked for by hand, by name; it may still be starting or in line.
+    /// The machine asked for by hand; it may still be starting or in line.
     Made {
         request: String,
-        machine: String,
+        machine: Picked,
     },
     List(Vec<Sandbox>),
     Update {
@@ -312,6 +361,7 @@ struct Frame {
     message: Option<String>,
     code: Option<String>,
     machine: String,
+    name: String,
     url: String,
     #[serde(rename = "hostId")]
     host: String,
@@ -329,7 +379,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
         "sandbox.account" => Reply::Account { request: f.id, account: serde_json::from_str(raw).ok()? },
         "sandbox.claude" => Reply::ClaudePage { request: f.id, url: f.url },
         "sandbox.machines" => Reply::Machines(serde_json::from_str(raw).ok()?),
-        "sandbox.machine.made" => Reply::Made { request: f.id, machine: f.machine },
+        "sandbox.machine.made" => Reply::Made { request: f.id, machine: Picked { id: f.machine, name: f.name } },
         "sandbox.list" => Reply::List(f.sandboxes),
         "sandbox.update" => Reply::Update { request: f.id, sandbox: Box::new(f.sandbox?) },
         "host.agent_login" => Reply::AgentLogin { host: f.host, url: f.url },
@@ -387,7 +437,8 @@ mod tests {
         assert_eq!((m.next.clone(), m.new_name.as_str()), (Next { action: Action::Join, name: "zoes-1".into() }, "zoes-5"));
         let up = m.named("zoes-1").unwrap();
         assert_eq!((up.host.as_deref(), up.seats, up.working, up.paused), (Some("zoes-1"), 8, 2, false));
-        assert!(m.named("zoes-2").unwrap().paused);
+        let kept = m.get("m2").unwrap();
+        assert_eq!((kept.name.as_str(), kept.paused, kept.kept, kept.work), ("zoes-2", true, true, Some(Work { files: 2, commits: 1 })));
         let (gpu, mac) = (m.named("zoes-3").unwrap(), m.named("zoes-4").unwrap());
         assert_eq!((gpu.kind(), gpu.gpus, gpu.starting, gpu.queue, gpu.stays), (Kind::Gpu, 2, true, Some(2), true));
         assert_eq!((mac.kind(), mac.failed, up.kind(), up.stays), (Kind::Mac, true, Kind::Linux, false));
@@ -441,7 +492,10 @@ mod tests {
 
     #[test]
     fn a_machine_made_by_hand_answers_with_its_name_or_that_none_is_free() {
-        assert_eq!(reply(golden_text!("server/sandbox_machine_made.json")), Reply::Made { request: "m1".into(), machine: "zoes-3".into() });
+        assert_eq!(
+            reply(golden_text!("server/sandbox_machine_made.json")),
+            Reply::Made { request: "m1".into(), machine: Picked { id: "m3".into(), name: "zoes-3".into() } }
+        );
         let full: Value = serde_json::from_str(golden_text!("server/error_sandbox_full.json")).unwrap();
         assert_eq!(full["code"], NO_CAPACITY);
     }
@@ -474,12 +528,14 @@ mod tests {
         let start = golden(golden_text!("client/sandbox_start.json"));
         assert_eq!(sent(out.sandbox_start("r1", start["spec"].clone(), None, None)), start);
         let on = golden(golden_text!("client/sandbox_start_on.json"));
-        assert_eq!(sent(out.sandbox_start("r1", on["spec"].clone(), Some("zoes-3"), None)), on);
+        assert_eq!(sent(out.sandbox_start("r1", on["spec"].clone(), Some("m3"), None)), on);
         let gpu = Order { gpu: Some("l4".into()), gpus: 2, vcpus: 22, mem_mib: 73728, wait: true, ..Order::default() };
         assert_eq!(sent(out.sandbox_machine_create(&gpu, None)), golden(golden_text!("client/sandbox_machine_create.json")));
         let windows = Order { os: Some("windows".into()), vcpus: 8, mem_mib: 16384, ..Order::default() };
         assert_eq!(sent(out.sandbox_machine_create(&windows, None)), golden(golden_text!("client/sandbox_machine_create_windows.json")));
-        assert_eq!(sent(out.sandbox_machine_delete("zoes-3")), golden(golden_text!("client/sandbox_machine_delete.json")));
+        assert_eq!(sent(out.sandbox_machine_leave("m3")), golden(golden_text!("client/sandbox_machine_leave.json")));
+        assert_eq!(sent(out.sandbox_machine_check("m3")), golden(golden_text!("client/sandbox_machine_check.json")));
+        assert_eq!(sent(out.sandbox_machine_delete("m3")), golden(golden_text!("client/sandbox_machine_delete.json")));
         assert_eq!(sent(out.sandbox_retry("r1")), golden(golden_text!("client/sandbox_retry.json")));
         assert_eq!(sent(out.sandbox_check("r1")), golden(golden_text!("client/sandbox_check.json")));
         assert_eq!(sent(out.sandbox_delete("r1")), golden(golden_text!("client/sandbox_delete.json")));

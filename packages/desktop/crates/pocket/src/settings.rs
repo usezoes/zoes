@@ -385,6 +385,8 @@ pub(crate) enum SandboxAct {
         mem_mib: u32,
     },
     NewMachine,
+    /// Asks before deleting this machine.
+    DeleteMachine(String),
     /// Goes to New session with Instabox picked.
     Use,
 }

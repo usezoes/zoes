@@ -57,7 +57,7 @@ import Docs from "../../layouts/Docs.astro";
 						<tr><td>Windows</td><td>Pro</td><td>The price includes the Windows license.</td></tr>
 					</tbody>
 				</table>
-				<p>The dialog shows the price before you create anything. You can send your prompt while the machine starts. If Instabox has no GPU or Mac free, pick another or click <strong>Wait in line</strong>. Waiting costs nothing, and <strong>Leave the line</strong> under the composer ends it.</p>
+				<p>The dialog shows the price before you create anything. You can send your prompt while the machine starts. If Instabox has no GPU or Mac free, pick another or click <strong>Wait in line</strong>. Waiting costs nothing, and <strong>Leave the line</strong> under the composer ends it. A machine that was waiting to wake goes back to sleep with its files.</p>
 				<p>Zoes only puts a session on a GPU, macOS or Windows machine when you pick that machine.</p>
 
 				<h2 id="shared-machines">How sessions share machines</h2>
@@ -66,7 +66,7 @@ import Docs from "../../layouts/Docs.astro";
 				<h2 id="pause-and-delete">When a machine pauses or goes away</h2>
 				<ul>
 					<li>After 10 minutes with no agent working, it pauses. Your files stay, and your next message wakes it. An agent waiting for your answer counts as working. A command left running in the background doesn't, unless it uses the machine's GPU.</li>
-					<li>When you close its last session, it's deleted, unless you made it yourself. Delete that one in <strong>Settings › Sandboxes</strong>. If a session has work that isn't on GitHub, Zoes asks first and offers to push it.</li>
+					<li>When you close its last session, it's deleted, unless you made it yourself. Delete that one in <strong>Settings › Sandboxes</strong>, where Zoes first says what isn't on GitHub. If a session has work that isn't on GitHub, Zoes asks first and offers to push it.</li>
 					<li>While an agent sent there from another chat is working, its last session can't be closed. Stop that agent or let it finish first.</li>
 					<li>After 12 idle hours, it's deleted if everything is pushed. Otherwise it stays paused, and its sessions say so.</li>
 					<li>A Mac never pauses. Zoes leaves it alone for the 24 hours you paid for, then deletes it after 12 idle hours if everything is pushed. Otherwise it keeps running and billing, and Zoes notifies you. Zoes can only do this while this computer is on.</li>

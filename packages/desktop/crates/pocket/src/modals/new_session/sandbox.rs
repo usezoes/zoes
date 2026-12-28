@@ -7,7 +7,7 @@ use crate::desktop::Desktop;
 use crate::modals::new_session::machine::{button, note};
 use crate::sandbox::kind::{condition, glyph, in_line, price, size_label, trait_of};
 use crate::sandbox::{Blocker, agents_working, blocker, login_name, next_does, no_room, seats};
-use agents::sandbox::{Account, Action, Login, Machine, Machines};
+use agents::sandbox::{Account, Action, Login, Machine, Machines, Picked};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use i18n::{t, tf};
@@ -15,8 +15,8 @@ use theme::*;
 
 pub(crate) struct SandboxSide {
     pub(crate) on: bool,
-    /// The machine picked, by name; None for the one the session would go to.
-    pub(crate) picked: Option<String>,
+    /// The machine picked; None for the one the session would go to.
+    pub(crate) picked: Option<Picked>,
     pub(crate) account: Option<Account>,
     /// The machines there are, and the one the session would go to.
     pub(crate) machines: Machines,
@@ -58,18 +58,18 @@ impl SandboxSide {
 
     /// Whether a free account already has the one machine it may.
     fn has_its_one(&self) -> bool {
-        self.account.as_ref().is_some_and(|a| a.free) && !self.machines.machines.is_empty()
+        !self.account.as_ref().is_some_and(|a| a.takes_more(self.machines.machines.len()))
     }
 
     /// The machine picked, unless it is gone.
     fn machine(&self) -> Option<&Machine> {
-        self.machines.named(self.picked.as_deref()?)
+        self.machines.get(&self.picked.as_ref()?.id)
     }
 
     /// The machine's icon and name on the form.
     pub(super) fn chip(&self) -> (&'static str, String) {
         match &self.picked {
-            Some(name) => (self.machine().map_or("cloud", |m| glyph(m.kind())), name.clone()),
+            Some(m) => (self.machine().map_or("cloud", |m| glyph(m.kind())), m.name.clone()),
             None => ("cloud", "Instabox".into()),
         }
     }
@@ -141,14 +141,14 @@ impl Desktop {
         let here = !f.draft.scratch && f.draft.repo.as_deref().is_some_and(|r| hosts::split(r).0.is_none());
         let attached = f.composer.read(cx).draft.has_attachments();
         let picked = f.draft.sandbox_on.clone();
-        let blocker = blocker(account.as_ref(), no_room(&machines, picked.as_deref()), &self.new_form_pick(cx).provider, here, attached);
+        let blocker = blocker(account.as_ref(), no_room(&machines, picked.as_ref()), &self.new_form_pick(cx).provider, here, attached);
         Some(SandboxSide { on, picked, account, machines, blocker })
     }
 }
 
 impl NewForm {
     /// Runs the session on Instabox, on `machine` or the one pocketd picks, from a project on This Mac.
-    pub(crate) fn in_sandbox(&mut self, machine: Option<String>, cx: &mut Context<Self>) {
+    pub(crate) fn in_sandbox(&mut self, machine: Option<Picked>, cx: &mut Context<Self>) {
         (self.draft.sandbox, self.draft.sandbox_on, self.draft.picker) = (true, machine, None);
         if matches!(self.draft.source, Source::Pr(_)) {
             self.draft.unlink_pr();
@@ -183,17 +183,17 @@ impl NewForm {
         let auto = self.sandbox_row("machine-instabox".into(), cloud, None, side.auto_line(), None, auto, side.machines.next.action != Action::Full, cx);
         let machines = side.machines.machines.iter().map(|m| {
             let lead = match () {
-                _ if m.starting => spinner(SharedString::from(format!("machine-starting-{}", m.name)), 14., TEXT_3).into_any_element(),
+                _ if m.starting => spinner(SharedString::from(format!("machine-starting-{}", m.id)), 14., TEXT_3).into_any_element(),
                 _ => icon(if m.paused { "moon" } else { glyph(m.kind()) }, 14., TEXT_2).into_any_element(),
             };
             let about = trait_of(m, side.account.as_ref()).unwrap_or_else(|| size_label(m.vcpus, m.mem_mib));
-            let picked = side.on && side.picked.as_ref() == Some(&m.name);
+            let picked = side.on && side.picked.as_ref().is_some_and(|p| p.id == m.id);
             let end = match condition(m) {
                 Some(text) => Some(div().text_size(px(12.)).text_color(TEXT_3).child(text)),
                 None => seats::seats(m, picked),
             };
-            let id = SharedString::from(format!("machine-instabox-{}", m.name));
-            self.sandbox_row(id, lead, Some(m.name.clone()), about, end, picked, !m.failed && !m.full(), cx)
+            let id = SharedString::from(format!("machine-instabox-{}", m.id));
+            self.sandbox_row(id, lead, Some(m.picked()), about, end, picked, !m.failed && !m.full(), cx)
         });
         let machines: Vec<AnyElement> = machines.collect();
         [ui::menu_divider().into_any_element(), ui::menu_label("Instabox").into_any_element(), auto].into_iter().chain(machines).collect()
@@ -204,14 +204,14 @@ impl NewForm {
         &self,
         id: SharedString,
         lead: AnyElement,
-        machine: Option<String>,
+        machine: Option<Picked>,
         about: String,
         end: Option<Div>,
         picked: bool,
         open: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let name = machine.clone().unwrap_or_else(|| t("Automatic").into());
+        let name = machine.as_ref().map_or_else(|| t("Automatic").into(), |m| m.name.clone());
         let text = div().flex_1().min_w_0().flex().items_baseline().gap(px(7.)).child(div().flex_none().child(name));
         let text = text.child(div().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_3).child(about));
         let check = div().w(px(13.)).flex_none().children(picked.then(|| icon("check", 13., TEXT_2)));
@@ -272,10 +272,10 @@ impl NewForm {
         };
         let seats = matches!(sandbox.blocker, None | Some(Blocker::Full)).then(|| sandbox.seats()).flatten();
         let leave = sandbox.machine().filter(|m| m.queue.is_some()).map(|m| {
-            let name = m.name.clone();
+            let id = m.id.clone();
             button("form-sandbox-leave", None, t("Leave the line").into(), false).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.draft.sandbox_on = None;
-                cx.emit(NewFormEvent::LeaveLine(name.clone()));
+                cx.emit(NewFormEvent::LeaveLine(id.clone()));
                 cx.notify();
             }))
         });
@@ -290,7 +290,7 @@ impl NewForm {
 mod tests {
     use super::SandboxSide;
     use crate::sandbox::{Blocker, no_room};
-    use agents::sandbox::{Account, Action, Github, Login, Machine, Machines, Next, Size};
+    use agents::sandbox::{Account, Action, Github, Login, Machine, Machines, Next, Picked, Size};
 
     fn side(action: Action, name: &str, free: bool) -> SandboxSide {
         let size = Size { vcpus: 4, mem_mib: 8192, hourly: 0.034, chosen: true, seats: 8 };
@@ -311,10 +311,10 @@ mod tests {
     #[test]
     fn the_line_follows_the_machine_picked_whatever_the_next_one_is() {
         let on = |m: Machine| {
-            let m = Machine { name: "zoes-3".into(), seats: 4, hourly: 0.765, ..m };
-            let mut s = SandboxSide { picked: Some("zoes-3".into()), ..side(Action::Join, "zoes-1", false) };
+            let m = Machine { id: "m3".into(), name: "zoes-3".into(), seats: 4, hourly: 0.765, ..m };
+            let mut s = SandboxSide { picked: Some(m.picked()), ..side(Action::Join, "zoes-1", false) };
             s.machines.machines.push(m);
-            s.blocker = no_room(&s.machines, s.picked.as_deref());
+            s.blocker = no_room(&s.machines, s.picked.as_ref());
             s.line("Claude Code").0
         };
         assert_eq!(on(Machine { working: 1, ..Machine::default() }), "Joins zoes-3, 1 of 4 agents working.");
@@ -323,7 +323,11 @@ mod tests {
         assert!(on(Machine { starting: true, queue: Some(2), ..Machine::default() }).starts_with("zoes-3 is #2 in line."));
         assert_eq!(on(Machine { working: 4, ..Machine::default() }), "zoes-3 is full, 4 of 4 agents working. Pick another machine.");
         assert_eq!(on(Machine { failed: true, ..Machine::default() }), "Zoes can\u{2019}t reach zoes-3. Pick another machine.");
-        let gone = SandboxSide { picked: Some("zoes-9".into()), blocker: Some(Blocker::Gone("zoes-9".into())), ..side(Action::Join, "zoes-1", false) };
+        let gone = SandboxSide {
+            picked: Some(Picked { id: "m9".into(), name: "zoes-9".into() }),
+            blocker: Some(Blocker::Gone("zoes-9".into())),
+            ..side(Action::Join, "zoes-1", false)
+        };
         assert_eq!(gone.line("Claude Code").0, "zoes-9 is gone. Pick another machine.");
     }
 

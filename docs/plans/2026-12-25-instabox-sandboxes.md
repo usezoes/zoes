@@ -39,12 +39,15 @@ Provider plugins, a prebuilt machine and one Codex sign-in for every machine com
 
 10. **A machine can be made by hand**, for another size, a GPU, macOS or Windows. What there is comes from Instabox's
     catalogue. Such a machine `stays`: it outlives its last session, and is deleted by hand or by the 12-hour rule.
-    pocketd never picks one with a GPU, a Mac or Windows by itself, and a session sent to a named machine goes to no other.
+    pocketd never picks one with a GPU, a Mac or Windows by itself, and a session sent to a picked machine goes to no other:
+    messages call machines by id, as a name comes back once its machine is gone.
     A GPU has four seats. Prototype: `.ui-review/prototypes/sandboxes-machine-type.html`.
 11. **A machine isn't paused while its GPU is in use**, since training runs with no agent working. A stuck job bills until
     it is stopped. **A Mac can't pause and is paid for 24 hours**, so it is left alone for those, then deleted by the
-    12-hour rule.
+    12-hour rule. One whose work can't be read is looked at again every hour, and the user is told it still runs.
 12. **Only GPUs and Macs have a line.** Create says when none is free, and asking again with `wait` takes a place in it.
+    Leaving it cancels that place on Instabox and never deletes the machine: one that ran before was waiting to wake, with
+    its files.
 
 ## Shape
 
