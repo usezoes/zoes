@@ -20,7 +20,7 @@ fn download(key: &str, dir: &Path) -> io::Result<PathBuf> {
 /// The next free `name` in `dir`, made there at once so two downloads at a time never share one.
 fn reserve(dir: &Path, name: &str) -> io::Result<(PathBuf, File)> {
     loop {
-        let to = web::free_path(dir, name, |p| p.exists());
+        let to = web::free_path(dir, name, |p| p.symlink_metadata().is_ok());
         match File::create_new(&to) {
             Ok(file) => return Ok((to, file)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}

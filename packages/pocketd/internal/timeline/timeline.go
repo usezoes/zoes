@@ -939,7 +939,7 @@ func links(text, path, cwd string, spans bool) bool {
 		if cwd != "" && !filepath.IsAbs(file) {
 			file = filepath.Join(cwd, file)
 		}
-		if found = file == path; found {
+		if found = filepath.ToSlash(file) == filepath.ToSlash(path); found {
 			return ast.WalkStop, nil
 		}
 		return ast.WalkContinue, nil

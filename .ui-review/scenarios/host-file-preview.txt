@@ -5,7 +5,7 @@ wait 1500
 click #aside-tree://devbox/home/dev/code/app-android-search
 wait 2500
 shot host-file-linked
-click #text-link-*
+click #file-card:*.pdf
 wait 4000
 right-click #pane:1 #tab-0
 wait 1500
