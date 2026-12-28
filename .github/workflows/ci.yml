@@ -365,9 +365,11 @@ jobs:
           rustup target add x86_64-pc-windows-gnu
           cargo install --locked cargo-zigbuild
 
-      # Ghostty takes this package from codeberg.org, whose outages failed the build; Zig checks its hash either way.
-      - name: Ghostty's aro package, from GitHub
-        run: zig fetch "git+https://github.com/Vexu/arocc#d0c8c4d9c55daa7ef6e40cf0f630a5b5e900989b"
+      # Saved by cache-mac.yml.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: third_party/ghostty/zig-out-windows-amd64
+          key: ghostty-windows-amd64-${{ hashFiles('scripts/build-ghostty.sh') }}
 
       - name: Ghostty
         run: scripts/build-ghostty.sh windows-amd64
