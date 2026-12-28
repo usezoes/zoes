@@ -338,6 +338,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Search in files", "在文件中搜索"),
     ("Toggle sidebar", "切换侧边栏"),
     ("Focus mode", "专注模式"),
+    ("Show active sessions only", "仅显示活跃会话"),
     ("Toggle side panel", "切换侧面板"),
     ("New tab", "新建标签页"),
     ("Previous tab", "上一个标签页"),

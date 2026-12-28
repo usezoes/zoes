@@ -8,8 +8,10 @@ pub(crate) mod host;
 mod jump;
 pub(crate) mod machine_menu;
 pub(crate) mod merged;
+mod more;
 pub(crate) mod open;
 mod project_preview;
+mod quiet;
 pub(crate) mod rail;
 mod recency;
 pub(crate) mod rename;
@@ -35,11 +37,12 @@ use crate::sidebar::fold::{Closing, Fold};
 use crate::sidebar::header::{HeaderEvent, ProjectsHeader};
 use crate::sidebar::jump::Jump;
 use crate::sidebar::machine_menu::MachineMenu;
+use crate::sidebar::quiet::{Quiet, Stand};
 use crate::sidebar::rail::Rail;
-use crate::sidebar::recency::Recency;
+use crate::sidebar::recency::{Key, Recency};
 use crate::sidebar::rename::Rename;
 use crate::sidebar::reorder::Reorder;
-use crate::sidebar::row_details::RowDetails;
+use crate::sidebar::row_details::{RowDetails, Under};
 use crate::sidebar::sections::{Kind, Organize, TreeRow};
 use crate::sidebar::sessions::SessionList;
 use crate::sidebar::tree_card::Hover;
@@ -212,6 +215,7 @@ pub struct Sidebar {
     pub(crate) organize: Organize,
     pub(crate) closing: Closing,
     recency: Recency,
+    quiet: Quiet,
     /// Set only while the sidebar draws; see `Desktop::placed`.
     pub(crate) placement: RefCell<Option<Placement>>,
     frame: Option<AsideFrame>,
@@ -245,6 +249,7 @@ impl Sidebar {
             organize: Organize::default(),
             closing: Closing::default(),
             recency: Recency::default(),
+            quiet: Quiet::default(),
             placement: RefCell::default(),
             frame: None,
             lead: Glide::default().response(LEAD_RESPONSE),
@@ -340,6 +345,13 @@ impl Desktop {
             HeaderEvent::GroupBy(group_by) => {
                 self.store.sections.group_by = *group_by;
                 self.store.save();
+                self.settle_quiet(cx);
+            }
+            HeaderEvent::ActiveOnly(on) => self.show_active_only(*on, cx),
+            HeaderEvent::QuietAfter(after) => {
+                self.store.sections.quiet_after = *after;
+                self.store.save();
+                self.settle_quiet(cx);
             }
             HeaderEvent::FoldAll(fold) => {
                 let ids: Vec<String> = self.aside.merges.projects().iter().map(|m| m.id.clone()).collect();
@@ -372,6 +384,7 @@ impl Desktop {
                 self.store.save();
                 cx.notify();
             }
+            SidebarEvent::ToggleFold(fold) => self.toggle_quiet_fold(fold, cx),
             SidebarEvent::OpenChanges => self.show_panel(workspace::Panel::Changes, cx),
             SidebarEvent::Rename(tree) => self.start_rename(tree.clone(), window, cx),
             SidebarEvent::Renamed { tree, title } => self.save_rename(tree, title, cx),
@@ -512,6 +525,11 @@ impl Desktop {
         hosts::split(p).0.is_some_and(|h| !self.fleet.hosts.links.online(h))
     }
 
+    /// The row `card` is listed in, of the project at `checkout` whose worktrees are `listed`.
+    fn row_key(&self, card: &Card, checkout: &str, listed: Option<&[agents::worktrees::Tree]>, cx: &App) -> Option<String> {
+        if card.local.is_empty() { row_of(self.tree_of(&card.cwd, cx), listed, || self.tree_of(checkout, cx)) } else { Some(card.local.clone()) }
+    }
+
     pub(super) fn tree_cards(&self, project: &str, tree: &str, cx: &App) -> Vec<Card> {
         let listed = self.agents.projects.get(project).map(Vec::as_slice);
         in_tree(self.cards(project, cx), Some(tree), |cwd| row_of(self.tree_of(cwd, cx), listed, || self.tree_of(project, cx)))
@@ -519,9 +537,10 @@ impl Desktop {
 
     pub(crate) fn sync_aside(&self, cx: &mut Context<Self>) {
         self.machine_menu_set(cx);
-        self.projects_header(cx);
         let frame = self.placed(cx, |cx| {
             self.sync_recency(cx);
+            self.sync_quiet(cx);
+            self.projects_header(cx);
             self.aside_frame(cx)
         });
         self.sidebar.update(cx, |s, cx| s.set_frame(frame, cx));
@@ -618,6 +637,7 @@ impl Desktop {
             renames,
             menus,
             sandbox: self.sandbox_on(key).is_some(),
+            quiet: self.sidebar.read(cx).quiet.stand(&Key::Tree(key.to_string())) == Stand::Quiet,
         };
         match row.kind {
             Kind::Worktree => {
@@ -670,14 +690,26 @@ fn with_sub(label: AnyElement, sub: Option<String>, editing: bool) -> AnyElement
     }
 }
 
-fn with_under(label: AnyElement, under: Option<String>) -> AnyElement {
+fn with_under(label: AnyElement, under: Option<Under>) -> AnyElement {
     match under {
         Some(under) => div()
             .flex()
             .flex_col()
             .min_w_0()
             .child(div().min_w_0().line_height(px(18.)).truncate().child(label))
-            .child(div().min_w_0().line_height(px(15.)).truncate().text_size(px(11.)).font_weight(FontWeight::NORMAL).text_color(TEXT_3).child(under))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .line_height(px(15.))
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(TEXT_3)
+                    .children(under.agent.map(|agent| provider_icon(&agent, 11., TEXT_3)))
+                    .child(div().min_w_0().truncate().child(under.text)),
+            )
             .into_any_element(),
         None => label,
     }

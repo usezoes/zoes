@@ -1,6 +1,8 @@
-use super::fold;
+use super::fold::{self, Fold};
+use super::more::{More, ShelfFrame};
 use super::rail::{Rail, bottom_bar};
 use super::reorder::{DragRow, List, Size};
+use super::row_details::Under;
 use super::row_menu::{MenuEvent, MenuFrame, menu_button, open_on_right_click};
 use super::sections::{Section, emoji_mark, lane_name, section_head};
 use super::tree_card::{self, WAIT};
@@ -42,6 +44,7 @@ pub(crate) struct ProjectFrame {
     pub(crate) section: Section,
     pub(crate) manual: bool,
     pub(crate) rows: Vec<TreeFrame>,
+    pub(crate) more: More,
 }
 
 #[derive(PartialEq)]
@@ -101,7 +104,7 @@ pub(crate) struct TreeFrame {
     pub(crate) state: Option<ui::State>,
     pub(crate) mark: RowMark,
     pub(crate) pr: Option<(&'static str, Token)>,
-    pub(crate) under: Option<String>,
+    pub(crate) under: Option<Under>,
     pub(crate) diff: Option<(usize, usize)>,
     /// How long ago its sessions last moved, as "5m". In the frame as text, so the row redraws when it changes.
     pub(crate) age: Option<String>,
@@ -111,10 +114,12 @@ pub(crate) struct TreeFrame {
     pub(crate) menus: bool,
     pub(crate) card: Option<CardFrame>,
     pub(crate) sandbox: bool,
+    /// The Active list folds it away, so it stays dim where it is opened.
+    pub(crate) quiet: bool,
 }
 
 pub(crate) enum PinnedItem {
-    Project(ProjectFrame),
+    Project(Box<ProjectFrame>),
     Tree { key: String, row: Option<Box<TreeFrame>> },
 }
 
@@ -175,6 +180,7 @@ pub(crate) struct SectionsFrame {
     pub(crate) pinned: Option<PinnedFrame>,
     pub(crate) groups: Vec<GroupFrame>,
     pub(crate) tail: Tail,
+    pub(crate) shelf: Option<ShelfFrame>,
     /// Whether the projects sit in the order the user gave them, so one dropped in a section lands where it's let go.
     pub(crate) manual: bool,
 }
@@ -238,6 +244,7 @@ pub(crate) enum SidebarEvent {
     SelectTree { project: String, tree: Option<String> },
     NewPlace(String),
     ToggleProject(String),
+    ToggleFold(Fold),
     OpenChanges,
     Rename(String),
     Renamed { tree: String, title: String },
@@ -382,7 +389,7 @@ impl Sidebar {
     }
 
     /// `f`'s row; `at` its place among the rows of the project `list`, where it can be dragged to another, except while renamed so its field's text stays selectable.
-    fn tree_row(&self, f: &TreeFrame, at: Option<usize>, list: &str, rf: &AsideFrame, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn tree_row(&self, f: &TreeFrame, at: Option<usize>, list: &str, rf: &AsideFrame, cx: &mut Context<Self>) -> AnyElement {
         let worktree = f.kind == Kind::Worktree;
         let menu = if worktree {
             RowMenu::Tree { project: f.project.clone(), tree: f.key.clone(), sandbox: f.sandbox }
@@ -423,6 +430,7 @@ impl Sidebar {
                 cx.emit(SidebarEvent::SelectTree { project: target.clone(), tree });
             }))
             .when(f.sub.is_some() && at.is_none(), |row| row.pl(px(6.)))
+            .when(f.quiet && !f.selected, |row| row.text_color(TEXT_3))
             .when(f.lit, |row| row.bg(FILL_3))
             .when(f.machine.as_ref().is_some_and(|m| m.offline), |row| row.opacity(0.5))
             .when(f.menus, |row| row.on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx)));
@@ -434,7 +442,7 @@ impl Sidebar {
     }
 
     /// `p`'s block, item `at` of its section's. The last block in a box drops its rows' bottom pad, so the box's own padding is all that sits under them.
-    fn project_block(&self, p: &ProjectFrame, at: usize, ends_box: bool, rf: &AsideFrame, cx: &mut Context<Self>) -> (AnyElement, f32) {
+    pub(super) fn project_block(&self, p: &ProjectFrame, at: usize, ends_box: bool, rf: &AsideFrame, cx: &mut Context<Self>) -> (AnyElement, f32) {
         let (i, path) = (p.ix, p.path.as_str());
         let chevron = p.git.then(|| ui::chevron(("aside-chevron", i), p.open));
         let menu = RowMenu::Project(path.to_string());
@@ -455,7 +463,7 @@ impl Sidebar {
         let setup = p.setting_up.then(|| ui::busy(id(format!("aside-setup:{path}")), i18n::t("Setting up…")).into_any_element());
         let mark = setup.or_else(|| p.rolled.and_then(|(s, n)| ui::tally(id(format!("aside-roll:{path}")), s, n)));
         let trail = ui::row_trail(mark, buttons, rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on_project(path));
-        let (target, git) = (path.to_string(), p.git);
+        let (target, git, shelved) = (path.to_string(), p.git, p.section == Section::Quiet);
         let collapsed = git && !p.open && rf.menu.is_none();
         let row = ui::repo_row(("aside-repo", i), chevron, &p.name, &p.mark, p.selected)
             .child(trail)
@@ -465,7 +473,9 @@ impl Sidebar {
             .when(p.flashed, |row| row.bg(ACCENT_BG))
             .on_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, _| this.preview = Default::default()))
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                if git {
+                if git && shelved {
+                    cx.emit(SidebarEvent::ToggleFold(Fold::Shelved(target.clone())));
+                } else if git {
                     cx.emit(SidebarEvent::ToggleProject(target.clone()));
                 } else {
                     cx.emit(SidebarEvent::SelectTree { project: target.clone(), tree: None });
@@ -474,18 +484,22 @@ impl Sidebar {
             .on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx));
         let row = Self::pointed(row, path, collapsed, cx);
         let (section, manual) = (p.section, p.manual);
-        let row = self.holds(row, List::Projects(section), at, manual && section != Section::Pinned, cx);
+        let row = if shelved { row } else { self.holds(row, List::Projects(section), at, manual && section != Section::Pinned, cx) };
         let trees = List::Trees(path.to_string());
         let inline = if p.preview { &[][..] } else { &p.rows[..] };
-        let out: Vec<AnyElement> = inline.iter().enumerate().map(|(ix, r)| self.placed(self.tree_row(r, Some(ix), path, rf, cx), &trees, ix)).collect();
+        let out: Vec<AnyElement> =
+            inline.iter().enumerate().map(|(ix, r)| self.placed(self.tree_row(r, (!shelved).then_some(ix), path, rf, cx), &trees, ix)).collect();
         let bottom = if ends_box { 0. } else { ROWS_PAD };
-        let height = if out.is_empty() { 0. } else { rows_height(inline) + bottom };
+        let open_height = if p.preview { 0. } else { p.open_height() };
+        let height = if open_height == 0. { 0. } else { open_height + bottom };
         let rows = fold::springing(
             id(format!("aside-fold:{path}")),
             p.open,
             height,
             div()
-                .child(self.tracks(trees, div().id("rows")).flex().flex_col().gap(px(1.)).when(!out.is_empty(), |d| d.pt(px(1.)).pb(px(bottom))).children(out)),
+                .when(height > 0., |d| d.pb(px(bottom)))
+                .child(self.tracks(trees, div().id("rows")).flex().flex_col().gap(px(1.)).when(!out.is_empty(), |d| d.pt(px(1.))).children(out))
+                .children(self.more_rows(p, rf, cx)),
         );
         let block = div()
             .relative()
@@ -660,7 +674,9 @@ impl Sidebar {
             )
         });
         let rows = self.tracks(List::Projects(Section::Other), div().id("rows")).px(px(BOX_PAD)).flex().flex_col().gap(px(1.)).children(rows);
-        out.push(self.takes(Section::Other, other.flex_grow(1.)).child(roomy(rows, self.room(Section::Other))).into_any_element());
+        out.push(
+            self.takes(Section::Other, other.when(s.shelf.is_none(), |d| d.flex_grow(1.))).child(roomy(rows, self.room(Section::Other))).into_any_element(),
+        );
         out
     }
 
@@ -932,10 +948,26 @@ impl Render for Sidebar {
             .child(head);
         let sections = match &f.body {
             Body::Empty(name) => vec![self.empty_space(name, cx)],
-            Body::Sections(s) => self.sections(s, f, cx),
+            Body::Sections(s) => {
+                let shelf = s.shelf.as_ref().map(|shelf| self.shelf(shelf, f, cx));
+                self.sections(s, f, cx).into_iter().chain(shelf).collect()
+            }
         };
         let list = div().flex().flex_col().flex_grow(1.).gap(px(SECTION_GAP)).children(sections);
-        let body = div().id("aside-repos").track_scroll(&self.reorder.projects).flex_1().min_h_0().overflow_y_scroll().flex().flex_col().child(list);
+        let body = div()
+            .id("aside-repos")
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                if this.quiet.point(*over) {
+                    cx.notify();
+                }
+            }))
+            .track_scroll(&self.reorder.projects)
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .child(list);
         let scratch = f.scratch.as_ref().map(|s| self.scratch_section(s, f, cx));
         let aside = ui::side(div())
             .relative()
@@ -966,16 +998,16 @@ impl Render for Sidebar {
     }
 }
 
-const BOX_PAD: f32 = 4.;
+pub(super) const BOX_PAD: f32 = 4.;
 
 const SECTION_GAP: f32 = 1.;
 
 /// The pad under a project's open rows, which the last block in a box drops.
 const ROWS_PAD: f32 = 6.;
 
-/// The height of a project's open rows: top pad, rows, gaps between them.
-fn rows_height(rows: &[TreeFrame]) -> f32 {
-    1. + fold::stacked(rows.iter().map(TreeFrame::height), 1.)
+/// The height of a project's open rows: top pad, rows, gaps between them; nothing when there are none.
+pub(super) fn rows_height(rows: &[TreeFrame]) -> f32 {
+    if rows.is_empty() { 0. } else { 1. + fold::stacked(rows.iter().map(TreeFrame::height), 1.) }
 }
 
 impl TreeFrame {
@@ -986,11 +1018,12 @@ impl TreeFrame {
 
 impl ProjectFrame {
     pub(super) fn size(&self) -> Size {
-        if self.open && !self.rows.is_empty() {
-            Size { bare: ui::SIDEBAR_ROW_H + rows_height(&self.rows), pad: ROWS_PAD }
-        } else {
-            Size { bare: ui::SIDEBAR_ROW_H, pad: 0. }
-        }
+        let open = if self.open { self.open_height() } else { 0. };
+        Size { bare: ui::SIDEBAR_ROW_H + open, pad: if open > 0. { ROWS_PAD } else { 0. } }
+    }
+
+    fn open_height(&self) -> f32 {
+        rows_height(&self.rows) + self.more.height()
     }
 }
 

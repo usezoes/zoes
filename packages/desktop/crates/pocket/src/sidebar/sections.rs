@@ -6,6 +6,8 @@ use crate::sidebar::aside::{
 use crate::sidebar::filter::FIELD_H;
 use crate::sidebar::fold::Fold;
 use crate::sidebar::header::{HeaderFrame, ProjectsHeader};
+use crate::sidebar::more::{More, Part, ShelfFrame, Shelved};
+use crate::sidebar::quiet::Stand;
 use crate::sidebar::recency::{Key, made_ms};
 use crate::sidebar::rename::rename_field;
 use crate::sidebar::row_details::RowDetails;
@@ -40,6 +42,8 @@ pub(crate) enum Section {
     Pinned,
     Group(u32),
     Other,
+    /// The Active list's shelf of quiet projects, which takes no drop.
+    Quiet,
 }
 
 /// What a project block lists: `only` holds the tree keys the filter lets through, `None` unfiltered.
@@ -81,6 +85,34 @@ pub(crate) struct TreeRow {
     /// Its place among its project's rows.
     pub(crate) ix: usize,
     pub(crate) made_ms: i64,
+}
+
+/// Takes the projects that are `quiet` out of `listed`, and with them the groups they leave empty.
+fn take_quiet(listed: &mut Listed, quiet: impl Fn(&str) -> bool) -> Vec<Block> {
+    let mut taken = Vec::new();
+    listed.groups.retain_mut(|(_, blocks)| {
+        let before = taken.len();
+        taken.extend(blocks.extract_if(.., |b| quiet(&b.project)));
+        taken.len() == before || !blocks.is_empty()
+    });
+    taken.extend(listed.other.extract_if(.., |b| quiet(&b.project)));
+    taken.sort_by_key(|b| b.ix);
+    taken
+}
+
+/// A session's row in a list that isn't by project.
+struct SessionRow {
+    name: String,
+    at: i64,
+    /// The checkout it is in, or the project's id where `tree` is `None`.
+    project: String,
+    tree: Option<TreeRow>,
+}
+
+impl SessionRow {
+    fn key(&self) -> Key {
+        self.tree.as_ref().map_or_else(|| Key::Project(self.project.clone()), |t| Key::Tree(t.key.clone()))
+    }
 }
 
 pub(super) fn matches(text: &str, query: &str) -> bool {
@@ -182,7 +214,7 @@ impl Desktop {
         rows
     }
 
-    fn shown_checkouts(&self, id: &str) -> impl Iterator<Item = &String> {
+    pub(super) fn shown_checkouts(&self, id: &str) -> impl Iterator<Item = &String> {
         self.aside.merges.checkouts(id).iter().filter(|c| self.admits_key(c))
     }
 
@@ -211,9 +243,13 @@ impl Desktop {
     }
 
     fn row_rank(&self, p: &str, row: &TreeRow, setups: &HashMap<String, String>, cx: &App) -> Rank {
+        self.rank_of(p, row, &self.tree_cards(p, &row.key, cx), setups, cx)
+    }
+
+    pub(super) fn rank_of(&self, p: &str, row: &TreeRow, cards: &[Card], setups: &HashMap<String, String>, cx: &App) -> Rank {
         let worktree = row.kind == Kind::Worktree;
         let (failed, setting) = (worktree && self.creates.read(cx).failed(&row.key), worktree && setting_up(setups, &row.key));
-        Rank::new(row.made_ms, &self.tree_cards(p, &row.key, cx)).marked(failed, setting, self.unreachable(p))
+        Rank::new(row.made_ms, cards).marked(failed, setting, self.unreachable(p))
     }
 
     fn merged_trees(&self, id: &str, cx: &App) -> Option<Vec<git::Worktree>> {
@@ -281,7 +317,14 @@ impl Desktop {
 
     pub(super) fn projects_header(&self, cx: &mut Context<Self>) -> Entity<ProjectsHeader> {
         let sections = &self.store.sections;
-        let frame = HeaderFrame { sort: sections.sort, group_by: sections.group_by, host: self.space_host_name(&self.filtered_machine()) };
+        let frame = HeaderFrame {
+            sort: sections.sort,
+            group_by: sections.group_by,
+            active_only: sections.active_only,
+            quiet_after: sections.quiet_after,
+            tally: self.sidebar.read(cx).quiet.tally,
+            host: self.space_host_name(&self.filtered_machine()),
+        };
         let header = self.sidebar.read(cx).header.clone();
         header.update(cx, |h, cx| h.set(frame, cx));
         header
@@ -315,37 +358,61 @@ impl Desktop {
             Section::Pinned => sections.pin(Pin::Project(path.to_string())),
             Section::Group(g) => sections.set_group(path, Some(g)),
             Section::Other => sections.set_group(path, None),
+            Section::Quiet => return,
         }
         sections.reveal(path, None);
         self.store.save();
     }
 
-    /// A row for each session of the projects `listed` shows outside Pinned, each naming its project, sorted as the sidebar sorts.
-    pub(super) fn session_frames(&self, listed: &Listed, cx: &App) -> Vec<TreeFrame> {
-        let setups = self.setups_shown(cx);
+    /// The sessions of the projects `listed` shows outside Pinned, sorted as the sidebar sorts.
+    fn session_rows(&self, listed: &Listed, cx: &App) -> Vec<SessionRow> {
         let by_recent = self.store.sections.sort == Sort::Recent;
         let recent = |cards: &dyn Fn() -> Vec<Card>| if by_recent { cards().iter().map(|c| c.at).max().unwrap_or(0) } else { 0 };
-        let mut rows: Vec<(String, i64, TreeFrame, Key)> = Vec::new();
+        let mut rows = Vec::new();
         for b in listed.groups.iter().flat_map(|(_, bs)| bs).chain(&listed.other) {
             let trees = self.project_rows(&b.project, cx);
             if trees.is_empty() {
-                let frame = self.folder_frame(&b.project, cx);
-                rows.push((frame.label.clone(), recent(&|| self.project_cards(&b.project, cx)), frame, Key::Project(b.project.clone())));
+                let at = recent(&|| self.project_cards(&b.project, cx));
+                rows.push(SessionRow { name: self.repo_name(&b.project), at, project: b.project.clone(), tree: None });
             }
-            for (c, row) in trees.iter().filter(|(c, r)| b.only.as_ref().is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(c, &r.key)) {
-                let current = self.place(cx).filter(|_| self.screen == Screen::Sessions && self.project.as_deref() == Some(c.as_str()));
-                let frame = self.tree_frame(c, row, current.as_deref(), &setups, Some(self.repo_name(c)), cx);
+            for (c, row) in trees.into_iter().filter(|(c, r)| b.only.as_ref().is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(c, &r.key)) {
                 // A checkout's own row shows its repository's name, so it sorts by that.
-                let name = if row.kind == Kind::Own { self.repo_name(c) } else { row.label.clone() };
-                rows.push((name, recent(&|| self.tree_cards(c, &row.key, cx)), frame, Key::Tree(row.key.clone())));
+                let name = if row.kind == Kind::Own { self.repo_name(&c) } else { row.label.clone() };
+                rows.push(SessionRow { name, at: recent(&|| self.tree_cards(&c, &row.key, cx)), project: c, tree: Some(row) });
             }
         }
         if self.by_recency() {
-            self.sidebar.read(cx).recency.sort(&mut rows, |r| r.3.clone());
+            self.sidebar.read(cx).recency.sort(&mut rows, SessionRow::key);
         } else {
-            sort_listed(&mut rows, self.store.sections.sort, |r| r.0.clone(), |r| r.1);
+            sort_listed(&mut rows, self.store.sections.sort, |r| r.name.clone(), |r| r.at);
         }
-        rows.into_iter().map(|r| r.2).collect()
+        rows
+    }
+
+    fn framed(&self, rows: &[SessionRow], cx: &App) -> Vec<TreeFrame> {
+        let setups = self.setups_shown(cx);
+        let frame = |r: &SessionRow| {
+            let Some(tree) = &r.tree else { return self.folder_frame(&r.project, cx) };
+            let current = self.place(cx).filter(|_| self.screen == Screen::Sessions && self.project.as_deref() == Some(r.project.as_str()));
+            self.tree_frame(&r.project, tree, current.as_deref(), &setups, Some(self.repo_name(&r.project)), cx)
+        };
+        rows.iter().map(frame).collect()
+    }
+
+    pub(super) fn session_frames(&self, listed: &Listed, cx: &App) -> Vec<TreeFrame> {
+        self.framed(&self.session_rows(listed, cx), cx)
+    }
+
+    fn stand(&self, key: &Key, cx: &App) -> Stand {
+        self.sidebar.read(cx).quiet.stand(key)
+    }
+
+    /// The Active list's shelf, holding `count` items and drawing `rows` of them while it is open; none with nothing on it.
+    fn shelf_frame(&self, count: usize, rows: impl FnOnce() -> Shelved, cx: &App) -> Option<ShelfFrame> {
+        let sidebar = self.sidebar.read(cx);
+        let open = sidebar.quiet.is_open(&Fold::Shelf);
+        let by_project = self.store.sections.group_by == GroupBy::Project;
+        (count > 0).then(|| ShelfFrame { open, count, by_project, rows: sidebar.closing.drawn(&Fold::Shelf, open).then(rows) })
     }
 
     /// The row of a project with no row of its own, as a folder outside git or a repository with nothing open: listed by
@@ -378,12 +445,13 @@ impl Desktop {
             menus: false,
             card: None,
             sandbox: false,
+            quiet: self.stand(&Key::Project(p.to_string()), cx) == Stand::Quiet,
         }
     }
 
-    /// The sessions outside Pinned, flat or by status.
-    fn sessions_tail(&self, listed: &Listed, query: &str, above: bool, cx: &App) -> Tail {
-        let frames = self.session_frames(listed, cx);
+    /// `rows`, flat or by status.
+    fn sessions_tail(&self, rows: &[SessionRow], query: &str, above: bool, cx: &App) -> Tail {
+        let frames = self.framed(rows, cx);
         if frames.is_empty() {
             let shown = self.sidebar.read(cx).header.read(cx).filter.input.read(cx).value().trim().to_string();
             return if query.is_empty() || above { Tail::None } else { Tail::NoMatch(shown) };
@@ -402,7 +470,7 @@ impl Desktop {
 
     pub(super) fn body_frame(&self, query: &str, cx: &mut Context<Self>) -> Body {
         let filtering = !query.is_empty();
-        let listed = self.listed(query, cx);
+        let mut listed = self.listed(query, cx);
         let sections = &self.store.sections;
         let nothing = listed.pinned.is_empty() && listed.other.is_empty() && listed.groups.iter().all(|(_, blocks)| blocks.is_empty());
         if !filtering && nothing {
@@ -415,7 +483,7 @@ impl Desktop {
                     .pinned
                     .iter()
                     .map(|item| match item {
-                        Item::Project(b) => PinnedItem::Project(self.project_frame(b.ix, &b.project, b.only.as_deref(), Section::Pinned, cx)),
+                        Item::Project(b) => PinnedItem::Project(Box::new(self.project_frame(b.ix, &b.project, b.only.as_deref(), Section::Pinned, cx))),
                         Item::Tree { project, key } => PinnedItem::Tree { key: key.clone(), row: self.pinned_tree_frame(project, key, cx).map(Box::new) },
                     })
                     .collect()
@@ -426,9 +494,14 @@ impl Desktop {
         });
         let manual = sections.sort == Sort::Manual;
         if sections.group_by != GroupBy::Project {
-            let tail = self.sessions_tail(&listed, query, pinned.is_some(), cx);
-            return Body::Sections(SectionsFrame { pinned_open, pinned, groups: vec![], tail, manual });
+            let (quiet, rows): (Vec<_>, Vec<_>) = self.session_rows(&listed, cx).into_iter().partition(|r| self.stand(&r.key(), cx) == Stand::Quiet);
+            let tail = self.sessions_tail(&rows, query, pinned.is_some(), cx);
+            let shelf = self.shelf_frame(quiet.len(), || Shelved::Sessions(self.framed(&quiet, cx)), cx);
+            return Body::Sections(SectionsFrame { pinned_open, pinned, groups: vec![], tail, shelf, manual });
         }
+        let quiet = take_quiet(&mut listed, |p| self.stand(&Key::Project(p.to_string()), cx) == Stand::Quiet);
+        let shelved = || quiet.iter().map(|b| self.project_frame(b.ix, &b.project, None, Section::Quiet, cx)).collect();
+        let shelf = self.shelf_frame(quiet.len(), || Shelved::Projects(shelved()), cx);
         let mut groups = Vec::new();
         for (id, blocks) in &listed.groups {
             let Some(group) = sections.group(*id) else { continue };
@@ -452,7 +525,7 @@ impl Desktop {
             let blocks = listed.other.iter().map(|b| self.project_frame(b.ix, &b.project, b.only.as_deref(), Section::Other, cx)).collect();
             Tail::Other { blocks, headed: above || !listed.groups.is_empty() }
         };
-        Body::Sections(SectionsFrame { pinned_open, pinned, groups, tail, manual })
+        Body::Sections(SectionsFrame { pinned_open, pinned, groups, tail, shelf, manual })
     }
 
     /// A pinned tree's row, naming its project; `None` once the tree is gone.
@@ -473,24 +546,30 @@ impl Desktop {
         let current = self.place(cx).filter(|_| self.screen == Screen::Sessions && self.project.as_deref().is_some_and(|c| self.aside.merges.id_of(c) == p));
         let trees = self.merged_trees(p, cx);
         let setups = self.setups_shown(cx);
-        let fold = ProjectRow::new(trees.as_deref(), only.is_none() && self.store.collapsed.contains(p), &setups);
+        let shelved = section == Section::Quiet;
+        let row_fold = if shelved { Fold::Shelved(p.to_string()) } else { Fold::Project(p.to_string()) };
+        let folded = if shelved { !self.sidebar.read(cx).quiet.is_open(&row_fold) } else { self.store.collapsed.contains(p) };
+        let fold = ProjectRow::new(trees.as_deref(), only.is_none() && folded, &setups);
         let selected = fold.selected(current.as_deref());
         let ProjectRow { git, open, setting_up } = fold;
         let lead = if open { None } else { rolled(&self.calm_cards(p, cx)).filter(|_| !setting_up) };
         let name = self.repo_name(p);
         let offline = self.shown_checkouts(p).all(|c| self.checkout_offline(c));
         let sidebar = self.sidebar.read(cx);
-        let drawn = sidebar.closing.drawn(&Fold::Project(p.to_string()), open);
+        let drawn = sidebar.closing.drawn(&row_fold, open);
         let preview = git && !drawn && sidebar.preview.path.as_deref() == Some(p);
-        let rows = if drawn || preview {
-            self.listed_rows(p, cx)
-                .iter()
-                .filter(|(c, r)| only.is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(c, &r.key))
-                .map(|(c, row)| self.tree_frame(c, row, current.as_deref(), &setups, None, cx))
-                .collect()
-        } else {
-            vec![]
-        };
+        let frames = |rows: &[(String, TreeRow)]| rows.iter().map(|(c, row)| self.tree_frame(c, row, current.as_deref(), &setups, None, cx)).collect();
+        let mut listed = if drawn || preview { self.listed_rows(p, cx) } else { vec![] };
+        listed.retain(|(c, r)| only.is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(c, &r.key));
+        let mut more = More::default();
+        if drawn && !shelved {
+            let mut part = |stand: Stand, fold: Fold| {
+                let rows: Vec<_> = listed.extract_if(.., |(_, r)| sidebar.quiet.stand(&Key::Tree(r.key.clone())) == stand).collect();
+                let open = sidebar.quiet.is_open(&fold);
+                Part { count: rows.len(), open, rows: if sidebar.closing.drawn(&fold, open) { frames(&rows) } else { vec![] } }
+            };
+            more = More { working: part(Stand::Working, Fold::Working(p.to_string())), quiet: part(Stand::Quiet, Fold::Quiet(p.to_string())) };
+        }
         ProjectFrame {
             ix,
             path: p.to_string(),
@@ -507,7 +586,8 @@ impl Desktop {
             flashed: self.aside.flashed.lit(p, Instant::now()),
             section,
             manual: self.store.sections.sort == Sort::Manual,
-            rows,
+            rows: frames(&listed),
+            more,
         }
     }
 
@@ -539,7 +619,7 @@ impl Sidebar {
 
 #[cfg(test)]
 mod tests {
-    use super::{by_lane, lane_of, shown, sort_listed};
+    use super::{Block, Listed, by_lane, lane_of, shown, sort_listed, take_quiet};
     use crate::sidebar::aside::RowMark;
     use store::sections::{Lane, Sort};
 
@@ -595,5 +675,17 @@ mod tests {
         let rows = vec![("a", Lane::Idle), ("b", Lane::Working), ("c", Lane::Idle), ("d", Lane::NeedsYou)];
         let lanes: Vec<(Lane, Vec<&str>)> = by_lane(rows, |r| r.1).into_iter().map(|(l, rs)| (l, rs.into_iter().map(|r| r.0).collect())).collect();
         assert_eq!(lanes, [(Lane::NeedsYou, vec!["d"]), (Lane::Working, vec!["b"]), (Lane::Idle, vec!["a", "c"])]);
+    }
+
+    #[test]
+    fn quiet_projects_leave_their_sections_in_the_lists_order_and_take_the_groups_they_empty() {
+        let block = |ix: usize| Block { ix, project: ix.to_string(), only: None, named: false };
+        let mut listed =
+            Listed { pinned: vec![], groups: vec![(1, vec![block(3)]), (2, vec![block(1), block(4)]), (3, vec![])], other: vec![block(0), block(2)] };
+        let ids = |blocks: &[Block]| blocks.iter().map(|b| b.ix).collect::<Vec<_>>();
+        let taken = take_quiet(&mut listed, |p| ["0", "3", "4"].contains(&p));
+        assert_eq!(ids(&taken), [0, 3, 4]);
+        assert_eq!(listed.groups.iter().map(|(id, blocks)| (*id, ids(blocks))).collect::<Vec<_>>(), [(2, vec![1]), (3, vec![])]);
+        assert_eq!(ids(&listed.other), [2]);
     }
 }
