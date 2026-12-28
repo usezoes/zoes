@@ -129,6 +129,11 @@ func (s *Service) Account(ctx context.Context, id string) proto.SandboxAccount {
 		return out
 	}
 	out.Name, out.Free = a.Name, a.Free
+	offers, err := c.Offers(ctx)
+	logged("offers", err)
+	for _, o := range offers {
+		out.Offers = append(out.Offers, proto.SandboxOffer{OS: o.OS, GPU: o.GPU, Model: o.Model, GPUMemGiB: o.GPUMem, Counts: o.Counts, VCPUs: o.VCPUs, MemMiB: o.MemMiB, DiskGiB: o.DiskGiB, Hourly: o.Hourly, Hours: o.Hours, Seats: seatsOf(instabox.Kind{OS: o.OS, GPU: o.GPU, Count: 1}, o.Size)})
+	}
 	s.mu.Lock()
 	s.free = a.Free
 	s.tellMachines()
@@ -138,7 +143,7 @@ func (s *Service) Account(ctx context.Context, id string) proto.SandboxAccount {
 		logged("size", s.SetSize(size))
 	}
 	for _, z := range a.Sizes {
-		out.Sizes = append(out.Sizes, proto.SandboxSize{VCPUs: z.VCPUs, MemMiB: z.MemMiB, Hourly: z.Hourly(), Chosen: z == size})
+		out.Sizes = append(out.Sizes, proto.SandboxSize{VCPUs: z.VCPUs, MemMiB: z.MemMiB, Hourly: z.Hourly(), Chosen: z == size, Seats: seatsOf(instabox.Kind{}, z)})
 	}
 	slices.SortFunc(out.Sizes, func(a, b proto.SandboxSize) int {
 		return cmp.Or(cmp.Compare(a.VCPUs, b.VCPUs), cmp.Compare(a.MemMiB, b.MemMiB))

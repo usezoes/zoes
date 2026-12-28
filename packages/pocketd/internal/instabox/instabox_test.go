@@ -2,8 +2,10 @@ package instabox_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,11 +22,11 @@ func fake(t *testing.T) (*instaboxtest.Server, *instabox.Client) {
 
 func TestAskingForTheSameSandboxTwiceMakesOne(t *testing.T) {
 	srv, c := fake(t)
-	first, err := c.Create(context.Background(), "start-1", "fix-login", instabox.Size{VCPUs: 2, MemMiB: 4096})
+	first, err := c.Create(context.Background(), "start-1", "fix-login", instabox.Spec{Size: instabox.Size{VCPUs: 2, MemMiB: 4096}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := c.Create(context.Background(), "start-1", "fix-login", instabox.Size{VCPUs: 2, MemMiB: 4096})
+	again, err := c.Create(context.Background(), "start-1", "fix-login", instabox.Spec{Size: instabox.Size{VCPUs: 2, MemMiB: 4096}})
 	if err != nil || again != first || srv.Count() != 1 {
 		t.Fatalf("again = %q, %v; first = %q; sandboxes = %d", again, err, first, srv.Count())
 	}
@@ -48,10 +50,10 @@ func TestTheAccountListsItsSizesWithoutGPUsAndSaysWhetherItIsFree(t *testing.T) 
 func TestAFullPlanSaysSoInsteadOfACode(t *testing.T) {
 	srv, c := fake(t)
 	srv.Tier = "free"
-	if _, err := c.Create(context.Background(), "a", "a", instabox.Size{}); err != nil {
+	if _, err := c.Create(context.Background(), "a", "a", instabox.Spec{}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := c.Create(context.Background(), "b", "b", instabox.Size{})
+	_, err := c.Create(context.Background(), "b", "b", instabox.Spec{})
 	if err == nil || !strings.Contains(err.Error(), "no room for another sandbox") {
 		t.Fatalf("err = %v", err)
 	}
@@ -108,5 +110,57 @@ func TestTheKeyIsNeverSentToWhereARedirectPoints(t *testing.T) {
 func TestASizeCostsItsRates(t *testing.T) {
 	if got := (instabox.Size{VCPUs: 4, MemMiB: 8192}).Hourly(); got < 0.0339 || got > 0.0341 {
 		t.Fatalf("hourly = %v", got)
+	}
+}
+
+func TestEachKindOfMachineIsAskedForAsInstaboxWantsIt(t *testing.T) {
+	srv, c := fake(t)
+	for name, c := range map[string]struct {
+		spec          instabox.Spec
+		template, gpu string
+		size          instabox.Size
+	}{
+		"plain":      {instabox.Spec{Size: instabox.Size{VCPUs: 8, MemMiB: 16384}}, "", "", instabox.Size{VCPUs: 8, MemMiB: 16384}},
+		"two GPUs":   {instabox.Spec{Kind: instabox.Kind{GPU: "l4", Count: 2}}, "", "l4:2", instabox.Size{VCPUs: 22, MemMiB: 73728}},
+		"a Mac":      {instabox.Spec{Kind: instabox.Kind{OS: instabox.MacOS}, Wait: true}, "macos", "", instabox.Size{VCPUs: 12, MemMiB: 24576}},
+		"on Windows": {instabox.Spec{Kind: instabox.Kind{OS: instabox.Windows}, Size: instabox.Size{VCPUs: 8, MemMiB: 16384}}, "windows", "", instabox.Size{VCPUs: 8, MemMiB: 16384}},
+	} {
+		id, err := instabox.New(srv.URL, "ibk_k").Create(context.Background(), name, "zoes-1", c.spec)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got, _ := srv.Get(id); got.Template != c.template || got.GPU != c.gpu || (instabox.Size{VCPUs: got.VCPUs, MemMiB: got.MemMiB}) != c.size {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	srv.Busy(true)
+	l4 := instabox.Spec{Kind: instabox.Kind{GPU: "l4", Count: 1}}
+	if _, err := c.Create(context.Background(), "busy", "zoes-2", l4); !instabox.NoCapacity(err) || !instabox.NoneMade(err) {
+		t.Fatalf("none free: %v", err)
+	}
+	l4.Wait = true
+	id, err := c.Create(context.Background(), "wait", "zoes-2", l4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := c.Get(context.Background(), id); got.State() != instabox.Queued || got.Queue.Position != 2 {
+		t.Fatalf("in line: %+v", got)
+	}
+}
+
+func TestOffersAreTheKindsACreateGetsWithTheirWholePrice(t *testing.T) {
+	_, c := fake(t)
+	all, err := c.Offers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, o := range all {
+		got = append(got, fmt.Sprintf("%s%s %d/%d %v $%.3f %dh", o.OS, o.GPU, o.VCPUs, o.MemMiB/1024, o.Counts, o.Hourly, o.Hours))
+	}
+	want := []string{"l4 11/36 [1 2] $0.765 0h", "pro6000 28/144 [1] $3.126 0h", "rtx4090 12/24 [1] $0.692 0h", "macos 12/24 [] $0.500 24h",
+		"windows 4/8 [] $0.194 0h", "windows 8/16 [] $0.388 0h", "windows 16/32 [] $0.776 0h"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("offers = %q", got)
 	}
 }

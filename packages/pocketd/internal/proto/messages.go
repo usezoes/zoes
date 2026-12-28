@@ -37,8 +37,12 @@ type ClientMessage struct {
 	Spec            *LaunchSpec
 	Key             string
 	// VCPUs and MemMiB are sandbox.size's.
-	VCPUs             int
-	MemMiB            int
+	VCPUs  int
+	MemMiB int
+	// OS, GPU, GPUs and Wait are sandbox.machine.create's, and Machine a sandbox machine's name.
+	OS, GPU, Machine  string
+	GPUs              int
+	Wait              bool
 	Value             string
 	Caps              []string
 	Protocol          *Range

@@ -90,7 +90,7 @@ func (c *conn) sandboxAnswer(ctx context.Context, m proto.ClientMessage) any {
 		}
 	case "sandbox.start":
 		hs.UseDist(m.ArchiveDir)
-		err = sb.Start(m.RequestID, *m.Spec)
+		err = sb.Start(m.RequestID, *m.Spec, m.Machine)
 	case "sandbox.retry":
 		err = sb.Retry(m.RequestID)
 	case "sandbox.check":
@@ -101,6 +101,15 @@ func (c *conn) sandboxAnswer(ctx context.Context, m proto.ClientMessage) any {
 		return proto.NewSandboxUpdate(m.ID, found)
 	case "sandbox.delete":
 		err = sb.Delete(ctx, m.RequestID)
+	case "sandbox.machine.create":
+		hs.UseDist(m.ArchiveDir)
+		name, err := sb.Make(ctx, instabox.Spec{Size: instabox.Size{VCPUs: m.VCPUs, MemMiB: m.MemMiB}, Kind: instabox.Kind{OS: m.OS, GPU: m.GPU, Count: m.GPUs}, Wait: m.Wait})
+		if err != nil {
+			return sandboxError(m.ID, err)
+		}
+		return proto.NewSandboxMade(m.ID, name)
+	case "sandbox.machine.delete":
+		err = sb.DeleteMachine(m.Machine)
 	case "host.wake":
 		err = hs.Wake(m.HostID)
 	case "host.agent_login":
@@ -157,6 +166,8 @@ func sandboxError(id string, err error) proto.Error {
 	switch {
 	case errors.Is(err, hosts.ErrNoSandboxAccount), instabox.Unauthorized(err):
 		return proto.NewErrorCode(id, proto.CodeNoSandboxAccount, err.Error())
+	case instabox.NoCapacity(err):
+		return proto.NewErrorCode(id, proto.CodeSandboxNoCapacity, err.Error())
 	case errors.Is(err, hosts.ErrUnknown):
 		return proto.NewErrorCode(id, proto.CodeUnknownHost, err.Error())
 	case errors.Is(err, hosts.ErrNotSandbox):

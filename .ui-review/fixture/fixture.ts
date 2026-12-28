@@ -55,6 +55,8 @@
 // FIXTURE_EXTRA_HOSTS=n adds n more hosts, box-1…box-n, all retrying.
 // FIXTURE_SANDBOX=off|on speaks sandbox.v1 with no Instabox key, or with one and both sign-ins. FIXTURE_SANDBOX=failed|paused|kept|deleted is on
 // with one session in that state; FIXTURE_SANDBOX=shared has four on zoes-1, three of them working, and FIXTURE_SANDBOX=full takes its last seat.
+// FIXTURE_SANDBOX=fleet has a machine of each kind and in each state. FIXTURE_SANDBOX_NONE_FREE=1 finds no GPU or Mac free unless asked to wait, and
+// FIXTURE_SANDBOX_MAKE_MS is how long sandbox.machine.create takes (400).
 // FIXTURE_SANDBOX_BESIDE=worst|one|none|<n> changes who the first of the four shares it with: the longest titles pocketd keeps, twins, other
 // scripts, one with no title and one still starting; a single session; nobody; or n of them.
 // sandbox.start walks its steps, FIXTURE_SANDBOX_STEP_MS apart (400), and lands its session on the machine named next.
@@ -615,7 +617,7 @@ const hostVerb = (ws: Ws, f: { type: string; id: string; hostId: string; target:
 
 const SANDBOX = process.env.FIXTURE_SANDBOX;
 type Sandbox = { requestId: string; state: string; step?: string; reason?: string; hostId?: string; machine?: string; agentId?: string; folder?: string; worktree?: string; project: string; branch?: string; provider: Provider; prompt?: string; vcpus: number; memMiB: number; hourly: number; since?: number; work?: { files: number; commits: number }; kept?: boolean };
-type SandboxMachine = { name: string; hostId?: string; vcpus: number; memMiB: number; hourly: number; seats: number; paused?: boolean; tell: (session: Sandbox, status: string) => void; drop: (session: Sandbox) => void };
+type SandboxMachine = { name: string; hostId?: string; vcpus: number; memMiB: number; hourly: number; seats: number; paused?: boolean; os?: string; gpu?: string; gpus?: number; starting?: boolean; failed?: boolean; queue?: number; stays?: boolean; tell: (session: Sandbox, status: string) => void; drop: (session: Sandbox) => void };
 const SANDBOX_BESIDE = process.env.FIXTURE_SANDBOX_BESIDE;
 const besideWorst = [
   "Migrate every invoice, credit note and refund the billing service wrote before the March currency change, then check each against the ledger export",
@@ -634,26 +636,38 @@ const sandboxLogins = { connected: SANDBOX !== "off", claude: SANDBOX !== "off",
 const SANDBOX_FREE = !!process.env.FIXTURE_SANDBOX_FREE;
 const sandboxSizes = [[2, 4096, 0.017], [4, 8192, 0.034], [8, 16384, 0.068]]
   .filter(([vcpus]) => !SANDBOX_FREE || vcpus === 2)
-  .map(([vcpus, memMiB, hourly]) => ({ vcpus, memMiB, hourly, chosen: vcpus === (SANDBOX_FREE ? 2 : 4) }));
+  .map(([vcpus, memMiB, hourly]) => ({ vcpus, memMiB, hourly, chosen: vcpus === (SANDBOX_FREE ? 2 : 4), seats: vcpus * 2 }));
+const gpuOffer = (gpu: string, model: string, gpuMemGiB: number, counts: number[], vcpus: number, gib: number, hourly: number) => ({ gpu, model: `NVIDIA ${model}`, gpuMemGiB, counts, vcpus, memMiB: gib * 1024, diskGiB: 100, hourly, seats: 4 });
+const sandboxOffers = SANDBOX_FREE ? [] : [
+  gpuOffer("t4", "T4", 16, [1, 2, 4], 8, 30, 0.572),
+  gpuOffer("l4", "L4", 24, [1, 2], 11, 36, 0.765),
+  gpuOffer("rtx4090", "RTX 4090", 24, [1], 16, 60, 0.94),
+  gpuOffer("a100", "A100", 80, [1, 2], 12, 120, 2.49),
+  { os: "macos", vcpus: 12, memMiB: 24576, diskGiB: 256, hourly: 0.5, hours: 24, seats: 24 },
+  ...[[4, 0.194], [8, 0.388], [16, 0.776]].map(([vcpus, hourly]) => ({ os: "windows", vcpus, memMiB: vcpus * 2048, diskGiB: 128, hourly, seats: vcpus * 2 })),
+];
 const sandboxAccount = (id?: string) =>
-  JSON.stringify({ type: "sandbox.account", id, connected: sandboxLogins.connected, claude: sandboxLogins.claude, ...(sandboxLogins.github && { github: { login: "octo-dev", name: "Octo Dev", expires: now + 90 * 86_400_000 } }), ...(sandboxLogins.connected ? { name: "zoes-tester", free: SANDBOX_FREE } : {}), sizes: sandboxLogins.connected ? sandboxSizes : [] });
+  JSON.stringify({ type: "sandbox.account", id, connected: sandboxLogins.connected, claude: sandboxLogins.claude, ...(sandboxLogins.github && { github: { login: "octo-dev", name: "Octo Dev", expires: now + 90 * 86_400_000 } }), ...(sandboxLogins.connected ? { name: "zoes-tester", free: SANDBOX_FREE } : {}), sizes: sandboxLogins.connected ? sandboxSizes : [], offers: sandboxLogins.connected ? sandboxOffers : [] });
 const SANDBOX_PROMPT = "Fix the login redirect that drops the return path";
 const sandboxes: Sandbox[] = [];
 const sandboxMachines: SandboxMachine[] = [];
 const sandboxBusy = new Set<Sandbox>();
 const sandboxOn = (m: SandboxMachine) => sandboxes.filter((s) => s.machine === m.name);
 const sandboxWorking = (m: SandboxMachine) => sandboxOn(m).filter((s) => sandboxBusy.has(s) || s.state === "starting").length;
-const sandboxNext = () => {
-  const room = sandboxMachines.filter((m) => !m.paused && sandboxWorking(m) < m.seats).sort((a, b) => sandboxWorking(a) - sandboxWorking(b))[0];
-  if (room) return { action: "join", name: room.name };
-  const asleep = sandboxMachines.find((m) => m.paused);
-  if (asleep) return { action: "wake", name: asleep.name };
-  if (SANDBOX_FREE && sandboxMachines[0]) return { action: "full", name: sandboxMachines[0].name };
+const sandboxNewName = () => {
   let n = 1;
   while (sandboxMachines.some((m) => m.name === `zoes-${n}`)) n++;
-  return { action: "make", name: `zoes-${n}` };
+  return `zoes-${n}`;
 };
-const sandboxFleet = () => JSON.stringify({ type: "sandbox.machines", machines: sandboxMachines.map(({ tell, drop, ...m }) => ({ ...m, working: sandboxWorking({ tell, drop, ...m }) })), next: sandboxNext() });
+const sandboxNext = () => {
+  const room = sandboxMachines.filter((m) => !m.paused && !m.os && !m.gpu && !m.starting && !m.failed && sandboxWorking(m) < m.seats).sort((a, b) => sandboxWorking(a) - sandboxWorking(b))[0];
+  if (room) return { action: "join", name: room.name };
+  const asleep = sandboxMachines.find((m) => m.paused && !m.os && !m.gpu);
+  if (asleep) return { action: "wake", name: asleep.name };
+  if (SANDBOX_FREE && sandboxMachines[0]) return { action: "full", name: sandboxMachines[0].name };
+  return { action: "make", name: sandboxNewName() };
+};
+const sandboxFleet = () => JSON.stringify({ type: "sandbox.machines", machines: sandboxMachines.map(({ tell, drop, ...m }) => ({ ...m, working: sandboxWorking({ tell, drop, ...m }) })), next: sandboxNext(), newName: sandboxNewName() });
 const sandboxList = () => JSON.stringify({ type: "sandbox.list", sandboxes });
 const sandboxUpdate = (ws: Ws, s: Sandbox, change: Partial<Sandbox> = {}, id?: string) => {
   ws.send(JSON.stringify({ type: "sandbox.update", id, sandbox: Object.assign(s, change) }));
@@ -785,6 +799,15 @@ if (SANDBOX && !["off", "on"].includes(SANDBOX)) {
     m.paused = asleep || undefined;
     if (SANDBOX === "full") m.seats = 4;
     sandboxHost(m, asleep ? { state: "asleep" } : ONLINE);
+    if (SANDBOX === "fleet") {
+      const more = (change: Partial<SandboxMachine>) => Object.assign(sandboxMachine(sandboxNewName()), { stays: true }, change);
+      more({ gpu: "l4", gpus: 1, vcpus: 11, memMiB: 36864, hourly: 0.765, seats: 4 });
+      more({ gpu: "a100", gpus: 2, vcpus: 24, memMiB: 245760, hourly: 4.98, seats: 8, starting: true, queue: 2 });
+      more({ os: "macos", vcpus: 12, memMiB: 24576, hourly: 0.5, seats: 24 });
+      more({ os: "windows", vcpus: 8, memMiB: 16384, hourly: 0.388, seats: 16, paused: true });
+      more({ starting: true });
+      more({ failed: true });
+    }
   }
 }
 const sandboxSteps = (ws: Ws, s: Sandbox, steps = ["creating", "signing_in", "copying", "launching"]) => {
@@ -794,6 +817,7 @@ const sandboxSteps = (ws: Ws, s: Sandbox, steps = ["creating", "signing_in", "co
   setTimeout(() => {
     if (!m.hostId) {
       m.hostId = m.name;
+      m.starting = m.queue = undefined;
       pushHost(ws, sandboxHost(m, ONLINE));
     } else if (m.paused) {
       m.paused = undefined;
@@ -839,13 +863,28 @@ const sandboxVerb = (ws: Ws, f: any) => {
   if (f.type === "sandbox.start") {
     const { project, provider, prompt, checkout } = f.spec;
     const next = sandboxNext();
-    if (next.action === "full") return fail(`${next.name} is full`);
-    const on = sandboxMachines.find((m) => m.name === next.name) ?? sandboxMachine(next.name);
-    if (next.action === "wake") setLink(ws, on.hostId!, { state: "waking" });
+    if (next.action === "full" && !f.machine) return fail(`${next.name} is full`);
+    const on = sandboxMachines.find((m) => m.name === (f.machine ?? next.name)) ?? sandboxMachine(next.name);
+    if (on.paused && on.hostId) setLink(ws, on.hostId!, { state: "waking" });
     const made = sandboxOf(f.requestId, project, provider, prompt, checkout?.new?.name ?? checkout?.new?.branch, on);
     sandboxes.push(made);
     ack();
     sandboxSteps(ws, made);
+  }
+  if (f.type === "sandbox.machine.create") {
+    setTimeout(() => {
+      if (process.env.FIXTURE_SANDBOX_NONE_FREE && (f.gpu || f.os === "macos") && !f.wait) return fail("None is free", "sandbox_no_capacity");
+      const offer = sandboxOffers.find((o: any) => (f.gpu ? o.gpu === f.gpu : o.os === f.os && o.vcpus === f.vcpus)) ?? sandboxSizes.find((z) => z.vcpus === f.vcpus)!;
+      const n = f.gpus || 1;
+      const made = Object.assign(sandboxMachine(sandboxNewName()), { os: f.os, gpu: f.gpu, gpus: f.gpus, vcpus: offer.vcpus * n, memMiB: offer.memMiB * n, hourly: offer.hourly * n, seats: offer.seats * n, starting: true, stays: true, queue: f.wait ? 2 : undefined });
+      ws.send(sandboxFleet());
+      ws.send(JSON.stringify({ type: "sandbox.machine.made", id: f.id, machine: made.name }));
+    }, Number(process.env.FIXTURE_SANDBOX_MAKE_MS) || 400);
+  }
+  if (f.type === "sandbox.machine.delete") {
+    sandboxMachines.splice(sandboxMachines.findIndex((m) => m.name === f.machine), 1);
+    ack();
+    ws.send(sandboxFleet());
   }
   if (f.type === "sandbox.retry" && s) {
     ack();

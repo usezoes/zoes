@@ -224,3 +224,48 @@ func TestAnyMachineMayBeASandboxSignedInToClaudeFromTheMac(t *testing.T) {
 		t.Fatalf("placed on %q: %+v", task.EnvironmentID, task)
 	}
 }
+
+func TestAGPUMachineMadeByHandTakesASessionAndStaysUntilItIsDeleted(t *testing.T) {
+	srv := instaboxtest.New(instaboxKey)
+	t.Cleanup(srv.Close)
+	there := Start(t, launchReady(""), asHost)
+	mac := Start(t, fakeSSH, sandboxAPIs(t, srv))
+	reach(t, mac, there)
+	theirs := there.Owner(proto.CapRegistryV2)
+	theirs.Send(map[string]any{"type": "project.remove", "id": "c-own", "path": there.Repo})
+	reply(theirs, "ack")
+	owner := mac.Owner(proto.CapHosts, proto.CapSandbox)
+	var seen []string
+	want := func(raw string, parts ...string) {
+		t.Helper()
+		for _, part := range parts {
+			if !strings.Contains(raw, part) {
+				t.Fatalf("lacks %s: %s", part, raw)
+			}
+		}
+	}
+	order := map[string]any{"type": "sandbox.machine.create", "gpu": "l4", "gpus": 1, "vcpus": 11, "memMiB": 36864}
+
+	want(sandboxAnswer(owner, "connect", map[string]any{"type": "sandbox.connect", "key": instaboxKey}, &seen), `"connected":true`, `"gpu":"l4"`)
+	srv.Busy(true)
+	want(sandboxAnswer(owner, "busy", order, &seen), proto.CodeSandboxNoCapacity)
+	srv.Busy(false)
+	want(sandboxAnswer(owner, "make", order, &seen), `"sandbox.machine.made"`, `"machine":"zoes-1"`)
+	want(sandboxAnswer(owner, "start", map[string]any{"type": "sandbox.start", "requestId": "r1", "machine": "zoes-1", "spec": inRepo(mac, map[string]any{"checkout": map[string]any{"new": map[string]any{"name": "fix-r1"}}, "provider": "codex", "prompt": "hello"})}, &seen), `"ack"`)
+	owner.WaitFor("the session on it", func(m Message) bool {
+		sb := sandboxOf(m.Raw)
+		if sb.State == proto.SandboxFailed {
+			t.Fatal(m.Raw)
+		}
+		return m.Type == "sandbox.update" && sb.State == proto.SandboxStarted && sb.Machine == "zoes-1"
+	})
+	want(sandboxAnswer(owner, "in use", map[string]any{"type": "sandbox.machine.delete", "machine": "zoes-1"}, &seen), `"error"`)
+	want(sandboxAnswer(owner, "close", map[string]any{"type": "sandbox.delete", "requestId": "r1"}, &seen), `"ack"`)
+	if srv.Count() != 1 {
+		t.Fatal("a machine made by hand went with its last session")
+	}
+	want(sandboxAnswer(owner, "delete", map[string]any{"type": "sandbox.machine.delete", "machine": "zoes-1"}, &seen), `"ack"`)
+	if srv.Count() != 0 {
+		t.Fatal("the machine wasn't deleted")
+	}
+}

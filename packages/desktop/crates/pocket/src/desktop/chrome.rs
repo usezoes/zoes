@@ -63,6 +63,7 @@ pub enum Overlay {
     PairPhone,
     Handoff,
     AddTo,
+    NewMachine,
     /// The preview of an HTML page the agent left.
     Preview,
 }
@@ -133,6 +134,8 @@ pub enum Confirm {
     },
     /// The session this start made on a shared machine, which goes too when it is the last there.
     CloseSandbox(String),
+    /// An Instabox machine no session is on, by name.
+    DeleteMachine(String),
     /// Windows' pocketd restarts to update, closing its terminals.
     UpdateHost {
         id: String,

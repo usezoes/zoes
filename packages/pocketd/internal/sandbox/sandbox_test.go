@@ -68,6 +68,8 @@ type world struct {
 	stats   map[string]sysstat.Stats
 	// teardowns is how many of the next worktree deletes fail in their script.
 	teardowns int
+	// stopped is each sleep so far, whether it was a stop.
+	stopped []bool
 	// commands is every command run, by host.
 	commands []string
 	// making, when set, gets a value as a create begins, then holds it until another is taken.
@@ -91,13 +93,13 @@ func (w *world) home(id string) string {
 
 func (w *world) tell() { close(w.changed); w.changed = make(chan struct{}) }
 
-func (w *world) CreateSandbox(ctx context.Context, key, name string, size instabox.Size, failed func(error)) (string, error) {
+func (w *world) CreateSandbox(ctx context.Context, key, name string, spec instabox.Spec, failed func(error)) (string, error) {
 	if w.making != nil {
 		w.making <- struct{}{}
 		<-w.making
 	}
 	// As hosts does: what was asked for is made, whoever gave up.
-	made, err := instabox.New(w.srv.URL, "ibk_k").Create(context.WithoutCancel(ctx), key, "s-"+key, size)
+	made, err := instabox.New(w.srv.URL, "ibk_k").Create(context.WithoutCancel(ctx), key, "s-"+key, spec)
 	if err != nil {
 		return "", err
 	}
@@ -175,7 +177,10 @@ func (w *world) Rouse(id string) error {
 	return nil
 }
 
-func (w *world) Sleep(_ context.Context, id string) error {
+func (w *world) Sleep(_ context.Context, id string, stop bool) error {
+	w.mu.Lock()
+	w.stopped = append(w.stopped, stop)
+	w.mu.Unlock()
 	w.linkOf(id, hosts.StateAsleep)
 	return nil
 }
@@ -409,10 +414,10 @@ func deleteSession(s *Service, id string) error { return s.Delete(context.Backgr
 func TestAStartSignsInCopiesTheProjectAndRunsTheSession(t *testing.T) {
 	w, s, _ := setup(t)
 	run(t, s)
-	if err := s.Start("r1", w.spec("claude")); err != nil {
+	if err := s.Start("r1", w.spec("claude"), ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Start("r1", w.spec("claude")); err != nil {
+	if err := s.Start("r1", w.spec("claude"), ""); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(s.List().Sandboxes); n != 1 {
@@ -451,15 +456,15 @@ func TestAStartNeedsAnAccountAClaudeSignInAndANewWorktree(t *testing.T) {
 	w, s, _ := setup(t)
 	spec := w.spec("claude")
 	spec.Checkout = proto.Checkout{Worktree: w.project}
-	if s.Start("r1", spec) == nil {
+	if s.Start("r1", spec, "") == nil {
 		t.Fatal("started in a folder of this machine")
 	}
 	s.Store.set("claude_token = ''")
-	if s.Start("r1", w.spec("claude")) == nil {
+	if s.Start("r1", w.spec("claude"), "") == nil {
 		t.Fatal("started Claude without a login")
 	}
 	s.Disconnect()
-	if err := s.Start("r1", w.spec("codex")); !errors.Is(err, hosts.ErrNoSandboxAccount) {
+	if err := s.Start("r1", w.spec("codex"), ""); !errors.Is(err, hosts.ErrNoSandboxAccount) {
 		t.Fatalf("err = %v", err)
 	}
 	if len(s.List().Sandboxes) != 0 {
@@ -472,7 +477,7 @@ func TestAFailedStartGoesOnFromItsStepOnTheSameSandbox(t *testing.T) {
 	run(t, s)
 	write(t, w.there+"/.bash_profile", "export PATH=\"$HOME/bin:$PATH\"\n", 0o644)
 	write(t, w.there+"/bin/codex", "#!/bin/sh\nexit 1\n", 0o755)
-	if err := s.Start("r1", w.spec("codex")); err != nil {
+	if err := s.Start("r1", w.spec("codex"), ""); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "failure", func() bool { return state(s, "r1") == proto.SandboxFailed })
@@ -497,7 +502,7 @@ func TestALaunchThatFailedIsAskedForAnew(t *testing.T) {
 	w, s, _ := setup(t)
 	run(t, s)
 	w.refusals = 1
-	if err := s.Start("r1", w.spec("claude")); err != nil {
+	if err := s.Start("r1", w.spec("claude"), ""); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "failure", func() bool { return state(s, "r1") == proto.SandboxFailed })
@@ -514,7 +519,7 @@ func TestAStartWakesASandboxPausedUnderIt(t *testing.T) {
 	w, s, _ := setup(t)
 	run(t, s)
 	w.drops = 1
-	if err := s.Start("r1", w.spec("claude")); err != nil {
+	if err := s.Start("r1", w.spec("claude"), ""); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "session", func() bool { return state(s, "r1") == proto.SandboxStarted })
@@ -527,7 +532,7 @@ func TestALostCreateThenRefusedIsAskedForAnew(t *testing.T) {
 	w, s, _ := setup(t)
 	run(t, s)
 	w.srv.LoseAnswers(true)
-	if err := s.Start("r1", w.spec("claude")); err != nil {
+	if err := s.Start("r1", w.spec("claude"), ""); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "failure", func() bool { return state(s, "r1") == proto.SandboxFailed })
@@ -545,7 +550,7 @@ func TestALostCreateThenRefusedIsAskedForAnew(t *testing.T) {
 func TestARestartGoesOnWithAStartItCutShort(t *testing.T) {
 	w, s, db := setup(t)
 	// Never run, so the start only gets as far as being saved.
-	if err := s.Start("r1", w.spec("claude")); err != nil {
+	if err := s.Start("r1", w.spec("claude"), ""); err != nil {
 		t.Fatal(err)
 	}
 	again, err := Open(db, w, w.srv.URL, ".zoes", w.env(w.here))
@@ -560,7 +565,7 @@ func TestDeletingASandboxStillBeingMadeLeavesNothingBehind(t *testing.T) {
 	w, s, _ := setup(t)
 	w.making = make(chan struct{})
 	run(t, s)
-	if err := s.Start("r1", w.spec("claude")); err != nil {
+	if err := s.Start("r1", w.spec("claude"), ""); err != nil {
 		t.Fatal(err)
 	}
 	<-w.making
@@ -578,7 +583,7 @@ func TestAMachineMadeAfterItsSessionClosedIsKeptTrackOfUntilItIsDeleted(t *testi
 	w, s, _ := setup(t)
 	w.making, w.stuck = make(chan struct{}), 1
 	run(t, s)
-	if err := s.Start("r1", w.spec("claude")); err != nil {
+	if err := s.Start("r1", w.spec("claude"), ""); err != nil {
 		t.Fatal(err)
 	}
 	<-w.making
@@ -601,7 +606,7 @@ func TestACreateWhoseAnswerWasLostNeverMakesOrLeavesASecondMachine(t *testing.T)
 	run(t, s)
 	w.srv.LoseAnswers(true)
 	for _, id := range []string{"r1", "r2"} {
-		if err := s.Start(id, w.spec("claude")); err != nil {
+		if err := s.Start(id, w.spec("claude"), ""); err != nil {
 			t.Fatal(err)
 		}
 		eventually(t, "failure", func() bool { return state(s, id) == proto.SandboxFailed })
@@ -637,7 +642,7 @@ func TestACreateWhoseAnswerIsLostAfterItsDeleteLeavesNoMachine(t *testing.T) {
 	w, s, _ := setup(t)
 	w.making = make(chan struct{})
 	run(t, s)
-	if err := s.Start("r1", w.spec("claude")); err != nil {
+	if err := s.Start("r1", w.spec("claude"), ""); err != nil {
 		t.Fatal(err)
 	}
 	<-w.making
@@ -658,7 +663,7 @@ func TestAMachineNobodyHeardOfGoesAfterTwelveHours(t *testing.T) {
 	w, s, _ := setup(t)
 	run(t, s)
 	w.srv.LoseAnswers(true)
-	if err := s.Start("r1", w.spec("claude")); err != nil {
+	if err := s.Start("r1", w.spec("claude"), ""); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "failure", func() bool { return state(s, "r1") == proto.SandboxFailed })
@@ -673,7 +678,7 @@ func TestADeleteUnderWayKeepsItsStartFromGoingOn(t *testing.T) {
 	w, s, _ := setup(t)
 	run(t, s)
 	w.running, w.removing = make(chan struct{}), make(chan struct{})
-	if err := s.Start("r1", w.spec("claude")); err != nil {
+	if err := s.Start("r1", w.spec("claude"), ""); err != nil {
 		t.Fatal(err)
 	}
 	<-w.running
@@ -799,7 +804,7 @@ func started(t *testing.T, ago time.Duration) (*world, *Service, string) {
 	repo := w.there + "/code/app"
 	w.git(w.here, "clone", "-q", remote, repo)
 	w.repos = []string{repo}
-	id, err := w.CreateSandbox(context.Background(), "r1", "x", instabox.Size{VCPUs: 4, MemMiB: 8192}, nil)
+	id, err := w.CreateSandbox(context.Background(), "r1", "x", instabox.Spec{Size: instabox.Size{VCPUs: 4, MemMiB: 8192}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1062,7 +1067,7 @@ func TestUnpushedWorkIsUnknownWhenAFolderCantBeRead(t *testing.T) {
 func TestCommitsCopiedFromAProjectWithNoRemoteAreNotUnpushed(t *testing.T) {
 	w, s, _ := setup(t)
 	run(t, s)
-	if err := s.Start("r1", w.spec("claude")); err != nil {
+	if err := s.Start("r1", w.spec("claude"), ""); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "session", func() bool { return state(s, "r1") == proto.SandboxStarted })

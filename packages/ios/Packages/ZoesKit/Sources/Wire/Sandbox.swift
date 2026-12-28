@@ -44,10 +44,41 @@ extension ClientMessage {
         public var requestId: String
         public var spec: LaunchSpec
         public var archiveDir: String?
-        public init(requestId: String, spec: LaunchSpec, archiveDir: String? = nil) {
+        /// The machine to run on, by name; without it Zoes picks or makes a plain Linux one.
+        public var machine: String?
+        public init(requestId: String, spec: LaunchSpec, archiveDir: String? = nil, machine: String? = nil) {
             self.requestId = requestId
             self.spec = spec
             self.archiveDir = archiveDir
+            self.machine = machine
+        }
+    }
+
+    /// A machine to make without a session: with `gpu` and `gpus` its size comes with them.
+    public struct SandboxMachineCreate: Codable, Hashable, Sendable {
+        public var os: String?
+        public var gpu: String?
+        public var gpus: Int?
+        public var vcpus: Int?
+        public var memMiB: Int?
+        public var wait: Bool?
+        public var archiveDir: String?
+        public init(os: String? = nil, gpu: String? = nil, gpus: Int? = nil, vcpus: Int? = nil, memMiB: Int? = nil, wait: Bool? = nil, archiveDir: String? = nil) {
+            self.os = os
+            self.gpu = gpu
+            self.gpus = gpus
+            self.vcpus = vcpus
+            self.memMiB = memMiB
+            self.wait = wait
+            self.archiveDir = archiveDir
+        }
+    }
+
+    /// A machine, by name.
+    public struct SandboxMachineRef: Codable, Hashable, Sendable {
+        public var machine: String
+        public init(machine: String) {
+            self.machine = machine
         }
     }
 
@@ -65,11 +96,41 @@ public struct SandboxSize: Codable, Hashable, Sendable {
     public var memMiB: Int
     public var hourly: Double
     public var chosen: Bool
-    public init(vcpus: Int, memMiB: Int, hourly: Double, chosen: Bool) {
+    public var seats: Int
+    public init(vcpus: Int, memMiB: Int, hourly: Double, chosen: Bool, seats: Int) {
         self.vcpus = vcpus
         self.memMiB = memMiB
         self.hourly = hourly
         self.chosen = chosen
+        self.seats = seats
+    }
+}
+
+/// A machine to make besides plain Linux. With `gpu` its size, `hourly` and `seats` are for one GPU; `hours` is the least it is billed for.
+public struct SandboxOffer: Codable, Hashable, Sendable {
+    public var os: String?
+    public var gpu: String?
+    public var model: String?
+    public var gpuMemGiB: Int?
+    public var counts: [Int]?
+    public var vcpus: Int
+    public var memMiB: Int
+    public var diskGiB: Int
+    public var hourly: Double
+    public var hours: Int?
+    public var seats: Int
+    public init(os: String? = nil, gpu: String? = nil, model: String? = nil, gpuMemGiB: Int? = nil, counts: [Int]? = nil, vcpus: Int, memMiB: Int, diskGiB: Int, hourly: Double, hours: Int? = nil, seats: Int) {
+        self.os = os
+        self.gpu = gpu
+        self.model = model
+        self.gpuMemGiB = gpuMemGiB
+        self.counts = counts
+        self.vcpus = vcpus
+        self.memMiB = memMiB
+        self.diskGiB = diskGiB
+        self.hourly = hourly
+        self.hours = hours
+        self.seats = seats
     }
 }
 
@@ -95,13 +156,15 @@ public struct SandboxAccount: Codable, Hashable, Sendable {
     public var claude: Bool?
     public var github: SandboxGitHub?
     public var sizes: [SandboxSize]
-    public init(connected: Bool, name: String? = nil, free: Bool? = nil, claude: Bool? = nil, github: SandboxGitHub? = nil, sizes: [SandboxSize]) {
+    public var offers: [SandboxOffer]
+    public init(connected: Bool, name: String? = nil, free: Bool? = nil, claude: Bool? = nil, github: SandboxGitHub? = nil, sizes: [SandboxSize], offers: [SandboxOffer]) {
         self.connected = connected
         self.name = name
         self.free = free
         self.claude = claude
         self.github = github
         self.sizes = sizes
+        self.offers = offers
     }
 }
 
@@ -193,25 +256,47 @@ public struct SandboxUpdate: Codable, Hashable, Sendable {
     }
 }
 
-/// A machine sessions share. `hostId` is missing while it is made; `seats` is how many agents may work on it at once.
+/// A machine sessions share. `hostId` is missing while it is made; `seats` is how many agents may work on it at once. `queue` is its place in line, and `stays` one that closing its last session doesn't delete.
 public struct SandboxMachine: Codable, Hashable, Sendable {
     public var hostId: String?
     public var name: String
+    public var os: String?
+    public var gpu: String?
+    public var gpus: Int?
     public var vcpus: Int
     public var memMiB: Int
     public var hourly: Double
     public var seats: Int
     public var working: Int
     public var paused: Bool?
-    public init(hostId: String? = nil, name: String, vcpus: Int, memMiB: Int, hourly: Double, seats: Int, working: Int, paused: Bool? = nil) {
+    public var starting: Bool?
+    public var failed: Bool?
+    public var queue: Int?
+    public var stays: Bool?
+    public init(hostId: String? = nil, name: String, os: String? = nil, gpu: String? = nil, gpus: Int? = nil, vcpus: Int, memMiB: Int, hourly: Double, seats: Int, working: Int, paused: Bool? = nil, starting: Bool? = nil, failed: Bool? = nil, queue: Int? = nil, stays: Bool? = nil) {
         self.hostId = hostId
         self.name = name
+        self.os = os
+        self.gpu = gpu
+        self.gpus = gpus
         self.vcpus = vcpus
         self.memMiB = memMiB
         self.hourly = hourly
         self.seats = seats
         self.working = working
         self.paused = paused
+        self.starting = starting
+        self.failed = failed
+        self.queue = queue
+        self.stays = stays
+    }
+}
+
+/// `sandbox.machine.made`: the new machine's name.
+public struct SandboxMade: Codable, Hashable, Sendable {
+    public var machine: String
+    public init(machine: String) {
+        self.machine = machine
     }
 }
 
@@ -229,8 +314,11 @@ public struct SandboxNext: Codable, Hashable, Sendable {
 public struct SandboxMachines: Codable, Hashable, Sendable {
     public var machines: [SandboxMachine]
     public var next: SandboxNext
-    public init(machines: [SandboxMachine], next: SandboxNext) {
+    /// What a machine made by hand would be called.
+    public var newName: String
+    public init(machines: [SandboxMachine], next: SandboxNext, newName: String) {
         self.machines = machines
         self.next = next
+        self.newName = newName
     }
 }

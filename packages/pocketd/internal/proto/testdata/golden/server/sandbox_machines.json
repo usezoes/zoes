@@ -19,10 +19,36 @@
       "seats": 4,
       "working": 0,
       "paused": true
+    },
+    {
+      "hostId": "zoes-3",
+      "name": "zoes-3",
+      "gpu": "l4",
+      "gpus": 2,
+      "vcpus": 22,
+      "memMiB": 73728,
+      "hourly": 1.53,
+      "seats": 8,
+      "working": 0,
+      "starting": true,
+      "queue": 2,
+      "stays": true
+    },
+    {
+      "name": "zoes-4",
+      "os": "macos",
+      "vcpus": 12,
+      "memMiB": 24576,
+      "hourly": 0.5,
+      "seats": 24,
+      "working": 0,
+      "failed": true,
+      "stays": true
     }
   ],
   "next": {
     "action": "join",
     "name": "zoes-1"
-  }
+  },
+  "newName": "zoes-5"
 }

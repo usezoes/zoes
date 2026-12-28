@@ -108,7 +108,7 @@ func (r *sandboxRig) link(id string) Link {
 	return r.m.links[id]
 }
 
-var size = instabox.Size{VCPUs: 4, MemMiB: 8192}
+var size = instabox.Spec{Size: instabox.Size{VCPUs: 4, MemMiB: 8192}}
 
 func (r *sandboxRig) create(t *testing.T) Host {
 	t.Helper()
@@ -225,7 +225,7 @@ func (r *sandboxRig) asleep(t *testing.T) Host {
 	t.Helper()
 	h := r.create(t)
 	r.installed(t, h.ID)
-	if err := r.m.Sleep(context.Background(), h.ID); err != nil {
+	if err := r.m.Sleep(context.Background(), h.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "asleep after Sleep", func() bool { return r.link(h.ID).State == StateAsleep })
@@ -332,7 +332,7 @@ func TestWakeAndSleepRefuseAHostThatIsntASandbox(t *testing.T) {
 	if err := r.m.Wake(devbox.ID); !errors.Is(err, ErrNotSandbox) {
 		t.Fatalf("wake: %v", err)
 	}
-	if err := r.m.Sleep(context.Background(), devbox.ID); !errors.Is(err, ErrNotSandbox) {
+	if err := r.m.Sleep(context.Background(), devbox.ID, false); !errors.Is(err, ErrNotSandbox) {
 		t.Fatalf("sleep: %v", err)
 	}
 }
@@ -412,4 +412,40 @@ func TestAnAuthorityWithANewlineIsNeverTrusted(t *testing.T) {
 	if strings.Contains(string(known), "EVIL") {
 		t.Fatalf("known_hosts = %q", known)
 	}
+}
+
+func TestASandboxInLineIsWaitedForAndSaysItsPlace(t *testing.T) {
+	r := newSandboxRig(t)
+	r.srv.Busy(true)
+	var failures atomic.Int32
+	id, err := r.m.CreateSandbox(context.Background(), "req-1", "zoes-2", instabox.Spec{Kind: instabox.Kind{GPU: "l4", Count: 1}, Wait: true}, func(error) { failures.Add(1) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "its place in line", func() bool { return r.link(id) == Link{State: StateWaking, Queue: 2} })
+	h, _ := r.m.host(id)
+	if slices.Contains(r.srv.Calls(), "POST start") {
+		t.Fatal("a sandbox in line was started, as if it were paused")
+	}
+	r.srv.Place(h.Sandbox.ID, 0)
+	r.installed(t, id)
+	if r.link(id).Queue != 0 {
+		t.Fatalf("link = %+v", r.link(id))
+	}
+}
+
+func TestAStoppedGPUSandboxWaitsInLineToWake(t *testing.T) {
+	r := newSandboxRig(t)
+	id, err := r.m.CreateSandbox(context.Background(), "req-1", "zoes-2", instabox.Spec{Kind: instabox.Kind{GPU: "rtx4090", Count: 1}}, func(error) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.installed(t, id)
+	if err := r.m.Sleep(context.Background(), id, true); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "it to stop", func() bool { return r.link(id).State == StateAsleep })
+	r.srv.Busy(true)
+	r.m.Wake(id)
+	eventually(t, "its place in line", func() bool { return r.link(id).Queue == 2 })
 }

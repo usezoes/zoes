@@ -27,6 +27,8 @@ const (
 	asleepCheck = time.Minute
 	// installWithin bounds a new sandbox's wait for ssh before its install.
 	installWithin = 10 * time.Minute
+	// queuePolls is how many polls apart the looks at a sandbox in line are, which may be there for days.
+	queuePolls = 5
 )
 
 func (m *Manager) instabox() *instabox.Client {
@@ -38,13 +40,13 @@ func (m *Manager) instabox() *instabox.Client {
 
 // CreateSandbox starts a sandbox and adds it as a host called name, then installs pocketd there once ssh reaches it;
 // failed hears an install that didn't work. The same key gives the same host again, so a start cut short can go on.
-func (m *Manager) CreateSandbox(ctx context.Context, key, name string, size instabox.Size, failed func(error)) (string, error) {
+func (m *Manager) CreateSandbox(ctx context.Context, key, name string, spec instabox.Spec, failed func(error)) (string, error) {
 	c := m.instabox()
 	if c == nil {
 		return "", ErrNoSandboxAccount
 	}
 	// Instabox may make the sandbox after the request gave up; it then runs untracked, so the create isn't cut short.
-	made, err := c.Create(context.WithoutCancel(ctx), key, slug(name)+"-"+slug(key[max(0, len(key)-6):]), size)
+	made, err := c.Create(context.WithoutCancel(ctx), key, slug(name)+"-"+slug(key[max(0, len(key)-6):]), spec)
 	if err != nil {
 		return "", err
 	}
@@ -99,6 +101,8 @@ func (m *Manager) installWhenReachable(id string, failed func(error)) {
 				failed(errors.New(message(err, h.Name)))
 			}
 			return
+		case link.Queue > 0:
+			deadline = time.After(installWithin)
 		}
 		select {
 		case <-changed:
@@ -237,8 +241,8 @@ func (m *Manager) woken(ctx context.Context, id string) *remote {
 	}
 }
 
-// Sleep pauses the host's sandbox now; it stays asleep until Wake.
-func (m *Manager) Sleep(ctx context.Context, id string) error {
+// Sleep pauses the host's sandbox now, or with stop shuts it down; it stays asleep until Wake.
+func (m *Manager) Sleep(ctx context.Context, id string, stop bool) error {
 	h, ok := m.host(id)
 	switch {
 	case !ok:
@@ -253,7 +257,11 @@ func (m *Manager) Sleep(ctx context.Context, id string) error {
 	m.mu.Lock()
 	delete(m.awake, id)
 	m.mu.Unlock()
-	if err := c.Pause(ctx, h.Sandbox.ID); err != nil {
+	halt := c.Pause
+	if stop {
+		halt = c.Stop
+	}
+	if err := halt(ctx, h.Sandbox.ID); err != nil {
 		return err
 	}
 	return m.Retry(id)
@@ -292,7 +300,11 @@ func (s *supervisor) sandboxAwake(ctx context.Context, h Host) (Host, end, Failu
 		if err != nil {
 			return h, endFailed, FailTimedOut
 		}
+		shown, wait := Link{State: StateWaking}, m.sandboxPoll
 		switch sb.State() {
+		case instabox.Queued:
+			shown.Queue, wait = max(sb.Queue.Position, 1), queuePolls*m.sandboxPoll
+			deadline = time.Now().Add(wakeWithin)
 		case instabox.Failed, instabox.Gone:
 			return h, endFailed, FailOther
 		case instabox.Paused:
@@ -303,7 +315,7 @@ func (s *supervisor) sandboxAwake(ctx context.Context, h Host) (Host, end, Failu
 				return h, endAsleep, ""
 			}
 			if !resumed {
-				err := c.Resume(ctx, h.Sandbox.ID)
+				err := c.Resume(ctx, h.Sandbox.ID, sb.Spec.GPUs > 0 && sb.Raw == "stopped")
 				resumed = err == nil
 				// A sandbox still pausing refuses too; the next look tries it again.
 				if instabox.Refused(err) && !instabox.NotReady(err) {
@@ -326,11 +338,11 @@ func (s *supervisor) sandboxAwake(ctx context.Context, h Host) (Host, end, Failu
 				return h, endFailed, FailOther
 			}
 		}
-		m.report(s, Link{State: StateWaking})
+		m.report(s, shown)
 		if time.Now().After(deadline) {
 			return h, endFailed, FailTimedOut
 		}
-		if e, _ := next(ctx, s.events, 0, m.sandboxPoll); e.kind == evStop {
+		if e, _ := next(ctx, s.events, 0, wait); e.kind == evStop {
 			return h, endStop, ""
 		}
 	}

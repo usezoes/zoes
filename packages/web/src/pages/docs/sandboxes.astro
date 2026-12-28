@@ -1,7 +1,7 @@
 ---
 import Docs from "../../layouts/Docs.astro";
 ---
-<Docs title="Run agents on cloud machines – Zoes, coding agent workspace" description="Set up Instabox in Zoes and run Claude Code and Codex sessions on cloud machines that pause and go away on their own." path="/docs/sandboxes">
+<Docs title="Run agents on cloud machines – Zoes, coding agent workspace" description="Set up Instabox in Zoes and run Claude Code and Codex sessions on cloud machines: Linux, Linux with a GPU, macOS or Windows." path="/docs/sandboxes">
 			<article>
 				<h1>Run agents on cloud machines</h1>
 				<p class="lede">Connect an Instabox account and start sessions on machines Zoes makes for you. They keep working while your computer sleeps, and Zoes deletes them when you're done.</p>
@@ -41,20 +41,35 @@ import Docs from "../../layouts/Docs.astro";
 				<h2 id="start-a-session">Start a session</h2>
 				<ol>
 					<li>Press <kbd>⌘N</kbd> and pick a project on this computer.</li>
-					<li>Open the machine menu under the composer and choose <strong>Instabox</strong>. Its line says which machine the session gets.</li>
+					<li>Open the machine menu under the composer. Under <strong>Instabox</strong>, choose <strong>Automatic</strong> or one of your machines by name. The line under the composer says what sending does.</li>
 					<li>Write your prompt and send it.</li>
 				</ol>
 				<p>Zoes clones the repository, then copies over commits you haven't pushed and the local files the project is set to copy, such as <code>.env</code>. Each session works in its own worktree.</p>
 
+				<h2 id="make-a-machine">Make a machine yourself</h2>
+				<p><strong>Automatic</strong> joins a Linux machine with room or makes one. For another size, a GPU, macOS or Windows, choose <strong>New Instabox machine…</strong> in the machine menu, or <strong>New machine</strong> in <strong>Settings › Sandboxes</strong>.</p>
+				<table>
+					<thead><tr><th>Machine</th><th>Instabox plan</th><th>Good to know</th></tr></thead>
+					<tbody>
+						<tr><td>Linux</td><td>Any</td><td>The Free plan has one machine, in one size.</td></tr>
+						<tr><td>Linux with GPU</td><td>Paid</td><td>Takes four working agents for each GPU.</td></tr>
+						<tr><td>macOS</td><td>Pro</td><td>Billed for at least 24 hours, also when you delete it sooner. It can't pause.</td></tr>
+						<tr><td>Windows</td><td>Pro</td><td>The price includes the Windows license.</td></tr>
+					</tbody>
+				</table>
+				<p>The dialog shows the price before you create anything. You can send your prompt while the machine starts. If Instabox has no GPU or Mac free, pick another or click <strong>Wait in line</strong>. Waiting costs nothing, and <strong>Leave the line</strong> under the composer ends it.</p>
+				<p>Zoes only puts a session on a GPU, macOS or Windows machine when you pick that machine.</p>
+
 				<h2 id="shared-machines">How sessions share machines</h2>
-				<p>A machine takes two working agents for each vCPU, as long as it has memory and disk to spare. When none has room, Zoes wakes a paused one, then makes a new one. Sessions on one machine share its CPU, memory, ports and databases.</p>
+				<p>A Linux or Windows machine takes two working agents for each vCPU, as long as it has memory and disk to spare. When none has room, Zoes wakes a paused one, then makes a new one. Sessions on one machine share its CPU, memory, ports and databases.</p>
 
 				<h2 id="pause-and-delete">When a machine pauses or goes away</h2>
 				<ul>
-					<li>After 10 minutes with no agent working, it pauses. Your files stay, and your next message wakes it. An agent waiting for your answer counts as working. A command left running in the background doesn't.</li>
-					<li>When you close its last session, it's deleted. If a session has work that isn't on GitHub, Zoes asks first and offers to push it.</li>
+					<li>After 10 minutes with no agent working, it pauses. Your files stay, and your next message wakes it. An agent waiting for your answer counts as working. A command left running in the background doesn't, unless it uses the machine's GPU.</li>
+					<li>When you close its last session, it's deleted, unless you made it yourself. Delete that one in <strong>Settings › Sandboxes</strong>. If a session has work that isn't on GitHub, Zoes asks first and offers to push it.</li>
 					<li>While an agent sent there from another chat is working, its last session can't be closed. Stop that agent or let it finish first.</li>
 					<li>After 12 idle hours, it's deleted if everything is pushed. Otherwise it stays paused, and its sessions say so.</li>
+					<li>A Mac never pauses. Zoes leaves it alone for the 24 hours you paid for, then deletes it after 12 idle hours if everything is pushed. Otherwise it keeps running and billing, and Zoes notifies you. Zoes can only do this while this computer is on.</li>
 				</ul>
 				<div class="callout">
 					<p><span class="callout-title">Note</span>A session you close from your phone keeps its place on the machine until you close it on your computer too, or the machine is deleted.</p>

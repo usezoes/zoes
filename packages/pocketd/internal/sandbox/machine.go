@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,15 @@ type Machine struct {
 	ID   string
 	Name string
 	Size instabox.Size
+	Kind instabox.Kind
+	// Rate is dollars an hour, 0 for a plain machine, whose Size says.
+	Rate float64
+	// Asked is one the user made by hand, which outlives its sessions.
+	Asked bool
+	// Wait is one that may wait in line to be made.
+	Wait bool
+	// Up is when it was first seen running.
+	Up   time.Time
 	Host string
 	// Lost is a create whose answer never came, or said nothing: the machine may be running.
 	Lost bool
@@ -33,8 +43,25 @@ type Machine struct {
 	Kept bool
 }
 
+func (m *Machine) spec() instabox.Spec {
+	return instabox.Spec{Size: m.Size, Kind: m.Kind, Wait: m.Wait}
+}
+
+func (m *Machine) hourly() float64 { return cmp.Or(m.Rate, m.Size.Hourly()) }
+
+func (m *Machine) seats() int { return seatsOf(m.Kind, m.Size) }
+
+func seatsOf(k instabox.Kind, z instabox.Size) int {
+	if k.GPU != "" {
+		return seatsPerGPU * k.Count
+	}
+	return seatsPerVCPU * z.VCPUs
+}
+
 const (
 	seatsPerVCPU = 2
+	// seatsPerGPU is fewer than its vCPUs would give, as agents on one GPU share its memory.
+	seatsPerGPU = 4
 	// fullMemory is the share of memory in use, and minDisk the bytes free, past which a machine takes no session.
 	fullMemory = 0.8
 	minDisk    = 3 << 30
@@ -49,6 +76,8 @@ type stand struct {
 	id, name     string
 	state        hosts.LinkState
 	taken, seats int
+	// plain is one Zoes may pick itself.
+	plain bool
 	// tight is one short of memory or disk.
 	tight bool
 	used  time.Time
@@ -58,14 +87,14 @@ func (s stand) room() bool {
 	return s.taken < s.seats && !s.tight && s.state != hosts.StateFailed
 }
 
-// pick is where the next session goes: the least busy machine that is up or on its way, else the paused one used last,
+// pick is where the next session goes when the user names no machine: the least busy plain one that is up or on its way, else the paused one used last,
 // else a new one, or nowhere when the account has its only machine.
 func pick(all []stand, free bool) (proto.SandboxAction, stand) {
 	var up, paused *stand
 	for i := range all {
 		m := &all[i]
 		switch {
-		case !m.room():
+		case !m.plain, !m.room():
 		case m.state == hosts.StateAsleep:
 			if paused == nil || m.used.After(paused.used) {
 				paused = m
@@ -96,7 +125,7 @@ func (s *Service) stands() []stand {
 		if s.going[m.ID] || !s.exists(m) {
 			continue
 		}
-		at := stand{id: m.ID, name: m.Name, state: hosts.StateWaking, seats: seatsPerVCPU * m.Size.VCPUs, tight: s.tight[m.ID], used: m.Used}
+		at := stand{id: m.ID, name: m.Name, state: hosts.StateWaking, seats: m.seats(), plain: m.Kind == instabox.Kind{}, tight: s.tight[m.ID], used: m.Used}
 		var heard time.Time
 		if m.Host != "" {
 			if state, ok := links[m.Host]; ok {
@@ -105,7 +134,7 @@ func (s *Service) stands() []stand {
 				at.state = hosts.StateFailed
 			}
 			at.taken, heard = s.Machines.Working(m.Host)
-		} else if m.Lost {
+		} else if m.Lost && !m.Asked {
 			at.state = hosts.StateFailed
 		}
 		for _, sb := range s.on(m.ID) {
@@ -120,7 +149,7 @@ func (s *Service) stands() []stand {
 
 // exists is whether m is or may be on Instabox, or is being made; s.mu is held.
 func (s *Service) exists(m *Machine) bool {
-	return m.Host != "" || m.Lost || slices.ContainsFunc(s.on(m.ID), func(sb *Sandbox) bool { return sb.State == proto.SandboxStarting })
+	return m.Host != "" || m.Lost || m.Asked || slices.ContainsFunc(s.on(m.ID), func(sb *Sandbox) bool { return sb.State == proto.SandboxStarting })
 }
 
 // seat is the machine for one more session, saved when it is a new one; s.mu is held.
@@ -130,14 +159,19 @@ func (s *Service) seat(size instabox.Size) (*Machine, error) {
 	case proto.SandboxFull:
 		return nil, ErrFull
 	case proto.SandboxMake:
-		m := &Machine{ID: newID(), Name: s.freeName(), Size: size, Used: time.Now()}
-		if err := s.saveMachine(m); err != nil {
-			return nil, err
-		}
-		s.machines = append(s.machines, m)
-		return m, nil
+		return s.add(Machine{Size: size})
 	}
 	return s.machine(at.id), nil
+}
+
+// add names and saves a new machine; s.mu is held.
+func (s *Service) add(m Machine) (*Machine, error) {
+	m.ID, m.Name, m.Used = newID(), s.freeName(), time.Now()
+	if err := s.saveMachine(&m); err != nil {
+		return nil, err
+	}
+	s.machines = append(s.machines, &m)
+	return &m, nil
 }
 
 // freeName is the first zoes-N neither a machine nor a host has; s.mu is held.
@@ -219,7 +253,7 @@ func (s *Service) saveMachine(m *Machine) error {
 // tidy forgets the machine once no session is on it and Instabox has none; s.mu is held.
 func (s *Service) tidy(id string) {
 	m := s.machine(id)
-	if m == nil || len(s.on(id)) > 0 || m.Host != "" || m.Lost {
+	if m == nil || len(s.on(id)) > 0 || m.Host != "" || m.Lost || m.Asked {
 		return
 	}
 	_, err := s.db.Exec(`DELETE FROM sandbox_machines WHERE id = ?`, id)
@@ -239,7 +273,7 @@ func (s *Service) drop(id string) {
 // remove deletes the machine, asking Instabox for it first when nobody knows whether there is one.
 func (s *Service) remove(m Machine) error {
 	if m.Host == "" && m.Lost {
-		host, err := s.Machines.CreateSandbox(context.Background(), m.ID, m.Name, m.Size, func(error) {})
+		host, err := s.Machines.CreateSandbox(context.Background(), m.ID, m.Name, m.spec(), func(error) {})
 		if instabox.NoneMade(err) {
 			return nil
 		} else if err != nil {
@@ -328,15 +362,16 @@ func (s *Service) machineList() proto.SandboxMachines {
 	out := make([]proto.SandboxMachine, len(all))
 	for i, at := range all {
 		m := s.machine(at.id)
-		out[i] = proto.SandboxMachine{HostID: m.Host, Name: m.Name, VCPUs: m.Size.VCPUs, MemMiB: m.Size.MemMiB, Hourly: m.Size.Hourly(),
-			Seats: at.seats, Working: min(at.taken, at.seats), Paused: at.state == hosts.StateAsleep}
+		e, _ := s.entry(m.Host)
+		out[i] = proto.SandboxMachine{HostID: m.Host, Name: m.Name, OS: m.Kind.OS, GPU: m.Kind.GPU, GPUs: m.Kind.Count, VCPUs: m.Size.VCPUs, MemMiB: m.Size.MemMiB, Hourly: m.hourly(),
+			Seats: at.seats, Working: min(at.taken, at.seats), Paused: at.state == hosts.StateAsleep, Starting: at.state == hosts.StateWaking, Failed: at.state == hosts.StateFailed, Queue: e.Link.Queue, Stays: m.Asked}
 	}
 	action, at := pick(all, s.free)
-	next := proto.SandboxNext{Action: action, Name: at.name}
+	next, name := proto.SandboxNext{Action: action, Name: at.name}, s.freeName()
 	if action == proto.SandboxMake {
-		next.Name = s.freeName()
+		next.Name = name
 	}
-	return proto.NewSandboxMachines(out, next)
+	return proto.NewSandboxMachines(out, next, name)
 }
 
 // tellMachines publishes the list when it isn't the one last told; s.mu is held.

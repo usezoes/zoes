@@ -1,14 +1,16 @@
 //! Sandboxes: sessions on Instabox machines this Mac's pocketd makes, which they share. Such a machine is never a Space.
 
+pub(crate) mod kind;
 mod page;
 pub(crate) mod seats;
 mod state;
 pub(crate) mod tray;
 
-pub(crate) use state::{Ask, Blocker, Part, State, agents_working, blocker, login_name, next_does, price, size_label, work_line};
+pub(crate) use state::{Ask, Blocker, Part, State, Unmade, agents_working, blocker, login_name, next_does, no_room, work_line};
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::Confirm;
+use crate::desktop::chrome::{Confirm, Overlay};
+use crate::modals::new_machine::NewMachine;
 use crate::settings::Section;
 use crate::status::Status;
 use agents::hosts::Link;
@@ -70,6 +72,8 @@ pub(crate) struct Sandboxes {
     /// What the open part of the setup is given.
     pub field: Entity<InputState>,
     pub state: State,
+    /// The dialog that makes a machine by hand.
+    pub new_machine: Entity<NewMachine>,
     /// The starting session's steps are unfolded.
     pub steps_open: bool,
     /// Where the GitHub account's picture is saved, with the address it came from.
@@ -79,15 +83,17 @@ pub(crate) struct Sandboxes {
 impl Sandboxes {
     pub fn new(window: &mut Window, cx: &mut Context<Desktop>) -> (Self, Vec<Subscription>) {
         let field = cx.new(|cx| InputState::new(window, cx));
-        let subs = vec![cx.subscribe_in(&field, window, |this, _, ev: &InputEvent, _, cx| match ev {
+        let new_machine = cx.new(NewMachine::new);
+        let made = cx.subscribe_in(&new_machine, window, Desktop::on_new_machine_event);
+        let typed = cx.subscribe_in(&field, window, |this, _, ev: &InputEvent, _, cx| match ev {
             InputEvent::PressEnter { .. } => this.save_sandbox_part(cx),
             InputEvent::Change => {
                 this.fleet.sandboxes.state.error = None;
                 cx.notify();
             }
             _ => {}
-        })];
-        (Self { field, state: State::default(), steps_open: false, avatar: None }, subs)
+        });
+        (Self { field, state: State::default(), new_machine, steps_open: false, avatar: None }, vec![made, typed])
     }
 
     fn clear_field(&self, window: &mut Window, cx: &mut Context<Desktop>) {
@@ -167,10 +173,11 @@ impl Desktop {
                 let message = out.sandbox_size(*vcpus, *mem_mib);
                 sandboxes.state.ask(message, Ask::Size);
             }
+            SandboxAct::NewMachine => return self.open(Overlay::NewMachine, window, cx),
             SandboxAct::Use => {
                 self.close_settings(cx);
                 self.new_session(None, true, window, cx);
-                self.new_form.update(cx, |f, cx| f.in_sandbox(true, cx));
+                self.new_form.update(cx, |f, cx| f.in_sandbox(None, cx));
                 self.focus_prompt(window, cx);
             }
         }
@@ -211,6 +218,8 @@ impl Desktop {
             Then::Retry(requests) => requests.iter().for_each(|r| self.retry_sandbox(r)),
             Then::Kept(request) => self.tell_kept(&request, cx),
             Then::Close(request) => self.delete_sandbox(&request),
+            Then::Made(name) => self.machine_made(name, window, cx),
+            Then::NotMade(why) => self.machine_not_made(why, cx),
             Then::Nothing => {}
         }
         for pane in self.fleet.sandboxes.state.closed_panes() {
@@ -242,25 +251,28 @@ impl Desktop {
         });
     }
 
-    /// Starts `spec` on the machine pocketd named for it and shows its progress.
-    pub(crate) fn start_sandbox(&mut self, spec: Value, cx: &mut Context<Self>) {
-        let sandbox = self.fleet.sandboxes.state.starting(agents::request_id(), &spec);
+    /// Starts `spec` on the machine called `on`, else on the one pocketd named for it, and shows its progress.
+    pub(crate) fn start_sandbox(&mut self, spec: Value, on: Option<String>, cx: &mut Context<Self>) {
+        let sandbox = self.fleet.sandboxes.state.starting(agents::request_id(), &spec, on.as_deref());
         let (project, tree) = (sandbox.project.clone(), tree(&sandbox.request));
         self.track_session(crate::privacy::agent_of(&spec), cx);
-        self.send_sandbox(sandbox, spec);
+        self.send_sandbox(sandbox, spec, on);
         self.select_tree(project, Some(tree), cx);
     }
 
-    fn send_sandbox(&mut self, sandbox: Sandbox, spec: Value) {
+    fn send_sandbox(&mut self, sandbox: Sandbox, spec: Value, on: Option<String>) {
         let archives = hosts::dist_dir().map(|d| d.display().to_string());
-        let message = self.outbox.local.sandbox_start(&sandbox.request, spec.clone(), archives.as_deref());
-        self.fleet.sandboxes.state.started(sandbox, message, spec);
+        let message = self.outbox.local.sandbox_start(&sandbox.request, spec.clone(), on.as_deref(), archives.as_deref());
+        self.fleet.sandboxes.state.started(sandbox, message, spec, on);
     }
 
     pub(crate) fn retry_sandbox(&mut self, request: &str) {
         let state = &self.fleet.sandboxes.state;
-        match (state.get(request).cloned(), state.refused(request).cloned()) {
-            (Some(s), Some(spec)) => self.send_sandbox(Sandbox { state: Stage::Starting, reason: None, ..s }, spec),
+        match (state.get(request).cloned(), state.refused(request)) {
+            (Some(s), Some((spec, on))) => {
+                let (spec, on) = (spec.clone(), on.map(str::to_string));
+                self.send_sandbox(Sandbox { state: Stage::Starting, reason: None, ..s }, spec, on)
+            }
             _ => _ = self.outbox.local.sandbox_retry(request),
         }
     }

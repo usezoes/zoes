@@ -25,12 +25,13 @@ import (
 
 // Machines is what the service does with hosts; "" is this one.
 type Machines interface {
-	CreateSandbox(ctx context.Context, key, name string, size instabox.Size, failed func(error)) (string, error)
+	CreateSandbox(ctx context.Context, key, name string, spec instabox.Spec, failed func(error)) (string, error)
 	List() []hosts.Entry
 	Changed() <-chan struct{}
 	LastUsed(id string) time.Time
 	Rouse(id string) error
-	Sleep(ctx context.Context, id string) error
+	// Sleep pauses it, or with stop shuts it down.
+	Sleep(ctx context.Context, id string, stop bool) error
 	Remove(id string, uninstall bool) error
 	Run(ctx context.Context, id, command string, stdin []byte) error
 	Host(ctx context.Context, id string) (*move.Host, error)
@@ -61,6 +62,8 @@ type Sandbox struct {
 	Unheard bool
 	Spec    proto.LaunchSpec
 	Machine string
+	// Chosen is one the user picked the machine of.
+	Chosen bool
 	// Tree is the project's folder on the machine, and Place the session's own worktree.
 	Tree, Place string
 	// Pushed is the branch its worktree was last seen on, "" when no remote has it.
@@ -216,9 +219,9 @@ func (s *Service) wire(sb *Sandbox) proto.Sandbox {
 	if m == nil {
 		return out
 	}
-	out.HostID, out.Machine, out.VCPUs, out.MemMiB, out.Hourly, out.Since = m.Host, m.Name, m.Size.VCPUs, m.Size.MemMiB, m.Size.Hourly(), m.Since
+	out.HostID, out.Machine, out.VCPUs, out.MemMiB, out.Hourly, out.Since = m.Host, m.Name, m.Size.VCPUs, m.Size.MemMiB, m.hourly(), m.Since
 	on := s.on(m.ID)
-	if len(on) == 1 {
+	if len(on) == 1 && !m.Asked {
 		// Closing it deletes the machine, with whatever else is there.
 		out.Work = m.Work
 	}
@@ -292,9 +295,9 @@ func (s *Service) forget(id string) error {
 	return nil
 }
 
-// Start runs spec, whose project is a folder here, as a session on a machine with room, making one when none has. The
-// same id again is the same start.
-func (s *Service) Start(id string, spec proto.LaunchSpec) error {
+// Start runs spec, whose project is a folder here, as a session on the machine called on, or for "" on a plain one with
+// room, making one when none has. The same id again is the same start.
+func (s *Service) Start(id string, spec proto.LaunchSpec, on string) error {
 	a := s.Store.Load()
 	switch {
 	case a.Key == "":
@@ -311,11 +314,15 @@ func (s *Service) Start(id string, spec proto.LaunchSpec) error {
 	if s.find(id) != nil {
 		return nil
 	}
-	m, err := s.seat(a.Size)
+	seat := func() (*Machine, error) { return s.seat(a.Size) }
+	if on != "" {
+		seat = func() (*Machine, error) { return s.seatOn(on) }
+	}
+	m, err := seat()
 	if err != nil {
 		return err
 	}
-	sb := &Sandbox{ID: id, State: proto.SandboxStarting, Step: proto.SandboxCreating, Spec: spec, Machine: m.ID}
+	sb := &Sandbox{ID: id, State: proto.SandboxStarting, Step: proto.SandboxCreating, Spec: spec, Machine: m.ID, Chosen: on != ""}
 	if err := s.save(sb); err != nil {
 		s.tidy(m.ID)
 		return err
@@ -343,7 +350,10 @@ func (s *Service) Retry(id string) error {
 	}
 	next, old := *sb, sb.Machine
 	next.State, next.Reason, next.Code = proto.SandboxStarting, "", ""
-	if m := s.machine(old); m == nil || m.Host == "" && !m.Lost {
+	if m := s.machine(old); m == nil || m.Host == "" && !m.Lost && !m.Asked {
+		if sb.Chosen {
+			return errMachineGone
+		}
 		m, err := s.seat(s.Store.Load().Size)
 		if err != nil {
 			return err
@@ -389,18 +399,9 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if s.machine(sb.Machine) == nil {
 		return s.forget(id)
 	}
-	if own := s.on(sb.Machine); !slices.ContainsFunc(own, func(sb *Sandbox) bool { return !s.closing[sb.ID] }) {
-		// A broken one never says its agents are done, and a paused one runs none.
-		if e, ok := s.entry(s.machine(sb.Machine).Host); ok && e.Link.State != hosts.StateFailed && e.Link.State != hosts.StateAsleep {
-			sent, err := s.Machines.Sent(e.ID)
-			if err != nil {
-				return err
-			}
-			if slices.ContainsFunc(sent, func(agent string) bool {
-				return agent == "" || !slices.ContainsFunc(own, func(sb *Sandbox) bool { return sb.Agent == agent })
-			}) {
-				return errInUse
-			}
+	if own := s.on(sb.Machine); !s.machine(sb.Machine).Asked && !slices.ContainsFunc(own, func(sb *Sandbox) bool { return !s.closing[sb.ID] }) {
+		if err := s.inUse(s.machine(sb.Machine), own); err != nil {
+			return err
 		}
 		s.going[sb.Machine] = true
 		on := sb.Machine
@@ -415,6 +416,25 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	return s.forget(id)
+}
+
+// inUse is errInUse while an agent sent from another chat, none of own, works on the machine; s.mu is held.
+func (s *Service) inUse(m *Machine, own []*Sandbox) error {
+	// A broken one never says its agents are done, and a paused one runs none.
+	e, ok := s.entry(m.Host)
+	if !ok || e.Link.State == hosts.StateFailed || e.Link.State == hosts.StateAsleep {
+		return nil
+	}
+	sent, err := s.Machines.Sent(e.ID)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(sent, func(agent string) bool {
+		return agent == "" || !slices.ContainsFunc(own, func(sb *Sandbox) bool { return sb.Agent == agent })
+	}) {
+		return errInUse
+	}
+	return nil
 }
 
 // goOn runs the start's job unless it runs already; s.mu is held.

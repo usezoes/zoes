@@ -8,7 +8,7 @@ use crate::ids::{
 };
 use crate::locals::Local;
 use crate::registry::Shared;
-use crate::sandbox::Login;
+use crate::sandbox::{Login, Order};
 use crate::tickets::{self, TicketDraft};
 use crate::timelines::{self, NEWEST, OLDER};
 use serde_json::{Value, json};
@@ -569,13 +569,38 @@ impl Outbox {
         self.sandbox(json!({"type": "sandbox.size", "vcpus": vcpus, "memMiB": mem_mib}))
     }
 
-    /// `archive_dir` holds a dev build's pocketd.
-    pub fn sandbox_start(&self, request: &str, spec: Value, archive_dir: Option<&str>) -> String {
+    /// On `machine`, by name, else on the one pocketd picks. `archive_dir` holds a dev build's pocketd.
+    pub fn sandbox_start(&self, request: &str, spec: Value, machine: Option<&str>, archive_dir: Option<&str>) -> String {
         let mut msg = json!({"type": "sandbox.start", "requestId": request, "spec": spec});
+        if let Some(name) = machine {
+            msg["machine"] = name.into();
+        }
         if let Some(dir) = archive_dir {
             msg["archiveDir"] = dir.into();
         }
         self.sandbox(msg)
+    }
+
+    /// Answered with its name in `sandbox.machine.made`.
+    pub fn sandbox_machine_create(&self, order: &Order, archive_dir: Option<&str>) -> String {
+        let mut msg = match &order.gpu {
+            Some(gpu) => json!({"type": "sandbox.machine.create", "gpu": gpu, "gpus": order.gpus}),
+            None => json!({"type": "sandbox.machine.create", "vcpus": order.vcpus, "memMiB": order.mem_mib}),
+        };
+        if let Some(os) = &order.os {
+            msg["os"] = os.as_str().into();
+        }
+        if order.wait {
+            msg["wait"] = true.into();
+        }
+        if let Some(dir) = archive_dir {
+            msg["archiveDir"] = dir.into();
+        }
+        self.sandbox(msg)
+    }
+
+    pub fn sandbox_machine_delete(&self, machine: &str) -> String {
+        self.sandbox(json!({"type": "sandbox.machine.delete", "machine": machine}))
     }
 
     pub fn sandbox_retry(&self, request: &str) -> String {

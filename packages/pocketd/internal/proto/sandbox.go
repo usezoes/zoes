@@ -15,6 +15,8 @@ const (
 	CodeSandboxSignin = "sandbox_signin"
 	// CodeAgentLogin is a vendor login on a host that couldn't start, or a sandbox whose start waits for one.
 	CodeAgentLogin = "agent_login"
+	// CodeSandboxNoCapacity is a machine none of whose kind is free, which can be asked for again with wait.
+	CodeSandboxNoCapacity = "sandbox_no_capacity"
 )
 
 // The states of a sandbox: a start under way or failed, a session running on it, and deleted by Zoes with the user
@@ -39,6 +41,8 @@ var (
 	AgentLoginProviders = []string{"claude", "codex"}
 	// SandboxSignins are the logins machines are sent.
 	SandboxSignins = []string{"claude", "github"}
+	// SandboxSystems are what a machine may run besides Linux.
+	SandboxSystems = []string{"macos", "windows"}
 )
 
 var sandboxVerbs = map[string]verbDecoder{
@@ -58,12 +62,22 @@ var sandboxVerbs = map[string]verbDecoder{
 		return f.get("vcpus", &m.VCPUs) && m.VCPUs > 0 && f.get("memMiB", &m.MemMiB) && m.MemMiB > 0
 	},
 	"sandbox.start": func(f fields, m *ClientMessage) bool {
-		return sandboxID(f, m) && decodeSpec(f["spec"], &m.Spec) && f.optionalString("archiveDir", &m.ArchiveDir)
+		return sandboxID(f, m) && decodeSpec(f["spec"], &m.Spec) && f.optionalString("archiveDir", &m.ArchiveDir) && f.optionalString("machine", &m.Machine)
 	},
-	"sandbox.retry":  sandboxID,
-	"sandbox.check":  sandboxID,
-	"sandbox.delete": sandboxID,
-	"host.wake":      func(f fields, m *ClientMessage) bool { return f.text("hostId", &m.HostID) },
+	"sandbox.machine.create": func(f fields, m *ClientMessage) bool {
+		if !f.optionalString("os", &m.OS) || !f.optionalString("gpu", &m.GPU) || !f.optionalBool("wait", &m.Wait) || !f.optionalString("archiveDir", &m.ArchiveDir) {
+			return false
+		}
+		if m.GPU != "" {
+			return m.OS == "" && f.get("gpus", &m.GPUs) && m.GPUs > 0
+		}
+		return (m.OS == "" || slices.Contains(SandboxSystems, m.OS)) && f.get("vcpus", &m.VCPUs) && m.VCPUs > 0 && f.get("memMiB", &m.MemMiB) && m.MemMiB > 0
+	},
+	"sandbox.machine.delete": func(f fields, m *ClientMessage) bool { return f.text("machine", &m.Machine) },
+	"sandbox.retry":          sandboxID,
+	"sandbox.check":          sandboxID,
+	"sandbox.delete":         sandboxID,
+	"host.wake":              func(f fields, m *ClientMessage) bool { return f.text("hostId", &m.HostID) },
 	"host.agent_login": func(f fields, m *ClientMessage) bool {
 		return f.text("hostId", &m.HostID) && f.text("provider", &m.Provider) && slices.Contains(AgentLoginProviders, m.Provider)
 	},
@@ -78,16 +92,34 @@ func sandboxID(f fields, m *ClientMessage) bool {
 func SandboxVerbs() []string { return slices.Sorted(maps.Keys(sandboxVerbs)) }
 
 // SandboxSize is a size the account may make: Hourly is dollars while it runs, and Chosen the one new machines get.
+// Seats is how many agents may work on it at once.
 type SandboxSize struct {
 	VCPUs  int     `json:"vcpus"`
 	MemMiB int     `json:"memMiB"`
 	Hourly float64 `json:"hourly"`
 	Chosen bool    `json:"chosen"`
+	Seats  int     `json:"seats"`
+}
+
+// SandboxOffer is a machine the user may make besides plain Linux: another OS, or Linux with GPUs. With GPUs its size,
+// Hourly and Seats are for one, and Counts is how many it may have. Hours is the least it is billed for.
+type SandboxOffer struct {
+	OS        string  `json:"os,omitempty"`
+	GPU       string  `json:"gpu,omitempty"`
+	Model     string  `json:"model,omitempty"`
+	GPUMemGiB int     `json:"gpuMemGiB,omitempty"`
+	Counts    []int   `json:"counts,omitempty"`
+	VCPUs     int     `json:"vcpus"`
+	MemMiB    int     `json:"memMiB"`
+	DiskGiB   int     `json:"diskGiB"`
+	Hourly    float64 `json:"hourly"`
+	Hours     int     `json:"hours,omitempty"`
+	Seats     int     `json:"seats"`
 }
 
 // SandboxAccount answers sandbox.status, sandbox.connect, sandbox.disconnect, sandbox.github, sandbox.signout and
 // sandbox.size, and is pushed when the account changes. Claude says whether machines are signed in to it, and GitHub to
-// whose account. A Free account pays nothing and has one size and room for one machine. Name and Sizes are missing while
+// whose account. A Free account pays nothing and has one size, none of the Offers and room for one machine. Name, Sizes and Offers are missing while
 // Instabox can't be reached.
 type SandboxAccount struct {
 	Type      string         `json:"type"`
@@ -98,6 +130,7 @@ type SandboxAccount struct {
 	Claude    bool           `json:"claude,omitempty"`
 	GitHub    *SandboxGitHub `json:"github,omitempty"`
 	Sizes     []SandboxSize  `json:"sizes"`
+	Offers    []SandboxOffer `json:"offers"`
 }
 
 // SandboxGitHub is whose token machines are sent. Expires is in Unix milliseconds, 0 for never.
@@ -109,7 +142,7 @@ type SandboxGitHub struct {
 }
 
 func NewSandboxAccount(id string) SandboxAccount {
-	return SandboxAccount{Type: "sandbox.account", ID: id, Sizes: []SandboxSize{}}
+	return SandboxAccount{Type: "sandbox.account", ID: id, Sizes: []SandboxSize{}, Offers: []SandboxOffer{}}
 }
 
 // SandboxClaude answers sandbox.claude: the page the user opens in a browser, whose code goes back in
@@ -195,16 +228,25 @@ const (
 )
 
 // SandboxMachine is a machine sessions share. HostID is missing while it is made. Seats is how many agents may work on
-// it at once, and Working how many do or are about to.
+// it at once, and Working how many do or are about to. OS is missing for Linux, and GPU, with how many, without one.
+// Starting is one being made or woken, Queue its place in line for that, and Failed one out of reach. Stays is one made
+// by hand, which closing its last session doesn't delete.
 type SandboxMachine struct {
-	HostID  string  `json:"hostId,omitempty"`
-	Name    string  `json:"name"`
-	VCPUs   int     `json:"vcpus"`
-	MemMiB  int     `json:"memMiB"`
-	Hourly  float64 `json:"hourly"`
-	Seats   int     `json:"seats"`
-	Working int     `json:"working"`
-	Paused  bool    `json:"paused,omitempty"`
+	HostID   string  `json:"hostId,omitempty"`
+	Name     string  `json:"name"`
+	OS       string  `json:"os,omitempty"`
+	GPU      string  `json:"gpu,omitempty"`
+	GPUs     int     `json:"gpus,omitempty"`
+	VCPUs    int     `json:"vcpus"`
+	MemMiB   int     `json:"memMiB"`
+	Hourly   float64 `json:"hourly"`
+	Seats    int     `json:"seats"`
+	Working  int     `json:"working"`
+	Paused   bool    `json:"paused,omitempty"`
+	Starting bool    `json:"starting,omitempty"`
+	Failed   bool    `json:"failed,omitempty"`
+	Queue    int     `json:"queue,omitempty"`
+	Stays    bool    `json:"stays,omitempty"`
 }
 
 // SandboxNext is where the next session goes, by the machine's name.
@@ -213,15 +255,27 @@ type SandboxNext struct {
 	Name   string        `json:"name"`
 }
 
-// SandboxMachines is every machine and where the next session goes, sent after hello and when either changes.
+// SandboxMachines is every machine, where the next session goes, and what a machine made by hand would be called; sent after hello and when either changes.
 type SandboxMachines struct {
 	Type     string           `json:"type"`
 	Machines []SandboxMachine `json:"machines"`
 	Next     SandboxNext      `json:"next"`
+	NewName  string           `json:"newName"`
 }
 
-func NewSandboxMachines(all []SandboxMachine, next SandboxNext) SandboxMachines {
-	return SandboxMachines{"sandbox.machines", all, next}
+func NewSandboxMachines(all []SandboxMachine, next SandboxNext, newName string) SandboxMachines {
+	return SandboxMachines{"sandbox.machines", all, next, newName}
+}
+
+// SandboxMade answers sandbox.machine.create with the new machine's name; it may still be starting or in line.
+type SandboxMade struct {
+	Type    string `json:"type"`
+	ID      string `json:"id"`
+	Machine string `json:"machine"`
+}
+
+func NewSandboxMade(id, machine string) SandboxMade {
+	return SandboxMade{"sandbox.machine.made", id, machine}
 }
 
 // HostAgentLogin answers host.agent_login: the address that signs the provider in on the host, once the user opens it

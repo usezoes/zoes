@@ -120,8 +120,18 @@ func (s *Service) create(ctx context.Context, id string) error {
 	if m.Host != "" {
 		return s.up(ctx, m.Host)
 	}
-	failed := make(chan error, 1)
-	host, err := s.Machines.CreateSandbox(ctx, m.ID, m.Name, m.Size, func(err error) {
+	host, failed, err := s.order(ctx, m)
+	if err != nil {
+		return err
+	}
+	return s.online(ctx, host, false, failed)
+}
+
+// order asks Instabox for the machine, whose turn is held, and gives its host before it runs; failed says why its
+// install didn't work.
+func (s *Service) order(ctx context.Context, m Machine) (host string, _ <-chan error, err error) {
+	id, failed := m.ID, make(chan error, 1)
+	host, err = s.Machines.CreateSandbox(ctx, m.ID, m.Name, m.spec(), func(err error) {
 		select {
 		case failed <- err:
 		default:
@@ -136,14 +146,14 @@ func (s *Service) create(ctx context.Context, id string) error {
 				s.abandon(m)
 			}
 		}
-		return err
+		return "", nil, err
 	}
 	if err := s.changeMachine(id, func(m *Machine) { m.Host, m.Lost = host, false }); err != nil {
 		m.Host, m.Lost = host, false
 		s.abandon(m)
-		return err
+		return "", nil, err
 	}
-	return s.online(ctx, host, false, failed)
+	return host, failed, nil
 }
 
 // errBroken is a machine that answers but can't be connected to, which trying again won't mend.
@@ -180,6 +190,8 @@ func (s *Service) online(ctx context.Context, host string, stale bool, failed <-
 				return errors.New("Couldn't reach the sandbox")
 			}
 			return errBroken
+		case e.Link.Queue > 0:
+			deadline = time.After(upWithin)
 		}
 		select {
 		case <-ctx.Done():

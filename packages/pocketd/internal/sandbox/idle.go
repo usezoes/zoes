@@ -21,6 +21,9 @@ const (
 	PauseAfter  = 10 * time.Minute
 	DeleteAfter = 12 * time.Hour
 
+	// macPaidFor is how long a Mac is billed for however soon it goes.
+	macPaidFor = 24 * time.Hour
+
 	lookEvery = 30 * time.Second
 	// rouseWithin is how long a paused machine roused for a last look gets before another try.
 	rouseWithin = time.Hour
@@ -119,6 +122,9 @@ func tight(st sysstat.Stats) bool {
 
 func (s *Service) lookAt(ctx context.Context, m Machine, now time.Time) error {
 	if m.Host == "" {
+		if m.Asked {
+			return s.orderAgain(ctx, m)
+		}
 		if m.Lost && now.Sub(m.Used) >= DeleteAfter {
 			return s.deleted(m.ID, "")
 		}
@@ -148,7 +154,24 @@ func (s *Service) lookAt(ctx context.Context, m Machine, now time.Time) error {
 			return err
 		}
 	}
+	switch {
+	case e.Link.Queue > 0:
+		// It has yet to run, so it isn't idle.
+		if now.Sub(m.Used) < time.Minute {
+			return nil
+		}
+		return s.used(m.ID)
+	case e.Link.State == hosts.StateOnline && m.Up.IsZero():
+		if err := s.changeMachine(m.ID, func(m *Machine) { m.Up = now }); err != nil {
+			return err
+		}
+		m.Up = now
+	}
 	idle := now.Sub(m.Used)
+	if m.Kind.OS == instabox.MacOS && (m.Kept || idle < DeleteAfter || m.Up.IsZero() || now.Sub(m.Up) < macPaidFor) {
+		// It can't be paused, and is paid for until then.
+		return nil
+	}
 	if !m.Ran {
 		// No agent has run on it, so there is nothing to lose.
 		switch {
@@ -217,7 +240,7 @@ func (s *Service) running(ctx context.Context, m Machine, e hosts.Entry) error {
 	if since.IsZero() {
 		since = time.Now()
 	}
-	return s.saw(m.ID, nil, func(m *Machine) { m.Since, m.Work, m.Size = since.UnixMilli(), nil, at.Size })
+	return s.saw(m.ID, nil, func(m *Machine) { m.Since, m.Work, m.Size = since.UnixMilli(), nil, at.Spec.Size })
 }
 
 // missing settles a machine that was deleted on Instabox's side, and says whether it was.
@@ -229,6 +252,9 @@ func (s *Service) missing(ctx context.Context, m Machine, e hosts.Entry) (bool, 
 	at, err := c.Get(ctx, e.Sandbox.ID)
 	if !instabox.NotFound(err) && (err != nil || at.State() != instabox.Gone) {
 		return false, nil
+	}
+	if m.Wait && m.Up.IsZero() {
+		return true, s.deleted(m.ID, "Nothing came free in time, so its wait in line ended")
 	}
 	return true, s.deleted(m.ID, "It was deleted on Instabox")
 }
@@ -252,6 +278,9 @@ func (s *Service) settle(ctx context.Context, m Machine, now time.Time) error {
 	if idle < PauseAfter || s.Machines.LastUsed(m.Host).After(m.Used) {
 		return nil
 	}
+	if m.Kind.GPU != "" && s.gpuBusy(ctx, m.Host) {
+		return s.used(m.ID)
+	}
 	old := now.Sub(m.Used) >= DeleteAfter
 	if old && work != nil && *work == (proto.SandboxWork{}) {
 		return s.deleted(m.ID, "")
@@ -260,10 +289,14 @@ func (s *Service) settle(ctx context.Context, m Machine, now time.Time) error {
 }
 
 func (s *Service) pause(ctx context.Context, seen Machine, work *proto.SandboxWork, each map[string]*proto.SandboxWork, kept bool) error {
-	if err := s.sleep(ctx, seen); err != nil {
-		return err
+	since := seen.Since
+	if seen.Kind.OS != instabox.MacOS {
+		if err := s.sleep(ctx, seen); err != nil {
+			return err
+		}
+		since = 0
 	}
-	return s.saw(seen.ID, each, func(m *Machine) { m.Since, m.Work, m.Kept, m.Used = 0, work, kept, seen.Used })
+	return s.saw(seen.ID, each, func(m *Machine) { m.Since, m.Work, m.Kept, m.Used = since, work, kept, seen.Used })
 }
 
 // sleep pauses the machine, unless a session has come to it since it was looked at.
@@ -274,7 +307,22 @@ func (s *Service) sleep(ctx context.Context, m Machine) error {
 	if busy {
 		return errBusy
 	}
-	return s.Machines.Sleep(ctx, m.Host)
+	return s.Machines.Sleep(ctx, m.Host, !m.Kind.Pauses())
+}
+
+// gpuScript prints how busy each GPU is, in percent, a few times over: one in use rests between batches.
+const gpuScript = `for i in 1 2 3 4 5; do nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits || exit 1; sleep 1; done`
+
+func (s *Service) gpuBusy(ctx context.Context, host string) bool {
+	h, err := s.Machines.Host(ctx, host)
+	if err == nil {
+		var r ops.Msg
+		if r, err = h.Call(ops.Msg{Op: "exec", Cwd: h.Home, Argv: []string{"sh", "-c", gpuScript}, TimeoutMs: 30000}); err == nil {
+			return slices.ContainsFunc(strings.Fields(string(r.Stdout)), func(v string) bool { n, _ := strconv.Atoi(v); return n > 0 })
+		}
+	}
+	logged("GPU use", err)
+	return false
 }
 
 var errBusy = errors.New("a session is starting on the machine")

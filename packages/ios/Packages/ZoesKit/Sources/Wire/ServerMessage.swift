@@ -87,6 +87,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case sandboxList(SandboxList)
     case sandboxUpdate(SandboxUpdate)
     case sandboxMachines(SandboxMachines)
+    case sandboxMade(SandboxMade)
     case hostAgentLogin(HostAgentLoginLink)
     case hostAgentLoginDone(HostAgentLoginDone)
     case cloudStatus(CloudStatus)
@@ -184,6 +185,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "sandbox.list": self = .sandboxList(try SandboxList(from: decoder))
         case "sandbox.update": self = .sandboxUpdate(try SandboxUpdate(from: decoder))
         case "sandbox.machines": self = .sandboxMachines(try SandboxMachines(from: decoder))
+        case "sandbox.machine.made": self = .sandboxMade(try SandboxMade(from: decoder))
         case "host.agent_login": self = .hostAgentLogin(try HostAgentLoginLink(from: decoder))
         case "host.agent_login.done": self = .hostAgentLoginDone(try HostAgentLoginDone(from: decoder))
         case "cloud.status": self = .cloudStatus(try CloudStatus(from: decoder))
@@ -283,6 +285,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .sandboxList(let m): try m.encode(to: encoder)
         case .sandboxUpdate(let m): try m.encode(to: encoder)
         case .sandboxMachines(let m): try m.encode(to: encoder)
+        case .sandboxMade(let m): try m.encode(to: encoder)
         case .hostAgentLogin(let m): try m.encode(to: encoder)
         case .hostAgentLoginDone(let m): try m.encode(to: encoder)
         case .cloudStatus(let m): try m.encode(to: encoder)
@@ -381,6 +384,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .sandboxList: "sandbox.list"
         case .sandboxUpdate: "sandbox.update"
         case .sandboxMachines: "sandbox.machines"
+        case .sandboxMade: "sandbox.machine.made"
         case .hostAgentLogin: "host.agent_login"
         case .hostAgentLoginDone: "host.agent_login.done"
         case .cloudStatus: "cloud.status"

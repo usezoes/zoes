@@ -35,6 +35,8 @@ type Link struct {
 	// Preview is the local port of the proxy to the host user's servers, 0 for none.
 	Preview    int
 	PreviewKey *[32]byte
+	// Queue is a waking sandbox's place in line for a GPU or a Mac, 0 for none.
+	Queue int
 }
 
 // Backoff counts failures in a row; a link that reached pocketd starts over, so a flapping host retries quickly.

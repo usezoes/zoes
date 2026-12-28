@@ -13,7 +13,12 @@ func linked(state string) HostUpdate {
 
 func sandboxAccount(id string) SandboxAccount {
 	a := NewSandboxAccount(id)
-	a.Connected, a.Name, a.Claude, a.GitHub, a.Sizes = true, "mingo", true, &SandboxGitHub{"mingo", "Mingo", "https://avatars.githubusercontent.com/u/1", 1777000000000}, []SandboxSize{{2, 4096, 0.017, false}, {4, 8192, 0.034, true}}
+	a.Connected, a.Name, a.Claude, a.GitHub, a.Sizes = true, "mingo", true, &SandboxGitHub{"mingo", "Mingo", "https://avatars.githubusercontent.com/u/1", 1777000000000}, []SandboxSize{{2, 4096, 0.017, false, 4}, {4, 8192, 0.034, true, 8}}
+	a.Offers = []SandboxOffer{
+		{GPU: "l4", Model: "NVIDIA L4", GPUMemGiB: 24, Counts: []int{1, 2}, VCPUs: 11, MemMiB: 36864, DiskGiB: 200, Hourly: 0.765, Seats: 4},
+		{OS: "macos", VCPUs: 12, MemMiB: 24576, DiskGiB: 256, Hourly: 0.5, Hours: 24, Seats: 24},
+		{OS: "windows", VCPUs: 4, MemMiB: 8192, DiskGiB: 64, Hourly: 0.194, Seats: 8},
+	}
 	return a
 }
 
@@ -30,8 +35,12 @@ var sandboxServerGolden = map[string]any{
 	"sandbox_machines": NewSandboxMachines([]SandboxMachine{
 		{HostID: "zoes-1", Name: "zoes-1", VCPUs: 4, MemMiB: 8192, Hourly: 0.034, Seats: 8, Working: 2},
 		{HostID: "zoes-2", Name: "zoes-2", VCPUs: 2, MemMiB: 4096, Hourly: 0.017, Seats: 4, Paused: true},
-	}, SandboxNext{SandboxJoin, "zoes-1"}),
-	"sandbox_machines_empty": NewSandboxMachines([]SandboxMachine{}, SandboxNext{SandboxMake, "zoes-1"}),
+		{HostID: "zoes-3", Name: "zoes-3", GPU: "l4", GPUs: 2, VCPUs: 22, MemMiB: 73728, Hourly: 1.53, Seats: 8, Starting: true, Queue: 2, Stays: true},
+		{Name: "zoes-4", OS: "macos", VCPUs: 12, MemMiB: 24576, Hourly: 0.5, Seats: 24, Failed: true, Stays: true},
+	}, SandboxNext{SandboxJoin, "zoes-1"}, "zoes-5"),
+	"sandbox_machines_empty": NewSandboxMachines([]SandboxMachine{}, SandboxNext{SandboxMake, "zoes-1"}, "zoes-1"),
+	"sandbox_machine_made":   NewSandboxMade("m1", "zoes-3"),
+	"error_sandbox_full":     NewErrorCode("m1", CodeSandboxNoCapacity, "Instabox has no room for the sandbox right now. Try again in a few minutes."),
 	"error_sandbox_signin":   NewErrorCode("s1", CodeSandboxSignin, "Install Claude Code on this machine first"),
 	"sandbox_list":           NewSandboxList([]Sandbox{sandboxIn(SandboxStarting, func(sb *Sandbox) { sb.Step = SandboxCreating })}),
 	"sandbox_list_empty":     NewSandboxList(nil),
@@ -69,6 +78,11 @@ func TestSandboxVerbsRefuseWhatTheyCantActOn(t *testing.T) {
 		`{"type":"sandbox.start","id":"1","requestId":"../x",` + spec + `}`,
 		`{"type":"sandbox.start","id":"1","requestId":"r1"}`,
 		`{"type":"sandbox.delete","id":"1"}`,
+		`{"type":"sandbox.machine.create","id":"1"}`,
+		`{"type":"sandbox.machine.create","id":"1","os":"beos","vcpus":4,"memMiB":8192}`,
+		`{"type":"sandbox.machine.create","id":"1","gpu":"l4"}`,
+		`{"type":"sandbox.machine.create","id":"1","os":"windows","gpu":"l4","gpus":1}`,
+		`{"type":"sandbox.machine.delete","id":"1","machine":""}`,
 		`{"type":"host.wake","id":"1"}`,
 		`{"type":"host.agent_login","id":"1","hostId":"cloud-1"}`,
 		`{"type":"host.agent_login","id":"1","hostId":"cloud-1","provider":"gemini"}`,

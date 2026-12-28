@@ -3,9 +3,10 @@
 use super::catalog::Setting;
 use super::cloud::{tile, tiled_row};
 use super::machines::{Item, form_error, input, more, small};
-use super::{SandboxAct, Section, Settings, SettingsEvent, card, footnote, row, segmented_control, titled};
-use crate::desktop::chrome::Screen;
-use crate::sandbox::{Part, agents_working, price, seats, size_label};
+use super::{SandboxAct, Section, Settings, SettingsEvent, card, footnote, row, segmented_control, titled_with};
+use crate::desktop::chrome::{Confirm, Screen};
+use crate::sandbox::kind::{condition, price, size_label, trait_of};
+use crate::sandbox::{Part, agents_working, seats};
 use agents::sandbox::{Account, Github, Machine};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -142,11 +143,14 @@ fn codex_row(setting: &'static Setting) -> Div {
     tiled_row(tile(provider_icon("codex", 14., TEXT)), setting.label, t(setting.hint.unwrap_or_default()), [ui::tag(t("Later version")).into_any_element()])
 }
 
-fn machine_row(m: &Machine, sessions: usize) -> Div {
-    let sessions = if sessions == 1 { t("1 session").to_string() } else { tf("{} sessions", &[&sessions.to_string()]) };
-    let working = if m.paused { t("Paused").to_string() } else { agents_working(m) };
-    let hint = format!("{}, {sessions}", size_label(m.vcpus, m.mem_mib));
-    row(m.name.clone(), Some(&hint), div().flex().items_center().gap(px(8.)).children(seats::seats(m, false)).child(note(working)))
+/// "L4, 11 vCPU, 36 GB, no sessions".
+fn machine_line(m: &Machine, account: Option<&Account>, sessions: usize) -> String {
+    let sessions = match sessions {
+        0 => t("no sessions").to_string(),
+        1 => t("1 session").to_string(),
+        n => tf("{} sessions", &[&n.to_string()]),
+    };
+    trait_of(m, account).into_iter().chain([size_label(m.vcpus, m.mem_mib), sessions]).collect::<Vec<_>>().join(", ")
 }
 
 impl Settings {
@@ -169,16 +173,39 @@ impl Settings {
 
     fn sandbox_machines(&mut self, cx: &mut Context<Self>) -> [Div; 2] {
         let side = &self.side.sandbox;
-        let mut rows: Vec<Div> = side.machines.iter().map(|(m, sessions)| machine_row(m, *sessions)).collect();
+        let machines = side.machines.iter().enumerate();
+        let mut rows: Vec<Div> = machines.map(|(i, (m, sessions))| self.machine_row(i, m, *sessions, cx)).collect();
         let size = picks_size(side.account.as_ref()).then(|| ROWS.iter().find(|r| r.group == MACHINES)).flatten();
         rows.extend(size.map(|r| self.sandbox_size_row(r, cx)));
         if rows.is_empty() {
             rows.push(row(t("None yet"), Some("The first session makes one."), div()));
         }
         let foot = footnote(t(
-            "A machine pauses after 10 idle minutes. It\u{2019}s deleted when its last session closes, or after 12 idle hours if everything is pushed.",
+            "A machine pauses after 10 idle minutes and is deleted after 12 idle hours if everything is pushed. One Zoes made is also deleted when its last session closes. A Mac can\u{2019}t pause, so it bills until it\u{2019}s deleted.",
         ));
-        [titled(MACHINES, card(rows)), foot]
+        let side = &self.side.sandbox;
+        let one = side.account.as_ref().is_some_and(|a| a.free) && !side.machines.is_empty();
+        let new = small("sandbox-new-machine", ui::Variant::Secondary, t("New machine"));
+        let new = if one {
+            new.opacity(0.42).cursor_default()
+        } else {
+            new.on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Sandbox(SandboxAct::NewMachine))))
+        };
+        [titled_with(MACHINES, Some(div().child(new)), card(rows)), foot]
+    }
+
+    fn machine_row(&self, i: usize, m: &Machine, sessions: usize, cx: &mut Context<Self>) -> Div {
+        let name = m.name.clone();
+        let delete = Item::new("Delete\u{2026}", move |this: &mut Settings, cx: &mut Context<Settings>| {
+            this.menu = None;
+            cx.emit(SettingsEvent::Ask(Confirm::DeleteMachine(name.clone())));
+            cx.notify();
+        });
+        let menu = more(Part::ALL.len() + i, format!("sandbox-machine-{}", m.name), &m.name, vec![delete.danger().enabled(sessions == 0)], self, cx);
+        let bars = (!m.starting && !m.failed).then(|| seats::seats(m, false)).flatten();
+        let state = condition(m).filter(|_| !m.full()).unwrap_or_else(|| agents_working(m));
+        let line = machine_line(m, self.side.sandbox.account.as_ref(), sessions);
+        row(m.name.clone(), Some(&line), div().flex().items_center().gap(px(8.)).children(bars).child(note(state)).child(menu))
     }
 
     fn ready_card(&self, cx: &mut Context<Self>) -> Div {

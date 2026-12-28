@@ -142,6 +142,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case sandboxRetry(ClientMessage.SandboxRef)
     case sandboxCheck(ClientMessage.SandboxRef)
     case sandboxDelete(ClientMessage.SandboxRef)
+    case sandboxMachineCreate(ClientMessage.SandboxMachineCreate)
+    case sandboxMachineDelete(ClientMessage.SandboxMachineRef)
     case hostAgentLogin(ClientMessage.HostAgentLogin)
     case hostAgentLoginCancel(ClientMessage.HostRef)
     case cloudStatus
@@ -298,6 +300,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "sandbox.retry": self = .sandboxRetry(try ClientMessage.SandboxRef(from: decoder))
         case "sandbox.check": self = .sandboxCheck(try ClientMessage.SandboxRef(from: decoder))
         case "sandbox.delete": self = .sandboxDelete(try ClientMessage.SandboxRef(from: decoder))
+        case "sandbox.machine.create": self = .sandboxMachineCreate(try ClientMessage.SandboxMachineCreate(from: decoder))
+        case "sandbox.machine.delete": self = .sandboxMachineDelete(try ClientMessage.SandboxMachineRef(from: decoder))
         case "host.agent_login": self = .hostAgentLogin(try ClientMessage.HostAgentLogin(from: decoder))
         case "host.agent_login.cancel": self = .hostAgentLoginCancel(try ClientMessage.HostRef(from: decoder))
         case "cloud.status": self = .cloudStatus
@@ -449,6 +453,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .sandboxSize(let m): try m.encode(to: encoder)
         case .sandboxStart(let m): try m.encode(to: encoder)
         case .sandboxRetry(let m), .sandboxCheck(let m), .sandboxDelete(let m): try m.encode(to: encoder)
+        case .sandboxMachineCreate(let m): try m.encode(to: encoder)
+        case .sandboxMachineDelete(let m): try m.encode(to: encoder)
         case .hostAgentLogin(let m): try m.encode(to: encoder)
         case .hostAgentLoginCancel(let m): try m.encode(to: encoder)
         case .cloudLogin(let m): try m.encode(to: encoder)
@@ -602,6 +608,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .sandboxRetry: "sandbox.retry"
         case .sandboxCheck: "sandbox.check"
         case .sandboxDelete: "sandbox.delete"
+        case .sandboxMachineCreate: "sandbox.machine.create"
+        case .sandboxMachineDelete: "sandbox.machine.delete"
         case .hostAgentLogin: "host.agent_login"
         case .hostAgentLoginCancel: "host.agent_login.cancel"
         case .cloudStatus: "cloud.status"

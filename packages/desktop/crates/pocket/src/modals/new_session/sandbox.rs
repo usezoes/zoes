@@ -5,8 +5,9 @@ use super::side::Side;
 use super::{NewForm, NewFormEvent, Source};
 use crate::desktop::Desktop;
 use crate::modals::new_session::machine::{button, note};
-use crate::sandbox::{Blocker, agents_working, blocker, login_name, next_does, price, seats, size_label};
-use agents::sandbox::{Account, Action, Login, Machines};
+use crate::sandbox::kind::{condition, glyph, in_line, price, size_label, trait_of};
+use crate::sandbox::{Blocker, agents_working, blocker, login_name, next_does, no_room, seats};
+use agents::sandbox::{Account, Action, Login, Machine, Machines};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use i18n::{t, tf};
@@ -14,6 +15,8 @@ use theme::*;
 
 pub(crate) struct SandboxSide {
     pub(crate) on: bool,
+    /// The machine picked, by name; None for the one the session would go to.
+    pub(crate) picked: Option<String>,
     pub(crate) account: Option<Account>,
     /// The machines there are, and the one the session would go to.
     pub(crate) machines: Machines,
@@ -42,20 +45,55 @@ impl SandboxSide {
         a.size().map(|s| price(s.hourly))
     }
 
-    /// The menu row's second line.
-    fn row_line(&self) -> String {
-        let does = next_does(&self.machines.next);
-        match self.machines.next.action {
-            Action::Make => [Some(does), self.price()].into_iter().flatten().collect::<Vec<_>>().join(", "),
-            Action::Full => tf("{} on the Free plan", &[&does]),
-            _ => does,
+    /// What `Automatic` does.
+    fn auto_line(&self) -> String {
+        let next = &self.machines.next;
+        match next.action {
+            Action::Join => tf("joins {}", &[&next.name]),
+            Action::Wake => tf("wakes {}", &[&next.name]),
+            Action::Make => std::iter::once(t("new machine").to_string()).chain(self.price()).collect::<Vec<_>>().join(", "),
+            Action::Full => t("no room left").into(),
         }
     }
 
-    /// The seats on the machine the session joins, with its own; none for one that isn't made yet.
+    /// Whether a free account already has the one machine it may.
+    fn has_its_one(&self) -> bool {
+        self.account.as_ref().is_some_and(|a| a.free) && !self.machines.machines.is_empty()
+    }
+
+    /// The machine picked, unless it is gone.
+    fn machine(&self) -> Option<&Machine> {
+        self.machines.named(self.picked.as_deref()?)
+    }
+
+    /// The machine's icon and name on the form.
+    pub(super) fn chip(&self) -> (&'static str, String) {
+        match &self.picked {
+            Some(name) => (self.machine().map_or("cloud", |m| glyph(m.kind())), name.clone()),
+            None => ("cloud", "Instabox".into()),
+        }
+    }
+
+    /// The seats on the machine the session joins, with its own; none for one that isn't up yet.
     fn seats(&self) -> Option<Div> {
-        let next = &self.machines.next;
-        seats::seats(self.machines.named(&next.name)?, next.action != Action::Full)
+        let m = match &self.picked {
+            Some(_) => self.machine().filter(|m| !m.starting && !m.failed)?,
+            None => self.machines.named(&self.machines.next.name)?,
+        };
+        seats::seats(m, !m.full())
+    }
+
+    /// What a start does on `m`, the machine picked.
+    fn picked_line(&self, m: &Machine) -> String {
+        match m.queue {
+            Some(place) => return tf("{} is {}. It costs nothing until it starts, and you can send now.", &[&m.name, &in_line(place)]),
+            None if m.starting => return tf("Starting {}, you can send now.", &[&m.name]),
+            None => {}
+        }
+        let does = if m.paused { "Wakes {}" } else { "Joins {}" };
+        let free = self.account.as_ref().is_some_and(|a| a.free);
+        let more = if m.paused && !free { price(m.hourly) } else { agents_working(m) };
+        format!("{}, {more}.", tf(does, &[&m.name]))
     }
 
     /// The line under the composer: what the start does, or what it still needs, with whether Settings fixes that.
@@ -66,6 +104,12 @@ impl SandboxSide {
         };
         let next = &self.machines.next;
         match &self.blocker {
+            Some(Blocker::Gone(name)) => (tf("{} is gone. Pick another machine.", &[name]), None),
+            Some(Blocker::Unreachable(name)) => (tf("Zoes can\u{2019}t reach {}. Pick another machine.", &[name]), None),
+            Some(Blocker::Full) if let Some(m) = self.machine() => {
+                (format!("{}, {}. {}", tf("{} is full", &[&m.name]), agents_working(m), t("Pick another machine.")), None)
+            }
+            None if let Some(m) = self.machine() => (self.picked_line(m), None),
             None | Some(Blocker::Full) => {
                 let size = || self.account.as_ref().and_then(Account::size).map(|s| size_label(s.vcpus, s.mem_mib));
                 let more = match self.machines.named(&next.name) {
@@ -96,22 +140,21 @@ impl Desktop {
         let on = f.draft.sandbox;
         let here = !f.draft.scratch && f.draft.repo.as_deref().is_some_and(|r| hosts::split(r).0.is_none());
         let attached = f.composer.read(cx).draft.has_attachments();
-        let blocker = blocker(account.as_ref(), &machines.next, &self.new_form_pick(cx).provider, here, attached);
-        Some(SandboxSide { on, account, machines, blocker })
+        let picked = f.draft.sandbox_on.clone();
+        let blocker = blocker(account.as_ref(), no_room(&machines, picked.as_deref()), &self.new_form_pick(cx).provider, here, attached);
+        Some(SandboxSide { on, picked, account, machines, blocker })
     }
 }
 
 impl NewForm {
-    /// Whether the session runs on Instabox, where it starts from a project on This Mac.
-    pub(crate) fn in_sandbox(&mut self, on: bool, cx: &mut Context<Self>) {
-        (self.draft.sandbox, self.draft.picker) = (on, None);
-        if on {
-            if matches!(self.draft.source, Source::Pr(_)) {
-                self.draft.unlink_pr();
-            }
-            if !self.machine.is_empty() {
-                cx.emit(NewFormEvent::Machine(String::new()));
-            }
+    /// Runs the session on Instabox, on `machine` or the one pocketd picks, from a project on This Mac.
+    pub(crate) fn in_sandbox(&mut self, machine: Option<String>, cx: &mut Context<Self>) {
+        (self.draft.sandbox, self.draft.sandbox_on, self.draft.picker) = (true, machine, None);
+        if matches!(self.draft.source, Source::Pr(_)) {
+            self.draft.unlink_pr();
+        }
+        if !self.machine.is_empty() {
+            cx.emit(NewFormEvent::Machine(String::new()));
         }
         self.composer.update(cx, |c, cx| c.shut_menu(cx));
         cx.notify();
@@ -124,68 +167,119 @@ impl NewForm {
 
     /// On Instabox with `branch`, as one that went before was.
     pub(crate) fn in_sandbox_on(&mut self, branch: Option<String>, cx: &mut Context<Self>) {
-        self.in_sandbox(true, cx);
+        self.in_sandbox(None, cx);
         if let Some(branch) = branch {
             self.draft.open_branch(branch);
         }
     }
 
-    /// Instabox's rows in the machine menu, and the one that sets it up.
+    /// Instabox's rows in the machine menu: the machine pocketd picks, then each one by name.
     pub(super) fn sandbox_rows(&self, side: &SandboxSide, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let full = side.blocker == Some(Blocker::Full);
-        let row = side.listed().then(|| {
-            let text = div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .line_height(px(17.))
-                .child("Instabox")
-                .child(div().truncate().text_size(px(12.)).text_color(TEXT_3).child(side.row_line()));
-            div()
-                .id("machine-instabox")
-                .h(px(46.))
-                .px(px(10.))
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(10.))
-                .rounded(px(8.))
-                .text_size(px(13.5))
-                .child(icon("cloud", 14., TEXT_2))
-                .child(text)
-                .children(side.seats())
-                .when(side.on, |d| d.child(icon("check", 13., TEXT_2)))
-                .map(|d| {
-                    if full {
-                        d.opacity(0.42)
-                    } else {
-                        d.cursor_pointer().hover(|s| s.bg(FILL_2)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.in_sandbox(true, cx)))
-                    }
-                })
-                .into_any_element()
+        if !side.listed() {
+            return Vec::new();
+        }
+        let cloud = icon("cloud", 14., TEXT_2).into_any_element();
+        let auto = side.on && side.picked.is_none();
+        let auto = self.sandbox_row("machine-instabox".into(), cloud, None, side.auto_line(), None, auto, side.machines.next.action != Action::Full, cx);
+        let machines = side.machines.machines.iter().map(|m| {
+            let lead = match () {
+                _ if m.starting => spinner(SharedString::from(format!("machine-starting-{}", m.name)), 14., TEXT_3).into_any_element(),
+                _ => icon(if m.paused { "moon" } else { glyph(m.kind()) }, 14., TEXT_2).into_any_element(),
+            };
+            let about = trait_of(m, side.account.as_ref()).unwrap_or_else(|| size_label(m.vcpus, m.mem_mib));
+            let picked = side.on && side.picked.as_ref() == Some(&m.name);
+            let end = match condition(m) {
+                Some(text) => Some(div().text_size(px(12.)).text_color(TEXT_3).child(text)),
+                None => seats::seats(m, picked),
+            };
+            let id = SharedString::from(format!("machine-instabox-{}", m.name));
+            self.sandbox_row(id, lead, Some(m.name.clone()), about, end, picked, !m.failed && !m.full(), cx)
         });
-        let setup = side.setup().map(|label| {
-            ui::menu_pick("machine-instabox-setup", icon("cloud", 14., TEXT_3), t(label), false)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+        let machines: Vec<AnyElement> = machines.collect();
+        [ui::menu_divider().into_any_element(), ui::menu_label("Instabox").into_any_element(), auto].into_iter().chain(machines).collect()
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "each is one part of the row")]
+    fn sandbox_row(
+        &self,
+        id: SharedString,
+        lead: AnyElement,
+        machine: Option<String>,
+        about: String,
+        end: Option<Div>,
+        picked: bool,
+        open: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let name = machine.clone().unwrap_or_else(|| t("Automatic").into());
+        let text = div().flex_1().min_w_0().flex().items_baseline().gap(px(7.)).child(div().flex_none().child(name));
+        let text = text.child(div().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_3).child(about));
+        let check = div().w(px(13.)).flex_none().children(picked.then(|| icon("check", 13., TEXT_2)));
+        div()
+            .id(id)
+            .h(px(ui::MENU_ROW_H))
+            .px(px(10.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(10.))
+            .rounded(px(8.))
+            .text_size(px(13.5))
+            .child(div().w(px(14.)).flex().flex_none().justify_center().child(lead))
+            .child(text)
+            .children(end.map(|e| e.flex_none()))
+            .child(check)
+            .map(|d| {
+                if !open {
+                    return d.opacity(0.42);
+                }
+                d.cursor_pointer().hover(|s| s.bg(FILL_2)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.in_sandbox(machine.clone(), cx)))
+            })
+            .into_any_element()
+    }
+
+    /// The menu's last Instabox row: makes a machine, or finishes setting Instabox up.
+    pub(super) fn sandbox_add_row(&self, side: &SandboxSide, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if let Some(label) = side.setup() {
+            let row =
+                ui::menu_pick("machine-instabox-setup", icon("cloud", 14., TEXT_3), t(label), false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.draft.picker = None;
                     cx.emit(NewFormEvent::SandboxSettings);
+                }));
+            return Some(row.into_any_element());
+        }
+        side.listed().then(|| {
+            let (lead, label) = (icon("plus", 14., TEXT_3), t("New Instabox machine\u{2026}"));
+            if side.has_its_one() {
+                let why = div().flex_none().text_size(px(12.)).text_color(TEXT_3).child(t("Free has one"));
+                return ui::menu_pick_inert("machine-instabox-new", lead, label, false).child(why).opacity(0.42).into_any_element();
+            }
+            ui::menu_pick("machine-instabox-new", lead, label, false)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.draft.picker = None;
+                    cx.emit(NewFormEvent::NewMachine);
                 }))
                 .into_any_element()
-        });
-        let rule = || ui::menu_divider().into_any_element();
-        let row = row.into_iter().flat_map(|r| [rule(), r]);
-        row.chain([rule()]).chain(setup).collect()
+        })
     }
 
     pub(super) fn sandbox_line(&self, side: &Side, sandbox: &SandboxSide, cx: &mut Context<Self>) -> Div {
         let (text, fix) = sandbox.line(provider_name(&side.agent));
         let lead = match sandbox.blocker {
+            None if sandbox.machine().is_some_and(|m| m.starting) => spinner("form-sandbox-starting", 13., TEXT_3).into_any_element(),
             Some(Blocker::Checking) => spinner("form-sandbox-check", 13., TEXT_3).into_any_element(),
             _ => icon("cloud", 15., TEXT_3).into_any_element(),
         };
         let seats = matches!(sandbox.blocker, None | Some(Blocker::Full)).then(|| sandbox.seats()).flatten();
-        note(lead, text, false).children(seats).children(fix.map(|label| {
+        let leave = sandbox.machine().filter(|m| m.queue.is_some()).map(|m| {
+            let name = m.name.clone();
+            button("form-sandbox-leave", None, t("Leave the line").into(), false).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.draft.sandbox_on = None;
+                cx.emit(NewFormEvent::LeaveLine(name.clone()));
+                cx.notify();
+            }))
+        });
+        note(lead, text, false).children(seats).children(leave).children(fix.map(|label| {
             button("form-sandbox-settings", None, i18n::t(label).into(), true)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::SandboxSettings)))
         }))
@@ -195,22 +289,42 @@ impl NewForm {
 #[cfg(test)]
 mod tests {
     use super::SandboxSide;
-    use crate::sandbox::Blocker;
+    use crate::sandbox::{Blocker, no_room};
     use agents::sandbox::{Account, Action, Github, Login, Machine, Machines, Next, Size};
 
     fn side(action: Action, name: &str, free: bool) -> SandboxSide {
-        let size = Size { vcpus: 4, mem_mib: 8192, hourly: 0.034, chosen: true };
-        let account = Account { connected: true, claude: true, github: Some(Github::default()), free, sizes: vec![size] };
+        let size = Size { vcpus: 4, mem_mib: 8192, hourly: 0.034, chosen: true, seats: 8 };
+        let account = Account { connected: true, claude: true, github: Some(Github::default()), free, sizes: vec![size], offers: Vec::new() };
         let machines = vec![Machine { name: "zoes-1".into(), seats: 8, working: 3, ..Machine::default() }];
-        SandboxSide { on: true, account: Some(account), machines: Machines { machines, next: Next { action, name: name.into() } }, blocker: None }
+        let machines = Machines { machines, next: Next { action, name: name.into() }, new_name: String::new() };
+        SandboxSide { on: true, picked: None, account: Some(account), machines, blocker: None }
     }
 
     #[test]
-    fn the_row_says_which_machine_a_start_goes_to_and_what_a_new_one_costs() {
-        assert_eq!(side(Action::Join, "zoes-1", false).row_line(), "Joins zoes-1");
-        assert_eq!(side(Action::Make, "zoes-2", false).row_line(), "Creates zoes-2, $0.034/h");
-        assert_eq!(side(Action::Make, "zoes-2", true).row_line(), "Creates zoes-2");
-        assert_eq!(side(Action::Full, "zoes-1", true).row_line(), "zoes-1 is full on the Free plan");
+    fn automatic_says_which_machine_it_goes_to_and_what_a_new_one_costs() {
+        assert_eq!(side(Action::Join, "zoes-1", false).auto_line(), "joins zoes-1");
+        assert_eq!(side(Action::Make, "zoes-2", false).auto_line(), "new machine, $0.034/h");
+        assert_eq!(side(Action::Make, "zoes-2", true).auto_line(), "new machine");
+        assert_eq!(side(Action::Full, "zoes-1", true).auto_line(), "no room left");
+    }
+
+    #[test]
+    fn the_line_follows_the_machine_picked_whatever_the_next_one_is() {
+        let on = |m: Machine| {
+            let m = Machine { name: "zoes-3".into(), seats: 4, hourly: 0.765, ..m };
+            let mut s = SandboxSide { picked: Some("zoes-3".into()), ..side(Action::Join, "zoes-1", false) };
+            s.machines.machines.push(m);
+            s.blocker = no_room(&s.machines, s.picked.as_deref());
+            s.line("Claude Code").0
+        };
+        assert_eq!(on(Machine { working: 1, ..Machine::default() }), "Joins zoes-3, 1 of 4 agents working.");
+        assert_eq!(on(Machine { paused: true, ..Machine::default() }), "Wakes zoes-3, $0.77/h.");
+        assert_eq!(on(Machine { starting: true, ..Machine::default() }), "Starting zoes-3, you can send now.");
+        assert!(on(Machine { starting: true, queue: Some(2), ..Machine::default() }).starts_with("zoes-3 is #2 in line."));
+        assert_eq!(on(Machine { working: 4, ..Machine::default() }), "zoes-3 is full, 4 of 4 agents working. Pick another machine.");
+        assert_eq!(on(Machine { failed: true, ..Machine::default() }), "Zoes can\u{2019}t reach zoes-3. Pick another machine.");
+        let gone = SandboxSide { picked: Some("zoes-9".into()), blocker: Some(Blocker::Gone("zoes-9".into())), ..side(Action::Join, "zoes-1", false) };
+        assert_eq!(gone.line("Claude Code").0, "zoes-9 is gone. Pick another machine.");
     }
 
     #[test]

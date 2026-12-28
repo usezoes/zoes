@@ -5,9 +5,11 @@ package instaboxtest
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -16,8 +18,12 @@ import (
 type Sandbox struct {
 	ID, Name, State string
 	VCPUs, MemMiB   int
-	Keys            []string
-	Started         time.Time
+	// GPU is what the create named, as "l4:2".
+	GPU, Template string
+	Keys          []string
+	// Queue is its place in line, 0 for none.
+	Queue   int
+	Started time.Time
 }
 
 type Server struct {
@@ -38,6 +44,7 @@ type Server struct {
 	lost      bool
 	refuse    string
 	signing   string
+	busy      bool
 	org       string
 	calls     []string
 }
@@ -56,6 +63,18 @@ func (s *Server) SetOrg(org string) { s.mu.Lock(); s.org = org; s.mu.Unlock() }
 
 // Refuse turns every create and resume down with a 429 of this code, without a look at its key; "" stops.
 func (s *Server) Refuse(code string) { s.mu.Lock(); s.refuse = code; s.mu.Unlock() }
+
+// Busy leaves no GPU or Mac free: a create or start that can wait stands in line.
+func (s *Server) Busy(on bool) { s.mu.Lock(); s.busy = on; s.mu.Unlock() }
+
+// Place moves a sandbox in its line; at 0 it leaves it and runs.
+func (s *Server) Place(id string, at int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sandboxes[id].Queue = at; at == 0 {
+		s.sandboxes[id].State = "running"
+	}
+}
 
 // RefuseKeys answers every Connect with a 503 of this code; "" stops.
 func (s *Server) RefuseKeys(code string) { s.mu.Lock(); s.signing = code; s.mu.Unlock() }
@@ -101,13 +120,72 @@ func fail(w http.ResponseWriter, status int, code string) {
 }
 
 func (s *Server) wire(b *Sandbox) map[string]any {
-	return map[string]any{"id": b.ID, "name": b.Name, "state": b.State, "runtime": map[string]any{"ready": b.State == "running"},
+	out := map[string]any{"id": b.ID, "name": b.Name, "state": b.State, "runtime": map[string]any{"ready": b.State == "running"},
 		"spec": map[string]any{"vcpus": b.VCPUs, "memMiB": b.MemMiB, "persistentDiskGiB": 20}, "runStartedAt": b.Started}
+	if kind, count, ok := strings.Cut(b.GPU, ":"); ok {
+		n, _ := strconv.Atoi(count)
+		out["spec"] = map[string]any{"vcpus": b.VCPUs, "memMiB": b.MemMiB, "persistentDiskGiB": 200, "gpuType": kind, "gpus": n}
+	}
+	if b.Queue > 0 {
+		out["queue"] = map[string]any{"id": "gq_1", "state": "queued", "position": b.Queue}
+	}
+	return out
+}
+
+// templates is what Instabox answered on 2026-12-28, cut to what the client reads.
+const templates = `{"templates":[
+{"id":"agent-browser","os":"linux","latest":true,"default":true,"defaultSpec":{"vcpus":4,"memMiB":8192,"persistentDiskGiB":20}},
+{"id":"gpu","os":"linux","latest":false,"gpu":true,"defaultSpec":{"vcpus":4,"memMiB":8192,"persistentDiskGiB":20},"gpuTypes":[{"type":"k80","model":"Old","memGiB":12,"sizes":[{"vcpus":4,"memMiB":8192}],"counts":[1],"hourUSD":0.1,"default":true}]},
+{"id":"gpu","os":"linux","latest":true,"gpu":true,"defaultSpec":{"vcpus":4,"memMiB":8192,"persistentDiskGiB":20},"gpuTypes":[
+ {"type":"l4","model":"NVIDIA L4","memGiB":24,"sizes":[{"vcpus":11,"memMiB":36864,"persistentDiskGiB":200}],"counts":[1,2],"hourUSD":0.64,"default":true},
+ {"type":"pro6000","model":"NVIDIA RTX PRO 6000 Blackwell Server Edition","memGiB":96,"sizes":[{"vcpus":28,"memMiB":147456,"persistentDiskGiB":200},{"vcpus":44,"memMiB":147456,"persistentDiskGiB":200}],"counts":[1],"hourUSD":2.69,"default":true}]},
+{"id":"gpu-inference","os":"linux","latest":true,"gpu":true,"defaultSpec":{"vcpus":4,"memMiB":8192,"persistentDiskGiB":20},"gpuTypes":[{"type":"l4","model":"NVIDIA L4","memGiB":24,"sizes":[{"vcpus":11,"memMiB":36864,"persistentDiskGiB":200}],"counts":[1,2],"hourUSD":0.64}]},
+{"id":"gpu-metal","os":"linux","latest":true,"gpu":true,"gpuMode":"metal","defaultSpec":{"vcpus":4,"memMiB":8192,"persistentDiskGiB":20},"gpuTypes":[{"type":"rtx4090","model":"NVIDIA GeForce RTX 4090","memGiB":24,"sizes":[{"vcpus":12,"memMiB":24576,"persistentDiskGiB":200}],"counts":[1],"hourUSD":0.59,"default":true}]},
+{"id":"macos","os":"macos","latest":true,"pool":"mac","defaultSpec":{"vcpus":12,"memMiB":24576,"persistentDiskGiB":256},"minimumLease":{"hours":24,"hourUSD":0.5,"minimumUSD":12}},
+{"id":"windows","os":"windows","latest":true,"pool":"win","defaultSpec":{"vcpus":4,"memMiB":8192,"persistentDiskGiB":64},"sizes":[{"vcpus":8,"memMiB":16384,"persistentDiskGiB":64},{"vcpus":16,"memMiB":32768,"persistentDiskGiB":64}],"licenseVCPUHourUSD":0.04}]}`
+
+// kind sets what b is from a create's body, or is the code Instabox refuses it with.
+func (s *Server) kind(b *Sandbox, in map[string]any) (status int, code string) {
+	b.GPU, _ = in["gpu"].(string)
+	b.Template, _ = in["templateId"].(string)
+	_, sized := in["vcpus"]
+	_, waits := in["queue"]
+	scarce := b.GPU != "" || b.Template == "macos"
+	switch {
+	case waits && (in["failFast"] == true || !scarce):
+		return http.StatusBadRequest, "bad_request"
+	case s.Tier == "free" && (scarce || b.Template != ""):
+		return http.StatusForbidden, "template_not_allowed"
+	case b.Template == "macos" && in["acceptMinimumLease"] != true:
+		return http.StatusBadRequest, "minimum_lease_required"
+	case sized && scarce:
+		return http.StatusBadRequest, "spec_not_allowed"
+	case scarce && s.busy && !waits:
+		return http.StatusServiceUnavailable, "no_capacity"
+	}
+	switch b.GPU {
+	case "l4:1", "l4:2":
+		n := int(b.GPU[3] - '0')
+		b.VCPUs, b.MemMiB = 11*n, 36864*n
+	case "rtx4090:1":
+		b.VCPUs, b.MemMiB = 12, 24576
+	case "":
+	default:
+		return http.StatusBadRequest, "bad_request"
+	}
+	if b.Template == "macos" {
+		b.VCPUs, b.MemMiB = 12, 24576
+	}
+	if scarce && s.busy {
+		b.State, b.Queue = "stopped", 2
+	}
+	return 0, ""
 }
 
 // fields are the ones each call takes; Instabox refuses any other.
 var fields = map[string][]string{
-	"machines":    {"name", "vcpus", "memMiB", "metadata", "failFast"},
+	"machines":    {"name", "vcpus", "memMiB", "metadata", "failFast", "gpu", "templateId", "acceptMinimumLease", "queue"},
+	"start":       {"queue", "acceptMinimumLease"},
 	"connections": {"publicKey", "ttlSeconds"},
 }
 
@@ -141,6 +219,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 				map[string]any{"vcpus": 8, "memMiB": 32768, "persistentDiskGiB": 20, "gpus": 1, "gpuType": "l4"})
 		}
 		reply(w, 200, map[string]any{"login": "zoes-tester", "userId": 1, "allowedSpecs": specs, "org": map[string]any{"id": s.org, "kind": "personal", "name": "Tester", "tier": s.Tier}})
+	case r.Method == "GET" && r.URL.Path == "/v1/templates":
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, templates)
 	case r.Method == "POST" && r.URL.Path == "/v1/machines":
 		if s.refuse != "" {
 			fail(w, http.StatusTooManyRequests, s.refuse)
@@ -162,6 +243,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		if v, ok := in["memMiB"].(float64); ok {
 			b.MemMiB = int(v)
+		}
+		if status, code := s.kind(b, in); code != "" {
+			fail(w, status, code)
+			return
 		}
 		s.sandboxes[b.ID], s.made[key] = b, b.ID
 		if s.lost {
@@ -206,14 +291,29 @@ func (s *Server) machine(w http.ResponseWriter, r *http.Request, b *Sandbox, res
 		reply(w, 201, map[string]any{"id": "cn_1", "machineId": b.ID, "transport": "ssh", "host": s.Host, "port": s.Port, "username": b.ID,
 			"certificate": "ssh-ed25519-cert-v01@openssh.com CERT" + b.ID, "expiresAt": time.Now().Add(time.Hour), "hostTrust": map[string]any{"type": "ca", "publicKey": s.CA, "principals": []string{s.Host}}})
 	case "POST suspend":
+		if b.Template == "macos" || strings.HasPrefix(b.GPU, "rtx") {
+			fail(w, http.StatusConflict, "suspend_unavailable")
+			return
+		}
 		b.State = "suspended"
 		reply(w, 202, map[string]any{"id": "op_s", "machineId": b.ID, "state": "running"})
+	case "POST stop":
+		b.State = "stopped"
+		reply(w, 202, map[string]any{"id": "op_t", "machineId": b.ID, "state": "running"})
 	case "POST start":
 		if s.refuse != "" {
 			fail(w, http.StatusTooManyRequests, s.refuse)
 			return
 		}
-		b.State, b.Started = s.started(), time.Now()
+		if b.GPU != "" && s.busy {
+			if _, waits := in["queue"]; !waits || b.State != "stopped" {
+				fail(w, http.StatusServiceUnavailable, "no_capacity")
+				return
+			}
+			b.Queue = 2
+		} else {
+			b.State, b.Started = s.started(), time.Now()
+		}
 		reply(w, 202, map[string]any{"id": "op_r", "machineId": b.ID, "state": "running"})
 	default:
 		fail(w, http.StatusNotFound, "not_found")

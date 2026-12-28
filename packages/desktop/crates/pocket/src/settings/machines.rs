@@ -362,7 +362,7 @@ pub(super) fn more(i: usize, owner: String, name: &str, items: Vec<Item>, s: &Se
             .into_iter()
             .enumerate()
             .flat_map(|(n, item)| {
-                let rule = item.danger.then(|| div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(SEPARATOR).into_any_element());
+                let rule = (item.danger && n > 0).then(|| div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(SEPARATOR).into_any_element());
                 let on = item.on;
                 let row = div()
                     .id(("machine-menu-row", i * 16 + n))

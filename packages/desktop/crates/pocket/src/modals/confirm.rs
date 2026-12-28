@@ -175,7 +175,8 @@ impl ConfirmText {
         }
     }
 
-    fn close_sandbox(s: &agents::sandbox::Sandbox, others: usize) -> Self {
+    /// `kept` is a machine made by hand, which outlives its last session.
+    fn close_sandbox(s: &agents::sandbox::Sandbox, others: usize, kept: bool) -> Self {
         let machine = s.machine.as_deref().unwrap_or("its machine");
         let work = match s.work {
             _ if s.state != agents::sandbox::State::Started => None,
@@ -183,6 +184,7 @@ impl ConfirmText {
             Some(w) => crate::sandbox::work_line(w).map(|w| format!("{w} not on GitHub will be lost")),
         };
         let stays = match others {
+            0 if kept => format!("{machine} stays, with no sessions on it"),
             0 => "It\u{2019}s the last session there, so the machine is deleted too".to_string(),
             1 => format!("The other session on {machine} stays open"),
             n => format!("The other {n} sessions on {machine} stay open"),
@@ -192,6 +194,18 @@ impl ConfirmText {
             title: "Close this session?".into(),
             action: "Close",
             facts: work.into_iter().chain([takes]).chain(s.host.is_some().then_some(stays)).collect(),
+            dirty: 0,
+            lost: 0,
+            danger: true,
+        }
+    }
+
+    fn delete_machine(name: &str, least_hours: Option<u32>) -> Self {
+        let billed = least_hours.map(|h| format!("Instabox still bills its first {h} hours"));
+        Self {
+            title: format!("Delete {name}?"),
+            action: "Delete",
+            facts: std::iter::once("Everything on it is deleted too".to_string()).chain(billed).collect(),
             dirty: 0,
             lost: 0,
             danger: true,
@@ -257,6 +271,7 @@ fn enter_confirms(key: &Keystroke, confirm: &Confirm) -> bool {
                 | Confirm::DeleteAutomation(_)
                 | Confirm::DeleteTicket(_)
                 | Confirm::CloseSandbox(_)
+                | Confirm::DeleteMachine(_)
         )
 }
 
@@ -621,8 +636,15 @@ impl Desktop {
             Confirm::CloseSandbox(request) => {
                 let state = &self.fleet.sandboxes.state;
                 let s = state.get(request)?;
+                let kept = s.machine.as_deref().and_then(|m| state.machines.named(m)).is_some_and(|m| m.stays);
                 let push = s.state == agents::sandbox::State::Started && s.agent.is_some() && s.work.is_none_or(|w| crate::sandbox::work_line(w).is_some());
-                return Some(Sheet::Unpushed { text: ConfirmText::close_sandbox(s, state.beside(s).count()), push });
+                return Some(Sheet::Unpushed { text: ConfirmText::close_sandbox(s, state.beside(s).count(), kept), push });
+            }
+            Confirm::DeleteMachine(name) => {
+                let state = &self.fleet.sandboxes.state;
+                let kind = state.machines.named(name)?.kind();
+                let offer = state.account.as_ref().and_then(|a| a.offers.iter().find(|o| o.kind() == kind));
+                ConfirmText::delete_machine(name, offer.and_then(|o| o.hours))
             }
             Confirm::RemoveAccount { key, name } => ConfirmText::remove_account(name, theme::provider_name(&key.provider), &self.machine_name(&key.host)),
             Confirm::SignOutAccount { key, name } => ConfirmText::sign_out_account(name, theme::provider_name(&key.provider), &self.machine_name(&key.host)),
@@ -710,6 +732,7 @@ impl Desktop {
             Confirm::CloudSignedOut { .. } => {}
             Confirm::RemoveHost { id, uninstall, .. } => self.remove_host(&id, uninstall, cx),
             Confirm::CloseSandbox(request) => self.delete_sandbox(&request),
+            Confirm::DeleteMachine(name) => _ = self.outbox.local.sandbox_machine_delete(&name),
             Confirm::UpdateHost { id, .. } => self.install_host(&id, true, cx),
             Confirm::RemoveAccount { key, .. } => self.account_op(key.host.clone(), key.op("accounts.remove"), cx),
             Confirm::SignOutAccount { key, .. } => self.account_op(key.host.clone(), key.op("accounts.signout"), cx),

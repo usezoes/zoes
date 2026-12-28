@@ -27,8 +27,10 @@ const (
 	Starting State = "starting"
 	Running  State = "running"
 	Paused   State = "paused"
-	Failed   State = "failed"
-	Gone     State = "gone"
+	// Queued waits in line for a GPU or a Mac, and isn't billed.
+	Queued State = "queued"
+	Failed State = "failed"
+	Gone   State = "gone"
 )
 
 // codePattern is the shape of an Instabox error code; anything else is dropped, so a body echoing the key never
@@ -55,6 +57,12 @@ func (e *Error) Error() string {
 		return "Instabox has no room for the sandbox right now. Try again in a few minutes."
 	case "missing_scope":
 		return "Your Instabox API key can't do that. Make one that can read, write and delete machines."
+	case "queue_limit":
+		return "Instabox lets you wait for no more machines at once. Leave a line first."
+	case "template_not_allowed":
+		return "Your Instabox plan doesn't include this kind of machine. Upgrade at instabox.sh."
+	case "template_limit":
+		return "Your Instabox plan has no room for more GPUs. Delete a GPU machine first."
 	case "spec_not_allowed":
 		return "Your Instabox plan doesn't include that size. Pick another in Settings › Sandboxes."
 	case "machine_cooldown":
@@ -85,8 +93,11 @@ func Refused(err error) bool {
 // NoneMade is a create that made nothing, whatever an earlier one with its key did: that one's sandbox would have been
 // the answer.
 func NoneMade(err error) bool {
-	return slices.Contains([]string{"quota_exceeded", "card_required", "spec_not_allowed", "no_capacity"}, failure(err).Code)
+	return slices.Contains([]string{"quota_exceeded", "card_required", "spec_not_allowed", "no_capacity", "queue_limit", "template_not_allowed", "template_limit"}, failure(err).Code)
 }
+
+// NoCapacity is a create that found no machine of its kind free, which could wait in line for one.
+func NoCapacity(err error) bool { return failure(err).Code == "no_capacity" }
 
 // NotReady is a sandbox still starting, or between two states, which a later try gets past.
 func NotReady(err error) bool {
@@ -118,6 +129,129 @@ func New(base, key string) *Client {
 type Size struct {
 	VCPUs  int `json:"vcpus"`
 	MemMiB int `json:"memMiB"`
+}
+
+const (
+	MacOS   = "macos"
+	Windows = "windows"
+)
+
+// Kind is what a machine is besides its size: its OS, "" for Linux, and on Linux its GPUs, Count of one type.
+type Kind struct {
+	OS    string
+	GPU   string
+	Count int
+}
+
+// Pauses is whether Instabox can pause such a machine; it can't keep the memory of these GPUs, nor of a Mac.
+func (k Kind) Pauses() bool {
+	return k.OS != MacOS && !slices.Contains([]string{"h100", "rtx5090", "rtx4090"}, k.GPU)
+}
+
+// Spec is a machine to make. Wait has it wait in line when none of its kind is free.
+type Spec struct {
+	Size
+	Kind
+	Wait bool
+}
+
+// maxGPUWait is the longest Instabox keeps a place in line for a GPU, in seconds; for a Mac it is a week, its default.
+const maxGPUWait = 86400
+
+func (s Spec) body(name string) map[string]any {
+	body := map[string]any{"name": name, "metadata": map[string]string{"zoes": "1"}}
+	switch {
+	case s.GPU != "":
+		// Its size comes with the GPUs.
+		body["gpu"] = fmt.Sprintf("%s:%d", s.GPU, s.Count)
+	case s.OS == MacOS:
+		body["templateId"], body["acceptMinimumLease"] = MacOS, true
+	default:
+		if s.OS != "" {
+			body["templateId"] = s.OS
+		}
+		if s.Size != (Size{}) {
+			body["vcpus"], body["memMiB"] = s.VCPUs, s.MemMiB
+		}
+	}
+	switch {
+	case s.Wait && s.GPU != "":
+		body["queue"] = map[string]int{"maxWaitSeconds": maxGPUWait}
+	case s.Wait && s.OS == MacOS:
+		body["queue"] = map[string]int{}
+	default:
+		body["failFast"] = true
+	}
+	return body
+}
+
+// Offer is a machine Instabox makes besides plain Linux. Size and Hourly are for one GPU when it has them, and Counts is
+// how many it may have. Hours is the least a Mac is billed for.
+type Offer struct {
+	Kind
+	Size
+	Model   string
+	GPUMem  int
+	Counts  []int
+	DiskGiB int
+	Hourly  float64
+	Hours   int
+}
+
+// Offers is what Instabox makes besides plain Linux, whatever the account's plan.
+func (c *Client) Offers(ctx context.Context) ([]Offer, error) {
+	type spec struct {
+		Size
+		Disk int `json:"persistentDiskGiB"`
+	}
+	var list struct {
+		Templates []struct {
+			ID       string `json:"id"`
+			OS       string `json:"os"`
+			Latest   bool   `json:"latest"`
+			Default  spec   `json:"defaultSpec"`
+			Sizes    []spec `json:"sizes"`
+			GPUTypes []struct {
+				Type    string  `json:"type"`
+				Model   string  `json:"model"`
+				Mem     int     `json:"memGiB"`
+				Sizes   []spec  `json:"sizes"`
+				Counts  []int   `json:"counts"`
+				Hour    float64 `json:"hourUSD"`
+				Default bool    `json:"default"`
+			} `json:"gpuTypes"`
+			License float64 `json:"licenseVCPUHourUSD"`
+			Lease   struct {
+				Hours int     `json:"hours"`
+				Hour  float64 `json:"hourUSD"`
+			} `json:"minimumLease"`
+		} `json:"templates"`
+	}
+	if err := c.do(ctx, "GET", "/v1/templates", nil, nil, &list); err != nil {
+		return nil, err
+	}
+	var out []Offer
+	for _, t := range list.Templates {
+		if !t.Latest {
+			continue
+		}
+		// The template a create that names only the GPU gets.
+		for _, g := range t.GPUTypes {
+			if g.Default && len(g.Sizes) > 0 && len(g.Counts) > 0 {
+				z := g.Sizes[0]
+				out = append(out, Offer{Kind: Kind{GPU: g.Type}, Size: z.Size, Model: g.Model, GPUMem: g.Mem, Counts: g.Counts, DiskGiB: z.Disk, Hourly: g.Hour + z.Hourly()})
+			}
+		}
+		switch {
+		case t.ID == MacOS && t.OS == MacOS:
+			out = append(out, Offer{Kind: Kind{OS: MacOS}, Size: t.Default.Size, DiskGiB: t.Default.Disk, Hourly: t.Lease.Hour, Hours: t.Lease.Hours})
+		case t.ID == Windows && t.OS == Windows:
+			for _, z := range append([]spec{t.Default}, t.Sizes...) {
+				out = append(out, Offer{Kind: Kind{OS: Windows}, Size: z.Size, DiskGiB: z.Disk, Hourly: float64(z.VCPUs)*t.License + z.Hourly()})
+			}
+		}
+	}
+	return out, nil
 }
 
 // Account is who the key signs in as, the sizes it may make, the first the default, and Free, whose one sandbox costs
@@ -168,11 +302,24 @@ type Sandbox struct {
 	Runtime struct {
 		Ready bool `json:"ready"`
 	} `json:"runtime"`
-	Size    Size      `json:"spec"`
+	Spec struct {
+		Size
+		GPUs int `json:"gpus"`
+	} `json:"spec"`
 	Started time.Time `json:"runStartedAt"`
+	Queue   struct {
+		State    string `json:"state"`
+		Position int    `json:"position"`
+	} `json:"queue"`
 }
 
 func (s Sandbox) State() State {
+	switch s.Queue.State {
+	case "queued", "offered":
+		return Queued
+	case "dispatched":
+		return Starting
+	}
 	switch s.Raw {
 	case "running":
 		if s.Runtime.Ready {
@@ -191,15 +338,11 @@ func (s Sandbox) State() State {
 
 // Create starts a sandbox and gives its id before it runs. The same key gives the same sandbox, so a create that lost
 // its answer can be asked again.
-func (c *Client) Create(ctx context.Context, key, name string, size Size) (string, error) {
-	body := map[string]any{"name": name, "metadata": map[string]string{"zoes": "1"}, "failFast": true}
-	if size != (Size{}) {
-		body["vcpus"], body["memMiB"] = size.VCPUs, size.MemMiB
-	}
+func (c *Client) Create(ctx context.Context, key, name string, spec Spec) (string, error) {
 	var op struct {
 		MachineID string `json:"machineId"`
 	}
-	err := c.do(ctx, "POST", "/v1/machines", body, map[string]string{"Idempotency-Key": key}, &op)
+	err := c.do(ctx, "POST", "/v1/machines", spec.body(name), map[string]string{"Idempotency-Key": key}, &op)
 	if err == nil && op.MachineID == "" {
 		err = errors.New("instabox gave no id for the sandbox")
 	}
@@ -242,13 +385,24 @@ func (c *Client) Pause(ctx context.Context, id string) error {
 	return c.do(ctx, "POST", machine(id)+"/suspend", map[string]any{}, nil, nil)
 }
 
-func (c *Client) Resume(ctx context.Context, id string) error {
-	return c.do(ctx, "POST", machine(id)+"/start", map[string]any{}, nil, nil)
+// Stop shuts the sandbox down and keeps its files, for one that can't be paused.
+func (c *Client) Stop(ctx context.Context, id string) error {
+	return c.do(ctx, "POST", machine(id)+"/stop", map[string]any{}, nil, nil)
 }
 
-// Delete removes the sandbox and its disk for good. One already gone counts as deleted.
+// Resume starts the sandbox again; wait has a stopped one stand in line when no GPU is free.
+func (c *Client) Resume(ctx context.Context, id string, wait bool) error {
+	body := map[string]any{}
+	if wait {
+		body["queue"] = map[string]int{"maxWaitSeconds": maxGPUWait}
+	}
+	return c.do(ctx, "POST", machine(id)+"/start", body, nil, nil)
+}
+
+// Delete removes the sandbox and its disk for good, a Mac before its paid hours are over too. One already gone counts as
+// deleted.
 func (c *Client) Delete(ctx context.Context, id string) error {
-	err := c.do(ctx, "DELETE", machine(id), nil, map[string]string{"X-Confirm-Delete": id}, nil)
+	err := c.do(ctx, "DELETE", machine(id)+"?now=true", nil, map[string]string{"X-Confirm-Delete": id}, nil)
 	if NotFound(err) {
 		return nil
 	}
@@ -287,6 +441,7 @@ func (c *Client) do(ctx context.Context, method, path string, in any, headers ma
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode/100 != 2 {
+		route, _, _ := strings.Cut(path, "?")
 		var e struct {
 			Error struct {
 				Code string `json:"code"`
@@ -296,7 +451,7 @@ func (c *Client) do(ctx context.Context, method, path string, in any, headers ma
 		if !codePattern.MatchString(e.Error.Code) {
 			e.Error.Code = ""
 		}
-		return &Error{Op: method + " " + path[strings.LastIndex(path, "/")+1:], Status: resp.StatusCode, Code: e.Error.Code}
+		return &Error{Op: method + " " + route[strings.LastIndex(route, "/")+1:], Status: resp.StatusCode, Code: e.Error.Code}
 	}
 	if out == nil {
 		return nil

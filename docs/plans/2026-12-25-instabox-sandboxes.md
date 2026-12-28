@@ -37,6 +37,15 @@ Provider plugins, a prebuilt machine and one Codex sign-in for every machine com
    room with a free seat, under 80% of its memory used and 3 GB of disk free. The least busy running machine comes first,
    then a paused one, then a new one. One function decides, for the start and for what the picker says beforehand.
 
+10. **A machine can be made by hand**, for another size, a GPU, macOS or Windows. What there is comes from Instabox's
+    catalogue. Such a machine `stays`: it outlives its last session, and is deleted by hand or by the 12-hour rule.
+    pocketd never picks one with a GPU, a Mac or Windows by itself, and a session sent to a named machine goes to no other.
+    A GPU has four seats. Prototype: `.ui-review/prototypes/sandboxes-machine-type.html`.
+11. **A machine isn't paused while its GPU is in use**, since training runs with no agent working. A stuck job bills until
+    it is stopped. **A Mac can't pause and is paid for 24 hours**, so it is left alone for those, then deleted by the
+    12-hour rule.
+12. **Only GPUs and Macs have a line.** Create says when none is free, and asking again with `wait` takes a place in it.
+
 ## Shape
 
 `Machine {id, name, size, host, lost, ran, since, used, work, kept}` and `Sandbox {id, state, step, spec, machine, tree,

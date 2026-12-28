@@ -5,7 +5,8 @@ use super::{ChatBoxEvent, ComposerState};
 use crate::composer::Menu;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::state;
-use crate::sandbox::{Act, asked, price, seats, size_label};
+use crate::sandbox::kind::{glyph, price, size_label, trait_of};
+use crate::sandbox::{Act, asked, seats};
 use crate::status::{self, Status};
 use agents::Summary;
 use agents::hosts::Link;
@@ -67,10 +68,13 @@ impl Desktop {
         let name = s.machine.clone().unwrap_or_else(|| self.host_name(host));
         let free = state.account.as_ref().is_some_and(|a| a.free);
         let beside = state.beside(s).map(|o| Beside::new(o, o.agent.as_deref().and_then(|a| self.agents.get(a)))).collect();
+        let machine = state.machines.named(&name).cloned();
+        let runs = machine.as_ref().and_then(|m| trait_of(m, state.account.as_ref())).map(|t| ("Type", t));
+        let facts = runs.into_iter().chain([("Size", size_label(s.vcpus, s.mem_mib))]).chain((!free).then(|| ("Price while it runs", price(s.hourly))));
         Some(SandboxChip {
             agent: agent.id.clone(),
-            facts: std::iter::once(("Size", size_label(s.vcpus, s.mem_mib))).chain((!free).then(|| ("Price while it runs", price(s.hourly)))).collect(),
-            machine: state.machines.named(&name).cloned(),
+            facts: facts.collect(),
+            machine,
             name,
             paused: self.fleet.hosts.links.get(host) == Some(&Link::Asleep),
             beside,
@@ -96,7 +100,7 @@ impl ComposerState {
     pub(super) fn sandbox_chip(&self, chip: &SandboxChip, window: &Window, cx: &mut Context<Self>) -> Div {
         let open = self.menu_open(&chip.agent, Menu::Host);
         let agent = chip.agent.clone();
-        let glyph = icon(if chip.paused { "moon" } else { "cloud" }, 14., TEXT_3);
+        let glyph = icon(if chip.paused { "moon" } else { chip.machine.as_ref().map_or("cloud", |m| glyph(m.kind())) }, 14., TEXT_3);
         let trigger = ui::popover_trigger(
             ui::menu_chip("chat-sandbox", open).pr(px(10.)).when(!open, |d| d.bg(transparent_black())).child(glyph).child(chip.name.clone()),
             open,

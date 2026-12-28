@@ -384,6 +384,7 @@ pub(crate) enum SandboxAct {
         vcpus: u32,
         mem_mib: u32,
     },
+    NewMachine,
     /// Goes to New session with Instabox picked.
     Use,
 }

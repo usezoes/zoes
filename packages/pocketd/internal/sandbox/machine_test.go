@@ -18,10 +18,10 @@ import (
 
 func TestTheNextSessionGoesToTheLeastBusyMachineWithRoom(t *testing.T) {
 	up := func(name string, taken, seats int) stand {
-		return stand{id: name, name: name, state: hosts.StateOnline, taken: taken, seats: seats}
+		return stand{id: name, name: name, plain: true, state: hosts.StateOnline, taken: taken, seats: seats}
 	}
 	asleep := func(name string, ago time.Duration) stand {
-		return stand{id: name, name: name, state: hosts.StateAsleep, seats: 8, used: time.Now().Add(-ago)}
+		return stand{id: name, name: name, plain: true, state: hosts.StateAsleep, seats: 8, used: time.Now().Add(-ago)}
 	}
 	with := func(s stand, f func(*stand)) stand { f(&s); return s }
 	for name, c := range map[string]struct {
@@ -40,6 +40,7 @@ func TestTheNextSessionGoesToTheLeastBusyMachineWithRoom(t *testing.T) {
 		"short of memory":          {[]stand{with(up("a", 0, 8), func(s *stand) { s.tight = true })}, false, proto.SandboxMake, ""},
 		"out of reach":             {[]stand{with(up("a", 0, 8), func(s *stand) { s.state = hosts.StateFailed })}, false, proto.SandboxMake, ""},
 		"up before paused":         {[]stand{asleep("a", 0), up("b", 7, 8)}, false, proto.SandboxJoin, "b"},
+		"a GPU or a Mac beside it": {[]stand{with(up("a", 0, 8), func(s *stand) { s.plain = false })}, false, proto.SandboxMake, ""},
 		"the paused one used last": {[]stand{asleep("a", time.Hour), asleep("b", time.Minute)}, false, proto.SandboxWake, "b"},
 	} {
 		if action, at := pick(c.all, c.free); action != c.action || at.name != c.name {
@@ -73,7 +74,7 @@ func (w *world) named(name string) proto.LaunchSpec {
 func startAll(t *testing.T, w *world, s *Service, ids ...string) {
 	t.Helper()
 	for _, id := range ids {
-		if err := s.Start(id, w.named(id)); err != nil {
+		if err := s.Start(id, w.named(id), ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -110,7 +111,7 @@ func TestAFullMachineMakesTheNextSessionASecondOneUnlessTheAccountIsFree(t *test
 	s.mu.Lock()
 	s.free = true
 	s.mu.Unlock()
-	if err := s.Start("r2", w.named("r2")); !errors.Is(err, ErrFull) || s.MachineList().Next.Action != proto.SandboxFull {
+	if err := s.Start("r2", w.named("r2"), ""); !errors.Is(err, ErrFull) || s.MachineList().Next.Action != proto.SandboxFull {
 		t.Fatalf("a free account's second: %v", err)
 	}
 	s.mu.Lock()
@@ -218,7 +219,7 @@ func TestALaunchThatFailedHalfwayLeavesNoWorktreeAndTakesNoOtherOne(t *testing.T
 	tree := w.there + "/trees/"
 	fail := func(id string, spec proto.LaunchSpec) {
 		t.Helper()
-		if err := s.Start(id, spec); err != nil {
+		if err := s.Start(id, spec, ""); err != nil {
 			t.Fatal(err)
 		}
 		eventually(t, "failure", func() bool { return state(s, id) == proto.SandboxFailed })
@@ -359,7 +360,7 @@ func TestDeletingTheSessionThatMadeAMachineLeavesItToTheOtherWaitingForIt(t *tes
 	w.making = make(chan struct{})
 	run(t, s)
 	for _, id := range []string{"r1", "r2"} {
-		if err := s.Start(id, w.named(id)); err != nil {
+		if err := s.Start(id, w.named(id), ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -426,7 +427,7 @@ func TestASessionThatFailedToStartDoesNotPauseOrDeleteTheOthersMachine(t *testin
 	w.mu.Lock()
 	w.refusals = 1
 	w.mu.Unlock()
-	if err := s.Start("r2", w.named("r2")); err != nil {
+	if err := s.Start("r2", w.named("r2"), ""); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "failure", func() bool { return state(s, "r2") == proto.SandboxFailed })
@@ -492,7 +493,7 @@ func TestAStartThatCannotMakeAMachineTriesAnotherOnRetry(t *testing.T) {
 	w, s, _ := setup(t)
 	run(t, s)
 	w.srv.Refuse("no_capacity")
-	if err := s.Start("r1", w.named("r1")); err != nil {
+	if err := s.Start("r1", w.named("r1"), ""); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "failure", func() bool { return state(s, "r1") == proto.SandboxFailed })

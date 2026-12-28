@@ -236,22 +236,28 @@ impl NewForm {
                 }
             })
             .collect();
-        let add = ui::menu_pick("machine-add", icon("plus", 14., TEXT_3), i18n::t("Add a machine\u{2026}"), false).on_click(cx.listener(
+        let add = ui::menu_pick("machine-add", icon("server", 14., TEXT_3), i18n::t("Add your own machine\u{2026}"), false).on_click(cx.listener(
             |this, _: &ClickEvent, _, cx| {
                 this.draft.picker = None;
                 cx.emit(NewFormEvent::AddHost);
             },
         ));
-        let sandbox = side.sandbox.as_ref().map_or_else(|| vec![ui::menu_divider().into_any_element()], |s| self.sandbox_rows(s, cx));
-        let rows: Vec<AnyElement> =
-            std::iter::once(ui::menu_label("Run on").into_any_element()).chain(machines).chain(sandbox).chain([add.into_any_element()]).collect();
-        picker_menu("machine-menu", 284., rows, cx).gap(px(2.))
+        let sandbox = side.sandbox.as_ref().map_or_else(Vec::new, |s| self.sandbox_rows(s, cx));
+        let new = side.sandbox.as_ref().and_then(|s| self.sandbox_add_row(s, cx));
+        let rows = div().id("machine-list").min_h_0().overflow_y_scroll().p(px(5.)).pb_0().flex().flex_col().gap(px(2.));
+        let rows = rows.child(ui::menu_label("Run on")).children(machines).children(sandbox);
+        let foot = div().flex_none().p(px(5.)).pt(px(2.)).flex().flex_col().gap(px(2.)).child(ui::menu_divider()).children(new).child(add);
+        menu_frame("machine-menu", 300., cx).max_h(px(480.)).child(rows).child(foot)
     }
 
     pub(super) fn machine_select(&self, side: &Side, cx: &mut Context<Self>) -> Div {
         let (m, f) = (&side.machine, &self.draft);
-        let (lead, name) =
-            if side.sandbox.as_ref().is_some_and(|s| s.on) { (icon("cloud", 14., TEXT_2), "Instabox".to_string()) } else { (m.lead(14.), m.name.clone()) };
+        let (lead, name) = side
+            .sandbox
+            .as_ref()
+            .filter(|s| s.on)
+            .map(|s| s.chip())
+            .map_or_else(|| (m.lead(14.), m.name.clone()), |(glyph, name)| (icon(glyph, 14., TEXT_2), name));
         let chip = quiet(ui::menu_chip("form-machine", f.picker == Some(Picker::Machine)), f.picker == Some(Picker::Machine))
             .child(lead)
             .child(name)

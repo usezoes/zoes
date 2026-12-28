@@ -38,12 +38,15 @@ const STEPS: [Step; 4] = [Step::Creating, Step::SigningIn, Step::Copying, Step::
 
 pub(crate) struct Names {
     pub machine: String,
+    /// The machine's place in line, while it waits in one.
+    pub place: Option<u32>,
     pub project: String,
     pub agent: String,
 }
 
 fn steps(s: &Sandbox, link: Option<&Link>, names: &Names) -> Steps {
     let to = match (&s.host, link) {
+        _ if names.place.is_some() => "In line for {}",
         (None, _) => "Creating {}",
         (_, Some(Link::Asleep | Link::Waking)) => "Waking {}",
         _ => "Connecting to {}",
@@ -198,7 +201,7 @@ mod tests {
     use agents::sandbox::{AGENT_LOGIN, Sandbox, State, Step, Work};
 
     fn names() -> Names {
-        Names { machine: "zoes-1".into(), project: "app".into(), agent: "Claude Code".into() }
+        Names { machine: "zoes-1".into(), place: None, project: "app".into(), agent: "Claude Code".into() }
     }
 
     fn started() -> Sandbox {
@@ -232,6 +235,8 @@ mod tests {
         assert_eq!(first(None, None), "Creating zoes-1");
         assert_eq!(first(Some("h"), Some(Link::Waking)), "Waking zoes-1");
         assert_eq!(first(Some("h"), Some(online())), "Connecting to zoes-1");
+        let waits = tray(&Sandbox { host: Some("h".into()), ..Sandbox::default() }, None, &Names { place: Some(2), ..names() }, true, None);
+        assert_eq!(waits.unwrap().steps.unwrap().names[0], "In line for zoes-1");
     }
 
     #[test]

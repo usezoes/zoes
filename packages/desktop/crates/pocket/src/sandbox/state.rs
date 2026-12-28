@@ -1,7 +1,7 @@
 //! What pocketd last said of the account, the machines and the sessions on them, and what is asked of it; plain data.
 
 use agents::Summary;
-use agents::sandbox::{AGENT_LOGIN, Account, Action, Login, Machine, Machines, Next, Reply, Sandbox, State as Stage, Work};
+use agents::sandbox::{AGENT_LOGIN, Account, Action, Login, Machine, Machines, NO_CAPACITY, Next, Reply, Sandbox, State as Stage, Work};
 use i18n::{t, tf};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -84,6 +84,25 @@ pub(crate) enum Then {
     Kept(String),
     /// This session's work is pushed, so it can go.
     Close(String),
+    /// The machine asked for by hand is there, by name.
+    Made(String),
+    NotMade(Unmade),
+}
+
+/// Why a machine asked for by hand wasn't made.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Unmade {
+    /// None of its kind is free now.
+    NoneFree,
+    Refused(String),
+}
+
+/// A start pocketd hasn't taken.
+struct Start {
+    message: String,
+    spec: Value,
+    /// The machine it was sent to, by name; None for the one pocketd picks.
+    on: Option<String>,
 }
 
 #[derive(Default)]
@@ -99,8 +118,9 @@ pub(crate) struct State {
     was_ready: bool,
     asked: Option<(String, Ask)>,
     claude: Option<Claude>,
-    /// The specs of starts pocketd hasn't taken, by session, with the message that asked.
-    starts: HashMap<String, (String, Value)>,
+    /// The machine being asked for by hand, with the message that asked.
+    making: Option<(String, Machine)>,
+    starts: HashMap<String, Start>,
     /// The machines an agent signs in on, by host.
     logins: HashMap<String, AgentLogin>,
     /// The deletes pocketd hasn't done yet, by session, with the message that asked.
@@ -181,11 +201,19 @@ impl State {
         self.list.iter().find(|s| s.request == request)
     }
 
-    /// What `spec` starts, as shown until pocketd answers.
-    pub fn starting(&self, request: String, spec: &Value) -> Sandbox {
+    pub fn make(&mut self, message: String, machine: Machine) {
+        self.making = Some((message, machine));
+    }
+
+    pub fn is_making(&self) -> bool {
+        self.making.is_some()
+    }
+
+    /// What `spec` starts on the machine called `on`, else the next one, as shown until pocketd answers.
+    pub fn starting(&self, request: String, spec: &Value, on: Option<&str>) -> Sandbox {
         let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
         let size = self.account.as_ref().and_then(Account::size).copied().unwrap_or_default();
-        let name = self.machines.next.name.clone();
+        let name = on.unwrap_or(&self.machines.next.name).to_string();
         let on = self.machines.named(&name).cloned().unwrap_or_else(|| Machine {
             vcpus: size.vcpus,
             mem_mib: size.mem_mib,
@@ -247,15 +275,15 @@ impl State {
         self.list.iter().filter(|o| s.host.is_some() && o.host == s.host && o.request != s.request)
     }
 
-    /// Shows `sandbox` as starting before pocketd says so; `message` asked for it with `spec`.
-    pub fn started(&mut self, sandbox: Sandbox, message: String, spec: Value) {
-        self.starts.insert(sandbox.request.clone(), (message, spec));
+    /// Shows `sandbox` as starting before pocketd says so; `message` asked for it with `spec`, on the machine called `on`.
+    pub fn started(&mut self, sandbox: Sandbox, message: String, spec: Value, on: Option<String>) {
+        self.starts.insert(sandbox.request.clone(), Start { message, spec, on });
         self.put(sandbox);
     }
 
-    /// The spec to ask with again, for a start pocketd refused and so has no record of.
-    pub fn refused(&self, request: &str) -> Option<&Value> {
-        self.starts.get(request).map(|(_, spec)| spec)
+    /// The spec and machine to ask with again, for a start pocketd refused and so has no record of.
+    pub fn refused(&self, request: &str) -> Option<(&Value, Option<&str>)> {
+        self.starts.get(request).map(|s| (&s.spec, s.on.as_deref()))
     }
 
     /// Drops a start pocketd refused; true when it was one.
@@ -276,7 +304,7 @@ impl State {
 
     /// Lets go of what a pocketd that restarted may never answer, and is the starts to ask for again.
     pub fn reconnected(&mut self) -> Vec<String> {
-        (self.claude, self.asked) = (None, None);
+        (self.claude, self.asked, self.making) = (None, None, None);
         self.logins.clear();
         self.deletes.clear();
         self.pushes.clear();
@@ -388,6 +416,14 @@ impl State {
                 self.machines = machines;
                 Then::Nothing
             }
+            Reply::Made { request, machine: name } => {
+                let Some((_, machine)) = self.making.take_if(|(asked, _)| *asked == request) else { return Then::Nothing };
+                // Its own list may come after this answer.
+                if self.machines.named(&name).is_none() {
+                    self.machines.machines.push(Machine { name: name.clone(), ..machine });
+                }
+                Then::Made(name)
+            }
             Reply::List(mut list) => {
                 let kept = list.iter().find(|s| self.just_kept(s)).map(|s| s.request.clone());
                 self.starts.retain(|request, _| !list.iter().any(|s| s.request == *request));
@@ -428,7 +464,10 @@ impl State {
                 None => Then::Nothing,
             },
             Reply::Done(_) => Then::Nothing,
-            Reply::Failed { request: failed, message } => {
+            Reply::Failed { request: failed, message, code } => {
+                if self.making.take_if(|(asked, _)| *asked == failed).is_some() {
+                    return Then::NotMade(if code.as_deref() == Some(NO_CAPACITY) { Unmade::NoneFree } else { Unmade::Refused(message) });
+                }
                 if self.refuse(&failed) {
                     self.error = Some(message);
                     return Then::Nothing;
@@ -436,7 +475,7 @@ impl State {
                 self.deletes.retain(|_, asked| *asked != failed);
                 self.logins.retain(|_, l| l.asked != failed);
                 self.pushes.retain(|_, p| !matches!(p, Push::Checking(asked) if *asked == failed));
-                let start = self.starts.iter().find(|(_, (asked, _))| *asked == failed).map(|(request, _)| request.clone());
+                let start = self.starts.iter().find(|(_, s)| s.message == failed).map(|(request, _)| request.clone());
                 match start.and_then(|request| self.list.iter_mut().find(|s| s.request == request)) {
                     Some(s) => {
                         (s.state, s.reason) = (Stage::Failed, Some(message));
@@ -464,11 +503,24 @@ pub(crate) enum Blocker {
     Agent,
     Project,
     Attachments,
-    /// The one machine a free account may have has no room.
+    /// The machine picked, or the only one a free account may have, has no room.
     Full,
+    /// The machine picked, by name, is no more.
+    Gone(String),
+    Unreachable(String),
 }
 
-pub(crate) fn blocker(account: Option<&Account>, next: &Next, provider: &str, project_here: bool, attachments: bool) -> Option<Blocker> {
+/// Why the session can't go to the machine called `on`, or with none picked to the next one.
+pub(crate) fn no_room(machines: &Machines, on: Option<&str>) -> Option<Blocker> {
+    let Some(name) = on else { return (machines.next.action == Action::Full).then_some(Blocker::Full) };
+    match machines.named(name) {
+        None => Some(Blocker::Gone(name.into())),
+        Some(m) if m.failed => Some(Blocker::Unreachable(name.into())),
+        Some(m) => m.full().then_some(Blocker::Full),
+    }
+}
+
+pub(crate) fn blocker(account: Option<&Account>, no_room: Option<Blocker>, provider: &str, project_here: bool, attachments: bool) -> Option<Blocker> {
     let Some(a) = account else { return Some(Blocker::Checking) };
     let missing: Vec<Login> = [(Login::Claude, a.claude || provider != "claude"), (Login::Github, a.github.is_some())]
         .into_iter()
@@ -478,7 +530,7 @@ pub(crate) fn blocker(account: Option<&Account>, next: &Next, provider: &str, pr
         _ if !a.connected => Some(Blocker::Connect),
         _ if !["claude", "codex"].contains(&provider) => Some(Blocker::Agent),
         _ if !missing.is_empty() => Some(Blocker::SignIn(missing)),
-        _ if next.action == Action::Full => Some(Blocker::Full),
+        _ if no_room.is_some() => no_room,
         _ if !project_here => Some(Blocker::Project),
         _ => attachments.then_some(Blocker::Attachments),
     }
@@ -489,15 +541,6 @@ pub(crate) fn login_name(login: Login) -> &'static str {
         Login::Claude => "Claude Code",
         Login::Github => "GitHub",
     }
-}
-
-pub(crate) fn size_label(vcpus: u32, mem_mib: u32) -> String {
-    format!("{vcpus} vCPU, {} GB", mem_mib / 1024)
-}
-
-/// Dollars an hour, to the tenth of a cent the prices are given in.
-pub(crate) fn price(hourly: f64) -> String {
-    format!("${hourly:.3}/h")
 }
 
 /// What starting a session does to the machine it goes to: "Joins zoes-1".
@@ -524,9 +567,9 @@ pub(crate) fn work_line(work: Work) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Ask, Blocker, Part, Stage, State, Then, Wait, agents_working, blocker, next_does, work_line};
+    use super::{Ask, Blocker, Part, Stage, State, Then, Unmade, Wait, agents_working, blocker, next_does, no_room, work_line};
     use agents::Summary;
-    use agents::sandbox::{AGENT_LOGIN, Account, Action, Github, Login, Machine, Next, Reply, Sandbox, Size, Work};
+    use agents::sandbox::{AGENT_LOGIN, Account, Action, Github, Login, Machine, Machines, NO_CAPACITY, Next, Reply, Sandbox, Size, Work};
     use serde_json::json;
 
     fn connected() -> Account {
@@ -538,7 +581,7 @@ mod tests {
     }
 
     fn failed(request: &str, message: &str) -> Reply {
-        Reply::Failed { request: request.into(), message: message.into() }
+        Reply::Failed { request: request.into(), message: message.into(), code: None }
     }
 
     fn sandbox(request: &str) -> Sandbox {
@@ -636,19 +679,56 @@ mod tests {
     #[test]
     fn a_start_pocketd_refuses_stays_on_show_with_its_spec_to_try_again() {
         let mut s = State::default();
-        s.started(sandbox("r1"), "sandbox-1".into(), json!({"project": "/p"}));
+        s.started(sandbox("r1"), "sandbox-1".into(), json!({"project": "/p"}), Some("zoes-3".into()));
         s.apply(failed("sandbox-1", "Instabox is down"));
         let shown = s.get("r1").unwrap();
         assert_eq!((shown.state, shown.reason.as_deref()), (Stage::Failed, Some("Instabox is down")));
-        assert_eq!(s.refused("r1"), Some(&json!({"project": "/p"})));
+        assert_eq!(s.refused("r1"), Some((&json!({"project": "/p"}), Some("zoes-3"))));
         s.apply(Reply::List(Vec::new()));
         assert!(s.get("r1").is_some(), "pocketd never had it, so its list says nothing of it");
     }
 
     #[test]
+    fn a_machine_made_is_there_to_pick_before_pocketd_lists_it() {
+        let mut s = State::default();
+        s.make("sandbox-1".into(), Machine { starting: true, seats: 4, ..Machine::default() });
+        assert!(s.is_making());
+        assert_eq!(s.apply(Reply::Made { request: "sandbox-1".into(), machine: "zoes-2".into() }), Then::Made("zoes-2".into()));
+        assert!(!s.is_making());
+        assert_eq!(s.machines.named("zoes-2").map(|m| (m.starting, m.seats)), Some((true, 4)));
+    }
+
+    #[test]
+    fn a_machine_that_was_not_made_says_whether_none_was_free() {
+        let refused = |code: Option<&str>| {
+            let mut s = State::default();
+            s.make("sandbox-1".into(), Machine::default());
+            let then = s.apply(Reply::Failed { request: "sandbox-1".into(), message: "No L4".into(), code: code.map(Into::into) });
+            (then, s.is_making(), s.error)
+        };
+        assert_eq!(refused(Some(NO_CAPACITY)), (Then::NotMade(Unmade::NoneFree), false, None));
+        assert_eq!(refused(None), (Then::NotMade(Unmade::Refused("No L4".into())), false, None));
+    }
+
+    #[test]
+    fn a_machine_picked_blocks_a_start_only_when_it_cannot_take_it() {
+        let m = |name: &str| Machine { name: name.into(), seats: 2, ..Machine::default() };
+        let machines = Machines {
+            machines: vec![m("free"), Machine { working: 2, ..m("full") }, Machine { failed: true, ..m("lost") }, Machine { starting: true, ..m("new") }],
+            next: Next { action: Action::Full, name: String::new() },
+            ..Machines::default()
+        };
+        assert_eq!(no_room(&machines, None), Some(Blocker::Full));
+        assert_eq!((no_room(&machines, Some("free")), no_room(&machines, Some("new"))), (None, None));
+        assert_eq!(no_room(&machines, Some("full")), Some(Blocker::Full));
+        assert_eq!(no_room(&machines, Some("lost")), Some(Blocker::Unreachable("lost".into())));
+        assert_eq!(no_room(&machines, Some("gone")), Some(Blocker::Gone("gone".into())));
+    }
+
+    #[test]
     fn a_start_pocketd_took_is_retried_there() {
         let mut s = State::default();
-        s.started(sandbox("r1"), "sandbox-1".into(), json!({}));
+        s.started(sandbox("r1"), "sandbox-1".into(), json!({}), None);
         s.apply(update(Sandbox { host: Some("h".into()), ..sandbox("r1") }));
         assert_eq!((s.refused("r1"), s.list.len()), (None, 1));
         s.apply(Reply::List(Vec::new()));
@@ -658,7 +738,7 @@ mod tests {
     #[test]
     fn a_start_pocketd_took_unheard_is_listed_once() {
         let mut s = State::default();
-        s.started(sandbox("r1"), "sandbox-1".into(), json!({}));
+        s.started(sandbox("r1"), "sandbox-1".into(), json!({}), None);
         s.apply(Reply::List(vec![sandbox("r1")]));
         assert_eq!((s.list.len(), s.refused("r1")), (1, None));
     }
@@ -685,7 +765,7 @@ mod tests {
     fn a_start_pocketd_never_took_is_asked_for_again_once_it_is_back() {
         let mut s = State::default();
         for (r, message) in [("lost", "sandbox-1"), ("refused", "sandbox-2"), ("taken", "sandbox-3")] {
-            s.started(sandbox(r), message.into(), json!({}));
+            s.started(sandbox(r), message.into(), json!({}), None);
         }
         s.apply(failed("sandbox-2", "Your machine is full"));
         s.apply(Reply::List(vec![sandbox("taken")]));
@@ -755,14 +835,14 @@ mod tests {
     #[test]
     fn a_start_shows_the_machine_it_joins_or_the_size_of_the_one_it_makes() {
         let spec = json!({"project": "/p", "provider": "claude", "prompt": "", "checkout": {"new": {"name": "x", "branch": "fix"}}});
-        let size = |vcpus, chosen| Size { vcpus, mem_mib: 2048 * vcpus, hourly: 0.01, chosen };
+        let size = |vcpus, chosen| Size { vcpus, mem_mib: 2048 * vcpus, hourly: 0.01, chosen, seats: 2 * vcpus };
         let mut s = State { account: Some(Account { sizes: vec![size(2, false), size(4, true)], ..connected() }), ..State::default() };
-        let made = s.starting("r1".into(), &spec);
+        let made = s.starting("r1".into(), &spec, None);
         assert_eq!((made.request.as_str(), made.project.as_str(), made.branch.as_deref(), made.prompt), ("r1", "/p", Some("fix"), None));
         assert_eq!((made.host, made.machine, made.vcpus, made.mem_mib), (None, None, 4, 8192));
         s.machines.next = Next { action: Action::Join, name: "zoes-1".into() };
         s.machines.machines = vec![Machine { name: "zoes-1".into(), host: Some("h".into()), vcpus: 8, ..Machine::default() }];
-        let joined = s.starting("r2".into(), &spec);
+        let joined = s.starting("r2".into(), &spec, None);
         assert_eq!((joined.host.as_deref(), joined.machine.as_deref(), joined.vcpus), (Some("h"), Some("zoes-1"), 8));
     }
 
@@ -851,8 +931,8 @@ mod tests {
 
     #[test]
     fn a_session_needs_the_account_then_its_own_agents_login_and_githubs() {
-        let on = |a: &Account, provider: &str| blocker(Some(a), &Next::default(), provider, true, false);
-        assert_eq!(blocker(None, &Next::default(), "claude", true, false), Some(Blocker::Checking));
+        let on = |a: &Account, provider: &str| blocker(Some(a), None, provider, true, false);
+        assert_eq!(blocker(None, None, "claude", true, false), Some(Blocker::Checking));
         assert_eq!(on(&Account::default(), "claude"), Some(Blocker::Connect));
         let bare = Account { connected: true, ..Account::default() };
         assert_eq!(on(&bare, "claude"), Some(Blocker::SignIn(vec![Login::Claude, Login::Github])));
@@ -863,7 +943,10 @@ mod tests {
 
     #[test]
     fn a_full_machine_a_project_elsewhere_or_files_attached_keep_a_session_off_instabox() {
-        let on = |action, here, files| blocker(Some(&connected()), &Next { action, name: "zoes-1".into() }, "claude", here, files);
+        let on = |action, here, files| {
+            let next = Next { action, name: "zoes-1".into() };
+            blocker(Some(&connected()), no_room(&Machines { next, ..Machines::default() }, None), "claude", here, files)
+        };
         assert_eq!(on(Action::Full, true, false), Some(Blocker::Full));
         assert_eq!(on(Action::Join, false, false), Some(Blocker::Project));
         assert_eq!(on(Action::Join, true, true), Some(Blocker::Attachments));

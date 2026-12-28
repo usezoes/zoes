@@ -47,7 +47,8 @@ impl Desktop {
 
     fn names_of(&self, s: &Sandbox) -> tray::Names {
         let machine = s.machine.clone().unwrap_or_else(|| "Instabox".into());
-        tray::Names { machine, project: self.repo_name(&s.project), agent: self.agent_name(&s.provider) }
+        let place = self.fleet.sandboxes.state.machines.named(&machine).and_then(|m| m.queue);
+        tray::Names { machine, place, project: self.repo_name(&s.project), agent: self.agent_name(&s.provider) }
     }
 
     pub(crate) fn sandbox_tray(&self, s: &Sandbox, listed: bool) -> Option<tray::Tray> {
