@@ -20,7 +20,7 @@ import (
 // MaxWorking is the most threads of a bot that work at once.
 const MaxWorking = 8
 
-// sendWait is how long the main chat waits for a thread to take what it wrote.
+// sendWait is how long a chat waits for a thread to take what it wrote.
 const sendWait = 30 * time.Second
 
 // turnShows is how long the turn of a thread's brief has to show up.
@@ -31,23 +31,30 @@ type thread struct {
 	proto.BotThread
 	// batch is the message that shows the threads started in the same turn.
 	batch string
-	// owed says the main chat asked for something and hasn't heard back.
+	// root is the turn no bot started that it goes back to, and within the exchange it was started for.
+	root, within string
+	// owed says the chat that started it asked for something and hasn't heard back.
 	owed   bool
 	untold *report
-	// heard says the main chat's turn that hears untold has begun.
+	// heard says the turn of that chat that hears untold has begun.
 	heard bool
 	// launching is until its session has its brief, and stop says to stop it then: no turn is there to stop before.
 	launching, stop bool
 }
 
-// report is what came of a thread's work, for the main chat.
+// chat is the one that started t.
+func (t *thread) chat() chat { return chat{t.BotID, t.GroupID} }
+
+// report is what came of a thread's work, for the chat that started it.
 type report struct {
 	Outcome string `json:"outcome"` // done, failed or stopped
 	Error   string `json:"error,omitempty"`
 	// Message is the thread's answer, "" for none.
 	Message string `json:"message,omitempty"`
-	// Telling says the main chat is in the turn that hears it, which a restart may cut short.
+	// Telling says that chat is in the turn that hears it, which a restart may cut short.
 	Telling bool `json:"telling,omitempty"`
+	// Wake is the wake-up that tells it.
+	Wake string `json:"wake,omitempty"`
 	// Shown says the chat has what the user sees of it.
 	Shown bool `json:"shown,omitempty"`
 }
@@ -67,7 +74,7 @@ func newID(kind string) string {
 }
 
 func (b *Bots) loadThreads() error {
-	rows, err := b.db.Query(`SELECT id, bot_id, session, title, batch, owed, untold, error, done, created_at FROM zoes_bot_threads`)
+	rows, err := b.db.Query(`SELECT id, bot_id, session, title, batch, root, within, owed, untold, error, done, created_at, group_id FROM zoes_bot_threads`)
 	if err != nil {
 		return err
 	}
@@ -75,7 +82,7 @@ func (b *Bots) loadThreads() error {
 	for rows.Next() {
 		var t thread
 		var untold string
-		if err := rows.Scan(&t.ID, &t.BotID, &t.AgentID, &t.Title, &t.batch, &t.owed, &untold, &t.Error, &t.Done, &t.CreatedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.BotID, &t.AgentID, &t.Title, &t.batch, &t.root, &t.within, &t.owed, &untold, &t.Error, &t.Done, &t.CreatedAt, &t.GroupID); err != nil {
 			return err
 		}
 		if untold != "" {
@@ -97,9 +104,9 @@ func (b *Bots) save(t *thread) error {
 		raw, _ := json.Marshal(t.untold)
 		untold = string(raw)
 	}
-	_, err := b.db.Exec(`INSERT INTO zoes_bot_threads (id, bot_id, session, title, batch, owed, untold, error, done, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET session = excluded.session, title = excluded.title, batch = excluded.batch, owed = excluded.owed, untold = excluded.untold, error = excluded.error, done = excluded.done`,
-		t.ID, t.BotID, t.AgentID, t.Title, t.batch, t.owed, untold, t.Error, t.Done, t.CreatedAt)
+	_, err := b.db.Exec(`INSERT INTO zoes_bot_threads (id, bot_id, session, title, batch, root, within, owed, untold, error, done, created_at, group_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET session = excluded.session, title = excluded.title, batch = excluded.batch, root = excluded.root, within = excluded.within, owed = excluded.owed, untold = excluded.untold, error = excluded.error, done = excluded.done, group_id = excluded.group_id`,
+		t.ID, t.BotID, t.AgentID, t.Title, t.batch, t.root, t.within, t.owed, untold, t.Error, t.Done, t.CreatedAt, t.GroupID)
 	return err
 }
 
@@ -151,11 +158,14 @@ type Seen struct {
 	State string `json:"state"`
 }
 
-// Overview is the bot's threads with what each is doing, those marked done only for all.
-func (b *Bots) Overview(bot string, all bool) []Seen {
+// Overview is the threads that session's chat started with what each is doing, those marked done only for all.
+func (b *Bots) Overview(session string, all bool) []Seen {
+	b.mu.Lock()
+	m, _ := b.member(session)
+	b.mu.Unlock()
 	out := []Seen{}
-	for _, t := range b.Threads(bot) {
-		if t.Done && !all {
+	for _, t := range b.Threads(m.bot) {
+		if t.GroupID != m.group || t.Done && !all {
 			continue
 		}
 		state := b.Sessions.Status(t.AgentID)
@@ -212,7 +222,8 @@ func (b *Bots) RenameThread(bot, id, title string) error {
 func (b *Bots) DropThread(bot, id string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if t := b.threads[id]; t == nil || t.BotID != bot {
+	t := b.threads[id]
+	if t == nil || t.BotID != bot {
 		return ErrThread
 	}
 	if _, err := b.db.Exec(`DELETE FROM zoes_bot_messages WHERE bot_id = ? AND thread_id = ?`, bot, id); err != nil {
@@ -223,18 +234,27 @@ func (b *Bots) DropThread(bot, id string) error {
 	}
 	delete(b.threads, id)
 	b.publish()
+	go b.sweep(t.chat())
 	return nil
 }
 
-// Work is a thread the main chat asks for.
+// Work is a thread a chat asks for.
 type Work struct {
 	Title, Brief string
 	// Project is the path of the one it works on; "" for the bot's.
 	Project string
 }
 
-// StartThread hands w to a new thread, which starts on its own time: what goes wrong then is its report.
-func (b *Bots) StartThread(bot string, w Work) (proto.BotThread, error) {
+// StartThread has session's chat hand w to a new thread, which starts on its own time: what goes wrong then is its report.
+func (b *Bots) StartThread(session string, w Work) (proto.BotThread, error) {
+	b.mu.Lock()
+	m, _ := b.member(session)
+	b.mu.Unlock()
+	return b.startThread(m.chat, w)
+}
+
+func (b *Bots) startThread(c chat, w Work) (proto.BotThread, error) {
+	bot := c.bot
 	invalid := func(why string) (proto.BotThread, error) {
 		return proto.BotThread{}, &orch.Failure{Code: orch.CodeInvalid, Message: why}
 	}
@@ -257,7 +277,7 @@ func (b *Bots) StartThread(bot string, w Work) (proto.BotThread, error) {
 	case !slices.Contains(b.files().Projects, project):
 		return invalid(fmt.Sprintf("%s isn't a project in Zoes; project is the absolute path of one", project))
 	}
-	t := &thread{BotThread: proto.BotThread{ID: newID("bt_"), BotID: bot, Title: title, CreatedAt: time.Now().UnixMilli()}, owed: true, launching: true}
+	t := &thread{BotThread: proto.BotThread{ID: newID("bt_"), BotID: bot, GroupID: c.group, Title: title, CreatedAt: time.Now().UnixMilli()}, owed: true, launching: true}
 	b.mu.Lock()
 	if b.full(bot) {
 		b.mu.Unlock()
@@ -271,7 +291,7 @@ func (b *Bots) StartThread(bot string, w Work) (proto.BotThread, error) {
 		b.mu.Unlock()
 		return proto.BotThread{}, err
 	}
-	if err := b.put(bot, proto.BotMessage{ID: newID("bm_"), ThreadID: t.ID, Main: true, From: proto.FromMain, Kind: proto.SaysText, Text: brief}); err != nil {
+	if err := b.put(mainOf(bot), proto.BotMessage{ID: newID("bm_"), ThreadID: t.ID, Main: c.group == "", From: proto.FromMain, Kind: proto.SaysText, Text: brief}); err != nil {
 		return proto.BotThread{}, err
 	}
 	started := t.BotThread
@@ -308,26 +328,28 @@ func (b *Bots) full(bot string) bool {
 	return working >= MaxWorking
 }
 
-// batch names what the turn under way of the bot's main chat asks of threads; the chats' mu is held.
-func (b *Bots) batch(bot string) string {
-	if b.chats.cards[bot] == "" {
-		b.chats.cards[bot] = newID("bm_")
+// batch names what the turn c is in asks of threads; the chats' mu is held.
+func (b *Bots) batch(c chat) string {
+	if b.chats.cards[c] == "" {
+		b.chats.cards[c] = newID("bm_")
 	}
-	return b.chats.cards[bot]
+	return b.chats.cards[c]
 }
 
 // showStarted adds t to the message that shows what the bot's turn started.
 func (b *Bots) showStarted(t *thread) error {
 	b.chats.mu.Lock()
 	defer b.chats.mu.Unlock()
-	at := b.batch(t.BotID)
-	card, ok := b.message(t.BotID, at)
+	at := b.batch(t.chat())
+	card, ok := b.message(t.chat(), at)
 	if !ok {
 		card = proto.BotMessage{ID: at, From: proto.FromBot, Kind: proto.SaysThreads}
 	}
 	card.ThreadIDs = append(card.ThreadIDs, t.ID)
 	b.mu.Lock()
-	t.batch = card.ID
+	card.Under = b.under(member{chat: t.chat()})
+	now := b.turnNow(t.chat())
+	t.batch, t.root, t.within = card.ID, now.Root, now.Within
 	err := b.save(t)
 	if err == nil {
 		b.publish()
@@ -336,11 +358,11 @@ func (b *Bots) showStarted(t *thread) error {
 	if err != nil {
 		return err
 	}
-	return b.keep(t.BotID, card)
+	return b.keep(t.chat(), card)
 }
 
-// SendThread has the session from, the bot's main chat or another of its threads, write text to the thread id. Only
-// the main chat hears back.
+// SendThread has the session from, a chat of the bot or another of its threads, write text to the thread id. Only
+// a chat hears back.
 func (b *Bots) SendThread(from, id, text string) error {
 	b.mu.Lock()
 	m, _ := b.member(from)
@@ -352,6 +374,9 @@ func (b *Bots) SendThread(from, id, text string) error {
 	}
 	if m.thread == id {
 		return &orch.Failure{Code: orch.CodeInvalid, Message: "That is this thread"}
+	}
+	if t.GroupID != m.group {
+		return &orch.Failure{Code: orch.CodeInvalid, Message: "That thread was started from another of your chats"}
 	}
 	if t.Error != "" {
 		return &orch.Failure{Code: orch.CodeUnavailable, Message: "That thread never started. Start another"}
@@ -366,7 +391,7 @@ func (b *Bots) SendThread(from, id, text string) error {
 	var was thread
 	if m.thread == "" {
 		b.chats.mu.Lock()
-		batch := b.batch(m.bot)
+		batch := b.batch(m.chat)
 		b.chats.mu.Unlock()
 		full := false
 		if err := b.edit(m.bot, id, func(t *thread) {
@@ -380,7 +405,8 @@ func (b *Bots) SendThread(from, id, text string) error {
 				with = with || o != t && o.owed && o.batch == t.batch
 			}
 			if !with {
-				t.batch = batch
+				now := b.turnNow(m.chat)
+				t.batch, t.root, t.within = batch, now.Root, now.Within
 			}
 			t.owed, t.untold, t.Done = true, nil, false
 		}); err != nil {
@@ -399,7 +425,7 @@ func (b *Bots) SendThread(from, id, text string) error {
 				// What it owed before still stands, unless that ended meanwhile.
 				b.edit(m.bot, id, func(t *thread) {
 					if t.owed {
-						t.owed, t.untold, t.Done, t.batch = was.owed, was.untold, was.Done, was.batch
+						t.owed, t.untold, t.Done, t.batch, t.root, t.within = was.owed, was.untold, was.Done, was.batch, was.root, was.within
 					}
 				})
 			}
@@ -415,10 +441,13 @@ func (b *Bots) SendThread(from, id, text string) error {
 			}()
 		}
 	}
-	if err := b.put(m.bot, said); err != nil || m.thread != "" {
+	if err := b.put(mainOf(m.bot), said); err != nil || m.thread != "" {
 		return err
 	}
-	return b.put(m.bot, proto.BotMessage{ID: newID("bm_"), From: proto.FromBot, Kind: proto.SaysPassed, Text: text, ThreadIDs: []string{id}})
+	b.mu.Lock()
+	under := b.under(m)
+	b.mu.Unlock()
+	return b.put(m.chat, proto.BotMessage{ID: newID("bm_"), From: proto.FromBot, Kind: proto.SaysPassed, Text: text, ThreadIDs: []string{id}, Under: under})
 }
 
 // stopsLater has the thread id stop once it has started; false for one that has.
@@ -454,6 +483,8 @@ type End struct {
 	Item string
 	// Over is false when another turn has begun or waits to.
 	Over bool
+	// Cut is true when pocketd stops, and Item may have been missed.
+	Cut bool
 }
 
 // OnTurn hears each turn that started or ended. It is called in order, and doesn't wait for a turn's last words, which
@@ -463,22 +494,41 @@ func (b *Bots) OnTurn(c orch.TurnChange) {
 	m, ok := b.member(c.Session)
 	b.mu.Unlock()
 	if ok && m.thread == "" && !busy(c.From) && busy(c.To) {
-		b.hears(m.bot)
+		b.hears(m.chat)
+	}
+	if ok && m.role() == RoleSeat && busy(c.To) {
+		// One that waits for the user makes room for another.
+		go b.tell(m.chat)
 	}
 	if !ok || c.Restarted || busy(c.To) {
 		return
 	}
 	if m.thread == "" {
 		b.chats.mu.Lock()
-		delete(b.chats.cards, m.bot)
+		delete(b.chats.cards, m.chat)
 		b.chats.mu.Unlock()
-		b.heardOut(m.bot, c.Error == orch.CutByRestart)
+		cut := c.Error == orch.CutByRestart
+		heard := b.heardOut(m.chat, cut)
+		ended := busy(c.From) || c.To == "closed"
+		var over turn
+		if ended {
+			over = b.turnOver(m.chat, cut)
+		}
 		go func() {
-			if end := b.Sessions.Ended(c.Session, c.Turn); end.Over || c.To == "closed" {
+			end := b.Sessions.Ended(c.Session, c.Turn)
+			if end.Over || c.To == "closed" {
 				b.rests(c.Session, m)
 			}
 			b.Flush()
-			b.tell(m.bot)
+			b.speaksFor(m.chat)
+			// What it was told, asked or was asked is as it was when pocketd starts again, which has the bot told anew.
+			if !end.Cut {
+				b.forget(heard)
+				if ended && !cut {
+					b.finish(m.chat, over, c, end.Item)
+				}
+			}
+			b.tell(m.chat)
 		}()
 		return
 	}
@@ -508,10 +558,11 @@ func (b *Bots) OnTurn(c orch.TurnChange) {
 	}()
 }
 
-// settle keeps r for the main chat when that asked for the work.
+// settle keeps r for the chat that started the thread when that asked for the work.
 func (b *Bots) settle(bot, id string, r report) {
-	owed := false
+	owed, from := false, chat{}
 	err := b.edit(bot, id, func(t *thread) {
+		from = t.chat()
 		if owed = t.owed; owed {
 			t.owed, t.untold = false, &r
 		}
@@ -523,7 +574,7 @@ func (b *Bots) settle(bot, id string, r report) {
 		log.Printf("bot %s: report of thread %s: %v", bot, id, err)
 	}
 	if owed {
-		b.tell(bot)
+		b.tell(from)
 	}
 }
 
@@ -532,8 +583,17 @@ func (b *Bots) settle(bot, id string, r report) {
 func (b *Bots) Recover(asking []string) {
 	b.closeAsks(asking)
 	b.mu.Lock()
+	b.recovered = true
+	var chats []chat
+	for _, x := range b.bots {
+		chats = append(chats, mainOf(x.ID))
+	}
+	for _, g := range b.groups {
+		for _, s := range g.seats {
+			chats = append(chats, chat{s.BotID, g.ID})
+		}
+	}
 	var owed []proto.BotThread
-	bots := slices.Clone(b.bots)
 	for _, t := range b.threads {
 		if t.owed {
 			owed = append(owed, t.BotThread)
@@ -545,7 +605,46 @@ func (b *Bots) Recover(asking []string) {
 	for _, t := range lost {
 		b.settle(t.BotID, t.ID, report{Outcome: workFailed, Error: "Zoes restarted before it was done"})
 	}
-	for _, x := range bots {
-		b.tell(x.ID)
+	b.recoverReports()
+	for _, c := range chats {
+		if !busy(b.Sessions.Status(b.sessionOf(c))) {
+			b.mu.Lock()
+			b.again(c)
+			b.mu.Unlock()
+		}
+		if c.group == "" {
+			b.tell(c)
+		}
+	}
+	b.recoverGroups()
+}
+
+// recoverReports finds out which of the reports being told when pocketd stopped were heard: a turn that was cut short
+// isn't always said to be.
+func (b *Bots) recoverReports() {
+	b.mu.Lock()
+	wakes := map[*thread]string{}
+	for _, t := range b.threads {
+		if t.untold != nil && t.untold.Telling && t.untold.Wake != "" {
+			t.heard = false
+			wakes[t] = t.untold.Wake
+		}
+	}
+	b.mu.Unlock()
+	for t, wake := range wakes {
+		if b.Sessions.Fate(wake) != Taken {
+			continue
+		}
+		hearing := busy(b.Sessions.Status(b.sessionOf(t.chat())))
+		b.mu.Lock()
+		if t.untold != nil && t.untold.Telling && t.untold.Wake == wake && !t.heard {
+			if t.heard = hearing; !hearing {
+				t.untold.Telling = false
+				if err := b.save(t); err != nil {
+					log.Printf("bot %s: thread %s: %v", t.BotID, t.ID, err)
+				}
+			}
+		}
+		b.mu.Unlock()
 	}
 }

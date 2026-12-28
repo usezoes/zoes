@@ -5,6 +5,7 @@ use crate::desktop::dock::Badge;
 use crate::renames::Feed;
 use crate::status::{self, Alert, Status};
 use crate::terminals::link;
+use agents::bot_chat::Chat;
 use agents::bots::{Bot, BotEvent};
 use agents::{Agents, Decision, Event, Host, Permission, Summary};
 use gpui_kit::*;
@@ -43,12 +44,18 @@ pub fn wants_banner(n: Notifications, status: Status) -> bool {
 }
 
 /// Whether what `bot`'s settings say to tell lets a banner show for its session `a` entering `status`. Its main chat
-/// says when a thread it asked for is done.
-fn bot_wants(bot: Option<&Bot>, a: &Summary, status: Status) -> bool {
+/// says when a thread it asked for is done, and stays quiet about work `for_teammate`, which that one tells of.
+fn bot_wants(bot: Option<&Bot>, a: &Summary, status: Status, for_teammate: bool) -> bool {
     bot.is_none_or(|b| match status {
-        Status::Done => a.id == b.agent_id || b.notify_done,
+        Status::Done if a.id == b.agent_id => !for_teammate,
+        Status::Done => b.notify_done,
         _ => b.notify_needs,
     })
+}
+
+/// Whether a group told to `notify` or not lets a banner show for its bot entering `status`, unless it worked `for_mate`.
+fn group_wants(notify: bool, status: Status, for_mate: bool) -> bool {
+    notify && !(status == Status::Done && for_mate)
 }
 
 pub struct Alerts {
@@ -243,7 +250,14 @@ impl Desktop {
             self.delegated_reconnected(host);
             self.forget_removals(host, cx);
         }
+        let bots = match &ev {
+            Event::Bot(ev @ (BotEvent::Tidied { .. } | BotEvent::List { .. } | BotEvent::Groups(_))) => Some(ev.clone()),
+            _ => None,
+        };
         self.agents.apply_from(host, ev);
+        if let Some(ev) = bots {
+            self.on_bot(ev, window, cx);
+        }
         // After the event is taken in: what this pocketd offers is in it, and the one before may have offered more.
         if connected && host.is_none() {
             self.sim_reconnected();
@@ -353,7 +367,12 @@ impl Desktop {
             Event::Cloud(reply) => self.on_cloud(reply, cx),
             Event::Sandbox(reply) => self.on_sandbox(reply, window, cx),
             Event::Bot(
-                ev @ (BotEvent::Created { .. } | BotEvent::CreateFailed { .. } | BotEvent::Failed(_) | BotEvent::Memory { .. } | BotEvent::MemoryChanged(_)),
+                ev @ (BotEvent::Created { .. }
+                | BotEvent::CreateFailed { .. }
+                | BotEvent::GroupNotCreated { .. }
+                | BotEvent::Failed(_)
+                | BotEvent::Memory { .. }
+                | BotEvent::MemoryChanged(_)),
             ) => self.on_bot(ev, window, cx),
             ev @ (Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_)) => {
                 self.on_hosts(ev, window, cx)
@@ -504,7 +523,15 @@ impl Desktop {
         let show = alerts.sync(
             &self.agents,
             |a| self.alert_place(a, cx),
-            |a, s| !self.capturing && wants_banner(n, s) && bot_wants(self.agents.bots.get(&a.bot_id), a, s),
+            |a, s| {
+                let bots = &self.agents.bots;
+                if let Some(g) = bots.group_of(&a.id) {
+                    let for_mate = bots.chat(&g.id).is_some_and(|c| c.worked_for_mate(&a.bot_id));
+                    return !self.capturing && wants_banner(n, s) && group_wants(g.notify, s, for_mate);
+                }
+                let for_teammate = bots.chat(&a.bot_id).is_some_and(Chat::worked_for_teammate);
+                !self.capturing && wants_banner(n, s) && bot_wants(bots.get(&a.bot_id), a, s, for_teammate)
+            },
             n.on_screen,
         );
         self.alerts = alerts;
@@ -608,7 +635,7 @@ pub(crate) fn upgrade_toast(prev: Option<&Host>, next: &Host) -> Option<String> 
 
 #[cfg(test)]
 mod tests {
-    use super::{ALLOW, Alerts, DENY, Notice, body, bot_wants, claude_replied, exited_terminal, gone, stop_failed, turn_changed, upgrade_toast, wants_banner};
+    use super::{ALLOW, Alerts, DENY, Notice, body, bot_wants, exited_terminal, gone, group_wants, stop_failed, turn_changed, upgrade_toast, wants_banner};
     use crate::status::Status;
     use agents::{Agents, Event, Host, Permission, Summary};
     use store::Notifications;
@@ -618,13 +645,20 @@ mod tests {
     }
 
     #[test]
+    fn a_groups_bot_tells_what_it_did_for_the_user_and_whatever_it_needs() {
+        assert!(group_wants(true, Status::Done, false) && !group_wants(true, Status::Done, true));
+        assert!(group_wants(true, Status::NeedsYou, true) && !group_wants(false, Status::NeedsYou, false));
+    }
+
+    #[test]
     fn a_bots_settings_silence_its_threads_and_leave_other_sessions_alone() {
         let bot = agents::bots::Bot { agent_id: "main".into(), notify_needs: true, notify_done: false, ..Default::default() };
-        let says = |id: &str, s| bot_wants(Some(&bot), &agent(id, ""), s);
+        let says = |id: &str, s| bot_wants(Some(&bot), &agent(id, ""), s, false);
         assert_eq!([says("t", Status::NeedsYou), says("t", Status::Done), says("main", Status::Done)], [true, false, true]);
         let mute = agents::bots::Bot { notify_needs: false, ..bot.clone() };
-        assert!(!bot_wants(Some(&mute), &agent("t", ""), Status::NeedsYou));
-        assert!(bot_wants(None, &agent("x", ""), Status::Done));
+        assert!(!bot_wants(Some(&mute), &agent("t", ""), Status::NeedsYou, false));
+        assert!(!bot_wants(Some(&bot), &agent("main", ""), Status::Done, true));
+        assert!(bot_wants(None, &agent("x", ""), Status::Done, false));
     }
 
     #[test]

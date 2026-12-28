@@ -3,6 +3,7 @@ package bots
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"log"
 	"slices"
 	"strings"
@@ -20,8 +21,16 @@ type Sessions interface {
 	Launch(thread string, spec proto.LaunchSpec) error
 	// Send gives session a message of its bot's chat, and waits until it has it or keeps it for the turn's end.
 	Send(session string, w Word) error
-	// Wake starts a turn with a word from Zoes, once session has no other.
-	Wake(session, text string) error
+	// Wake starts a turn with a word from Zoes, once session has no other. id comes back to Took with it; "" is any.
+	Wake(session, id, text string) error
+	// Ask is Wake with what the user wrote.
+	Ask(session, id, text string) error
+	// Seat starts the session of the seat spec names, and Close ends one.
+	Seat(spec proto.LaunchSpec) error
+	Close(session string) error
+	// Fate is what became of what Wake or Ask gave as id, also before a restart.
+	Fate(id string) Fate
+	// Stop ends the turn of session, and what waits for its end but for the user's own words.
 	Stop(session string) error
 	// Status is "" for a session that isn't running.
 	Status(session string) string
@@ -30,6 +39,19 @@ type Sessions interface {
 	// Steps are the tool calls and thoughts between the timeline item and the message before it.
 	Steps(session, item string) []proto.Item
 }
+
+// Fate is what became of a wake-up.
+type Fate int
+
+const (
+	// Coming is one that its session has yet to take.
+	Coming Fate = iota
+	Taken
+	// Dropped is one that the user's Stop took back.
+	Dropped
+	// Lost is one that never left, or whose session closed before it took it.
+	Lost
+)
 
 // Word is a message for a session. One sent while it works joins its turn, unless Queue has it wait for the end of that.
 type Word struct {
@@ -46,19 +68,21 @@ const feedEvery = 100 * time.Millisecond
 type chats struct {
 	// mu serialises the messages' writes.
 	mu sync.Mutex
-	// cards are, by bot, the id of the message that shows what the turn under way starts, which may have yet to.
-	cards map[string]string
+	// cards are the id of the message that shows what the turn a chat is in starts, which may have yet to.
+	cards map[chat]string
 	// greeting are the bots told to speak first that the user has yet to write to.
 	greeting sync.Map
 
-	// telling serialises what the main chats are told.
+	// telling serialises what the main chats and the seats are told.
 	telling sync.Mutex
+	// doing serialises what is sent of the groups' work.
+	doing sync.Mutex
 
 	feed feed
 }
 
 func newChats() chats {
-	return chats{cards: map[string]string{}, feed: feed{latest: map[string]heard{}, steps: map[string]map[string]bool{}, work: map[string]*work{}, moved: map[string]member{}}}
+	return chats{cards: map[chat]string{}, feed: feed{latest: map[string]heard{}, steps: map[string]map[string]bool{}, work: map[string]*work{}, moved: map[string]member{}}}
 }
 
 // feed gathers what the sessions say until it is flushed.
@@ -91,6 +115,7 @@ func (b *Bots) Heard(session string, it proto.Item) {
 	}
 	b.mu.Lock()
 	m, ok := b.member(session)
+	under := b.under(m)
 	b.mu.Unlock()
 	if !ok {
 		return
@@ -115,7 +140,7 @@ func (b *Bots) Heard(session string, it proto.Item) {
 	id := textID(session, it.ID)
 	h, held := f.latest[id]
 	if !held {
-		h = heard{m, proto.BotMessage{ID: id, ThreadID: m.thread, From: proto.FromBot, Kind: proto.SaysText, At: it.Ts, Steps: len(f.steps[session])}}
+		h = heard{m, proto.BotMessage{ID: id, ThreadID: m.thread, From: proto.FromBot, Kind: proto.SaysText, At: it.Ts, Steps: len(f.steps[session]), Under: under}}
 		delete(f.steps, session)
 		f.order = append(f.order, id)
 	}
@@ -140,7 +165,12 @@ func (b *Bots) Flush() {
 	order, latest := f.order, f.latest
 	f.order, f.latest, f.due = nil, map[string]heard{}, false
 	var doing []proto.BotDoing
+	groups := map[string]bool{}
 	for session, m := range f.moved {
+		if m.role() == RoleSeat {
+			groups[m.group] = true
+			continue
+		}
 		var now *proto.Item
 		if w := f.work[session]; w != nil {
 			now = w.now()
@@ -153,12 +183,15 @@ func (b *Bots) Flush() {
 		for _, d := range doing {
 			b.hub.Publish(d)
 		}
+		for g := range groups {
+			b.publishDoing(g)
+		}
 	}()
 	b.chats.mu.Lock()
 	defer b.chats.mu.Unlock()
 	for _, id := range order {
 		h := latest[id]
-		m, had := b.message(h.bot, id)
+		m, had := b.message(h.in(), id)
 		switch {
 		case !had:
 			m = h.message
@@ -167,35 +200,38 @@ func (b *Bots) Flush() {
 		default:
 			m.Text = h.message.Text
 		}
-		if err := b.keep(h.bot, m); err != nil {
+		if err := b.keep(h.in(), m); err != nil {
 			log.Printf("bot %s: message %s: %v", h.bot, id, err)
 		}
 	}
 }
 
 // put stores m, new or changed, and sends it.
-func (b *Bots) put(bot string, m proto.BotMessage) error {
+func (b *Bots) put(at chat, m proto.BotMessage) error {
 	b.chats.mu.Lock()
 	defer b.chats.mu.Unlock()
-	return b.keep(bot, m)
+	return b.keep(at, m)
 }
 
 // amend edits message id, when there is one.
-func (b *Bots) amend(bot, id string, edit func(*proto.BotMessage)) error {
+func (b *Bots) amend(at chat, id string, edit func(*proto.BotMessage)) error {
 	b.chats.mu.Lock()
 	defer b.chats.mu.Unlock()
-	m, ok := b.message(bot, id)
+	m, ok := b.message(at, id)
 	if !ok {
 		return nil
 	}
 	edit(&m)
-	return b.keep(bot, m)
+	return b.keep(at, m)
 }
 
 // keep is put with the chats' mu held.
-func (b *Bots) keep(bot string, m proto.BotMessage) error {
+func (b *Bots) keep(at chat, m proto.BotMessage) error {
 	if m.At == 0 {
 		m.At = time.Now().UnixMilli()
+	}
+	if at.group != "" && at.bot != "" && m.From == proto.FromBot && m.Author == "" {
+		m.Author = at.bot
 	}
 	seq := m.Seq
 	m.Seq = 0
@@ -204,29 +240,42 @@ func (b *Bots) keep(bot string, m proto.BotMessage) error {
 	if err != nil {
 		return err
 	}
+	if at.group != "" {
+		if err := b.db.QueryRow(`INSERT INTO zoes_group_messages (id, group_id, message) VALUES (?, ?, ?)
+			ON CONFLICT (group_id, id) DO UPDATE SET message = excluded.message RETURNING seq`, m.ID, at.group, string(raw)).Scan(&m.Seq); err != nil {
+			return err
+		}
+		b.hub.Publish(proto.NewGroupSaid(at.group, m))
+		return nil
+	}
 	err = b.db.QueryRow(`INSERT INTO zoes_bot_messages (id, bot_id, thread_id, main, message) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET main = excluded.main, message = excluded.message RETURNING seq`, m.ID, bot, m.ThreadID, m.Main, string(raw)).Scan(&m.Seq)
+		ON CONFLICT (id) DO UPDATE SET main = excluded.main, message = excluded.message RETURNING seq`, m.ID, at.bot, m.ThreadID, m.Main, string(raw)).Scan(&m.Seq)
 	if err != nil {
 		return err
 	}
-	b.hub.Publish(proto.NewBotSaid(bot, m))
+	b.hub.Publish(proto.NewBotSaid(at.bot, m))
 	return nil
 }
 
-func (b *Bots) message(bot, id string) (proto.BotMessage, bool) {
-	list, err := b.messages(`bot_id = ? AND id = ?`, bot, id)
+func (b *Bots) message(at chat, id string) (proto.BotMessage, bool) {
+	list, err := b.messages(at, `id = ?`, id)
 	return first(list), err == nil && len(list) == 1
 }
 
-func first(list []proto.BotMessage) proto.BotMessage {
-	if len(list) == 0 {
-		return proto.BotMessage{}
+func first[T any](list []T) (x T) {
+	if len(list) > 0 {
+		x = list[0]
 	}
-	return list[0]
+	return x
 }
 
-func (b *Bots) messages(where string, args ...any) ([]proto.BotMessage, error) {
-	rows, err := b.db.Query(`SELECT seq, message FROM zoes_bot_messages WHERE `+where, args...)
+// messages are those that where picks of the group of at, or of its bot's main chat and threads.
+func (b *Bots) messages(at chat, where string, args ...any) ([]proto.BotMessage, error) {
+	from, of := `zoes_bot_messages WHERE bot_id = ? AND `, at.bot
+	if at.group != "" {
+		from, of = `zoes_group_messages WHERE group_id = ? AND `, at.group
+	}
+	rows, err := b.db.Query(`SELECT seq, message FROM `+from+where, slices.Concat([]any{of}, args)...)
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +322,13 @@ func (b *Bots) Find(bot, thread, words string, before int64, limit int) (page []
 	if words != "" {
 		most = -1
 	}
-	page, err = b.messages(`bot_id = ?1 AND (thread_id = ?2 OR ?2 = '' AND main) AND (?3 = 0 OR seq < ?3) ORDER BY seq DESC LIMIT ?4`, bot, thread, before, most)
+	page, err = b.messages(mainOf(bot), `(thread_id = ?2 OR ?2 = '' AND main) AND (?3 = 0 OR seq < ?3) ORDER BY seq DESC LIMIT ?4`, thread, before, most)
+	page, older = pageOf(page, words, limit)
+	return page, older, err
+}
+
+// pageOf is the last limit of list, which is newest first, that hold words, oldest first, and whether there are more.
+func pageOf(page []proto.BotMessage, words string, limit int) (_ []proto.BotMessage, older bool) {
 	if words = strings.ToLower(words); words != "" {
 		page = slices.DeleteFunc(page, func(m proto.BotMessage) bool { return !strings.Contains(strings.ToLower(Words(m)), words) })
 	}
@@ -281,7 +336,7 @@ func (b *Bots) Find(bot, thread, words string, before int64, limit int) (page []
 		page = page[:limit]
 	}
 	slices.Reverse(page)
-	return page, older, err
+	return page, older
 }
 
 // Words are m's text, or what it asks with the user's answers.
@@ -344,7 +399,7 @@ func (b *Bots) store(bot, thread, id, text string, closes func()) (send func() e
 	spokenOver := thread == "" && b.spokenOver(bot)
 	b.chats.mu.Lock()
 	defer b.chats.mu.Unlock()
-	m, had := b.message(bot, id)
+	m, had := b.message(mainOf(bot), id)
 	if had && !m.Unsent {
 		return nil, nil
 	}
@@ -352,7 +407,7 @@ func (b *Bots) store(bot, thread, id, text string, closes func()) (send func() e
 		m = proto.BotMessage{ID: id, ThreadID: thread, From: proto.FromUser, Kind: proto.SaysText, Text: text}
 	}
 	m.Unsent, m.Error, m.Queued = false, "", x.Queue && busy(b.Sessions.Status(session))
-	if err := b.keep(bot, m); err != nil {
+	if err := b.keep(mainOf(bot), m); err != nil {
 		return nil, err
 	}
 	if !had {
@@ -376,20 +431,24 @@ func (b *Bots) store(bot, thread, id, text string, closes func()) (send func() e
 			err = b.Sessions.Send(session, Word{ID: id, Text: m.Text, User: true, Queue: x.Queue})
 		}
 		if err != nil {
-			b.amend(bot, id, func(m *proto.BotMessage) { m.Unsent, m.Error, m.Queued = true, err.Error(), false })
+			b.amend(mainOf(bot), id, func(m *proto.BotMessage) { m.Unsent, m.Error, m.Queued = true, err.Error(), false })
 		}
 		return err
 	}, nil
 }
 
-// Took says the session has the message key names, which waited for its turn's end.
+// Took says the session has what key names: a message, which may have waited for its turn's end, or a wake-up.
 func (b *Bots) Took(session, key string) {
+	b.takes(session, key)
 	id := messageOf(key)
 	bot := b.ID(session)
-	if m, ok := b.message(bot, id); !ok || !m.Queued {
+	if id == "" {
 		return
 	}
-	if err := b.amend(bot, id, func(m *proto.BotMessage) { m.Queued = false }); err != nil {
+	if m, ok := b.message(mainOf(bot), id); !ok || !m.Queued {
+		return
+	}
+	if err := b.amend(mainOf(bot), id, func(m *proto.BotMessage) { m.Queued = false }); err != nil {
 		log.Printf("bot %s: message %s: %v", bot, id, err)
 	}
 }
@@ -398,7 +457,7 @@ func (b *Bots) Took(session, key string) {
 func (b *Bots) Unread(session string, keys []string) {
 	bot := b.ID(session)
 	for _, key := range keys {
-		err := b.amend(bot, messageOf(key), func(m *proto.BotMessage) {
+		err := b.amend(mainOf(bot), messageOf(key), func(m *proto.BotMessage) {
 			if m.From == proto.FromUser {
 				m.Unsent, m.Error = true, "It ended before it read this"
 			}
@@ -411,7 +470,7 @@ func (b *Bots) Unread(session string, keys []string) {
 
 // Posted shows a prompt an automation sent to the bot's main chat.
 func (b *Bots) Posted(bot, name, text string) error {
-	return b.put(bot, proto.BotMessage{ID: newID("bm_"), From: proto.FromAutomation, Kind: proto.SaysText, Title: name, Text: text})
+	return b.put(mainOf(bot), proto.BotMessage{ID: newID("bm_"), From: proto.FromAutomation, Kind: proto.SaysText, Title: name, Text: text})
 }
 
 // PostID is a command id that Refuse lets through, for a prompt Posted shows.
@@ -451,8 +510,10 @@ func (b *Bots) StopTurn(bot, thread string) error {
 }
 
 // Steps are what the agent did before it said message id.
-func (b *Bots) Steps(bot, id string) ([]proto.Item, error) {
-	if _, ok := b.message(bot, id); !ok {
+func (b *Bots) Steps(bot, id string) ([]proto.Item, error) { return b.steps(mainOf(bot), id) }
+
+func (b *Bots) steps(at chat, id string) ([]proto.Item, error) {
+	if _, ok := b.message(at, id); !ok {
 		return nil, &orch.Failure{Code: orch.CodeNotFound, Message: "That message is gone"}
 	}
 	session, item, ok := strings.Cut(id, "/")
@@ -464,7 +525,7 @@ func (b *Bots) Steps(bot, id string) ([]proto.Item, error) {
 
 func askID(request string) string { return "ask_" + request }
 
-// Asked shows what a bot's session asks the user, a thread's in the main chat too.
+// Asked shows what a bot's session asks the user, a thread's in the chat that started it too.
 func (b *Bots) Asked(req proto.PermissionRequest) {
 	b.mu.Lock()
 	m, ok := b.member(req.AgentID)
@@ -473,18 +534,26 @@ func (b *Bots) Asked(req proto.PermissionRequest) {
 		return
 	}
 	b.Flush()
-	if err := b.put(m.bot, proto.BotMessage{ID: askID(req.RequestID), ThreadID: m.thread, Main: m.thread != "", From: proto.FromBot, Kind: proto.SaysAsk, Ask: &req}); err != nil {
+	ask := proto.BotMessage{ID: askID(req.RequestID), ThreadID: m.thread, Main: m.thread != "" && m.group == "", From: proto.FromBot, Kind: proto.SaysAsk, Ask: &req}
+	err := b.put(m.in(), ask)
+	if m.group != "" && m.thread != "" {
+		err = errors.Join(err, b.put(m.chat, ask))
+	}
+	if err != nil {
 		log.Printf("bot %s: ask %s: %v", m.bot, req.RequestID, err)
 	}
+	b.waitsForUser(m)
 }
 
 // Answered closes the ask req with what the user said, or as gone. A question that ran out of time stays open.
 func (b *Bots) Answered(req proto.PermissionRequest, a broker.Answer) {
-	bot := b.ID(req.AgentID)
-	if bot == "" {
+	b.mu.Lock()
+	m, ok := b.member(req.AgentID)
+	b.mu.Unlock()
+	if !ok {
 		return
 	}
-	err := b.amend(bot, askID(req.RequestID), func(m *proto.BotMessage) {
+	err := b.amendAsk(m, askID(req.RequestID), func(m *proto.BotMessage) {
 		if a.TimedOut && req.ToolName == question {
 			m.Late = true
 			return
@@ -495,8 +564,17 @@ func (b *Bots) Answered(req proto.PermissionRequest, a broker.Answer) {
 		}
 	})
 	if err != nil {
-		log.Printf("bot %s: ask %s: %v", bot, req.RequestID, err)
+		log.Printf("bot %s: ask %s: %v", m.bot, req.RequestID, err)
 	}
+}
+
+// amendAsk edits an ask of m's, which a group shows too when a thread it started asks.
+func (b *Bots) amendAsk(m member, id string, edit func(*proto.BotMessage)) error {
+	err := b.amend(m.in(), id, edit)
+	if m.group != "" && m.thread != "" {
+		err = errors.Join(err, b.amend(m.chat, id, edit))
+	}
+	return err
 }
 
 func answerOf(a broker.Answer) *proto.BotAnswer {
@@ -505,22 +583,27 @@ func answerOf(a broker.Answer) *proto.BotAnswer {
 
 // closeAsks closes every ask but those open now, and the late ones, which wait for no session.
 func (b *Bots) closeAsks(open []string) {
-	rows, err := b.db.Query(`SELECT bot_id, id FROM zoes_bot_messages WHERE id LIKE 'ask\_%' ESCAPE '\' AND json_extract(message, '$.closed') IS NULL AND json_extract(message, '$.late') IS NULL`)
+	const waits = ` WHERE id LIKE 'ask\_%' ESCAPE '\' AND json_extract(message, '$.closed') IS NULL AND json_extract(message, '$.late') IS NULL`
+	rows, err := b.db.Query(`SELECT bot_id, '', id FROM zoes_bot_messages` + waits + ` UNION ALL SELECT '', group_id, id FROM zoes_group_messages` + waits)
 	if err != nil {
 		log.Printf("bots: open asks: %v", err)
 		return
 	}
-	var stale [][2]string
+	type ask struct {
+		chat
+		id string
+	}
+	var stale []ask
 	for rows.Next() {
-		var at [2]string
-		if rows.Scan(&at[0], &at[1]) == nil && !slices.ContainsFunc(open, func(id string) bool { return askID(id) == at[1] }) {
-			stale = append(stale, at)
+		var a ask
+		if rows.Scan(&a.bot, &a.group, &a.id) == nil && !slices.ContainsFunc(open, func(id string) bool { return askID(id) == a.id }) {
+			stale = append(stale, a)
 		}
 	}
 	rows.Close()
-	for _, at := range stale {
-		if err := b.amend(at[0], at[1], func(m *proto.BotMessage) { m.Closed = true }); err != nil {
-			log.Printf("bot %s: %s: %v", at[0], at[1], err)
+	for _, a := range stale {
+		if err := b.amend(a.chat, a.id, func(m *proto.BotMessage) { m.Closed = true }); err != nil {
+			log.Printf("bots: closing %s: %v", a.id, err)
 		}
 	}
 }

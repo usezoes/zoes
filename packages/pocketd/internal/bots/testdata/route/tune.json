@@ -1,0 +1,722 @@
+[
+	{
+		"bots": [
+			[
+				"Scout",
+				"Take bug reports, find out what is behind them and keep the user posted."
+			],
+			[
+				"Patch",
+				"Fix bugs and write code in the app's repository."
+			],
+			[
+				"Tally",
+				"Keep the numbers: crashes, installs, retention, and what the dashboards say."
+			]
+		],
+		"said": [],
+		"text": "hi all, good morning",
+		"want": [
+			[
+				"Scout"
+			],
+			[
+				"Scout",
+				"Patch",
+				"Tally"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Scout",
+				"Take bug reports, find out what is behind them and keep the user posted."
+			],
+			[
+				"Patch",
+				"Fix bugs and write code in the app's repository."
+			],
+			[
+				"Tally",
+				"Keep the numbers: crashes, installs, retention, and what the dashboards say."
+			]
+		],
+		"said": [],
+		"text": "How many people hit the crash yesterday?",
+		"want": [
+			[
+				"Tally"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Scout",
+				"Take bug reports, find out what is behind them and keep the user posted."
+			],
+			[
+				"Patch",
+				"Fix bugs and write code in the app's repository."
+			],
+			[
+				"Tally",
+				"Keep the numbers: crashes, installs, retention, and what the dashboards say."
+			]
+		],
+		"said": [],
+		"text": "Back skips the settings page, can you fix it?",
+		"want": [
+			[
+				"Patch"
+			],
+			[
+				"Scout"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Scout",
+				"Take bug reports, find out what is behind them and keep the user posted."
+			],
+			[
+				"Patch",
+				"Fix bugs and write code in the app's repository."
+			],
+			[
+				"Tally",
+				"Keep the numbers: crashes, installs, retention, and what the dashboards say."
+			]
+		],
+		"said": [],
+		"text": "Fix the login crash and tell me how many people it hit",
+		"want": [
+			[
+				"Patch",
+				"Tally"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Scout",
+				"Take bug reports, find out what is behind them and keep the user posted."
+			],
+			[
+				"Patch",
+				"Fix bugs and write code in the app's repository."
+			],
+			[
+				"Tally",
+				"Keep the numbers: crashes, installs, retention, and what the dashboards say."
+			]
+		],
+		"said": [
+			"The user to Tally: how are installs?",
+			"Tally: 1,204 this week, up 8%."
+		],
+		"text": "and compared to last month?",
+		"want": [
+			[
+				"Tally"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Scout",
+				"Take bug reports, find out what is behind them and keep the user posted."
+			],
+			[
+				"Patch",
+				"Fix bugs and write code in the app's repository."
+			],
+			[
+				"Tally",
+				"Keep the numbers: crashes, installs, retention, and what the dashboards say."
+			]
+		],
+		"said": [
+			"The user to Patch: fix the upload",
+			"Patch: Do you want it behind a flag?"
+		],
+		"text": "yes, behind a flag",
+		"want": [
+			[
+				"Patch"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Scout",
+				"Take bug reports, find out what is behind them and keep the user posted."
+			],
+			[
+				"Patch",
+				"Fix bugs and write code in the app's repository."
+			],
+			[
+				"Tally",
+				"Keep the numbers: crashes, installs, retention, and what the dashboards say."
+			]
+		],
+		"said": [
+			"The user to Patch: fix the upload",
+			"Patch: Fixed. The pull request is open."
+		],
+		"text": "What is our retention at day 7?",
+		"want": [
+			[
+				"Tally"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Scout",
+				"Take bug reports, find out what is behind them and keep the user posted."
+			],
+			[
+				"Patch",
+				"Fix bugs and write code in the app's repository."
+			],
+			[
+				"Tally",
+				"Keep the numbers: crashes, installs, retention, and what the dashboards say."
+			]
+		],
+		"said": [],
+		"text": "What does each of you think about dropping iOS 15?",
+		"want": [
+			[
+				"Scout",
+				"Patch",
+				"Tally"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Scout",
+				"Take bug reports, find out what is behind them and keep the user posted."
+			],
+			[
+				"Patch",
+				"Fix bugs and write code in the app's repository."
+			],
+			[
+				"Tally",
+				"Keep the numbers: crashes, installs, retention, and what the dashboards say."
+			]
+		],
+		"said": [],
+		"text": "Patch, look at the build",
+		"want": [
+			[
+				"Patch"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Scout",
+				"Take bug reports, find out what is behind them and keep the user posted."
+			],
+			[
+				"Patch",
+				"Fix bugs and write code in the app's repository."
+			],
+			[
+				"Tally",
+				"Keep the numbers: crashes, installs, retention, and what the dashboards say."
+			]
+		],
+		"said": [],
+		"text": "ask Tally how many are on the old version",
+		"want": [
+			[
+				"Scout"
+			],
+			[
+				"Tally"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Scout",
+				"Take bug reports, find out what is behind them and keep the user posted."
+			],
+			[
+				"Patch",
+				"Fix bugs and write code in the app's repository."
+			],
+			[
+				"Tally",
+				"Keep the numbers: crashes, installs, retention, and what the dashboards say."
+			]
+		],
+		"said": [],
+		"text": "hm",
+		"want": [
+			[
+				"Scout"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Scout",
+				"Take bug reports, find out what is behind them and keep the user posted."
+			],
+			[
+				"Patch",
+				"Fix bugs and write code in the app's repository."
+			],
+			[
+				"Tally",
+				"Keep the numbers: crashes, installs, retention, and what the dashboards say."
+			]
+		],
+		"said": [
+			"Scout: Two users say the app freezes at start."
+		],
+		"text": "since when?",
+		"want": [
+			[
+				"Scout"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Scout",
+				"Take bug reports, find out what is behind them and keep the user posted."
+			],
+			[
+				"Patch",
+				"Fix bugs and write code in the app's repository."
+			],
+			[
+				"Tally",
+				"Keep the numbers: crashes, installs, retention, and what the dashboards say."
+			]
+		],
+		"said": [],
+		"text": "Add a dark mode toggle to settings",
+		"want": [
+			[
+				"Patch"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Scout",
+				"Take bug reports, find out what is behind them and keep the user posted."
+			],
+			[
+				"Patch",
+				"Fix bugs and write code in the app's repository."
+			],
+			[
+				"Tally",
+				"Keep the numbers: crashes, installs, retention, and what the dashboards say."
+			]
+		],
+		"said": [],
+		"text": "A user wrote that her photos are gone after the update",
+		"want": [
+			[
+				"Scout"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Mai",
+				"Run the online shop with me: plan the week and see that things get done."
+			],
+			[
+				"Penny",
+				"Bookkeeping: invoices, expenses, VAT."
+			],
+			[
+				"Copy",
+				"Write product texts, the newsletter and social posts."
+			],
+			[
+				"Stock",
+				"Watch the stock and the suppliers' orders."
+			]
+		],
+		"said": [],
+		"text": "Write a post for the new candles",
+		"want": [
+			[
+				"Copy"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Mai",
+				"Run the online shop with me: plan the week and see that things get done."
+			],
+			[
+				"Penny",
+				"Bookkeeping: invoices, expenses, VAT."
+			],
+			[
+				"Copy",
+				"Write product texts, the newsletter and social posts."
+			],
+			[
+				"Stock",
+				"Watch the stock and the suppliers' orders."
+			]
+		],
+		"said": [],
+		"text": "Did the invoice from the printer get paid?",
+		"want": [
+			[
+				"Penny"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Mai",
+				"Run the online shop with me: plan the week and see that things get done."
+			],
+			[
+				"Penny",
+				"Bookkeeping: invoices, expenses, VAT."
+			],
+			[
+				"Copy",
+				"Write product texts, the newsletter and social posts."
+			],
+			[
+				"Stock",
+				"Watch the stock and the suppliers' orders."
+			]
+		],
+		"said": [],
+		"text": "Are we low on anything?",
+		"want": [
+			[
+				"Stock"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Mai",
+				"Run the online shop with me: plan the week and see that things get done."
+			],
+			[
+				"Penny",
+				"Bookkeeping: invoices, expenses, VAT."
+			],
+			[
+				"Copy",
+				"Write product texts, the newsletter and social posts."
+			],
+			[
+				"Stock",
+				"Watch the stock and the suppliers' orders."
+			]
+		],
+		"said": [],
+		"text": "What should we do this week?",
+		"want": [
+			[
+				"Mai"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Mai",
+				"Run the online shop with me: plan the week and see that things get done."
+			],
+			[
+				"Penny",
+				"Bookkeeping: invoices, expenses, VAT."
+			],
+			[
+				"Copy",
+				"Write product texts, the newsletter and social posts."
+			],
+			[
+				"Stock",
+				"Watch the stock and the suppliers' orders."
+			]
+		],
+		"said": [
+			"Copy: Here is the newsletter: \"Autumn is here…\""
+		],
+		"text": "shorter please",
+		"want": [
+			[
+				"Copy"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Mai",
+				"Run the online shop with me: plan the week and see that things get done."
+			],
+			[
+				"Penny",
+				"Bookkeeping: invoices, expenses, VAT."
+			],
+			[
+				"Copy",
+				"Write product texts, the newsletter and social posts."
+			],
+			[
+				"Stock",
+				"Watch the stock and the suppliers' orders."
+			]
+		],
+		"said": [],
+		"text": "Reorder the blue mugs, and put them in the newsletter",
+		"want": [
+			[
+				"Stock",
+				"Copy"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Mai",
+				"Run the online shop with me: plan the week and see that things get done."
+			],
+			[
+				"Penny",
+				"Bookkeeping: invoices, expenses, VAT."
+			],
+			[
+				"Copy",
+				"Write product texts, the newsletter and social posts."
+			],
+			[
+				"Stock",
+				"Watch the stock and the suppliers' orders."
+			]
+		],
+		"said": [],
+		"text": "Who of you can do translations?",
+		"want": [
+			[
+				"Mai"
+			],
+			[
+				"Copy"
+			],
+			[
+				"Mai",
+				"Copy"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Mai",
+				"Run the online shop with me: plan the week and see that things get done."
+			],
+			[
+				"Penny",
+				"Bookkeeping: invoices, expenses, VAT."
+			],
+			[
+				"Copy",
+				"Write product texts, the newsletter and social posts."
+			],
+			[
+				"Stock",
+				"Watch the stock and the suppliers' orders."
+			]
+		],
+		"said": [
+			"Penny: VAT is due on Friday, 1,240 euros."
+		],
+		"text": "thanks",
+		"want": [
+			[
+				"Penny"
+			],
+			[
+				"Mai"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Bông",
+				"Trợ lý chung, lo lịch và việc trong nhà."
+			],
+			[
+				"Mèo",
+				"Viết và sửa code cho dự án Zoes."
+			],
+			[
+				"Sóc",
+				"Tìm hiểu, đọc tài liệu và so sánh sản phẩm."
+			]
+		],
+		"said": [],
+		"text": "sửa giúp mình cái nút gửi bị lệch",
+		"want": [
+			[
+				"Mèo"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Bông",
+				"Trợ lý chung, lo lịch và việc trong nhà."
+			],
+			[
+				"Mèo",
+				"Viết và sửa code cho dự án Zoes."
+			],
+			[
+				"Sóc",
+				"Tìm hiểu, đọc tài liệu và so sánh sản phẩm."
+			]
+		],
+		"said": [],
+		"text": "so sánh giúp mình 3 cái máy lọc không khí",
+		"want": [
+			[
+				"Sóc"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Bông",
+				"Trợ lý chung, lo lịch và việc trong nhà."
+			],
+			[
+				"Mèo",
+				"Viết và sửa code cho dự án Zoes."
+			],
+			[
+				"Sóc",
+				"Tìm hiểu, đọc tài liệu và so sánh sản phẩm."
+			]
+		],
+		"said": [],
+		"text": "mai mình có hẹn gì không",
+		"want": [
+			[
+				"Bông"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Bông",
+				"Trợ lý chung, lo lịch và việc trong nhà."
+			],
+			[
+				"Mèo",
+				"Viết và sửa code cho dự án Zoes."
+			],
+			[
+				"Sóc",
+				"Tìm hiểu, đọc tài liệu và so sánh sản phẩm."
+			]
+		],
+		"said": [
+			"Mèo: Mình sửa xong rồi, bạn muốn mình commit luôn không?"
+		],
+		"text": "ok commit đi",
+		"want": [
+			[
+				"Mèo"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Bông",
+				"Trợ lý chung, lo lịch và việc trong nhà."
+			],
+			[
+				"Mèo",
+				"Viết và sửa code cho dự án Zoes."
+			],
+			[
+				"Sóc",
+				"Tìm hiểu, đọc tài liệu và so sánh sản phẩm."
+			]
+		],
+		"said": [],
+		"text": "mọi người ơi, ai cũng cho mình ý kiến về tên mới nha",
+		"want": [
+			[
+				"Bông",
+				"Mèo",
+				"Sóc"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Bông",
+				"Trợ lý chung, lo lịch và việc trong nhà."
+			],
+			[
+				"Mèo",
+				"Viết và sửa code cho dự án Zoes."
+			],
+			[
+				"Sóc",
+				"Tìm hiểu, đọc tài liệu và so sánh sản phẩm."
+			]
+		],
+		"said": [],
+		"text": "bro",
+		"want": [
+			[
+				"Bông"
+			]
+		]
+	}
+]

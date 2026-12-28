@@ -853,8 +853,10 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.terminalVerb(m)
 	case "ports.list", "port.stop":
 		return c.portVerb(m)
-	case "bots.create", "bots.update", "bots.pause", "bots.delete", "bots.memory.get", "bots.soul.set", "bots.memory.set", "bots.memory.undo", "bots.memory.tidy", "bots.tidy.undo", "bots.followup.set", "bots.thread.done", "bots.thread.rename", "bots.chat.get", "bots.send", "bots.stop", "bots.steps.get", "bots.thread.delete":
+	case "bots.create", "bots.update", "bots.pause", "bots.delete", "bots.memory.get", "bots.soul.set", "bots.memory.set", "bots.memory.undo", "bots.memory.tidy", "bots.tidy.undo", "bots.followup.set", "bots.thread.done", "bots.thread.rename", "bots.chat.get", "bots.send", "bots.stop", "bots.steps.get", "bots.react", "bots.thread.delete":
 		return c.botVerb(m)
+	case "groups.create", "groups.update", "groups.delete", "groups.chat.get", "groups.send", "groups.stop", "groups.steps.get", "groups.react":
+		return c.groupVerb(m)
 	case "browser.result":
 		return c.answerBrowser(m)
 	case "setting.request", "setting.result":

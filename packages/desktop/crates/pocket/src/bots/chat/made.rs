@@ -193,7 +193,7 @@ fn head(mark: (&'static str, Token), title: String, under: String, stat: (usize,
 
 impl Desktop {
     /// `said` over a card for each of `threads` that made something.
-    pub(super) fn over_made(&mut self, said: AnyElement, threads: Vec<String>, main: bool, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::bots) fn over_made(&mut self, said: AnyElement, threads: Vec<String>, main: bool, cx: &mut Context<Self>) -> AnyElement {
         let cards: Vec<AnyElement> = threads.iter().filter_map(|id| self.made_card(id, main, cx)).collect();
         if cards.is_empty() {
             return said;
@@ -284,6 +284,7 @@ impl Desktop {
                 Act::Merge => this.merge_pr_in(tree.clone(), cx),
                 Act::Create => this.ask_for_pr(&bot, &id, cx),
                 Act::Review => {
+                    this.pick_bot_of(&id);
                     this.show_changes_of(&id, cx);
                     this.open_bot_tab(Tab::Changes, window, cx);
                 }

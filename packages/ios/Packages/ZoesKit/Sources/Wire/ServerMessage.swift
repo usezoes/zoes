@@ -58,6 +58,11 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case botMemory(BotMemory)
     case botMemoryChanged(BotRef)
     case botFollowUps(BotFollowUps)
+    case groupList(GroupList)
+    case groupChat(GroupChat)
+    case groupSaid(GroupSaid)
+    case groupDoing(GroupDoing)
+    case groupSteps(GroupSteps)
     case simOpened(SimOpened)
     case worktreeProgress(LaunchProgress)
     case worktreeCreated(WorktreeCreated)
@@ -167,6 +172,11 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "bots.memory": self = .botMemory(try BotMemory(from: decoder))
         case "bots.memory.changed": self = .botMemoryChanged(try BotRef(from: decoder))
         case "bots.followups": self = .botFollowUps(try BotFollowUps(from: decoder))
+        case "groups.list": self = .groupList(try GroupList(from: decoder))
+        case "groups.chat": self = .groupChat(try GroupChat(from: decoder))
+        case "groups.message": self = .groupSaid(try GroupSaid(from: decoder))
+        case "groups.doing": self = .groupDoing(try GroupDoing(from: decoder))
+        case "groups.steps": self = .groupSteps(try GroupSteps(from: decoder))
         case "sim.opened": self = .simOpened(try SimOpened(from: decoder))
         case "worktree.progress": self = .worktreeProgress(try LaunchProgress(from: decoder))
         case "worktree.created": self = .worktreeCreated(try WorktreeCreated(from: decoder))
@@ -279,6 +289,11 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botMemory(let m): try m.encode(to: encoder)
         case .botMemoryChanged(let m): try m.encode(to: encoder)
         case .botFollowUps(let m): try m.encode(to: encoder)
+        case .groupList(let m): try m.encode(to: encoder)
+        case .groupChat(let m): try m.encode(to: encoder)
+        case .groupSaid(let m): try m.encode(to: encoder)
+        case .groupDoing(let m): try m.encode(to: encoder)
+        case .groupSteps(let m): try m.encode(to: encoder)
         case .simOpened(let m): try m.encode(to: encoder)
         case .worktreeProgress(let m): try m.encode(to: encoder)
         case .worktreeCreated(let m): try m.encode(to: encoder)
@@ -388,6 +403,11 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botMemory: "bots.memory"
         case .botMemoryChanged: "bots.memory.changed"
         case .botFollowUps: "bots.followups"
+        case .groupList: "groups.list"
+        case .groupChat: "groups.chat"
+        case .groupSaid: "groups.message"
+        case .groupDoing: "groups.doing"
+        case .groupSteps: "groups.steps"
         case .simOpened: "sim.opened"
         case .worktreeProgress: "worktree.progress"
         case .worktreeCreated: "worktree.created"

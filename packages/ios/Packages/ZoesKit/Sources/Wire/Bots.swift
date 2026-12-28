@@ -43,6 +43,8 @@ public struct BotThread: Codable, Hashable, Sendable, Identifiable {
     /// Why it never started; it has no session then.
     public var error: String?
     public var title: String
+    /// The group it was started from; nil for the main chat.
+    public var groupId: String?
     public var done: Bool?
     /// Unix milliseconds.
     public var createdAt: Int
@@ -64,6 +66,8 @@ public struct BotMessage: Codable, Hashable, Sendable, Identifiable {
     public var at: Int
     /// The threads it is about.
     public var threadIds: [String]?
+    /// The bot on the other side of a message between two, which may be gone.
+    public var peerId: String?
     /// How many tool calls came before it.
     public var steps: Int?
     /// A thread's answer the main chat was told of.
@@ -78,6 +82,23 @@ public struct BotMessage: Codable, Hashable, Sendable, Identifiable {
     public var late: Bool?
     public var closed: Bool?
     public var answer: BotAnswer?
+    /// The bot that said it in a group, and the bots there it is for.
+    public var author: String?
+    public var to: [String]?
+    /// The message of the group in which a bot asked for what this is part of: it was said to that bot.
+    public var under: String?
+    /// At most one of each author.
+    public var reactions: [BotReaction]?
+}
+
+public struct BotReaction: Codable, Hashable, Sendable {
+    public var emoji: String
+    /// "user", or a bot's id.
+    public var by: String
+    /// Unix milliseconds.
+    public var at: Int
+    /// The bot was told of the user's.
+    public var heard: Bool?
 }
 
 public struct BotAnswer: Codable, Hashable, Sendable {
@@ -293,5 +314,12 @@ extension ClientMessage {
     public struct BotStepsGet: Codable, Hashable, Sendable {
         public var botId: String
         public var messageId: String
+    }
+
+    public struct BotReact: Codable, Hashable, Sendable {
+        public var botId: String
+        public var messageId: String
+        /// Empty takes the user's off.
+        public var emoji: String
     }
 }

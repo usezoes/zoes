@@ -1,0 +1,96 @@
+import { Schema } from "effect";
+import { BotEmoji, BotMessage } from "./bots.js";
+import { LocalId } from "./locals.js";
+import { TimelineItem } from "./timeline.js";
+
+/** A bot of a group, or one that left, with the name and the face it had then. */
+export const GroupMember = Schema.Struct({
+  botId: Schema.String,
+  /** Its session in the group; absent while it has none. */
+  agentId: Schema.optional(Schema.String),
+  left: Schema.optional(Schema.Boolean),
+  name: Schema.optional(Schema.String),
+  shape: Schema.optional(Schema.String),
+  color: Schema.optional(Schema.String),
+});
+export type GroupMember = typeof GroupMember.Type;
+
+/** A chat of the user with several bots. */
+export const BotGroup = Schema.Struct({
+  id: Schema.String,
+  /** Absent for one that goes by its members' names. */
+  name: Schema.optional(Schema.String),
+  purpose: Schema.optional(Schema.String),
+  /** The bot that answers what is for no other; absent once every member has left. */
+  lead: Schema.optional(Schema.String),
+  /** Tell the user when a bot answers them or needs them. */
+  notify: Schema.optional(Schema.Boolean),
+  createdAt: Schema.Number,
+  members: Schema.Array(GroupMember),
+});
+export type BotGroup = typeof BotGroup.Type;
+
+const verb = <T extends string, F extends Schema.Struct.Fields>(type: T, fields: F) =>
+  Schema.Struct({ type: Schema.Literal(type), id: Schema.String, groupId: LocalId, ...fields });
+
+const MAX_BOTS = 8;
+
+export const GroupsClient = [
+  /** The client picks groupId, so a retry makes no second group. The first bot leads unless `lead` names another. */
+  verb("groups.create", {
+    name: Schema.optional(Schema.String),
+    purpose: Schema.optional(Schema.String),
+    lead: Schema.optional(Schema.String),
+    notify: Schema.optional(Schema.Boolean),
+    botIds: Schema.Array(Schema.String).pipe(Schema.minItems(2), Schema.maxItems(MAX_BOTS)),
+  }),
+  /** Absent fields stay as they are. A bot missing from `botIds` leaves. */
+  verb("groups.update", {
+    name: Schema.optional(Schema.String),
+    purpose: Schema.optional(Schema.String),
+    lead: Schema.optional(Schema.String),
+    notify: Schema.optional(Schema.Boolean),
+    botIds: Schema.optional(Schema.Array(Schema.String).pipe(Schema.minItems(1), Schema.maxItems(MAX_BOTS))),
+  }),
+  verb("groups.delete", {}),
+  /** The newest messages; `before` is the seq of the oldest one held. */
+  verb("groups.chat.get", { before: Schema.optional(Schema.Number), limit: Schema.optional(Schema.Int.pipe(Schema.between(1, 200))) }),
+  /** The client picks messageId, so a retry says nothing twice. `@name` and `@all` in the text say who answers. */
+  verb("groups.send", { messageId: LocalId, text: Schema.NonEmptyString }),
+  /** Stops every bot of the group, with the threads they started for it. */
+  verb("groups.stop", {}),
+  verb("groups.steps.get", { messageId: Schema.NonEmptyString }),
+  verb("groups.react", { messageId: Schema.NonEmptyString, emoji: Schema.Union(BotEmoji, Schema.Literal("")) }),
+] as const;
+
+export const GroupsServer = [
+  /** Sent whole on hello and on each change. */
+  Schema.Struct({ type: Schema.Literal("groups.list"), groups: Schema.Array(BotGroup) }),
+  Schema.Struct({
+    type: Schema.Literal("groups.chat"),
+    id: Schema.String,
+    groupId: Schema.String,
+    messages: Schema.Array(BotMessage),
+    older: Schema.Boolean,
+  }),
+  /** A message added or changed. */
+  Schema.Struct({ type: Schema.Literal("groups.message"), groupId: Schema.String, message: BotMessage }),
+  /** All that goes on in a group, sent on hello for each at work and on each change. */
+  Schema.Struct({
+    type: Schema.Literal("groups.doing"),
+    groupId: Schema.String,
+    /** It is being worked out whom a message is for. */
+    choosing: Schema.optional(Schema.Boolean),
+    /** Those at work, and with `waits` those whose turn comes. */
+    bots: Schema.Array(
+      Schema.Struct({ botId: Schema.String, waits: Schema.optional(Schema.Boolean), item: Schema.optional(TimelineItem) }),
+    ),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("groups.steps"),
+    id: Schema.String,
+    groupId: Schema.String,
+    messageId: Schema.String,
+    items: Schema.Array(TimelineItem),
+  }),
+] as const;

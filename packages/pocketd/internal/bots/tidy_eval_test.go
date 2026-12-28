@@ -134,7 +134,7 @@ func (c TidyCase) Run(t *testing.T, ask func(context.Context, Aside) (string, er
 			hours = *m.Hours
 		}
 		at := now.Add(-time.Duration(hours * float64(time.Hour)))
-		if err := a.b.put(bot, proto.BotMessage{ID: newID("m_"), ThreadID: threads[m.In], From: m.From, Kind: proto.SaysText, Text: m.Text, At: at.UnixMilli()}); err != nil {
+		if err := a.b.put(mainOf(bot), proto.BotMessage{ID: newID("m_"), ThreadID: threads[m.In], From: m.From, Kind: proto.SaysText, Text: m.Text, At: at.UnixMilli()}); err != nil {
 			t.Fatal(err)
 		}
 	}

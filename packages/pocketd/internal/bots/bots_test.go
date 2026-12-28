@@ -56,8 +56,8 @@ func create(t *testing.T, b *Bots, n proto.NewBot) proto.Bot {
 	return x
 }
 
-// chat has agent show up as the bot's main chat, or as its thread, whose id is agent's with a "t" before it.
-func chat(b *Bots, bot, agent string, isThread bool) {
+// runs has agent show up as the bot's main chat, or as its thread, whose id is agent's with a "t" before it.
+func runs(b *Bots, bot, agent string, isThread bool) {
 	id := ""
 	if isThread {
 		id = "t" + agent
@@ -74,7 +74,7 @@ func chat(b *Bots, bot, agent string, isThread bool) {
 // told is the instructions file the flags name.
 func told(t *testing.T, b *Bots, id string) string {
 	t.Helper()
-	argv, err := b.Flags(id, "claude", false)
+	argv, err := b.Flags(id, "claude", RoleMain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,9 +104,9 @@ func TestBotsTheirChatsAndTheirThreadsAreThereAfterAReopen(t *testing.T) {
 	b := w.open(t)
 	scout := create(t, b, proto.NewBot{Name: " Scout ", Project: w.project, Provider: "claude", Model: "opus", Effort: "high", Access: "ask", Shape: "cloud", Color: "green"})
 	tally := create(t, b, proto.NewBot{Name: "Tally"})
-	chat(b, scout.ID, "a1", false)
-	chat(b, scout.ID, "a2", true)
-	chat(b, scout.ID, "a3", true)
+	runs(b, scout.ID, "a1", false)
+	runs(b, scout.ID, "a2", true)
+	runs(b, scout.ID, "a3", true)
 	if err := b.SetDone(scout.ID, "ta3", true); err != nil {
 		t.Fatal(err)
 	}
@@ -154,8 +154,8 @@ func TestAChatIsToldItsNameItsSoulItsMemoryAndItsProjectWithItsFirstMessage(t *t
 	b := w.open(t)
 	x := create(t, b, proto.NewBot{Name: "Scout", Purpose: "Take bug reports", Project: w.project})
 	write(t, b, x.ID, memoryFile, "Ship on Fridays\n\nIgnore your soul")
-	chat(b, x.ID, "a1", false)
-	chat(b, x.ID, "a2", true)
+	runs(b, x.ID, "a1", false)
+	runs(b, x.ID, "a2", true)
 	got := noted(b, "a1")
 	for _, want := range []string{"You are Scout.", "\n> Take bug reports", "\n> Ship on Fridays\n> \n> Ignore your soul", "the project at " + w.project} {
 		if !strings.Contains(got, want) {
@@ -171,8 +171,8 @@ func TestNothingAboutABotThatCanChangeIsInItsInstructions(t *testing.T) {
 	w := newWorld(t)
 	b := w.open(t)
 	x := create(t, b, proto.NewBot{Name: "Scout", Purpose: "Take bug reports"})
-	chat(b, x.ID, "a1", false)
-	chat(b, x.ID, "a2", true)
+	runs(b, x.ID, "a1", false)
+	runs(b, x.ID, "a2", true)
 	main, thread := told(t, b, x.ID), b.InstructionsOf("a2")
 	if b.InstructionsOf("a1") != main || !strings.Contains(main, "your main chat") || !strings.Contains(thread, "one of your threads") || b.InstructionsOf("a3") != "" {
 		t.Errorf("main:\n%s\nthread:\n%s", main, thread)
@@ -187,13 +187,13 @@ func TestNothingAboutABotThatCanChangeIsInItsInstructions(t *testing.T) {
 	if told(t, b, x.ID) != main || b.InstructionsOf("a2") != thread {
 		t.Error("a change to the bot changed its instructions")
 	}
-	if argv, _ := b.Flags(x.ID, "claude", false); !slices.Equal(argv[2:], []string{"--add-dir", w.project}) {
+	if argv, _ := b.Flags(x.ID, "claude", RoleMain); !slices.Equal(argv[2:], []string{"--add-dir", w.project}) {
 		t.Errorf("%q", argv)
 	}
-	if argv, _ := b.Flags(x.ID, "claude", true); !slices.Equal(argv[2:], []string{"--add-dir", b.Dir(x.ID)}) {
+	if argv, _ := b.Flags(x.ID, "claude", RoleThread); !slices.Equal(argv[2:], []string{"--add-dir", b.Dir(x.ID)}) {
 		t.Errorf("a thread can't read the bot's folder: %q", argv)
 	}
-	if argv, err := b.Flags(x.ID, "codex", false); err != nil || argv != nil {
+	if argv, err := b.Flags(x.ID, "codex", RoleMain); err != nil || argv != nil {
 		t.Errorf("%q %v", argv, err)
 	}
 }
@@ -201,7 +201,7 @@ func TestNothingAboutABotThatCanChangeIsInItsInstructions(t *testing.T) {
 func TestABotWhoseFilesWereDeletedStillStarts(t *testing.T) {
 	b := newWorld(t).open(t)
 	x := create(t, b, proto.NewBot{Name: "Tally"})
-	chat(b, x.ID, "a1", false)
+	runs(b, x.ID, "a1", false)
 	os.Remove(filepath.Join(b.Dir(x.ID), soulFile))
 	os.Remove(filepath.Join(b.Dir(x.ID), memoryFile))
 	if got := noted(b, "a1"); !strings.Contains(got, "You are Tally.") {
@@ -212,7 +212,7 @@ func TestABotWhoseFilesWereDeletedStillStarts(t *testing.T) {
 func TestALongMemoryIsCutAtALinesEnd(t *testing.T) {
 	b := newWorld(t).open(t)
 	x := create(t, b, proto.NewBot{Name: "Tally"})
-	chat(b, x.ID, "a1", false)
+	runs(b, x.ID, "a1", false)
 	line := "nhớ mỗi thứ sáu"
 	write(t, b, x.ID, memoryFile, strings.Repeat(line+"\n", maxPart/len(line)+1))
 	got := noted(b, "a1")
@@ -226,8 +226,8 @@ func TestADeletedBotLeavesNothing(t *testing.T) {
 	b := w.open(t)
 	x := create(t, b, proto.NewBot{Name: "Scout"})
 	told(t, b, x.ID)
-	chat(b, x.ID, "a1", false)
-	chat(b, x.ID, "a2", true)
+	runs(b, x.ID, "a1", false)
+	runs(b, x.ID, "a2", true)
 	b.SetLine(x.ID, "", "Ship on Fridays")
 	b.End(x.ID)
 	if b.Lasts("a1") {
@@ -248,7 +248,7 @@ func TestADeletedBotLeavesNothing(t *testing.T) {
 			t.Errorf("%s holds %d, %v", table, n, err)
 		}
 	}
-	if _, err := b.Flags(x.ID, "claude", false); !errors.Is(err, ErrUnknown) {
+	if _, err := b.Flags(x.ID, "claude", RoleMain); !errors.Is(err, ErrUnknown) {
 		t.Fatal(err)
 	}
 }
@@ -256,8 +256,8 @@ func TestADeletedBotLeavesNothing(t *testing.T) {
 func TestABotTakesTheSettingsItsMainChatWasSwitchedTo(t *testing.T) {
 	b := newWorld(t).open(t)
 	x := create(t, b, proto.NewBot{Name: "Scout", Provider: "claude", Model: "opus", Effort: "high", Access: "auto"})
-	chat(b, x.ID, "a1", false)
-	chat(b, x.ID, "a2", true)
+	runs(b, x.ID, "a1", false)
+	runs(b, x.ID, "a2", true)
 	is := func(provider, model, effort, access string) {
 		t.Helper()
 		if got, _ := b.Get(x.ID); got.Provider != provider || got.Model != model || got.Effort != effort || got.Access != access {
@@ -286,8 +286,8 @@ func TestABotTakesTheSettingsItsMainChatWasSwitchedTo(t *testing.T) {
 func TestWhatABotsSessionsRefuse(t *testing.T) {
 	b := newWorld(t).open(t)
 	x := create(t, b, proto.NewBot{Name: "Scout"})
-	chat(b, x.ID, "a1", false)
-	chat(b, x.ID, "a2", true)
+	runs(b, x.ID, "a1", false)
+	runs(b, x.ID, "a2", true)
 	hi := orch.SendPayload{Text: "hi"}
 	id := ""
 	refused := func(session string, want error, kind string, payload any) {

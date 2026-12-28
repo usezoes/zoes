@@ -99,6 +99,8 @@ export const BotThread = Schema.Struct({
   error: Schema.optional(Schema.String),
   /** Empty for the session's own. */
   title: Schema.String,
+  /** The group it was started from; absent for the main chat. */
+  groupId: Schema.optional(Schema.String),
   done: Schema.optional(Schema.Boolean),
   createdAt: Schema.Number,
 });
@@ -114,6 +116,19 @@ export const BotAnswer = Schema.Struct({
 });
 export type BotAnswer = typeof BotAnswer.Type;
 
+/** The emoji a message can be given. */
+export const BotEmoji = Schema.Literal("👍", "👎", "❤️", "😂", "🎉", "😮", "🔥", "👏", "🙏", "🤔", "👀", "✅", "🚀", "💯");
+
+export const BotReaction = Schema.Struct({
+  emoji: BotEmoji,
+  /** `user`, or a bot's id. */
+  by: Schema.String,
+  at: Schema.Number,
+  /** The bot was told of the user's. */
+  heard: Schema.optional(Schema.Boolean),
+});
+export type BotReaction = typeof BotReaction.Type;
+
 /** One message of a bot's main chat or of a thread. One that comes again with the same id changed. */
 export const BotMessage = Schema.Struct({
   id: Schema.String,
@@ -122,19 +137,24 @@ export const BotMessage = Schema.Struct({
   threadId: Schema.optional(Schema.String),
   /** A thread's message that the main chat shows too: its brief, on its card, its answers, asks and end. */
   main: Schema.optional(Schema.Boolean),
-  /** `bot` is the agent of the chat it is in; `main` the main chat and `thread` another thread, writing in this one. */
-  from: Schema.Literal("user", "bot", "main", "thread", "automation"),
-  /** `threads` shows the threads a turn started, `passed` the `text` given on to one, `ended` one that ended without an answer. */
-  kind: Schema.Literal("text", "threads", "passed", "ask", "ended"),
-  /** The automation's name. */
+  /** `bot` is the agent of the chat it is in; `main` the main chat and `thread` another thread, writing in this one; `teammate` the bot `peerId`. */
+  from: Schema.Literal("user", "bot", "main", "thread", "automation", "teammate"),
+  /**
+   * `threads` shows the threads a turn started, `passed` the `text` given on to one or to the bot `peerId`, `ended` one that
+   * ended without an answer, `answer` what a teammate answered, and `waits` that it waits for the user, in its own chat.
+   */
+  kind: Schema.Literal("text", "threads", "passed", "ask", "ended", "answer", "waits"),
+  /** The automation's name, or what the bot `peerId` was called. */
   title: Schema.optional(Schema.String),
   text: Schema.optional(Schema.String),
   at: Schema.Number,
   /** The threads it is about. */
   threadIds: Schema.optional(Schema.Array(Schema.String)),
+  /** The bot on the other side of a message between two, which may be gone. */
+  peerId: Schema.optional(Schema.String),
   /** How many tool calls came before it; bots.steps.get returns them. */
   steps: Schema.optional(Schema.Number),
-  /** A thread's answer the main chat was told of. */
+  /** A thread's answer the main chat was told of, or the bot's that `peerId` was. */
   told: Schema.optional(Schema.Boolean),
   /** A user's message the bot didn't get, for the reason in `error`. */
   unsent: Schema.optional(Schema.Boolean),
@@ -147,6 +167,13 @@ export const BotMessage = Schema.Struct({
   late: Schema.optional(Schema.Boolean),
   closed: Schema.optional(Schema.Boolean),
   answer: Schema.optional(BotAnswer),
+  /** The bot that said it in a group, and the bots there it is for. */
+  author: Schema.optional(Schema.String),
+  to: Schema.optional(Schema.Array(Schema.String)),
+  /** The message of the group in which a bot asked for what this is part of: it was said to that bot. */
+  under: Schema.optional(Schema.String),
+  /** At most one of each author. */
+  reactions: Schema.optional(Schema.Array(BotReaction)),
 });
 export type BotMessage = typeof BotMessage.Type;
 
@@ -209,6 +236,8 @@ export const BotsClient = [
   verb("bots.send", { threadId: Schema.optional(Schema.String), messageId: LocalId, text: Schema.NonEmptyString }),
   verb("bots.stop", { threadId: Schema.optional(Schema.String) }),
   verb("bots.steps.get", { messageId: Schema.NonEmptyString }),
+  /** Takes the place of the user's emoji there; an empty one takes it off. */
+  verb("bots.react", { messageId: Schema.NonEmptyString, emoji: Schema.Union(BotEmoji, Schema.Literal("")) }),
 ] as const;
 
 export const BotsServer = [

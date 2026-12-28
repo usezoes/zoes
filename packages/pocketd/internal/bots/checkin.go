@@ -65,7 +65,7 @@ func (b *Bots) checkIn(ctx context.Context, x proto.Bot, now time.Time) (bool, e
 	}
 	found := short(strings.TrimSpace(saw.Found), maxFinding)
 	if found != "" && !slices.Contains(k.found, found) {
-		if err := b.Sessions.Wake(x.AgentID, checkNote(found)); err != nil {
+		if err := b.Sessions.Wake(x.AgentID, "", checkNote(found)); err != nil {
 			return true, err
 		}
 		k.found = append(k.found, found)
@@ -101,7 +101,7 @@ func (b *Bots) checkPrompt(x proto.Bot, found []string, now time.Time) (string, 
 	if err != nil {
 		return "", err
 	}
-	said, err := b.messages(`bot_id = ? ORDER BY seq DESC LIMIT ?`, x.ID, checkLast)
+	said, err := b.messages(mainOf(x.ID), `TRUE ORDER BY seq DESC LIMIT ?`, checkLast)
 	if err != nil {
 		return "", err
 	}
@@ -111,7 +111,7 @@ func (b *Bots) checkPrompt(x proto.Bot, found []string, now time.Time) (string, 
 	for _, f := range openOf(items) {
 		open = append(open, "- "+f.Title+", "+dueText(f, now.Location()))
 	}
-	for _, p := range b.peers(x.ID, "") {
+	for _, p := range b.peers(x.ID, "", func(proto.BotThread) bool { return true }) {
 		threads = append(threads, "- "+p.String())
 	}
 	list := func(lines []string) string { return cmp.Or(strings.Join(lines, "\n"), "(none)") }

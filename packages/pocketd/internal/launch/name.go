@@ -13,6 +13,7 @@ import (
 
 	"pocketd/internal/accounts"
 	"pocketd/internal/agent"
+	"pocketd/internal/bots"
 	"pocketd/internal/naming"
 	"pocketd/internal/proto"
 	"pocketd/internal/terminal"
@@ -65,7 +66,7 @@ func (l *Launcher) Prompted(a *agent.Agent, prompt string, env []string) {
 		return
 	}
 	if l.Bots != nil {
-		if b, ok := l.Bots.OfSession(a.ID()); ok {
+		if b, role, ok := l.Bots.As(a.ID()); ok && role != bots.RoleThread {
 			a.SetNamed(claim, b.Name)
 			return
 		}

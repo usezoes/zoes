@@ -16,11 +16,13 @@ const (
 	CodeBotChat   = "bot_chat"
 	CodeBotMemory = "bot_memory"
 	// CodeBotUnsent is a message its session didn't take.
-	CodeBotUnsent = "bot_unsent"
+	CodeBotUnsent    = "bot_unsent"
+	CodeUnknownGroup = "unknown_group"
+	CodeGroupInvalid = "group_invalid"
 )
 
 func AboutBots(code string) bool {
-	return slices.Contains([]string{CodeUnknownBot, CodeUnknownBotThread, CodeBotInvalid, CodeBotPaused, CodeBotChat, CodeBotMemory, CodeBotUnsent}, code)
+	return slices.Contains([]string{CodeUnknownBot, CodeUnknownBotThread, CodeBotInvalid, CodeBotPaused, CodeBotChat, CodeBotMemory, CodeBotUnsent, CodeUnknownGroup, CodeGroupInvalid}, code)
 }
 
 const (
@@ -97,8 +99,10 @@ type BotVerb struct {
 	Done            bool
 	// MessageID is chosen by the client in bots.send, so that a retry says nothing twice.
 	MessageID string
-	Before    int64
-	Limit     int
+	// Emoji is the user's reaction to MessageID, one of BotReactions; "" is none.
+	Emoji  string
+	Before int64
+	Limit  int
 	// TidyID is the night bots.tidy.undo takes back.
 	TidyID string
 	// FollowUpID is the follow-up that State is for, until Until, unix ms, for an open one.
@@ -156,6 +160,9 @@ var botVerbs = map[string]verbDecoder{
 	}),
 	"bots.stop":      botVerb(func(f fields, b *BotVerb) bool { return f.optionalString("threadId", &b.ThreadID) }),
 	"bots.steps.get": botVerb(func(f fields, b *BotVerb) bool { return f.text("messageId", &b.MessageID) }),
+	"bots.react": botVerb(func(f fields, b *BotVerb) bool {
+		return f.text("messageId", &b.MessageID) && f.get("emoji", &b.Emoji) && validReaction(b.Emoji)
+	}),
 }
 
 func botVerb(decode func(fields, *BotVerb) bool) verbDecoder {
@@ -181,7 +188,9 @@ type BotThread struct {
 	// AgentID is the session that runs it; "" until that has started.
 	AgentID string `json:"agentId,omitempty"`
 	// Error is why it never started; it has no session then.
-	Error     string `json:"error,omitempty"`
+	Error string `json:"error,omitempty"`
+	// GroupID is the group it was started from; "" for the main chat.
+	GroupID   string `json:"groupId,omitempty"`
 	Title     string `json:"title"`
 	Done      bool   `json:"done,omitempty"`
 	CreatedAt int64  `json:"createdAt"` // unix ms
@@ -213,6 +222,8 @@ const (
 	FromMain       = "main"
 	FromThread     = "thread"
 	FromAutomation = "automation"
+	// FromTeammate is the bot PeerID.
+	FromTeammate = "teammate"
 )
 
 // What a BotMessage is.
@@ -220,11 +231,14 @@ const (
 	SaysText = "text"
 	// SaysThreads shows the threads ThreadIDs that the bot started in one turn.
 	SaysThreads = "threads"
-	// SaysPassed says the bot passed Text on to the thread in ThreadIDs.
+	// SaysPassed says the bot passed Text on to the thread in ThreadIDs, or to the bot PeerID.
 	SaysPassed = "passed"
 	SaysAsk    = "ask"
-	// SaysEnded says a thread's work ended without an answer, for the reason in Error.
+	// SaysEnded says a thread's work, or a teammate's, ended without an answer, for the reason in Error.
 	SaysEnded = "ended"
+	// SaysAnswer is what a teammate answered, and SaysWaits says that it waits for the user, in its own chat.
+	SaysAnswer = "answer"
+	SaysWaits  = "waits"
 )
 
 // BotMessage is one message of a bot's main chat or of a thread. One added again with the same id changed.
@@ -237,15 +251,17 @@ type BotMessage struct {
 	Main bool   `json:"main,omitempty"`
 	From string `json:"from"`
 	Kind string `json:"kind"`
-	// Title names the automation a message is from.
+	// Title names the automation a message is from, or the bot PeerID, as it was called then.
 	Title string `json:"title,omitempty"`
 	Text  string `json:"text,omitempty"`
 	At    int64  `json:"at"` // unix ms
 	// ThreadIDs are the threads it is about.
 	ThreadIDs []string `json:"threadIds,omitempty"`
+	// PeerID is the bot on the other side of a message between two bots, which may be gone.
+	PeerID string `json:"peerId,omitempty"`
 	// Steps is how many tool calls came before it, which bots.steps.get returns.
 	Steps int `json:"steps,omitempty"`
-	// Told is a thread's answer that the main chat was told of.
+	// Told is a thread's answer that the main chat was told of, or the bot's that PeerID was.
 	Told bool `json:"told,omitempty"`
 	// Unsent is a user's message the bot didn't get, for the reason in Error.
 	Unsent bool   `json:"unsent,omitempty"`
@@ -258,6 +274,27 @@ type BotMessage struct {
 	Late   bool       `json:"late,omitempty"`
 	Closed bool       `json:"closed,omitempty"`
 	Answer *BotAnswer `json:"answer,omitempty"`
+	// Author is the bot that said it in a group, and To the bots there it is for.
+	Author string   `json:"author,omitempty"`
+	To     []string `json:"to,omitempty"`
+	// Under is the message of the group in which a bot asked for what this is part of: it was said to that bot.
+	Under string `json:"under,omitempty"`
+	// Reactions are at most one of each author.
+	Reactions []BotReaction `json:"reactions,omitempty"`
+}
+
+// BotReactions are the emoji a message can be given.
+var BotReactions = []string{"👍", "👎", "❤️", "😂", "🎉", "😮", "🔥", "👏", "🙏", "🤔", "👀", "✅", "🚀", "💯"}
+
+func validReaction(emoji string) bool { return emoji == "" || slices.Contains(BotReactions, emoji) }
+
+// BotReaction is an emoji on a message. By is FromUser, or a bot's id.
+type BotReaction struct {
+	Emoji string `json:"emoji"`
+	By    string `json:"by"`
+	At    int64  `json:"at"` // unix ms
+	// Heard says the bot was told of the user's.
+	Heard bool `json:"heard,omitempty"`
 }
 
 // BotAnswer is how the user answered an ask; none on a closed one is an ask that went away.

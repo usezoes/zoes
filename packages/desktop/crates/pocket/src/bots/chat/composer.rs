@@ -2,6 +2,7 @@ use super::Desktop;
 use crate::chat::composer::voice::{self, Target};
 use crate::util::now_ms;
 use agents::bots::{Bot, Verb, new_id};
+use agents::groups::{GroupVerb, named};
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -21,6 +22,16 @@ const FIELD_PAD: f32 = 10.;
 const CARET_ROOM: f32 = 10.;
 /// More than one line of any box holds, in bytes, so that a long paste isn't measured.
 const LONG: usize = 1000;
+
+/// What the box under a chat holds beside its text.
+pub(in crate::bots) struct MessageBox {
+    pub(in crate::bots) hint: String,
+    /// Nobody can take what is typed.
+    pub(in crate::bots) shut: bool,
+    pub(in crate::bots) working: bool,
+    pub(in crate::bots) lead: Option<Stateful<Div>>,
+    pub(in crate::bots) model: Option<Div>,
+}
 
 /// Whether `text` needs more than one line `room` wide, so that it gets the box's whole width over the controls. `None`
 /// is a box not drawn yet.
@@ -62,6 +73,11 @@ fn round(id: impl Into<ElementId>, tip: &'static str) -> Stateful<Div> {
         .tooltip(move |window, cx| Tooltip::new(i18n::t(tip)).build(window, cx))
 }
 
+/// The button before the text, which adds to it.
+pub(in crate::bots) fn lead(id: String, tip: &'static str) -> Stateful<Div> {
+    round(SharedString::from(id), tip).bg(FILL_2).cursor_pointer().hover(|s| s.bg(FILL_4)).child(icon("plus", 16., TEXT_2))
+}
+
 fn send(id: SharedString, stops: bool, off: bool) -> Stateful<Div> {
     let sign = if stops { div().size(px(9.)).rounded(px(2.)).bg(ON_TEXT).into_any_element() } else { icon("arrow-up", 15., ON_TEXT).into_any_element() };
     round(id, if stops { "Stop" } else { "Send" })
@@ -82,7 +98,23 @@ impl Desktop {
             _ => i18n::t("Reply in this thread").to_string(),
         };
         let shut = !self.takes_words(bot);
+        // A path here says nothing to a bot on another computer.
+        let attach = (!shut && hosts::session::untag(&bot.id).0.is_none()).then(|| {
+            let own = chat.to_string();
+            lead(format!("talk-attach-{chat}"), "Attach files")
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.attach_to_talk(&own, window, cx)))
+        });
+        // A thread runs on what it was started with.
+        // Its pill is taller than the box's other buttons.
+        let input = self.talk(chat, window, cx).input.read(cx).focus_handle(cx);
+        let model = thread.is_empty().then(|| div().my(px(-1.)).child(self.bot_model_pill(bot, input, cx)));
         let working = self.talk_busy(chat);
+        let pill = self.message_box(chat, MessageBox { hint, shut, working, lead: attach, model }, window, cx);
+        div().flex_none().w_full().px(px(10.)).pb(px(10.)).child(pill)
+    }
+
+    pub(in crate::bots) fn message_box(&mut self, chat: &str, holds: MessageBox, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let MessageBox { hint, shut, working, lead: attach, model } = holds;
         let talk = self.talk(chat, window, cx);
         if talk.hint != hint {
             talk.input.update(cx, |s, cx| s.set_placeholder(hint.clone(), window, cx));
@@ -102,19 +134,6 @@ impl Desktop {
         let own = chat.to_string();
         let button = send(format!("talk-send-{chat}").into(), stops, off)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| if stops { this.stop_talk(&own, cx) } else { this.send_talk(&own, window, cx) }));
-        // A path here says nothing to a bot on another computer.
-        let attach = (!shut && hosts::session::untag(&bot.id).0.is_none()).then(|| {
-            let own = chat.to_string();
-            round(SharedString::from(format!("talk-attach-{chat}")), "Attach files")
-                .bg(FILL_2)
-                .cursor_pointer()
-                .hover(|s| s.bg(FILL_4))
-                .child(icon("plus", 16., TEXT_2))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.attach_to_talk(&own, window, cx)))
-        });
-        // A thread runs on what it was started with.
-        // Its pill is taller than the box's other buttons.
-        let model = thread.is_empty().then(|| div().my(px(-1.)).child(self.bot_model_pill(bot, input.read(cx).focus_handle(cx), cx)));
         let field = Textarea::new(&input).appearance(false).disabled(shut).text_size(px(TYPED)).line_height(px(20.));
         let (whole, after) = boxed.get();
         let stacked = stacks(&said, room(whole, after, attach.is_some()), |s| {
@@ -125,14 +144,13 @@ impl Desktop {
         let after = after.child(measured(&boxed, |boxed, w| boxed.1 = w));
         let pill = crate::chat::composer::frame(typing).border(px(0.5)).rounded(px(22.)).p(px(PAD)).child(measured(&boxed, |boxed, w| boxed.0 = w));
         // The field pads its text, more than this box has room for.
-        let pill = if stacked {
+        if stacked {
             let controls = div().flex().items_center().justify_between().child(div().children(attach)).child(after);
             pill.gap(px(2.)).child(div().mt(px(-6.)).mx(px(-6.)).child(field)).child(controls)
         } else {
             let field = div().flex_1().min_w_0().my(px(-4.)).when(attach.is_some(), |d| d.ml(px(-GAP))).child(field);
             pill.flex_row().items_end().gap(px(GAP)).children(attach).child(field).child(after)
-        };
-        div().flex_none().w_full().px(px(10.)).pb(px(10.)).child(pill)
+        }
     }
 
     /// Writes the paths of the files the user picks in the box of `chat`.
@@ -154,19 +172,22 @@ impl Desktop {
 
     /// Sends what is typed in `chat`.
     pub(super) fn send_talk(&mut self, chat: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((bot, thread)) = self.talk_of(chat) else { return };
+        let takes = match self.agents.bots.group(chat) {
+            Some(g) => self.group_takes_words(g),
+            None => self.talk_of(chat).is_some_and(|(bot, _)| self.takes_words(&bot)),
+        };
         let input = self.talk(chat, window, cx).input.clone();
         if self.leave_dictation_in(&input, true, window, cx) {
             return;
         }
         let text = input.read(cx).value().trim().to_string();
-        if text.is_empty() || !self.takes_words(&bot) {
+        if text.is_empty() || !takes {
             return;
         }
         let id = new_id();
-        if self.answer_typed(chat, &thread, &text, cx) {
+        if self.answer_typed(chat, &text, cx) {
             self.talk(chat, window, cx).list.set_follow_mode(FollowMode::Tail);
-        } else if self.tell_bot(&bot.id, chat, &thread, id.clone(), text, cx) {
+        } else if self.say(chat, id.clone(), text, cx) {
             self.talk(chat, window, cx).note_sent(id);
         } else {
             return;
@@ -186,7 +207,12 @@ impl Desktop {
     }
 
     /// Answers what `chat` asks with `text`; false when it asks nothing that takes words.
-    fn answer_typed(&mut self, chat: &str, thread: &str, text: &str, cx: &mut Context<Self>) -> bool {
+    fn answer_typed(&mut self, chat: &str, text: &str, cx: &mut Context<Self>) -> bool {
+        // In a group, what is said to someone by name is no answer.
+        if !named(text, &self.group_names(chat)).is_empty() && self.agents.bots.group(chat).is_some() {
+            return false;
+        }
+        let thread = self.agents.bots.thread(chat).map_or("", |t| &t.id);
         let Some(ask) = self.agents.bots.chat(chat).and_then(|c| c.asks(thread)).cloned() else { return false };
         let questions = ask.questions();
         if questions.is_empty() {
@@ -201,7 +227,20 @@ impl Desktop {
         true
     }
 
-    /// Says `text` as the message `id`, which shows at once.
+    /// Says `text` in `chat` as the message `id`, which shows at once.
+    pub(super) fn say(&mut self, chat: &str, id: String, text: String, cx: &mut Context<Self>) -> bool {
+        if self.agents.bots.group(chat).is_some() {
+            let sent = self.ask_group(chat, GroupVerb::Send { message_id: id.clone(), text: text.clone() }, cx);
+            if sent {
+                self.agents.bots.sending(chat, "", &id, &text, now_ms());
+                cx.notify();
+            }
+            return sent;
+        }
+        self.talk_of(chat).is_some_and(|(bot, thread)| self.tell_bot(&bot.id, chat, &thread, id, text, cx))
+    }
+
+    /// `say` in the main chat of `bot`, or in its `thread`.
     pub(super) fn tell_bot(&mut self, bot: &str, chat: &str, thread: &str, id: String, text: String, cx: &mut Context<Self>) -> bool {
         let sent =
             self.hold_words(bot, &id, &text) || self.ask_bot(bot, Verb::Send { thread_id: thread.into(), message_id: id.clone(), text: text.clone() }, cx);
@@ -213,7 +252,9 @@ impl Desktop {
     }
 
     fn stop_talk(&mut self, chat: &str, cx: &mut Context<Self>) {
-        if let Some((bot, thread_id)) = self.talk_of(chat) {
+        if self.agents.bots.group(chat).is_some() {
+            self.ask_group(chat, GroupVerb::Stop {}, cx);
+        } else if let Some((bot, thread_id)) = self.talk_of(chat) {
             self.ask_bot(&bot.id, Verb::Stop { thread_id }, cx);
         }
     }

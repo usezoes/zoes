@@ -1,0 +1,720 @@
+[
+	{
+		"bots": [
+			[
+				"Otto",
+				"Lead the launch: keep the plan, the dates and who does what."
+			],
+			[
+				"Wren",
+				"Research: competitors, users' feedback, articles."
+			],
+			[
+				"Brick",
+				"Backend code: the API, the database, deploys."
+			],
+			[
+				"Pixel",
+				"Frontend code and the look of the web app."
+			]
+		],
+		"said": [],
+		"text": "The API returns 500 on /orders",
+		"want": [
+			[
+				"Brick"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Otto",
+				"Lead the launch: keep the plan, the dates and who does what."
+			],
+			[
+				"Wren",
+				"Research: competitors, users' feedback, articles."
+			],
+			[
+				"Brick",
+				"Backend code: the API, the database, deploys."
+			],
+			[
+				"Pixel",
+				"Frontend code and the look of the web app."
+			]
+		],
+		"said": [],
+		"text": "The header overlaps the logo on small screens",
+		"want": [
+			[
+				"Pixel"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Otto",
+				"Lead the launch: keep the plan, the dates and who does what."
+			],
+			[
+				"Wren",
+				"Research: competitors, users' feedback, articles."
+			],
+			[
+				"Brick",
+				"Backend code: the API, the database, deploys."
+			],
+			[
+				"Pixel",
+				"Frontend code and the look of the web app."
+			]
+		],
+		"said": [],
+		"text": "What are people saying about the beta?",
+		"want": [
+			[
+				"Wren"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Otto",
+				"Lead the launch: keep the plan, the dates and who does what."
+			],
+			[
+				"Wren",
+				"Research: competitors, users' feedback, articles."
+			],
+			[
+				"Brick",
+				"Backend code: the API, the database, deploys."
+			],
+			[
+				"Pixel",
+				"Frontend code and the look of the web app."
+			]
+		],
+		"said": [],
+		"text": "Are we still on track for the 14th?",
+		"want": [
+			[
+				"Otto"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Otto",
+				"Lead the launch: keep the plan, the dates and who does what."
+			],
+			[
+				"Wren",
+				"Research: competitors, users' feedback, articles."
+			],
+			[
+				"Brick",
+				"Backend code: the API, the database, deploys."
+			],
+			[
+				"Pixel",
+				"Frontend code and the look of the web app."
+			]
+		],
+		"said": [],
+		"text": "Add a field for the phone number, in the form and in the database",
+		"want": [
+			[
+				"Pixel",
+				"Brick"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Otto",
+				"Lead the launch: keep the plan, the dates and who does what."
+			],
+			[
+				"Wren",
+				"Research: competitors, users' feedback, articles."
+			],
+			[
+				"Brick",
+				"Backend code: the API, the database, deploys."
+			],
+			[
+				"Pixel",
+				"Frontend code and the look of the web app."
+			]
+		],
+		"said": [],
+		"text": "I want a word from every one of you on where you are",
+		"want": [
+			[
+				"Otto",
+				"Wren",
+				"Brick",
+				"Pixel"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Otto",
+				"Lead the launch: keep the plan, the dates and who does what."
+			],
+			[
+				"Wren",
+				"Research: competitors, users' feedback, articles."
+			],
+			[
+				"Brick",
+				"Backend code: the API, the database, deploys."
+			],
+			[
+				"Pixel",
+				"Frontend code and the look of the web app."
+			]
+		],
+		"said": [
+			"The user to Brick: is the deploy out?",
+			"Brick: Yes, since 14:02."
+		],
+		"text": "roll it back",
+		"want": [
+			[
+				"Brick"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Otto",
+				"Lead the launch: keep the plan, the dates and who does what."
+			],
+			[
+				"Wren",
+				"Research: competitors, users' feedback, articles."
+			],
+			[
+				"Brick",
+				"Backend code: the API, the database, deploys."
+			],
+			[
+				"Pixel",
+				"Frontend code and the look of the web app."
+			]
+		],
+		"said": [
+			"Pixel: Do you prefer the green or the blue button?"
+		],
+		"text": "green",
+		"want": [
+			[
+				"Pixel"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Otto",
+				"Lead the launch: keep the plan, the dates and who does what."
+			],
+			[
+				"Wren",
+				"Research: competitors, users' feedback, articles."
+			],
+			[
+				"Brick",
+				"Backend code: the API, the database, deploys."
+			],
+			[
+				"Pixel",
+				"Frontend code and the look of the web app."
+			]
+		],
+		"said": [
+			"Pixel: The page is done.",
+			"Wren: Three competitors raised their prices."
+		],
+		"text": "which ones?",
+		"want": [
+			[
+				"Wren"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Otto",
+				"Lead the launch: keep the plan, the dates and who does what."
+			],
+			[
+				"Wren",
+				"Research: competitors, users' feedback, articles."
+			],
+			[
+				"Brick",
+				"Backend code: the API, the database, deploys."
+			],
+			[
+				"Pixel",
+				"Frontend code and the look of the web app."
+			]
+		],
+		"said": [],
+		"text": "wren can you find me two articles on pricing pages",
+		"want": [
+			[
+				"Wren"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Otto",
+				"Lead the launch: keep the plan, the dates and who does what."
+			],
+			[
+				"Wren",
+				"Research: competitors, users' feedback, articles."
+			],
+			[
+				"Brick",
+				"Backend code: the API, the database, deploys."
+			],
+			[
+				"Pixel",
+				"Frontend code and the look of the web app."
+			]
+		],
+		"said": [],
+		"text": "hello",
+		"want": [
+			[
+				"Otto"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Otto",
+				"Lead the launch: keep the plan, the dates and who does what."
+			],
+			[
+				"Wren",
+				"Research: competitors, users' feedback, articles."
+			],
+			[
+				"Brick",
+				"Backend code: the API, the database, deploys."
+			],
+			[
+				"Pixel",
+				"Frontend code and the look of the web app."
+			]
+		],
+		"said": [],
+		"text": "Never mind",
+		"want": [
+			[
+				"Otto"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Otto",
+				"Lead the launch: keep the plan, the dates and who does what."
+			],
+			[
+				"Wren",
+				"Research: competitors, users' feedback, articles."
+			],
+			[
+				"Brick",
+				"Backend code: the API, the database, deploys."
+			],
+			[
+				"Pixel",
+				"Frontend code and the look of the web app."
+			]
+		],
+		"said": [],
+		"text": "The query for the report takes 9 seconds",
+		"want": [
+			[
+				"Brick"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Otto",
+				"Lead the launch: keep the plan, the dates and who does what."
+			],
+			[
+				"Wren",
+				"Research: competitors, users' feedback, articles."
+			],
+			[
+				"Brick",
+				"Backend code: the API, the database, deploys."
+			],
+			[
+				"Pixel",
+				"Frontend code and the look of the web app."
+			]
+		],
+		"said": [
+			"Brick: The migration failed on staging: column exists."
+		],
+		"text": "try again without that column",
+		"want": [
+			[
+				"Brick"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Otto",
+				"Lead the launch: keep the plan, the dates and who does what."
+			],
+			[
+				"Wren",
+				"Research: competitors, users' feedback, articles."
+			],
+			[
+				"Brick",
+				"Backend code: the API, the database, deploys."
+			],
+			[
+				"Pixel",
+				"Frontend code and the look of the web app."
+			]
+		],
+		"said": [],
+		"text": "Tell Brick to wait with the deploy",
+		"want": [
+			[
+				"Otto"
+			],
+			[
+				"Brick"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Luna",
+				"Plan trips and book things."
+			],
+			[
+				"Fig",
+				"Cook: recipes, meal plans and shopping lists."
+			]
+		],
+		"said": [],
+		"text": "What's for dinner?",
+		"want": [
+			[
+				"Fig"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Luna",
+				"Plan trips and book things."
+			],
+			[
+				"Fig",
+				"Cook: recipes, meal plans and shopping lists."
+			]
+		],
+		"said": [],
+		"text": "Find us a flight to Lisbon in May",
+		"want": [
+			[
+				"Luna"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Luna",
+				"Plan trips and book things."
+			],
+			[
+				"Fig",
+				"Cook: recipes, meal plans and shopping lists."
+			]
+		],
+		"said": [],
+		"text": "We go to Lisbon in May; plan the trip and tell me what we should eat there",
+		"want": [
+			[
+				"Luna",
+				"Fig"
+			],
+			[
+				"Luna"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Luna",
+				"Plan trips and book things."
+			],
+			[
+				"Fig",
+				"Cook: recipes, meal plans and shopping lists."
+			]
+		],
+		"said": [
+			"Fig: I put lentils on the list for Tuesday."
+		],
+		"text": "no lentils please",
+		"want": [
+			[
+				"Fig"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Luna",
+				"Plan trips and book things."
+			],
+			[
+				"Fig",
+				"Cook: recipes, meal plans and shopping lists."
+			]
+		],
+		"said": [],
+		"text": "What can you two do?",
+		"want": [
+			[
+				"Luna",
+				"Fig"
+			],
+			[
+				"Luna"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Tí",
+				"Quản lý nhóm, chia việc và nhắc hạn."
+			],
+			[
+				"Sửu",
+				"Viết bài cho fanpage và blog."
+			],
+			[
+				"Dần",
+				"Chạy quảng cáo, theo dõi số liệu và chi phí."
+			]
+		],
+		"said": [],
+		"text": "viết giúp mình bài đăng khai trương",
+		"want": [
+			[
+				"Sửu"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Tí",
+				"Quản lý nhóm, chia việc và nhắc hạn."
+			],
+			[
+				"Sửu",
+				"Viết bài cho fanpage và blog."
+			],
+			[
+				"Dần",
+				"Chạy quảng cáo, theo dõi số liệu và chi phí."
+			]
+		],
+		"said": [],
+		"text": "tháng này đốt bao nhiêu tiền quảng cáo rồi",
+		"want": [
+			[
+				"Dần"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Tí",
+				"Quản lý nhóm, chia việc và nhắc hạn."
+			],
+			[
+				"Sửu",
+				"Viết bài cho fanpage và blog."
+			],
+			[
+				"Dần",
+				"Chạy quảng cáo, theo dõi số liệu và chi phí."
+			]
+		],
+		"said": [],
+		"text": "tuần này ai làm gì",
+		"want": [
+			[
+				"Tí"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Tí",
+				"Quản lý nhóm, chia việc và nhắc hạn."
+			],
+			[
+				"Sửu",
+				"Viết bài cho fanpage và blog."
+			],
+			[
+				"Dần",
+				"Chạy quảng cáo, theo dõi số liệu và chi phí."
+			]
+		],
+		"said": [
+			"Sửu: Mình viết xong bài khai trương rồi."
+		],
+		"text": "dài quá, cắt bớt đi",
+		"want": [
+			[
+				"Sửu"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Tí",
+				"Quản lý nhóm, chia việc và nhắc hạn."
+			],
+			[
+				"Sửu",
+				"Viết bài cho fanpage và blog."
+			],
+			[
+				"Dần",
+				"Chạy quảng cáo, theo dõi số liệu và chi phí."
+			]
+		],
+		"said": [],
+		"text": "viết bài rồi chạy quảng cáo bài đó luôn",
+		"want": [
+			[
+				"Sửu",
+				"Dần"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Tí",
+				"Quản lý nhóm, chia việc và nhắc hạn."
+			],
+			[
+				"Sửu",
+				"Viết bài cho fanpage và blog."
+			],
+			[
+				"Dần",
+				"Chạy quảng cáo, theo dõi số liệu và chi phí."
+			]
+		],
+		"said": [
+			"Dần: Chi phí mỗi đơn đang là 42k."
+		],
+		"text": "sao cao vậy",
+		"want": [
+			[
+				"Dần"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Tí",
+				"Quản lý nhóm, chia việc và nhắc hạn."
+			],
+			[
+				"Sửu",
+				"Viết bài cho fanpage và blog."
+			],
+			[
+				"Dần",
+				"Chạy quảng cáo, theo dõi số liệu và chi phí."
+			]
+		],
+		"said": [],
+		"text": "cả nhóm nghĩ sao về việc đổi logo",
+		"want": [
+			[
+				"Tí",
+				"Sửu",
+				"Dần"
+			]
+		]
+	},
+	{
+		"bots": [
+			[
+				"Tí",
+				"Quản lý nhóm, chia việc và nhắc hạn."
+			],
+			[
+				"Sửu",
+				"Viết bài cho fanpage và blog."
+			],
+			[
+				"Dần",
+				"Chạy quảng cáo, theo dõi số liệu và chi phí."
+			]
+		],
+		"said": [],
+		"text": "test",
+		"want": [
+			[
+				"Tí"
+			]
+		]
+	}
+]

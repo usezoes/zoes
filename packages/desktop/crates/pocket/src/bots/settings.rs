@@ -167,13 +167,13 @@ impl Desktop {
 
     fn toggle_line(&self, title: &'static str, hint: Option<&str>, bot: &Bot, on: bool, edit: fn(bool) -> Edit, cx: &mut Context<Self>) -> AnyElement {
         let id = bot.id.clone();
-        line(Empty, title, hint)
-            .id(title)
-            .cursor_pointer()
-            .child(ui::toggle(SharedString::from(format!("toggle-{title}")), on))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.edit_bot(&id, edit(!on), cx)))
-            .into_any_element()
+        toggles(title, hint, on).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.edit_bot(&id, edit(!on), cx))).into_any_element()
     }
+}
+
+/// A settings row that a click turns on or off.
+pub(super) fn toggles(title: &'static str, hint: Option<&str>, on: bool) -> Stateful<Div> {
+    line(Empty, title, hint).id(title).cursor_pointer().child(ui::toggle(SharedString::from(format!("toggle-{title}")), on))
 }
 
 /// The name `typed` gives a bot called `was`; `None` for no other one.

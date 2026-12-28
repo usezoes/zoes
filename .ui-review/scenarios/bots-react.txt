@@ -1,0 +1,26 @@
+# Emoji on messages: the ones there, the button under the pointer, the picker, one put there, one taken off, dark.
+fixture sessions
+env FIXTURE_BOTS=mates
+click #nav-bots
+wait 1500
+scroll #talk-b1 0 800
+wait 400
+shot react-rest
+move #reacted-bm4-🎉
+wait 900
+shot react-who
+move 518 305
+wait 300
+shot react-hover
+click #react-bm6
+wait 400
+shot react-picker
+click #pick-💯
+wait 600
+shot react-put
+click #reacted-bm6-💯
+wait 600
+shot react-off
+dark
+wait 400
+shot react-dark

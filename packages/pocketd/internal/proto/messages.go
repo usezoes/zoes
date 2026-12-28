@@ -15,6 +15,7 @@ type ClientMessage struct {
 	SettingOp       string
 	SettingResult   *SettingResult
 	Bot             *BotVerb
+	Group           *GroupVerb
 	DirectLink      *DirectLinkConfig
 	MachinePolicy   *MachinePolicy
 	MachineTasks    *MachineTasks
@@ -394,7 +395,7 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			ok = decode(f, &m)
 			break
 		}
-		if decode := settingVerbs[m.Type]; decode != nil {
+		if decode := groupVerbs[m.Type]; decode != nil {
 			ok = decode(f, &m)
 			break
 		}

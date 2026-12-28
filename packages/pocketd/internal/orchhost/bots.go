@@ -3,6 +3,7 @@ package orchhost
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log"
 	"path/filepath"
 	"slices"
@@ -124,23 +125,22 @@ func (h *Host) editing(s proto.AgentSummary) []string {
 	return files
 }
 
-// BotOf is mcp's: the bot session works for, and whether it is the bot's main chat.
-func (h *Host) BotOf(session string) (b proto.Bot, main, ok bool) {
+// BotOf is mcp's: the bot session works for, and what it is to the bot.
+func (h *Host) BotOf(session string) (b proto.Bot, role bots.Role, ok bool) {
 	if h.Bots == nil {
-		return proto.Bot{}, false, false
+		return proto.Bot{}, "", false
 	}
-	b, ok = h.Bots.Of(session)
-	return b, ok && b.AgentID == session, ok
+	return h.Bots.As(session)
 }
 
 // BotIn is mcp's: an agent may ask for its tools before it shows up as a session.
-func (h *Host) BotIn(terminal string) (bot string, main bool) {
+func (h *Host) BotIn(terminal string) (bot string, role bots.Role) {
 	if h.Bots == nil {
-		return "", false
+		return "", ""
 	}
 	if s, ok := h.SessionIn(terminal); ok {
-		b, main, _ := h.BotOf(s.ID)
-		return b.ID, main
+		b, role, _ := h.BotOf(s.ID)
+		return b.ID, role
 	}
 	return h.Bots.StartingIn(terminal)
 }
@@ -179,6 +179,28 @@ func (h BotSessions) Launch(thread string, s proto.LaunchSpec) error {
 	return nil
 }
 
+func (h BotSessions) Seat(s proto.LaunchSpec) error {
+	r := h.Launcher.Create(launch.Who{Owner: true, Key: "bots"}, "seat:"+s.BotGroup+":"+s.Bot, s, func(string, string) {}, func(launch.Creating) {})
+	if r.Err != nil {
+		return &orch.Failure{Code: orch.CodeUnavailable, Message: cmp.Or(r.Err.Message, r.Err.Code)}
+	}
+	return nil
+}
+
+// Close ends session and waits until it is gone.
+func (h BotSessions) Close(session string) error {
+	if _, err := h.Registry.Get(session); err != nil {
+		return nil
+	}
+	_, err := h.engine.DispatchWait(orch.NewCommand("", orch.CmdSessionClose, session, nil), botStops)
+	for until := time.Now().Add(botStops); err == nil && h.Status(session) != ""; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(until) {
+			return errors.New("it is still ending")
+		}
+	}
+	return err
+}
+
 // Aside is bots.Bots.Aside on the bot's own model, in its project when it looks around.
 func (h BotSessions) Aside(ctx context.Context, b proto.Bot, x bots.Aside) (string, error) {
 	a, err := h.Registry.Get(b.AgentID)
@@ -213,13 +235,45 @@ func (h BotSessions) Send(session string, w bots.Word) error {
 	return h.engine.WaitContext(context.Background(), r.Effects)
 }
 
-func (h BotSessions) Wake(session, text string) error {
-	_, err := h.engine.Dispatch(orch.NewCommand("", orch.CmdMessageSend, session, orch.SendPayload{Text: text, Mode: "queue", Origin: orch.OriginWake}))
+func (h BotSessions) Wake(session, id, text string) error {
+	return h.starts(session, id, text, orch.OriginWake)
+}
+
+func (h BotSessions) Ask(session, id, text string) error {
+	return h.starts(session, id, text, orch.OriginUser)
+}
+
+func (h BotSessions) starts(session, id, text, origin string) error {
+	_, err := h.engine.Dispatch(orch.NewCommand(id, orch.CmdMessageSend, session, orch.SendPayload{Text: text, Mode: "queue", Origin: origin}))
 	return err
 }
 
+func (h BotSessions) Fate(id string) bots.Fate {
+	switch state, err := h.engine.Queued(id); {
+	case err != nil:
+		log.Printf("bots: what became of %s: %v", id, err)
+		return bots.Coming
+	case state == orch.EntryPending || state == orch.EntrySending:
+		return bots.Coming
+	case state == orch.EntryCancelled || state == orch.EntryHeld:
+		return bots.Dropped
+	case state == orch.EntrySent:
+		return bots.Taken
+	}
+	return bots.Lost
+}
+
+// Stop has nothing that Wake or Ask gave session left to begin once it is sent something again.
 func (h BotSessions) Stop(session string) error {
 	_, err := h.engine.DispatchWait(orch.NewCommand("", orch.CmdSessionStop, session, nil), botStops)
+	held, qerr := h.engine.Store().Queue(session, true)
+	err = errors.Join(err, qerr)
+	for _, e := range held {
+		if e.State == orch.EntryHeld && bots.IsWake(e.ID) {
+			_, cerr := h.engine.Dispatch(orch.NewCommand("", orch.CmdQueueCancel, session, orch.EntryPayload{EntryID: e.ID}))
+			err = errors.Join(err, cerr)
+		}
+	}
 	return err
 }
 
@@ -232,8 +286,8 @@ func (h BotSessions) Status(session string) string {
 }
 
 func (h BotSessions) Ended(session string, turn int64) bots.End {
-	reply, over := h.engine.Ended(session, turn)
-	return bots.End{Item: reply, Over: over}
+	reply, over, cut := h.engine.Ended(session, turn)
+	return bots.End{Item: reply, Over: over, Cut: cut}
 }
 
 func (h BotSessions) Steps(session, item string) []proto.Item {

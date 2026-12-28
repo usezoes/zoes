@@ -407,7 +407,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	if strings.TrimSpace(p.Task) == "" {
 		return nil, fail(orch.CodeInvalid, "task is the child's brief and can't be empty")
 	}
-	if c.isMain() {
+	if c.coordinates() {
 		return nil, errThreads
 	}
 	if p.Project != "" && (p.Target.Environment != "" || !filepath.IsAbs(p.Project)) {
@@ -639,7 +639,7 @@ func createThreads(ctx context.Context, c *Call) (any, error) {
 	if err := c.args(&p); err != nil {
 		return nil, err
 	}
-	if c.isMain() {
+	if c.coordinates() {
 		return nil, errThreads
 	}
 	if len(p.Threads) < 1 || len(p.Threads) > 20 {
@@ -707,7 +707,7 @@ func threadLaunch(ctx context.Context, c *Call) (any, error) {
 	if err := c.args(&p); err != nil {
 		return nil, err
 	}
-	if c.isMain() {
+	if c.coordinates() {
 		return nil, errThreads
 	}
 	lp, err := launchPayload(c, p.Prompt, p.Title, p.Target)

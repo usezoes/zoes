@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"pocketd/internal/bots"
 	"pocketd/internal/proto"
 )
 
@@ -97,7 +98,7 @@ type botsHost struct {
 	bot string
 }
 
-func (h botsHost) BotIn(string) (string, bool) { return h.bot, h.bot != "" }
+func (h botsHost) BotIn(string) (string, bots.Role) { return h.bot, bots.RoleMain }
 
 func TestOnlyABotOnCodexIsListedTheSchedulingToolsUnasked(t *testing.T) {
 	for _, x := range []struct {

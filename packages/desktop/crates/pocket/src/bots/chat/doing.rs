@@ -139,7 +139,7 @@ fn band(x: f32, t: f32) -> f32 {
 }
 
 /// What an agent of `provider` does at `item`, in words and as its mascot does it; `None` for what has no words.
-pub(super) fn said(item: &Item, provider: &str) -> Option<(String, Act)> {
+pub(in crate::bots) fn said(item: &Item, provider: &str) -> Option<(String, Act)> {
     let done = chat::for_provider(provider).transcript(std::slice::from_ref(item));
     done.turns.iter().flat_map(|t| &t.blocks).find_map(|b| match b {
         Block::Thinking(m) => Some((m.text.clone(), Act::Thinking)),
@@ -157,7 +157,7 @@ fn act(call: &ToolCall) -> Act {
         ToolKind::Search { .. } => Act::Searching,
         ToolKind::Fetch { .. } => Act::Browsing,
         ToolKind::Agent(_) | ToolKind::Workflow(_) => Act::Delegating,
-        _ if call.name.contains("bot_thread") => Act::Delegating,
+        _ if call.name.contains("bot_thread") || call.name.contains("bot_send") => Act::Delegating,
         _ if call.name.contains("browser_") => Act::Browsing,
         ToolKind::Read { .. } | ToolKind::Question(_) | ToolKind::Other { .. } => Act::Working,
     }
@@ -183,6 +183,9 @@ fn tool(call: &ToolCall) -> String {
             "bot_thread_send" => i18n::t("Writing to a thread").into(),
             "bot_thread_read" | "bot_thread_list" => i18n::t("Checking on its threads").into(),
             "bot_thread_stop" | "bot_thread_done" => i18n::t("Closing a thread").into(),
+            "bot_send" | "group_ask" => i18n::t("Writing to a teammate").into(),
+            "react" => i18n::t("Reacting to your message").into(),
+            "bot_list" => i18n::t("Looking who can help").into(),
             "remember" => i18n::t("Writing to its memory").into(),
             name => i18n::tf("Using {}", &[&name.replace('_', " ")]),
         },

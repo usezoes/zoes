@@ -1,0 +1,13 @@
+{
+  "type": "groups.message",
+  "groupId": "g1",
+  "message": {
+    "id": "exe_1",
+    "seq": 7,
+    "from": "bot",
+    "kind": "ended",
+    "at": 8,
+    "error": "The user paused it",
+    "author": "b2"
+  }
+}

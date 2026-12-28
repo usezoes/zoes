@@ -28,7 +28,7 @@ fn tile(on: bool) -> Div {
 
 impl Desktop {
     /// What a chat's agent asks, or how that was answered. The main chat names the thread that asks.
-    pub(super) fn ask_card(&self, chat: &str, thread: &str, m: &Message, near: Near, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::bots) fn ask_card(&self, chat: &str, thread: &str, m: &Message, near: Near, cx: &mut Context<Self>) -> AnyElement {
         let Some(ask) = &m.ask else { return Empty.into_any_element() };
         let from = (thread.is_empty() && !m.thread_id.is_empty()).then(|| self.thread_link(&m.thread_id, m, cx)).flatten();
         let card = theirs(near).w_full().max_w(px(440.)).px(px(14.)).py(px(12.)).flex().flex_col().gap(px(8.)).children(from);
@@ -125,7 +125,7 @@ impl Desktop {
     }
 
     /// Picks `label` for the question shown, and goes on to the next once the pick could be seen.
-    fn pick_answer(&mut self, chat: &str, ask: &Permission, label: &str, cx: &mut Context<Self>) {
+    pub(in crate::bots) fn pick_answer(&mut self, chat: &str, ask: &Permission, label: &str, cx: &mut Context<Self>) {
         let questions = ask.questions();
         let Some(talk) = self.bots.talks.get_mut(chat) else { return };
         let picks = talk.picks.entry(ask.request_id.clone()).or_default();

@@ -142,6 +142,22 @@ fn tag_bot(host: &str, ev: &mut agents::bots::BotEvent) {
                 t(&mut th.agent_id);
             }
         }
+        Groups(groups) => {
+            for g in groups {
+                t(&mut g.id);
+                t(&mut g.lead);
+                g.members.iter_mut().flat_map(|m| [&mut m.bot_id, &mut m.agent_id]).for_each(t);
+            }
+        }
+        GroupSaid { group, message } => {
+            t(group);
+            tag_message(host, message);
+        }
+        GroupDoing { group, work } => {
+            t(group);
+            work.bots.iter_mut().for_each(|b| t(&mut b.bot_id));
+        }
+        GroupNotCreated { group, .. } => t(group),
         Chat { chat, messages, .. } => {
             t(chat);
             messages.iter_mut().for_each(|m| tag_message(host, m));
@@ -164,10 +180,11 @@ fn tag_bot(host: &str, ev: &mut agents::bots::BotEvent) {
     }
 }
 
-/// A message's own id stays: it is only sent back with its bot's.
+/// A message's own id stays: it is only sent back with its bot's or its group's.
 fn tag_message(host: &str, m: &mut agents::bot_chat::Message) {
+    m.reactions.iter_mut().filter(|r| r.by != "user").for_each(|r| r.by = tag(host, &r.by));
     let ask = m.ask.iter_mut().flat_map(|p| [&mut p.request_id, &mut p.agent_id]);
-    for id in m.thread_ids.iter_mut().chain([&mut m.thread_id]).chain(ask).filter(|id| !id.is_empty()) {
+    for id in m.thread_ids.iter_mut().chain(&mut m.to).chain([&mut m.thread_id, &mut m.peer_id, &mut m.author]).chain(ask).filter(|id| !id.is_empty()) {
         *id = tag(host, id);
     }
 }
@@ -396,6 +413,16 @@ impl Outboxes {
         }
         let (host, id) = untag(bot);
         self.to(host).map(|out| out.bot(id, &verb)).is_some()
+    }
+
+    /// Asks the pocketd holding `group` for `verb`, whose bot ids are this desktop's; false while its host isn't linked.
+    pub fn group(&self, group: &str, mut verb: agents::groups::GroupVerb) -> bool {
+        use agents::groups::GroupVerb::{Create, Update};
+        if let Create(e) | Update(e) = &mut verb {
+            e.lead.iter_mut().chain(e.bot_ids.iter_mut().flatten()).for_each(|id| *id = untag(id).1.to_string());
+        }
+        let (host, id) = untag(group);
+        self.to(host).map(|out| out.group(id, &verb)).is_some()
     }
 
     /// Each pocketd hears of the agents in `ids` it holds; every one of them hears it when `all`, even of none.
@@ -1125,11 +1152,11 @@ mod tests {
         assert_eq!((threads[0].id.as_str(), threads[0].bot_id.as_str(), threads[0].agent_id.as_str()), ("devbox/t1", "devbox/b1", "devbox/a1"));
 
         let ask = agents::Permission { request_id: "q1".into(), agent_id: "a1".into(), ..Default::default() };
-        let asked = Message { id: "m1".into(), thread_id: "t1".into(), ask: Some(ask), ..Default::default() };
+        let asked = Message { id: "m1".into(), thread_id: "t1".into(), peer_id: "b2".into(), ask: Some(ask), ..Default::default() };
         let mut said = Event::Bot(BotEvent::Said { bot: "b1".into(), message: Box::new(asked) });
         assert!(tag_event("devbox", &mut said));
         let Event::Bot(BotEvent::Said { bot, message }) = said else { unreachable!() };
-        assert_eq!((bot.as_str(), message.id.as_str(), message.thread_id.as_str()), ("devbox/b1", "m1", "devbox/t1"));
+        assert_eq!((bot.as_str(), message.id.as_str(), message.thread_id.as_str(), message.peer_id.as_str()), ("devbox/b1", "m1", "devbox/t1", "devbox/b2"));
         assert_eq!(message.ask.unwrap().request_id, "devbox/q1", "so its answer finds the host");
 
         let mut main = Event::Bot(BotEvent::Said { bot: "b1".into(), message: Box::default() });
@@ -1141,6 +1168,34 @@ mod tests {
         let sent = there.try_recv().unwrap();
         assert_eq!((&sent["botId"], &sent["threadId"], &sent["messageId"]), (&json!("b1"), &json!("t1"), &json!("m2")));
         assert!(here.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_hosts_groups_are_tagged_down_to_who_reacted_and_a_change_goes_there_untagged() {
+        use agents::bot_chat::{Message, Reaction};
+        use agents::bots::BotEvent;
+        use agents::groups::{Group, GroupEdit, GroupVerb, Member};
+        let member = Member { bot_id: "b1".into(), agent_id: "a1".into(), ..Default::default() };
+        let group = Group { id: "g1".into(), lead: "b1".into(), members: vec![member], ..Default::default() };
+        let mut list = Event::Bot(BotEvent::Groups(vec![group]));
+        assert!(tag_event("devbox", &mut list));
+        let Event::Bot(BotEvent::Groups(groups)) = list else { unreachable!() };
+        let g = &groups[0];
+        assert_eq!((g.id.as_str(), g.lead.as_str(), g.members[0].agent_id.as_str()), ("devbox/g1", "devbox/b1", "devbox/a1"));
+
+        let reactions = ["user", "b1"].map(|by| Reaction { emoji: "🎉".into(), by: by.into() }).to_vec();
+        let message = Message { author: "b1".into(), to: vec!["b2".into()], under: "m0".into(), reactions, ..Default::default() };
+        let mut said = Event::Bot(BotEvent::GroupSaid { group: "g1".into(), message: Box::new(message) });
+        assert!(tag_event("devbox", &mut said));
+        let Event::Bot(BotEvent::GroupSaid { message: m, .. }) = said else { unreachable!() };
+        assert_eq!((m.author.as_str(), m.to[0].as_str(), m.under.as_str()), ("devbox/b1", "devbox/b2", "m0"));
+        assert_eq!(m.reactions.iter().map(|r| r.by.as_str()).collect::<Vec<_>>(), ["user", "devbox/b1"]);
+
+        let (out, _here, there) = outboxes();
+        let edit = GroupEdit { lead: Some("devbox/b1".into()), bot_ids: Some(vec!["devbox/b1".into()]), ..Default::default() };
+        assert!(out.group("devbox/g1", GroupVerb::Update(edit)));
+        let sent = there.try_recv().unwrap();
+        assert_eq!((&sent["groupId"], &sent["lead"], &sent["botIds"]), (&json!("g1"), &json!("b1"), &json!(["b1"])));
     }
 
     #[test]

@@ -1,5 +1,7 @@
 use super::Page;
+use super::chat::PICKER;
 use super::dialog::Dialog;
+use super::group::Side;
 use super::logic::Tab;
 use crate::composer::launch::{access_rows, switch_choices};
 use crate::desktop::Desktop;
@@ -29,6 +31,12 @@ pub(crate) enum Menu {
     Project,
     Tidy,
     Changes,
+    /// The emoji for a message.
+    React {
+        /// The bot or group it is of.
+        of: String,
+        message: String,
+    },
     /// The dialog's own pickers.
     Pick(Field),
 }
@@ -52,6 +60,7 @@ impl Menu {
         match self {
             Menu::Access => 280.,
             Menu::Changes => 300.,
+            Menu::React { .. } => PICKER + 2. * PAD,
             _ => 220.,
         }
     }
@@ -181,9 +190,15 @@ impl Desktop {
     /// `flyout` is what flies out of a bot's menu.
     fn menu_rows(&self, menu: &Menu, flyout: Option<Div>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         match menu {
-            Menu::Bot(bot) => self.bot_rows(bot, flyout, cx),
+            Menu::Bot(id) => self.bot_rows(id, flyout, cx),
             Menu::Move(bot) => self.move_rows(bot, cx),
-            Menu::Add => vec![acts(ui::menu_row("bot-new", "bot", "New bot", None), |this, window, cx| this.new_bot(window, cx), cx), new_folder_row(None, cx)],
+            Menu::Add => {
+                let group = self
+                    .groups_offered()
+                    .then(|| acts(ui::menu_row("group-new", "people", "New group chat", None), |this, window, cx| this.new_bot_group(window, cx), cx));
+                let bot = acts(ui::menu_row("bot-new", "bot", "New bot", None), |this, window, cx| this.new_bot(window, cx), cx);
+                [bot].into_iter().chain(group).chain([new_folder_row(None, cx)]).collect()
+            }
             Menu::Folder(id) => folder_rows(*id, cx),
             Menu::Thread(id) => self.thread_rows(id, cx),
             Menu::NewTab => vec![
@@ -195,12 +210,15 @@ impl Desktop {
             Menu::Project => self.bot_project_rows(cx),
             Menu::Tidy => self.bot_tidy_rows(cx),
             Menu::Changes => self.bot_changes_rows(cx),
+            Menu::React { of, message } => self.reaction_rows(of, message, cx),
             Menu::Pick(field) => self.pick_rows(*field, cx),
         }
     }
 
+    /// The menu of a bot, or of a group, which can't be paused.
     fn bot_rows(&self, bot: &str, flyout: Option<Div>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let paused = self.agents.bots.get(bot).is_some_and(|b| b.paused);
+        let is_group = self.agents.bots.group(bot).is_some();
         let own = || bot.to_string();
         let (settings, pause, folder, delete) = (own(), own(), own(), own());
         let home = || Menu::Bot(own());
@@ -212,29 +230,36 @@ impl Desktop {
                 this.bots.menu = Some(Menu::Move(folder.clone()));
                 cx.notify();
             }));
-        vec![
-            acts(
-                ui::menu_row("bot-settings", "settings", "Settings", None).on_hover(Self::turns_to(home(), cx)),
-                move |this, window, cx| {
-                    this.open_bot(&settings, window, cx);
+        let settings = acts(
+            ui::menu_row("bot-settings", "settings", "Settings", None).on_hover(Self::turns_to(home(), cx)),
+            move |this, window, cx| {
+                this.open_bot(&settings, window, cx);
+                if is_group {
+                    this.bots.groups.show(Side::About);
+                } else {
                     this.open_bot_page(Page::Settings, cx);
-                },
-                cx,
-            ),
+                }
+            },
+            cx,
+        );
+        let pause = (!is_group).then(|| {
             acts(
                 ui::menu_row("bot-pause", if paused { "play" } else { "status-paused" }, if paused { "Resume" } else { "Pause" }, None)
                     .on_hover(Self::turns_to(home(), cx)),
                 move |this, _, cx| this.pause_bot(&pause, cx),
                 cx,
-            ),
-            div().relative().child(to_folder).children(flyout).into_any_element(),
-            ui::menu_divider().into_any_element(),
-            acts(
-                ui::danger_row("bot-delete", "trash", "Delete…").on_hover(Self::turns_to(home(), cx)),
-                move |this, window, cx| this.open_bot_dialog(Dialog::Delete(delete.clone()), window, cx),
-                cx,
-            ),
-        ]
+            )
+        });
+        let delete = acts(
+            ui::danger_row("bot-delete", "trash", "Delete…").on_hover(Self::turns_to(home(), cx)),
+            move |this, window, cx| {
+                let dialog = if is_group { Dialog::DeleteGroup(delete.clone()) } else { Dialog::Delete(delete.clone()) };
+                this.open_bot_dialog(dialog, window, cx);
+            },
+            cx,
+        );
+        let to_folder = div().relative().child(to_folder).children(flyout).into_any_element();
+        [settings].into_iter().chain(pause).chain([to_folder, ui::menu_divider().into_any_element(), delete]).collect()
     }
 
     fn move_rows(&self, bot: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {

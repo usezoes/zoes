@@ -8,6 +8,7 @@ mod dialog;
 mod face;
 mod fold;
 mod follow;
+mod group;
 mod list;
 mod logic;
 mod memory;
@@ -25,6 +26,7 @@ use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
 use crate::glide::Glide;
 use crate::status::Status;
+use agents::bot_chat::Message;
 use agents::bots::{Bot, BotEvent, Edit, Memory, Verb};
 use agents::{Agents, Summary};
 use dialog::Dialog;
@@ -94,6 +96,7 @@ pub(crate) struct Bots {
     talks: chat::Talks,
     work: work::Work,
     made: chat::Made,
+    groups: group::Groups,
 }
 
 struct Fields {
@@ -120,7 +123,8 @@ impl Bots {
             remember: cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("Add something to remember"))),
         };
         let models = model::picker(window, cx);
-        let subs = vec![
+        let (groups, group_subs) = group::Groups::new(window, cx);
+        let mut subs = vec![
             cx.subscribe_in(&models, window, Desktop::on_bot_models),
             cx.observe(&models, |_, _, cx| cx.notify()),
             cx.subscribe(&models.read(cx).search.clone(), |_, _, _: &InputEvent, cx| cx.notify()),
@@ -144,6 +148,7 @@ impl Bots {
                 }
             }),
         ];
+        subs.extend(group_subs);
         let bots = Self {
             all: false,
             tabs: HashMap::new(),
@@ -174,6 +179,7 @@ impl Bots {
             talks: HashMap::new(),
             work: work::Work::default(),
             made: chat::Made::default(),
+            groups,
         };
         (bots, subs)
     }
@@ -193,6 +199,12 @@ impl Bots {
     }
 }
 
+/// The message `id` of `of`, a group, or a bot's main chat or thread, that a menu is about.
+fn menu_message<'a>(agents: &'a Agents, of: &str, id: &str) -> Option<&'a Message> {
+    let chats = agents.bots.threads(of).map(|t| t.id.as_str()).chain([of]);
+    chats.filter_map(|c| agents.bots.chat(c)).flat_map(|c| &c.messages).find(|m| m.id == id)
+}
+
 /// `bot`'s tabs, without those of threads that are gone.
 fn tabs_of(bots: &Bots, agents: &Agents, bot: &str) -> Tabs {
     let mut tabs = bots.tabs.get(bot).cloned().unwrap_or_default();
@@ -201,8 +213,11 @@ fn tabs_of(bots: &Bots, agents: &Agents, bot: &str) -> Tabs {
 }
 
 impl Desktop {
-    /// The bot on screen: the last one opened, else the first listed.
+    /// The bot on screen: the last one opened, else the first listed. `None` while a group is.
     fn bot_shown(&self) -> Option<&Bot> {
+        if self.group_shown().is_some() {
+            return None;
+        }
         let at = self.store.bots.at.as_deref().and_then(|id| self.agents.bots.get(id));
         at.or_else(|| self.bots_listed().into_iter().next())
     }
@@ -240,11 +255,14 @@ impl Desktop {
         self.agents.bots.iter().any(|b| {
             let chat = self.agents.get(&b.agent_id).filter(|_| self.bot_online(b)).and_then(Status::of);
             matches!(chat, Some(Status::NeedsYou | Status::Failed)) || self.bot_threads(b).iter().any(|t| t.phase.wants_you())
-        })
+        }) || self.agents.bots.groups().any(|g| self.group_waits(g))
     }
 
-    /// The chat the page's body shows: a bot's main chat by the bot's id, or a thread by its own.
+    /// The chat the page's body shows: a bot's main chat by the bot's id, a thread or a group by its own.
     fn bot_body_chat(&self) -> Option<String> {
+        if let Some(g) = self.group_shown().filter(|_| !self.bots.all) {
+            return Some(g.id.clone());
+        }
         let bot = self.bot_shown().filter(|_| !self.bots.all)?;
         match tabs_of(&self.bots, &self.agents, &bot.id).at() {
             Tab::Chat => Some(bot.id.clone()),
@@ -261,6 +279,9 @@ impl Desktop {
 
     /// The terminals of the sessions whose chats the Bots page shows.
     pub(crate) fn bots_terms(&self) -> Vec<String> {
+        if let Some(g) = self.group_shown().filter(|_| !self.bots.all) {
+            return self.group_seats(g).map(|(_, a)| a.terminal_id.clone()).collect();
+        }
         self.bot_body_chat().and_then(|c| self.chat_session(&c)).map(|a| a.terminal_id.clone()).into_iter().collect()
     }
 
@@ -315,11 +336,12 @@ impl Desktop {
         }
     }
 
-    /// Shows `bot` in place of the one on screen.
+    /// Shows `bot`, or the group of that id, in place of the one on screen.
     fn pick_bot(&mut self, bot: &str) {
         self.bots.all = false;
         if self.store.bots.at.as_deref() != Some(bot) {
             self.bots.editing_soul = false;
+            self.bots.groups.leave();
             self.store.bots.at = Some(bot.to_string());
         }
         if self.bots.page == Page::Memory {
@@ -353,8 +375,16 @@ impl Desktop {
         true
     }
 
-    /// Shows a thread of the bot on screen in a tab of its own, which a panel lying over it leaves to it.
+    /// Shows the bot that `thread` is of, which a group's chat isn't.
+    fn pick_bot_of(&mut self, thread: &str) {
+        if let Some(bot) = self.agents.bots.thread(thread).map(|t| t.bot_id.clone()) {
+            self.pick_bot(&bot);
+        }
+    }
+
+    /// Shows a bot's thread in a tab of its own, which a panel lying over it leaves to it.
     fn open_thread(&mut self, thread: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick_bot_of(thread);
         self.bots.over = false;
         self.open_bot_tab(Tab::Thread(thread.to_string()), window, cx);
     }
@@ -393,13 +423,15 @@ impl Desktop {
         let Some(session) = logic::bot_session(&self.agents.list, id) else { return false };
         let Some(bot) = self.agents.bots.get(&session.bot_id).cloned() else { return false };
         let thread = self.agents.bots.thread_of(&session.id).map(|t| t.id.clone());
+        let group = self.agents.bots.group_of(&session.id).map(|g| g.id.clone());
         self.close_menus(cx);
         self.new_form.update(cx, |f, cx| f.set_shown(false, cx));
         self.screen = Screen::Bots;
         self.bots.hovered = None;
-        self.pick_bot(&bot.id);
+        self.pick_bot(group.as_ref().unwrap_or(&bot.id));
         match thread {
             Some(thread) => self.open_thread(&thread, window, cx),
+            None if group.is_some() => self.focus_bot_body(window, cx),
             None => self.open_bot_tab(Tab::Chat, window, cx),
         }
         self.save_soon(cx);
@@ -408,16 +440,23 @@ impl Desktop {
 
     /// Esc on the page: shuts what is open over it, else stops the turn of the chat being typed in.
     pub(crate) fn escape_bots(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let was = std::mem::take(&mut self.bots.editing_soul) || std::mem::take(&mut self.bots.all) || self.leave_typed_talk(window, cx);
+        let was = std::mem::take(&mut self.bots.editing_soul)
+            || std::mem::take(&mut self.bots.all)
+            || self.leave_typed_talk(window, cx)
+            || self.group_shown().is_some() && self.bots.groups.shut_side();
         cx.notify();
         was
     }
 
     /// Sends `verb` for `bot`, saying so when its computer can't be reached.
     fn ask_bot(&self, bot: &str, verb: Verb, cx: &mut Context<Self>) -> bool {
-        let sent = self.outbox.bot(bot, verb);
+        self.asked(bot, self.outbox.bot(bot, verb), cx)
+    }
+
+    /// Whether what was asked of the bot or group `id` was `sent`, saying so when its computer can't be reached.
+    fn asked(&self, id: &str, sent: bool, cx: &mut Context<Self>) -> bool {
         if !sent {
-            let host = hosts::session::untag(bot).0.map(|h| self.host_name(h)).unwrap_or_default();
+            let host = hosts::session::untag(id).0.map(|h| self.host_name(h)).unwrap_or_default();
             self.fail(i18n::tf("{} is offline", &[&host]), cx);
         }
         sent
@@ -464,10 +503,14 @@ impl Desktop {
             },
             // A new link lists them again, and what changed while there was none is in no other event.
             BotEvent::List { .. } if self.bots.page == Page::Memory => self.ask_memory(),
+            BotEvent::Groups(_) => self.group_made(window, cx),
+            BotEvent::GroupNotCreated { group, reason } => self.group_not_made(&group, reason, cx),
             BotEvent::List { .. }
             | BotEvent::Chat { .. }
             | BotEvent::Said { .. }
             | BotEvent::Doing { .. }
+            | BotEvent::GroupSaid { .. }
+            | BotEvent::GroupDoing { .. }
             | BotEvent::Unsent { .. }
             | BotEvent::Steps { .. }
             | BotEvent::FollowUps { .. } => {}

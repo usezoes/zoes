@@ -241,17 +241,24 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 			argv = append(argv, l.MCPFlags(id, s.Provider)...)
 		}
 		if s.Bot != "" || s.BotThread != "" {
-			bot := s.Bot
-			if s.BotThread != "" {
+			bot, role := s.Bot, bots.RoleMain
+			switch {
+			case s.BotThread != "":
 				b, _ := l.Bots.ThreadsBot(s.BotThread)
-				bot = b.ID
+				bot, role = b.ID, bots.RoleThread
+			case s.BotGroup != "":
+				role = bots.RoleSeat
 			}
-			flags, err := l.Bots.Flags(bot, s.Provider, s.Bot == "")
+			flags, err := l.Bots.Flags(bot, s.Provider, role)
 			if err != nil {
 				return Result{Err: fail("bot_unavailable", err.Error())}
 			}
 			argv = slices.Concat(argv, flags, thinksAloud(s.Provider, argv))
-			l.Bots.Starting(id, bot, s.BotThread)
+			if role == bots.RoleSeat {
+				l.Bots.Seating(id, bot, s.BotGroup)
+			} else {
+				l.Bots.Starting(id, bot, s.BotThread)
+			}
 		}
 		argv = Piped(l.d.Exe, argv)
 	}
@@ -654,7 +661,7 @@ func (l *Launcher) botFlags(saved state.Terminal) []string {
 	if l.Bots == nil {
 		return nil
 	}
-	b, ok := l.Bots.Of(saved.AgentID)
+	b, role, ok := l.Bots.As(saved.AgentID)
 	if !ok {
 		return nil
 	}
@@ -662,7 +669,7 @@ func (l *Launcher) botFlags(saved state.Terminal) []string {
 		// Its conversation never heard the notes before this.
 		l.Bots.Forgot(saved.AgentID)
 	}
-	flags, err := l.Bots.Flags(b.ID, saved.Provider, b.AgentID != saved.AgentID)
+	flags, err := l.Bots.Flags(b.ID, saved.Provider, role)
 	if err != nil {
 		log.Printf("bot %s came back without its instructions: %v", b.ID, err)
 	}

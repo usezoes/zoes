@@ -12,7 +12,7 @@ use std::sync::Arc;
 use theme::*;
 
 /// The widest a bubble of words gets, and one that holds a table, code or a diagram.
-pub(super) const WORDS: f32 = 720.;
+pub(in crate::bots) const WORDS: f32 = 720.;
 pub(super) const WIDE: f32 = 960.;
 const INDENT: f32 = 19.;
 
@@ -80,7 +80,7 @@ fn style() -> TextViewStyle {
         .with_list_indent(px(INDENT))
         .with_list_item_gap(px(4.))
         .with_hollow_nested_dots()
-        .with_task_box(MINE.into(), TEXT_4.into())
+        .with_task_box(TEXT_3.into(), TEXT_4.into())
         .with_inline_code_style(code)
         .with_code_background(FILL_2.into())
         .with_code_block(StyleRefinement::default().rounded(px(10.)).border_0())

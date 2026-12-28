@@ -129,7 +129,7 @@ import { PDFS } from "./pdfs";
 import { QUIET } from "./quiet";
 import { BOT_AGENTS, BOT_ASKS, botPr, botVerbs } from "./bots.ts";
 
-// FIXTURE_BOTS=1 has three bots, with Scout's five threads on worktrees of their own, a memory, an automation and `gh` knowing their pull requests; 2 has none yet; rich has messages with links, quotes, code, tables and diagrams (bots-rich.ts), worst the longest and oddest values (bots-worst.ts), ship what threads made at every step to a merge (bots-ship.ts), and FIXTURE_THREADS=n finished threads more.
+// FIXTURE_BOTS=1 has three bots, with Scout's five threads on worktrees of their own, a memory, an automation and `gh` knowing their pull requests; 2 has none yet; rich has messages with links, quotes, code, tables and diagrams (bots-rich.ts), worst the longest and oddest values (bots-worst.ts), ship what threads made at every step to a merge (bots-ship.ts), groups a group chat (bots-groups.ts), and FIXTURE_THREADS=n finished threads more.
 
 let recording = { at: 0, given: 0 };
 let [micBusy, micCut] = [false, false];
@@ -2621,7 +2621,7 @@ Bun.serve({
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";
         const [botAutomations, botRuns] = BOTS && f.caps?.includes("bots.v3") ? bots.automations() : [[], []];
         ws.send(JSON.stringify({ type: "automations", automations: none ? [] : [...AUTOMATIONS, ...botAutomations], runs: none ? [] : [...RUNS, ...botRuns] }));
-        if (BOTS) [bots.list(), ...bots.doing(), ...bots.kept()].forEach((m) => ws.send(JSON.stringify(m)));
+        if (BOTS) [bots.list(), bots.groups(), ...bots.doing(), ...bots.kept()].forEach((m) => ws.send(JSON.stringify(m)));
         if (boardMode === "loading") setTimeout(() => ws.send(boardSnapshot()), 8000);
         else ws.send(boardSnapshot());
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));

@@ -1,4 +1,5 @@
 use super::face::{Act, Looks, Stir, face, mascot, posing};
+use super::group::cluster;
 use super::logic::{Line, Phase, line};
 use super::menu::{Menu, more_button};
 use crate::desktop::Desktop;
@@ -6,7 +7,10 @@ use crate::desktop::chrome::{Column, HAS_LIGHTS, HEADER, SEAM, TOGGLE, aside_hea
 use crate::sidebar::rail::{bottom_bar, slot};
 use crate::status::Status;
 use crate::util::{ago, now_ms};
+use agents::bot_chat::{Chat, Message};
 use agents::bots::Bot;
+use agents::groups::Group;
+use agents::{Permission, Summary};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -25,7 +29,7 @@ const STACKED_FACE: f32 = 18.;
 struct DragBot {
     id: String,
     name: String,
-    looks: Looks,
+    looks: Vec<Looks>,
 }
 
 impl Render for DragBot {
@@ -38,16 +42,19 @@ impl Render for DragBot {
             .gap(px(9.))
             .text_size(px(13.5))
             .text_color(TEXT)
-            .child(face(self.looks, 24.))
+            .child(still_faces(&self.looks, 24.))
             .child(self.name.clone())
     }
 }
 
-/// What a bot's row or card says of it.
+/// What the row or card of a bot, or of a group, says of it.
 pub(super) struct Row {
     id: String,
     name: String,
-    looks: Looks,
+    /// A group's are several, unless it has but one bot left.
+    looks: Vec<Looks>,
+    /// The bots of a group at work, by their place in `looks`.
+    busy: Vec<bool>,
     act: Act,
     when: String,
     line: Line,
@@ -65,22 +72,48 @@ impl Row {
         let own = chat.filter(|_| status == Some(Status::NeedsYou)).map(|a| a.id.as_str());
         let waiting = threads.iter().filter(|t| t.phase == Phase::Needs).map(|t| t.thread.agent_id.as_str());
         let asked = own.into_iter().chain(waiting).find_map(|id| d.agents.pending.iter().find(|p| p.agent_id == id));
-        let ask = asked.map(|p| match p.questions().first() {
-            Some(q) => q.question.clone(),
-            None => p.ask(),
-        });
+        let ask = asked.map(asks);
         let last = d.agents.bots.chat(&bot.id).and_then(|c| c.last_said());
         let line = line(d.bot_online(bot), bot.paused, status, chat.map_or("", |a| &a.error), last, &phases, ask);
+        let unread = status == Some(Status::Done) && !d.agents.bots.chat(&bot.id).is_some_and(Chat::worked_for_teammate);
         let latest = threads.iter().map(|t| t.moved_at()).chain(chat.map(|a| a.updated_at)).max().unwrap_or_default();
         let works = status == Some(Status::Working) || phases.contains(&Phase::Working);
         Self {
             id: bot.id.clone(),
             name: bot.name.clone(),
-            looks: Looks::of(bot),
-            act: act(&line, status == Some(Status::Failed), works, status == Some(Status::Done)),
+            looks: vec![Looks::of(bot)],
+            busy: Vec::new(),
+            act: act(&line, status == Some(Status::Failed), works, unread),
             when: ago(latest, now),
-            unread: status == Some(Status::Done),
+            unread,
             works,
+            line,
+        }
+    }
+
+    fn of_group(d: &Desktop, g: &Group, now: i64) -> Self {
+        let chat = d.agents.bots.chat(&g.id);
+        let seats: Vec<(&str, &Summary, Option<Status>)> = d.group_seats(g).map(|(bot, a)| (bot, a, Status::of(a))).collect();
+        let waiting: Vec<&str> = seats.iter().filter(|(.., s)| *s == Some(Status::NeedsYou)).map(|(_, a, _)| a.id.as_str()).collect();
+        let ask = waiting.iter().find_map(|id| d.agents.pending.iter().find(|p| p.agent_id == *id)).map(asks);
+        let named = |m: &Message| Message { text: format!("{}: {}", d.bot_named(&g.id, &m.author).unwrap_or_default(), m.text), ..m.clone() };
+        let last = chat.and_then(Chat::last_in_group).map(|m| if m.author.is_empty() { m.clone() } else { named(m) });
+        let status = (!waiting.is_empty()).then_some(Status::NeedsYou);
+        // One of the waiting is the group's own, and the rest count as its threads do.
+        let others = vec![Phase::Needs; waiting.len().saturating_sub(1)];
+        let line = line(d.group_online(g), false, status, "", last.as_ref(), &others, ask);
+        let unread = seats.iter().any(|(bot, _, s)| *s == Some(Status::Done) && !chat.is_some_and(|c| c.worked_for_mate(bot)));
+        let at_work = |bot: &str| d.agents.bots.group_work(&g.id).is_some_and(|w| w.bots.iter().any(|b| b.bot_id == bot && !b.waits));
+        let latest = last.as_ref().map_or(g.created_at, |m| m.at);
+        Self {
+            id: g.id.clone(),
+            name: d.group_name(g),
+            looks: d.group_faces(g),
+            busy: g.bots().map(at_work).collect(),
+            act: act(&line, false, false, unread),
+            when: ago(latest, now),
+            unread,
+            works: g.bots().any(at_work),
             line,
         }
     }
@@ -96,6 +129,18 @@ impl Row {
             false if self.works && !self.away() => Stir::Works,
             false => Stir::None,
         }
+    }
+}
+
+fn asks(p: &Permission) -> String {
+    p.questions().first().map_or_else(|| p.ask(), |q| q.question.clone())
+}
+
+/// A bot's face, or a group's in one circle.
+fn still_faces(looks: &[Looks], side: f32) -> Div {
+    match looks {
+        [one] => face(*one, side),
+        all => cluster(all.len(), side, |i, side| face(all[i], side)),
     }
 }
 
@@ -211,8 +256,8 @@ impl Desktop {
             .child(div().flex_1().min_w_0().pl(px(6.)).truncate().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(i18n::t("Bots")))
             .children(self.bots_list_buttons(cx));
         let now = now_ms();
-        let shown = self.bot_shown().filter(|_| !self.bots.all).map(|b| b.id.clone());
-        let rows: Vec<(Option<u32>, Row)> = self.bots_listed().into_iter().map(|b| (self.store.bots.folder_of(&b.id), Row::new(self, b, now))).collect();
+        let shown = self.group_shown().map(|g| &g.id).or_else(|| self.bot_shown().map(|b| &b.id)).filter(|_| !self.bots.all).cloned();
+        let rows = self.bots_rows(now);
         let folders = self.store.bots.folders.clone();
         let listed: Vec<AnyElement> = folders
             .iter()
@@ -272,6 +317,13 @@ impl Desktop {
             }))
     }
 
+    /// Every bot and group in the order the list shows them, with the folder each is in.
+    fn bots_rows(&self, now: i64) -> Vec<(Option<u32>, Row)> {
+        let groups = self.agents.bots.groups().map(|g| Row::of_group(self, g, now));
+        let rows = groups.chain(self.agents.bots.iter().map(|b| Row::new(self, b, now))).collect();
+        self.store.bots.sorted(rows, |r: &Row| &r.id).into_iter().map(|r| (self.store.bots.folder_of(&r.id), r)).collect()
+    }
+
     fn bots_list_buttons(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let tipped = |b: Stateful<Div>, tip: &'static str| b.tooltip(move |window, cx| Tooltip::new(i18n::t(tip)).build(window, cx));
         let new = ui::icon_button("bots-new", "plus");
@@ -295,12 +347,14 @@ impl Desktop {
         let menu = Menu::Folder(id);
         let open_here = self.bots.menu.as_ref() == Some(&menu);
         let more = more_button(("folder-more", id as usize), group.clone(), open_here);
-        let faces = div()
-            .flex()
-            .flex_none()
-            .when(open_here, |d| d.invisible())
-            .group_hover(group.clone(), |s| s.invisible())
-            .children(stacked(held).into_iter().map(|r| div().when(r.away(), |d| d.opacity(AWAY)).child(posing(r.looks, r.act, STACKED_FACE))));
+        let faces = div().flex().flex_none().when(open_here, |d| d.invisible()).group_hover(group.clone(), |s| s.invisible()).children(
+            stacked(held).into_iter().map(|r| {
+                div().when(r.away(), |d| d.opacity(AWAY)).child(match r.looks.as_slice() {
+                    [one] => posing(*one, r.act, STACKED_FACE),
+                    all => still_faces(all, STACKED_FACE),
+                })
+            }),
+        );
         let head = div()
             .id(("folder", id as usize))
             .h(px(28.))
@@ -366,10 +420,10 @@ impl Desktop {
             .child(two_lines(row, Some((group.clone(), open_here)), || self.bot_host_name(&row.id)))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_bot(&open, window, cx)))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.bot_menu_at(Menu::Bot(context.clone()), e.position, cx)))
-            .on_drag(DragBot { id: row.id.clone(), name: row.name.clone(), looks: row.looks }, |d, _, _, cx| cx.new(|_| d.clone()))
+            .on_drag(DragBot { id: row.id.clone(), name: row.name.clone(), looks: row.looks.clone() }, |d, _, _, cx| cx.new(|_| d.clone()))
             .drag_over::<DragBot>(|s, _, _, _| s.bg(ACCENT_TINT))
             .on_drop(cx.listener(move |this, d: &DragBot, _, cx| {
-                let listed: Vec<String> = this.bots_listed().into_iter().map(|b| b.id.clone()).collect();
+                let listed: Vec<String> = this.bots_rows(now_ms()).into_iter().map(|(_, r)| r.id).collect();
                 this.store.bots.put_before(&d.id, &before, &listed);
                 this.save_soon(cx);
                 cx.notify();
@@ -384,8 +438,14 @@ impl Desktop {
 
     /// The mascot of the row or card `key`, which stirs while the pointer is on that.
     fn row_face(&self, row: &Row, key: &SharedString, side: f32, cx: &App) -> Div {
-        let stir = row.stir(self.bots.hovered.as_ref() == Some(key));
-        let face = mascot(format!("face-{}", row.id), row.looks, row.act, side, cx.reduce_motion() || self.capturing).stir(stir);
+        let (pointed, still) = (self.bots.hovered.as_ref() == Some(key), cx.reduce_motion() || self.capturing);
+        let face = match row.looks.as_slice() {
+            [one] if row.busy.is_empty() => div().child(mascot(format!("face-{}", row.id), *one, row.act, side, still).stir(row.stir(pointed))),
+            all => cluster(all.len(), side, |i, side| {
+                let (act, stir) = if row.busy[i] { (Act::Busy, Stir::Works) } else { (Act::Rest, Stir::None) };
+                mascot(format!("face-{}-{i}", row.id), all[i], act, side, still).stir(if pointed { Stir::Pointed } else { stir })
+            }),
+        };
         div().flex_none().when(row.away(), |d| d.opacity(AWAY)).child(face)
     }
 
@@ -405,7 +465,7 @@ impl Desktop {
     /// Every bot as a grid, a section for each folder.
     pub(super) fn bots_grid(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let now = now_ms();
-        let rows: Vec<(Option<u32>, Row)> = self.bots_listed().into_iter().map(|b| (self.store.bots.folder_of(&b.id), Row::new(self, b, now))).collect();
+        let rows = self.bots_rows(now);
         let folders = &self.store.bots.folders;
         let mut sections: Vec<(String, Vec<&Row>)> =
             folders.iter().map(|f| (f.name.clone(), rows.iter().filter(|(at, _)| *at == Some(f.id)).map(|(_, r)| r).collect())).collect();
@@ -468,7 +528,8 @@ mod tests {
         Row {
             id: id.into(),
             name: String::new(),
-            looks: Looks::named("", ""),
+            looks: vec![Looks::named("", "")],
+            busy: Vec::new(),
             act,
             when: String::new(),
             line: Line::Said(String::new()),

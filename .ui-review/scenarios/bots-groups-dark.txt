@@ -1,0 +1,31 @@
+# The group chat in the dark: the chat, what the bots said to each other, and bots at work.
+fixture sessions
+env FIXTURE_BOTS=groups
+dark
+click #nav-bots
+wait 1200
+click #bot-g1
+wait 1500
+shot group-dark
+click #messaged-asked
+wait 1000
+shot group-exchange-dark
+click #group-panel-close
+wait 600
+click #pick-ask-g1-patch-0
+wait 3500
+click #talk-g1 #input-state
+type Get the others on it, and ask the others what is new
+key enter
+wait 1300
+shot group-asked-dark
+wait 300
+shot group-working-dark
+click #bots-new
+wait 300
+click #group-new
+wait 600
+click #group-pick-b1
+click #group-pick-b2
+wait 400
+shot group-create-dark

@@ -1,0 +1,15 @@
+{
+  "type": "groups.steps",
+  "id": "gs",
+  "groupId": "g1",
+  "messageId": "a8/2",
+  "items": [
+    {
+      "kind": "thinking",
+      "id": "6",
+      "seq": 6,
+      "ts": 7,
+      "text": "The ack comes late"
+    }
+  ]
+}

@@ -57,6 +57,9 @@ type known struct {
 	Lines   []string          `json:"lines"`
 	Notes   map[string]string `json:"notes"` // by file name, a hash
 	Threads []string          `json:"threads"`
+	// Group is how a seat was told of its group, and Read the last message there it was told of.
+	Group string `json:"group,omitempty"`
+	Read  int64  `json:"read,omitempty"`
 }
 
 func (b *Bots) known(bot string) (known, error) {
@@ -108,10 +111,13 @@ func (b *Bots) give(agent, bot string, k known) error {
 }
 
 // Note is what to tell agent ahead of its next turn: all of its bot when it was told nothing, else what changed in the
-// bot's soul and memory and with the other threads since, "" for nothing. told keeps that it was, once the turn is sent.
+// bot's soul and memory and with the other threads since, and how the user reacted, "" for nothing. told keeps that it was, once the turn is sent.
 func (b *Bots) Note(agent string) (note string, told func()) {
 	none := func() {}
-	x, ok := b.Of(agent)
+	b.mu.Lock()
+	at, _ := b.member(agent)
+	b.mu.Unlock()
+	x, ok := b.Get(at.bot)
 	if !ok {
 		return "", none
 	}
@@ -120,11 +126,11 @@ func (b *Bots) Note(agent string) (note string, told func()) {
 		log.Printf("bot %s: %v", x.ID, err)
 		return "", none
 	}
-	if x.AgentID != agent {
+	if at.role() == RoleThread {
 		// A thread works where it was started, whatever the bot's project is.
 		now.Project = ""
 	}
-	for _, p := range b.peers(x.ID, agent) {
+	for _, p := range b.peers(x.ID, agent, func(t proto.BotThread) bool { return t.GroupID == at.group }) {
 		now.Threads = append(now.Threads, p.String())
 	}
 	was := b.given(agent)
@@ -137,25 +143,31 @@ func (b *Bots) Note(agent string) (note string, told func()) {
 	} else {
 		out = b.changes(x.ID, was, now)
 	}
-	if out = append(out, threadsNow(was.Threads, now.Threads)...); len(out) == 0 {
+	if at.role() == RoleSeat {
+		out = append(out, b.groupNow(at.chat, was, &now)...)
+	}
+	reacted, heard := b.reactions(at)
+	out = append(out, threadsNow(was.Threads, now.Threads)...)
+	if out = append(out, reactedNow(reacted)...); len(out) == 0 {
 		return "", none
 	}
 	return "From Zoes. The user didn't write this.\n\n" + strings.Join(out, "\n\n"), func() {
 		if err := b.give(agent, x.ID, now); err != nil {
 			log.Printf("bot %s: %v", x.ID, err)
 		}
+		heard()
 	}
 }
 
-// peers are the bot's threads that aren't done, but for agent.
-func (b *Bots) peers(bot, agent string) []Peer {
+// peers are those of the bot's threads that aren't done, but for agent.
+func (b *Bots) peers(bot, agent string, those func(proto.BotThread) bool) []Peer {
 	if b.Peers == nil {
 		return nil
 	}
 	var agents []string
 	named := map[string]proto.BotThread{}
 	for _, t := range b.Threads(bot) {
-		if t.AgentID != "" && t.AgentID != agent && !t.Done {
+		if t.AgentID != "" && t.AgentID != agent && !t.Done && those(t) {
 			agents, named[t.AgentID] = append(agents, t.AgentID), t
 		}
 	}

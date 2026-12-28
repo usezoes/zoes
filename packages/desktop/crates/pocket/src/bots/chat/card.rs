@@ -11,7 +11,7 @@ use theme::*;
 
 impl Desktop {
     /// The threads started in one turn, each as it is now. It stays where they were started.
-    pub(super) fn threads_card(&mut self, chat: &str, m: &Message, near: Near, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::bots) fn threads_card(&mut self, chat: &str, m: &Message, near: Near, cx: &mut Context<Self>) -> AnyElement {
         let rows: Vec<AnyElement> = m.thread_ids.iter().filter_map(|id| self.card_row(chat, id, cx)).collect();
         if rows.is_empty() {
             return act("conversation", TEXT_3).child(i18n::t("Its threads were deleted")).into_any_element();

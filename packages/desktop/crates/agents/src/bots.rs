@@ -2,7 +2,8 @@
 
 use crate::automations::{Automation, Automations, Run};
 use crate::bot_chat::{Chat, From, Message};
-use crate::ids::{BOT, BOT_CREATE, BOT_OLDER, BOT_SEND, BOT_TIDY, NEXT};
+use crate::groups::{self, Group, GroupWork};
+use crate::ids::{BOT, BOT_CREATE, BOT_OLDER, BOT_SEND, BOT_TIDY, GROUP_CREATE, NEXT};
 use crate::outbox::Outbox;
 use crate::{Event, Item};
 use serde::{Deserialize, Serialize};
@@ -170,7 +171,11 @@ pub struct Hold {
     /// The bots asked for that it doesn't list yet.
     made: Vec<Bot>,
     pub threads: Vec<Thread>,
-    /// What was said, by the bot whose main chat or the thread it was said in.
+    /// `None` from a pocketd that keeps none.
+    groups: Option<Vec<Group>>,
+    /// By the group.
+    group_work: HashMap<String, GroupWork>,
+    /// What was said, by the bot whose main chat, the thread or the group it was said in.
     chats: HashMap<String, Chat>,
     /// What the agent did before a message, by the message.
     steps: HashMap<String, Vec<Item>>,
@@ -188,6 +193,17 @@ impl Hold {
     fn bots(&self) -> impl Iterator<Item = &Bot> {
         self.list.iter().flatten().chain(&self.made)
     }
+
+    /// Whether `chat` is a bot's main chat, a thread or a group.
+    fn holds(&self, chat: &str) -> bool {
+        self.bots().any(|b| b.id == chat) || self.threads.iter().any(|t| t.id == chat) || self.groups.iter().flatten().any(|g| g.id == chat)
+    }
+
+    fn drop_gone_chats(&mut self) {
+        let mut chats = std::mem::take(&mut self.chats);
+        chats.retain(|id, _| self.holds(id));
+        self.chats = chats;
+    }
 }
 
 /// Every pocketd's bots, this Mac's under "" and a host's under its id.
@@ -200,9 +216,19 @@ impl Bots {
         match event {
             BotEvent::List { bots, threads } => {
                 hold.made.retain(|b| bots.iter().all(|listed| listed.id != b.id));
-                hold.chats.retain(|id, _| bots.iter().chain(&hold.made).any(|b| b.id == *id) || threads.iter().any(|t| t.id == *id));
                 (hold.list, hold.threads) = (Some(bots), threads);
+                hold.drop_gone_chats();
             }
+            BotEvent::Groups(groups) => {
+                hold.groups = Some(groups);
+                hold.drop_gone_chats();
+            }
+            BotEvent::GroupSaid { group, message } => {
+                if let Some(c) = hold.chats.get_mut(&group) {
+                    c.put(*message);
+                }
+            }
+            BotEvent::GroupDoing { group, work } => _ = hold.group_work.insert(group, work),
             BotEvent::Chat { chat, messages, older, earlier } => {
                 if let Some(c) = hold.chats.get_mut(&chat) {
                     if earlier { c.before(messages, older) } else { c.newest(messages, older) }
@@ -234,7 +260,12 @@ impl Bots {
             BotEvent::Steps { message, items } => _ = hold.steps.insert(message, items),
             BotEvent::FollowUps { bot, items } => _ = hold.follow_ups.insert(bot, items),
             BotEvent::Tidied { bot, .. } => _ = hold.tidying.remove(&bot),
-            BotEvent::Created { .. } | BotEvent::CreateFailed { .. } | BotEvent::Failed(_) | BotEvent::Memory { .. } | BotEvent::MemoryChanged(_) => {}
+            BotEvent::Created { .. }
+            | BotEvent::CreateFailed { .. }
+            | BotEvent::GroupNotCreated { .. }
+            | BotEvent::Failed(_)
+            | BotEvent::Memory { .. }
+            | BotEvent::MemoryChanged(_) => {}
         }
     }
 
@@ -255,6 +286,7 @@ impl Bots {
         let Some(hold) = self.0.get_mut(source) else { return };
         // Its pocketd says again what each does.
         hold.doing.clear();
+        hold.group_work.clear();
         hold.follow_ups.clear();
         // The answer went to the old link.
         hold.tidying.clear();
@@ -264,10 +296,10 @@ impl Bots {
     }
 
     fn hold_of(&mut self, chat: &str) -> Option<&mut Hold> {
-        self.0.values_mut().find(|h| h.bots().any(|b| b.id == chat) || h.threads.iter().any(|t| t.id == chat))
+        self.0.values_mut().find(|h| h.holds(chat))
     }
 
-    /// The main chat of the bot `id`, or the thread `id`, once it was asked for.
+    /// What was said in the main chat of the bot `id`, the thread `id` or the group `id`, once it was asked for.
     pub fn chat(&self, id: &str) -> Option<&Chat> {
         self.0.values().find_map(|h| h.chats.get(id))
     }
@@ -331,6 +363,28 @@ impl Bots {
         self.iter().find(|b| b.id == id)
     }
 
+    /// Whether `source`'s pocketd can have groups.
+    pub fn keeps_groups(&self, source: &str) -> bool {
+        self.0.get(source).is_some_and(|h| h.groups.is_some())
+    }
+
+    pub fn groups(&self) -> impl Iterator<Item = &Group> {
+        self.0.values().flat_map(|h| h.groups.iter().flatten())
+    }
+
+    pub fn group(&self, id: &str) -> Option<&Group> {
+        self.groups().find(|g| g.id == id)
+    }
+
+    /// The group in which a bot runs the session `agent`.
+    pub fn group_of(&self, agent: &str) -> Option<&Group> {
+        self.groups().find(|g| !agent.is_empty() && g.members.iter().any(|m| m.agent_id == agent))
+    }
+
+    pub fn group_work(&self, group: &str) -> Option<&GroupWork> {
+        self.0.values().find_map(|h| h.group_work.get(group))
+    }
+
     /// `bot`'s threads, oldest first.
     pub fn threads<'a>(&'a self, bot: &'a str) -> impl Iterator<Item = &'a Thread> {
         self.0.values().flat_map(|h| &h.threads).filter(move |t| t.bot_id == bot)
@@ -377,7 +431,22 @@ pub enum BotEvent {
         bots: Vec<Bot>,
         threads: Vec<Thread>,
     },
-    /// A page of the bot's main chat or the thread that `chat` names; the one before what is held when `earlier`.
+    /// Every group.
+    Groups(Vec<Group>),
+    /// A message of `group` added or changed.
+    GroupSaid {
+        group: String,
+        message: Box<Message>,
+    },
+    GroupDoing {
+        group: String,
+        work: GroupWork,
+    },
+    GroupNotCreated {
+        group: String,
+        reason: String,
+    },
+    /// A page of the bot's main chat, the thread or the group that `chat` names; the one before what is held when `earlier`.
     Chat {
         chat: String,
         messages: Vec<Message>,
@@ -540,6 +609,9 @@ pub enum Verb {
     },
     #[serde(rename = "bots.steps.get")]
     Steps { message_id: String },
+    /// Puts the user's `emoji` on a message in the place of the one there, or takes it off for "".
+    #[serde(rename = "bots.react")]
+    React { message_id: String, emoji: String },
     #[serde(rename = "bots.thread.rename")]
     ThreadRename { thread_id: String, title: String },
     #[serde(rename = "bots.thread.done")]
@@ -577,6 +649,9 @@ struct FollowUpsFrame {
 }
 
 pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
+    if kind.starts_with("groups.") {
+        return groups::decode(kind, raw).map(Event::Bot);
+    }
     if !kind.starts_with("bots.") && !matches!(kind, "error" | "ack") {
         return None;
     }
@@ -602,6 +677,8 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
                 BotEvent::Tidied { bot: bot.into(), failed: Some(reason()) }
             } else if let Some(bot) = f.id.strip_prefix(BOT_CREATE) {
                 BotEvent::CreateFailed { bot: bot.into(), reason: reason() }
+            } else if let Some(group) = f.id.strip_prefix(GROUP_CREATE) {
+                BotEvent::GroupNotCreated { group: group.into(), reason: reason() }
             } else if let Some(message) = f.id.strip_prefix(BOT_SEND) {
                 BotEvent::Unsent { message: message.into(), reason: reason() }
             } else if f.id.starts_with(BOT) {
@@ -687,6 +764,7 @@ mod tests {
     fn a_refused_create_names_its_bot_and_other_errors_are_left_to_their_senders() {
         let said = |id: &str| decode("error", &json!({"type": "error", "id": id, "message": "No"}).to_string());
         assert!(matches!(said("botcreate-b9"), Some(Event::Bot(BotEvent::CreateFailed { bot, .. })) if bot == "b9"));
+        assert!(matches!(said("groupcreate-g9"), Some(Event::Bot(BotEvent::GroupNotCreated { group, .. })) if group == "g9"));
         assert!(matches!(said("bot-4"), Some(Event::Bot(BotEvent::Failed(m))) if m == "No"));
         assert!(matches!(said("botsend-m9"), Some(Event::Bot(BotEvent::Unsent { message, .. })) if message == "m9"));
         assert!(matches!(said("bottidy-b9"), Some(Event::Bot(BotEvent::Tidied { bot, failed: Some(m) })) if (bot.as_str(), m.as_str()) == ("b9", "No")));
@@ -741,6 +819,7 @@ mod tests {
             ("bots_send.json", Verb::Send { thread_id: "bt1".into(), message_id: "m1".into(), text: "on tablets too".into() }),
             ("bots_stop.json", Verb::Stop { thread_id: String::new() }),
             ("bots_steps_get.json", Verb::Steps { message_id: "a2/7".into() }),
+            ("bots_react.json", Verb::React { message_id: "a2/7".into(), emoji: "🎉".into() }),
             ("bots_thread_rename.json", Verb::ThreadRename { thread_id: "bt1".into(), title: "Uploads stall".into() }),
             ("bots_thread_done.json", Verb::ThreadDone { thread_id: "bt1".into(), done: true }),
             ("bots_thread_delete.json", Verb::ThreadDelete { thread_id: "bt1".into() }),
@@ -784,6 +863,28 @@ mod tests {
         assert_eq!(answer.answers["Behind a flag?"], "Yes");
         a.apply(Event::Connected { scopes: vec![], caps: vec!["bots.v3".into()], version: String::new() });
         assert!(a.bots.wants_page("b1"), "a new link asks again");
+    }
+
+    #[test]
+    fn what_bots_say_to_each_other_and_the_emoji_on_messages_are_read() {
+        let mut a = Agents::default();
+        a.apply(Event::Bot(event("bots_list.json")));
+        assert!(a.bots.wants_page("b1"));
+        a.apply(Event::Bot(event("bots_chat_teammates.json")));
+        let all = &a.bots.chat("b1").unwrap().messages;
+        assert_eq!((all[0].my_reaction(), all[0].reacted().len()), (Some("🎉"), 2));
+        assert_eq!(
+            all[1..6].iter().map(|m| m.kind).collect::<Vec<_>>(),
+            [
+                crate::bot_chat::Says::Passed,
+                crate::bot_chat::Says::Waits,
+                crate::bot_chat::Says::Answer,
+                crate::bot_chat::Says::Ended,
+                crate::bot_chat::Says::Text
+            ]
+        );
+        assert!(all[1..].iter().all(|m| m.peer_id == "b2" && m.title == "Tally"));
+        assert_eq!((all[4].error.as_str(), all[5].from, all[6].told), ("The user paused it", From::Teammate, true));
     }
 
     #[test]

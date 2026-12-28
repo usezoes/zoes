@@ -73,10 +73,7 @@ type Echo
 click #bot-dialog-go
 wait 1500
 shot work-hello
-click #bot-starter-0
-wait 300
-shot work-starter
-type  Take your time.
+type Find the flakiest test. Take your time.
 key enter
 wait 1
 shot work-first

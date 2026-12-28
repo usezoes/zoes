@@ -42,6 +42,7 @@
       "id": "bt2",
       "botId": "b1",
       "error": "no git here",
+      "groupId": "g1",
       "title": "Back skips the settings page",
       "createdAt": 6
     }

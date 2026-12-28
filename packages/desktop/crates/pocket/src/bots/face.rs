@@ -29,6 +29,20 @@ const COLORS: [(&str, u32); 11] = [
     ("pink", 0xe152b0),
     ("grey", 0xa3a3a3),
 ];
+/// Each colour as the ink of a bot's name, on a light page and a dark one.
+const NAMES: [(u32, u32); COLORS.len()] = [
+    (0x1c1c1c, 0xf1efe9),
+    (0x8b5e3c, 0xd3a983),
+    (0xcd2834, 0xff8086),
+    (0xc14c00, 0xff9a6c),
+    (0x946200, 0xf0b429),
+    (0x00854a, 0x55d49b),
+    (0x0f7d6c, 0x4fd1bf),
+    (0x0b6dd3, 0x6fb4ff),
+    (0x7547d0, 0xb499ff),
+    (0xb8308a, 0xf08ed0),
+    (0x6b6b6b, 0xb5b5b5),
+];
 const INK: usize = 0;
 /// Ink on a dark page.
 const CREAM: u32 = 0xf1efe9;
@@ -82,6 +96,12 @@ impl Looks {
     /// It in each colour, with that colour.
     pub(super) fn colors(self) -> impl Iterator<Item = (Self, Rgba)> {
         (0..COLORS.len()).map(move |color| Self { color, ..self }).map(|looks| (looks, looks.paint()))
+    }
+
+    /// The ink its bot's name is written in.
+    pub(super) fn ink(self) -> Rgba {
+        let (light, dark) = NAMES[self.color];
+        rgb(if is_dark() { dark } else { light })
     }
 
     fn paint(self) -> Rgba {

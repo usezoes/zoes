@@ -1,4 +1,5 @@
 use super::create::{Draft, clipped};
+use super::group::Making;
 use super::logic::{WHENS, When};
 use super::menu::{Field, Menu};
 use crate::desktop::Desktop;
@@ -36,6 +37,8 @@ pub(crate) enum Dialog {
     Rename(String),
     Delete(String),
     DeleteThread(String),
+    Group(Making),
+    DeleteGroup(String),
 }
 
 impl Desktop {
@@ -52,9 +55,10 @@ impl Desktop {
                 (name.unwrap_or_default(), String::new(), ["Product", ""])
             }
             Dialog::Rename(id) => (title(self, id), String::new(), ["", ""]),
-            Dialog::Delete(_) | Dialog::DeleteThread(_) => (String::new(), String::new(), ["", ""]),
+            Dialog::Delete(_) | Dialog::DeleteThread(_) | Dialog::DeleteGroup(_) => (String::new(), String::new(), ["", ""]),
+            Dialog::Group(_) => (String::new(), String::new(), ["New group chat", ""]),
         };
-        let typed = !matches!(dialog, Dialog::Delete(_) | Dialog::DeleteThread(_));
+        let typed = !matches!(dialog, Dialog::Delete(_) | Dialog::DeleteThread(_) | Dialog::DeleteGroup(_));
         self.open(Overlay::Bot, window, cx);
         self.bots.dialog = Some(dialog);
         self.bots.fields.text.update(cx, |s, cx| {
@@ -87,7 +91,8 @@ impl Desktop {
         match &self.bots.dialog {
             Some(Dialog::Automation { .. }) => filled(&text),
             Some(Dialog::New(_) | Dialog::Folder { .. } | Dialog::Rename(_)) => filled(&name),
-            Some(Dialog::Delete(_) | Dialog::DeleteThread(_)) => true,
+            Some(Dialog::Group(g)) => g.ready(),
+            Some(Dialog::Delete(_) | Dialog::DeleteThread(_) | Dialog::DeleteGroup(_)) => true,
             None => false,
         }
     }
@@ -116,6 +121,8 @@ impl Desktop {
             Dialog::Rename(id) => {
                 self.ask_thread(Verb::ThreadRename { thread_id: id, title: name }, cx);
             }
+            Dialog::Group(g) => return self.make_group(g, name, cx),
+            Dialog::DeleteGroup(id) => self.delete_group(&id, cx),
             Dialog::Delete(bot) => self.delete_bot(&bot, cx),
             Dialog::DeleteThread(id) => {
                 self.ask_thread(Verb::ThreadDelete { thread_id: id }, cx);
@@ -260,6 +267,12 @@ impl Desktop {
             Dialog::Delete(id) => {
                 let name = self.agents.bots.get(&id).map(|b| b.name.clone()).unwrap_or_default();
                 let text = i18n::t("Its chat, threads, memory and automations go. Branches and pull requests stay.");
+                ui::dialog(&i18n::tf("Delete {}?", &[&name]), [warning(text)], self.dialog_buttons("Delete", ui::Variant::Danger, cx))
+            }
+            Dialog::Group(g) => self.new_group_view(&g, cx),
+            Dialog::DeleteGroup(id) => {
+                let name = self.agents.bots.group(&id).map(|g| self.group_name(g)).unwrap_or_default();
+                let text = i18n::t("Its chat goes, and the work going on in it stops. The bots stay.");
                 ui::dialog(&i18n::tf("Delete {}?", &[&name]), [warning(text)], self.dialog_buttons("Delete", ui::Variant::Danger, cx))
             }
             Dialog::DeleteThread(_) => ui::dialog(

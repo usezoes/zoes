@@ -17,6 +17,9 @@ import (
 
 // agents stand in for the sessions: each answers nothing on its own, and remembers what it was sent.
 type agents struct {
+	// fate is of every wake-up, and deaf has none be taken.
+	fate   Fate
+	deaf   bool
 	b      *Bots
 	mu     sync.Mutex
 	status map[string]string
@@ -25,6 +28,7 @@ type agents struct {
 	refuse error
 	failed error
 	open   int
+	seats  int
 	late   bool // the start of a turn isn't heard of
 	// setup holds a launch until it is closed, before its session shows up; nil for none.
 	setup chan struct{}
@@ -69,7 +73,54 @@ func (a *agents) Send(session string, w Word) error {
 	return refuse
 }
 
-func (a *agents) Wake(session, text string) error { return a.Send(session, Word{Text: text}) }
+func (a *agents) Wake(session, id, text string) error {
+	a.mu.Lock()
+	refuse, deaf := a.refuse, a.deaf
+	if deaf {
+		a.sent = append(a.sent, session+" was given "+text)
+	}
+	a.mu.Unlock()
+	if deaf {
+		return nil
+	}
+	if refuse == nil {
+		a.b.Took(session, id)
+	}
+	return a.Send(session, Word{Text: text})
+}
+
+func (a *agents) Ask(session, id, text string) error { return a.Wake(session, id, text) }
+
+func (a *agents) Seat(s proto.LaunchSpec) error {
+	a.mu.Lock()
+	err := a.failed
+	a.seats++
+	session := fmt.Sprintf("%s@%s#%d", s.Title, s.BotGroup, a.seats)
+	a.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	a.b.Seating("term-"+session, s.Bot, s.BotGroup)
+	a.b.Arrived(session, "term-"+session)
+	a.set(session, "done")
+	return nil
+}
+
+func (a *agents) Close(session string) error {
+	a.mu.Lock()
+	a.sent = append(a.sent, session+" closes")
+	delete(a.status, session)
+	a.mu.Unlock()
+	a.b.OnTurn(orch.TurnChange{Session: session, From: "done", To: "closed"})
+	return nil
+}
+
+func (a *agents) Fate(string) Fate {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.fate
+}
+
 func (a *agents) Stop(session string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -128,7 +179,7 @@ func scoutAtWork(t *testing.T) (*agents, string, world) {
 	x := create(t, b, proto.NewBot{Name: "Scout", Project: w.project})
 	a := &agents{b: b, status: map[string]string{"main": "done"}, ends: map[string]End{}}
 	b.Sessions = a
-	chat(b, x.ID, "main", false)
+	runs(b, x.ID, "main", false)
 	return a, x.ID, w
 }
 
@@ -143,7 +194,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 
 func (a *agents) start(t *testing.T, bot, title string) proto.BotThread {
 	t.Helper()
-	th, err := a.b.StartThread(bot, Work{Title: title, Brief: "do " + title})
+	th, err := a.b.startThread(mainOf(bot), Work{Title: title, Brief: "do " + title})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,9 +310,7 @@ func TestATurnWhoseEndIsHeardOfLateDoesntTakeAReportTheNextOneHears(t *testing.T
 	}
 	a.b.OnTurn(orch.TurnChange{Session: "main", From: "done", To: "working"})
 	a.says("main", "Login works.", orch.TurnChange{})
-	if untold(w.open(t)) != 0 {
-		t.Fatal("it is told again")
-	}
+	eventually(t, "end to what a restart tells again", func() bool { return untold(w.open(t)) == 0 })
 }
 
 func TestAWordAThreadDidntTakeLeavesWhatItOwes(t *testing.T) {
@@ -345,7 +394,7 @@ func TestAThreadThatEndsWithoutAnAnswerSaysWhy(t *testing.T) {
 		t.Fatalf("nothing of it is in the chat: %q", stopped)
 	}
 	a.failed = errors.New("no git here")
-	if _, err := a.b.StartThread(bot, Work{Title: "third", Brief: "x"}); err != nil {
+	if _, err := a.b.startThread(mainOf(bot), Work{Title: "third", Brief: "x"}); err != nil {
 		t.Fatal(err)
 	}
 	a.says("main", "OK.", orch.TurnChange{})
@@ -388,6 +437,62 @@ func TestAReportARestartCutShortIsToldAgainAndShownOnce(t *testing.T) {
 		t.Fatalf("%q", a.shown(t, bot, ""))
 	}
 	a.says("main", "It ran out of quota.", orch.TurnChange{})
+	b = w.open(t)
+	a.b, b.Sessions = b, a
+	b.Recover(nil)
+	a.silent(t)
+}
+
+func TestAReportBeingToldWhenZoesStoppedIsToldAgainUnlessItIsStillComing(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		fate   Fate
+		status string
+		again  bool
+	}{
+		{"its turn was cut short", Taken, "idle", true},
+		{"its session closed first", Lost, "idle", true},
+		{"it is still to be read", Coming, "idle", false},
+		{"it is being read", Taken, "working", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, bot, w := scoutAtWork(t)
+			a.start(t, bot, "login")
+			a.says("s-login", "", orch.TurnChange{Failed: true, Error: "no quota"})
+			a.told(t, `"login"`, "failed: no quota")
+			b := w.open(t)
+			a.b, b.Sessions = b, a
+			a.mu.Lock()
+			a.fate, a.status["main"] = c.fate, c.status
+			a.mu.Unlock()
+			b.Recover(nil)
+			if c.again {
+				a.told(t, `"login"`, "failed: no quota")
+			}
+			a.silent(t)
+		})
+	}
+}
+
+func TestAReportIsToldAgainWhenZoesStoppedBeforeTheChatHeldWhatWasSaidOfIt(t *testing.T) {
+	a, bot, w := scoutAtWork(t)
+	a.start(t, bot, "login")
+	a.says("s-login", "", orch.TurnChange{Failed: true, Error: "no quota"})
+	a.told(t, `"login"`, "failed: no quota")
+	a.mu.Lock()
+	a.ends["main"], a.status["main"] = End{Cut: true}, "done"
+	a.mu.Unlock()
+	a.b.OnTurn(orch.TurnChange{Session: "main", From: "working", To: "done"})
+	a.silent(t)
+	b := w.open(t)
+	a.b, b.Sessions = b, a
+	a.mu.Lock()
+	a.fate = Taken
+	a.mu.Unlock()
+	b.Recover(nil)
+	a.told(t, `"login"`, "failed: no quota")
+	a.says("main", "It ran out of quota.", orch.TurnChange{})
+	a.silent(t)
 	b = w.open(t)
 	a.b, b.Sessions = b, a
 	b.Recover(nil)
@@ -479,7 +584,7 @@ func TestAThreadStoppedWhileItStartsStopsAsSoonAsItHasStarted(t *testing.T) {
 		t.Run(by, func(t *testing.T) {
 			a, bot, _ := scoutAtWork(t)
 			a.setup = make(chan struct{})
-			th, err := a.b.StartThread(bot, Work{Title: "login", Brief: "do login"})
+			th, err := a.b.startThread(mainOf(bot), Work{Title: "login", Brief: "do login"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -501,7 +606,7 @@ func TestABotStartsNoMoreThreadsThanMayWorkAtOnce(t *testing.T) {
 	for i := range MaxWorking {
 		a.start(t, bot, fmt.Sprint("n", i))
 	}
-	if _, err := a.b.StartThread(bot, Work{Title: "one more", Brief: "x"}); err == nil {
+	if _, err := a.b.startThread(mainOf(bot), Work{Title: "one more", Brief: "x"}); err == nil {
 		t.Fatal("it starts")
 	}
 	first := a.b.Threads(bot)[0]
@@ -515,7 +620,7 @@ func TestABotStartsNoMoreThreadsThanMayWorkAtOnce(t *testing.T) {
 		t.Fatalf("a thread at work takes no more: %v", err)
 	}
 	for _, w := range []Work{{Brief: "x"}, {Title: "x"}, {Title: "x", Brief: "x", Project: "/elsewhere"}} {
-		if _, err := a.b.StartThread(bot, w); err == nil {
+		if _, err := a.b.startThread(mainOf(bot), w); err == nil {
 			t.Errorf("%+v starts", w)
 		}
 	}
@@ -523,7 +628,7 @@ func TestABotStartsNoMoreThreadsThanMayWorkAtOnce(t *testing.T) {
 
 func message(t *testing.T, a *agents, bot, id string) proto.BotMessage {
 	t.Helper()
-	m, ok := a.b.message(bot, id)
+	m, ok := a.b.message(mainOf(bot), id)
 	if !ok {
 		t.Fatalf("no message %s", id)
 	}

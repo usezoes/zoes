@@ -370,9 +370,9 @@ themed! {
     /// A chat's work rail: the line a reply's phases and steps hang from.
     pub RAIL "chat.rail" = Token::new(0xdcdcdeff, 0x323237ff);
     pub BUBBLE "chat.bubble" = Token::new(0xf1f1f2ff, 0x2c2c30ff).glass(0x1a);
-    /// The user's bubble in a bot's chat, blue unless the user picked an accent, and the text on it.
-    pub MINE "chat.mine" = Token::new(0x2f6fedff, 0x2f6fedff).accent(Accent::Fill(0xff));
-    pub ON_MINE "chat.mine.on" = WHITE.accent(Accent::On);
+    /// The user's bubble in a bot's chat, and the text on it.
+    pub MINE "chat.mine" = Token::new(0x1c1c1cff, 0xf5f5f5ff);
+    pub ON_MINE "chat.mine.on" = Token::new(0xffffffff, 0x1c1c1cff);
     /// A bot's own bubble.
     pub THEIRS "chat.theirs" = Token::new(0x1111130c, 0xebebeb0d);
     /// A box of a bot's settings, soul and memory: #1f1f1f on Graphite's dark window.

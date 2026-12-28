@@ -17,6 +17,8 @@ pub enum From {
     /// Another thread.
     Thread,
     Automation,
+    /// The bot `peer_id`.
+    Teammate,
     #[serde(other)]
     Unknown,
 }
@@ -28,11 +30,15 @@ pub enum Says {
     Text,
     /// Shows the threads the bot started in one turn.
     Threads,
-    /// The bot passed something on to a thread.
+    /// The bot passed something on to a thread, or to the bot `peer_id`.
     Passed,
     Ask,
-    /// A thread's work ended without an answer.
+    /// A thread's work, or a teammate's, ended without an answer.
     Ended,
+    /// What a teammate answered.
+    Answer,
+    /// A teammate waits for the user, in its own chat.
+    Waits,
     #[serde(other)]
     Unknown,
 }
@@ -49,16 +55,24 @@ pub struct Message {
     pub main: bool,
     pub from: From,
     pub kind: Says,
-    /// The automation a message is from.
+    /// The automation a message is from, or what the bot `peer_id` was called.
     pub title: String,
     pub text: String,
     /// Unix ms.
     pub at: i64,
     /// The threads it is about.
     pub thread_ids: Vec<String>,
+    /// The bot on the other side of a message between two, which may be gone.
+    pub peer_id: String,
+    /// In a group, the bot that wrote it; empty for the user's.
+    pub author: String,
+    /// In a group, the bots it was for.
+    pub to: Vec<String>,
+    /// In a group, the message in which one bot asked others for what this is part of.
+    pub under: String,
     /// How many tool calls came before it.
     pub steps: usize,
-    /// A thread's answer that the main chat was told of.
+    /// A thread's answer that the main chat was told of, or the bot's that `peer_id` was.
     pub told: bool,
     /// A message of the user's the bot didn't get, for the reason in `error`.
     pub unsent: bool,
@@ -70,6 +84,33 @@ pub struct Message {
     pub late: bool,
     pub closed: bool,
     pub answer: Option<Answer>,
+    /// At most one of each author.
+    pub reactions: Vec<Reaction>,
+}
+
+/// The emoji a message can be given, as pocketd takes them.
+pub const REACTIONS: [&str; 14] = ["👍", "👎", "❤️", "😂", "🎉", "😮", "🔥", "👏", "🙏", "🤔", "👀", "✅", "🚀", "💯"];
+
+/// An emoji on a message, `by` "user" or a bot's id.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Reaction {
+    pub emoji: String,
+    pub by: String,
+}
+
+impl Reaction {
+    fn mine(&self) -> bool {
+        self.by == "user"
+    }
+}
+
+/// An emoji on a message, with who put it there and whether the user did.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reacted {
+    pub emoji: String,
+    pub by: Vec<String>,
+    pub mine: bool,
 }
 
 /// How the user answered an ask; none on a closed one is an ask that went away.
@@ -90,20 +131,44 @@ pub enum Side {
 }
 
 impl Message {
+    /// Its reactions with the same emoji as one, in the order each emoji came.
+    pub fn reacted(&self) -> Vec<Reacted> {
+        let mut out: Vec<Reacted> = Vec::new();
+        for r in &self.reactions {
+            match out.iter_mut().find(|x| x.emoji == r.emoji) {
+                Some(x) => {
+                    x.by.push(r.by.clone());
+                    x.mine |= r.mine();
+                }
+                None => out.push(Reacted { emoji: r.emoji.clone(), by: vec![r.by.clone()], mine: r.mine() }),
+            }
+        }
+        out
+    }
+
+    pub fn my_reaction(&self) -> Option<&str> {
+        self.reactions.iter().find(|r| r.mine()).map(|r| r.emoji.as_str())
+    }
+
     /// Whether it is a thread's answer, where `main` is whether the main chat shows it.
     pub fn answers(&self, main: bool) -> bool {
         main && self.kind == Says::Text && self.from == From::Bot && !self.thread_id.is_empty()
     }
 
-    /// Whether it passed between a thread and the main chat or another thread, not to or from the user.
+    /// Whether it passed between a thread and the main chat or another thread, or between two bots, not to or from the user.
     pub fn relayed(&self, main: bool) -> bool {
-        self.kind == Says::Passed || matches!(self.from, From::Main | From::Thread) || self.answers(main)
+        self.kind == Says::Passed || matches!(self.from, From::Main | From::Thread | From::Teammate) || self.answers(main)
     }
 
     /// Whether it is a line that says how something ended: a permission that was answered, or a thread's own stop.
-    fn is_line(&self, main: bool) -> bool {
+    pub(crate) fn is_line(&self, main: bool) -> bool {
         let answered = self.closed && self.ask.as_ref().is_some_and(|a| a.questions().is_empty());
         (self.kind == Says::Ask && answered) || (self.kind == Says::Ended && !main)
+    }
+
+    /// Whether it is a line that names another bot.
+    fn names_peer(&self, main: bool) -> bool {
+        self.relayed(main) && !self.peer_id.is_empty()
     }
 
     /// `None` for a line between the bubbles.
@@ -117,7 +182,7 @@ impl Message {
     }
 
     /// Whether the chat has a row for it: what a thread was asked is on its card in the main chat.
-    fn has_row(&self, main: bool) -> bool {
+    pub(crate) fn has_row(&self, main: bool) -> bool {
         self.kind != Says::Unknown && self.from != From::Unknown && !(main && self.from == From::Main)
     }
 
@@ -180,7 +245,7 @@ impl Chat {
 
     /// What the bot said or was told last in its main chat, for its row in the list.
     pub fn last_said(&self) -> Option<&Message> {
-        self.messages.iter().rev().find(|m| m.kind == Says::Text && m.from != From::Automation && m.thread_id.is_empty())
+        self.messages.iter().rev().find(|m| m.kind == Says::Text && !matches!(m.from, From::Automation | From::Teammate) && m.thread_id.is_empty())
     }
 
     /// What `thread` was started with, which comes with the main chat.
@@ -191,6 +256,17 @@ impl Chat {
     /// When its agent was last given work, in unix ms: another thread's word to it isn't any.
     pub fn asked_at(&self) -> Option<i64> {
         self.messages.iter().rev().find(|m| matches!(m.from, From::User | From::Main)).map(|m| m.at)
+    }
+
+    /// Whether its bot last worked for a teammate, which hears of it, and not for the user.
+    pub fn worked_for_teammate(&self) -> bool {
+        let mut own = self.messages.iter().rev().filter(|m| m.thread_id.is_empty());
+        let Some(last) = own.next() else { return false };
+        if last.from == From::Bot && last.told {
+            return true;
+        }
+        let asked = [last].into_iter().chain(own).find(|m| matches!(m.from, From::User | From::Automation | From::Teammate) || m.told);
+        asked.is_some_and(|m| m.from == From::Teammate && m.kind == Says::Text)
     }
 
     /// The ask of the thread `thread`, or of the main chat for "", that waits for the user.
@@ -208,6 +284,8 @@ pub enum Row {
     Said { ix: usize, gap: Gap },
     /// The threads' answers among the messages `first` to `last`, as one line.
     Answers { first: usize, last: usize, gap: Gap },
+    /// In a group, how the user answered what the message `ix` asks.
+    Answered(usize),
 }
 
 /// How far a row is from the one above.
@@ -216,12 +294,12 @@ pub enum Gap {
     Wide,
     /// Under a thread's answer, which the row goes on from.
     After,
-    /// Under a bubble of the same side.
+    /// Under a bubble of the same side, or a line between two bots under another.
     Near,
 }
 
 /// How long a silence is before the chat says the time again.
-const PAUSE: i64 = 30 * 60_000;
+pub(crate) const PAUSE: i64 = 30 * 60_000;
 
 /// How many answers in a row become one line.
 const MANY: usize = 3;
@@ -240,6 +318,7 @@ pub fn rows(messages: &[Message], main: bool) -> Vec<Row> {
         let gap = match before.filter(|_| !paused) {
             Some(b) if b.answers(main) && m.from == From::Bot => Gap::After,
             Some(b) if m.side(main).is_some() && b.side(main) == m.side(main) => Gap::Near,
+            Some(b) if m.names_peer(main) && b.names_peer(main) => Gap::Near,
             _ => Gap::Wide,
         };
         if !m.answers(main) || gap != Gap::After {
@@ -250,7 +329,7 @@ pub fn rows(messages: &[Message], main: bool) -> Vec<Row> {
         if m.answers(main) && (rows.len() - run >= MANY || matches!(rows[run], Row::Answers { .. })) {
             let (first, gap) = match rows[run] {
                 Row::Said { ix, gap } | Row::Answers { first: ix, gap, .. } => (ix, gap),
-                Row::Time(_) => unreachable!("a run starts at an answer"),
+                Row::Time(_) | Row::Answered(_) => unreachable!("a run starts at an answer"),
             };
             rows.truncate(run);
             rows.push(Row::Answers { first, last: ix, gap });
@@ -275,6 +354,7 @@ pub fn row_id(messages: &[Message], row: Row) -> String {
     match row {
         Row::Time(at) => format!("at {at}"),
         Row::Said { ix, .. } => messages[ix].id.clone(),
+        Row::Answered(ix) => format!("{} answered", messages[ix].id),
         Row::Answers { first, last, .. } => format!("{} to {}", messages[first].id, messages[last].id),
     }
 }
@@ -420,6 +500,48 @@ mod tests {
         assert_eq!(near(Message { closed: true, ..ask }, true), 0);
         let ended = Message { kind: Says::Ended, ..says("b", 2, From::Bot, 0) };
         assert_eq!((near(ended.clone(), true), near(ended, false)), (2, 0));
+    }
+
+    #[test]
+    fn the_same_emoji_of_two_authors_is_one_with_a_count() {
+        let by = |emoji: &str, by: &str| Reaction { emoji: emoji.into(), by: by.into() };
+        let m = Message { reactions: vec![by("🎉", "b1"), by("🎉", "user")], ..Default::default() };
+        assert_eq!((m.reacted(), m.my_reaction()), (vec![Reacted { emoji: "🎉".into(), by: vec!["b1".into(), "user".into()], mine: true }], Some("🎉")));
+        let m = Message { reactions: vec![by("👀", "b1")], ..Default::default() };
+        assert_eq!((m.reacted()[0].mine, m.my_reaction()), (false, None));
+    }
+
+    #[test]
+    fn a_turn_for_a_teammate_is_told_from_one_for_the_user() {
+        let request = || says("q", 1, From::Teammate, 0);
+        let answered = || Message { told: true, ..says("a", 2, From::Bot, 0) };
+        let chat = |list: Vec<Message>| Chat { messages: list, ..Default::default() }.worked_for_teammate();
+        assert!(chat(vec![request()]) && chat(vec![request(), says("w", 2, From::Bot, 0)]) && chat(vec![request(), answered()]));
+        assert!(!chat(vec![request(), answered(), says("nudge", 3, From::Bot, 0)]), "it spoke up on its own since");
+        assert!(!chat(vec![request(), says("u", 2, From::User, 0), says("w", 3, From::Bot, 0)]));
+        let heard = Message { kind: Says::Answer, ..says("h", 1, From::Teammate, 0) };
+        assert!(!chat(vec![heard, says("w", 2, From::Bot, 0)]), "the user is told what a teammate answered");
+        assert!(!chat(vec![]));
+    }
+
+    #[test]
+    fn what_bots_say_to_each_other_is_a_line_and_not_the_chats_last_word() {
+        let mut c = Chat::default();
+        [says("b", 1, From::Bot, 0), says("q", 2, From::Teammate, 0), Message { kind: Says::Waits, ..says("w", 3, From::Teammate, 0) }]
+            .into_iter()
+            .for_each(|m| c.put(m));
+        assert!(c.messages[1].relayed(true) && c.messages[2].relayed(true));
+        assert_eq!((c.last_said().map(|m| m.id.as_str()), rows(&c.messages, true).len()), (Some("b"), 4));
+    }
+
+    #[test]
+    fn lines_between_bots_that_follow_each_other_sit_close() {
+        let line = |id: &str, at: i64| Message { kind: Says::Passed, peer_id: "b2".into(), at, ..says(id, at, From::Bot, 0) };
+        let gaps: Vec<_> = rows(&[says("a", 1, From::Bot, 0), line("p", 2), line("q", 3)], true)
+            .into_iter()
+            .filter_map(|r| if let Row::Said { gap, .. } = r { Some(gap) } else { None })
+            .collect();
+        assert_eq!(gaps[1..], [Gap::Wide, Gap::Near]);
     }
 
     fn of(thread: &str, m: Message) -> Message {

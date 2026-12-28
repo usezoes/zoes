@@ -2,6 +2,7 @@
 
 use super::links::lead;
 use crate::chat::selectable::selectable;
+use agents::groups::named;
 use chat::rich::{Style, link_target, spans};
 use chat::{Code, marks_outside_code};
 use gpui_kit::component::tooltip::Tooltip;
@@ -85,12 +86,15 @@ fn shown(text: &str) -> Shown {
     out
 }
 
-fn words(id: &str, text: &str) -> Div {
+fn words(id: &str, text: &str, names: &[&str]) -> Div {
     let Shown { text, links, icons, code } = shown(text);
     let line = UnderlineStyle { thickness: px(1.), color: Some(Hsla::from(ON_MINE).opacity(0.5)), wavy: false };
     let linked = links.iter().map(|(r, _)| (r.clone(), HighlightStyle { underline: Some(line), ..Default::default() }));
     let ticks = code.iter().flat_map(|r| [r.start..r.start + 1, r.end - 1..r.end]).map(|r| (r, HighlightStyle { fade_out: Some(1.), ..Default::default() }));
-    let highlights: Vec<_> = combine_highlights(linked, ticks).collect();
+    let bold = HighlightStyle { font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() };
+    let called = if names.is_empty() { Vec::new() } else { named(&text, names) };
+    let called = called.into_iter().map(|r| (r, bold));
+    let highlights: Vec<_> = combine_highlights(combine_highlights(linked, ticks).collect::<Vec<_>>(), called).collect();
     let text = SharedString::from(text);
     let styled = StyledText::new(text.clone()).with_highlights(highlights);
     let layout = styled.layout().clone();
@@ -127,10 +131,10 @@ fn words(id: &str, text: &str) -> Div {
     div().relative().min_w_0().child(marks).child(shown)
 }
 
-/// `text` as the user's bubble holds it.
-pub(super) fn typed(id: &str, text: &str) -> Div {
+/// `text` as the user's bubble holds it, with the bots it calls by their `names`.
+pub(super) fn typed(id: &str, text: &str, names: &[&str]) -> Div {
     let runs = runs(text).into_iter().enumerate().map(|(i, run)| {
-        let words = words(&format!("{id}-{i}"), &run.text);
+        let words = words(&format!("{id}-{i}"), &run.text, names);
         words.when(run.quoted, |d| d.pl(px(13.)).text_color(Hsla::from(ON_MINE).opacity(0.82)).child(rule()))
     });
     div().min_w_0().flex().flex_col().gap(px(4.)).children(runs)

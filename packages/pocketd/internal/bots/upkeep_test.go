@@ -49,7 +49,7 @@ func upkeepOf(t *testing.T, answers ...string) *asked {
 func (x *asked) says(from, thread, text string, at time.Time) string {
 	x.t.Helper()
 	id := newID("m_")
-	if err := x.b.put(x.bot, proto.BotMessage{ID: id, ThreadID: thread, From: from, Kind: proto.SaysText, Text: text, At: at.UnixMilli()}); err != nil {
+	if err := x.b.put(mainOf(x.bot), proto.BotMessage{ID: id, ThreadID: thread, From: from, Kind: proto.SaysText, Text: text, At: at.UnixMilli()}); err != nil {
 		x.t.Fatal(err)
 	}
 	return id
@@ -625,7 +625,7 @@ func TestOnlyANudgeNobodyAnswersCountsAsIgnored(t *testing.T) {
 	if x.b.answered(x.bot, at.UnixMilli()) {
 		t.Fatal("nobody wrote")
 	}
-	if err := x.b.put(x.bot, proto.BotMessage{ID: newID("m_"), From: proto.FromBot, Kind: proto.SaysAsk, At: at.Add(-time.Hour).UnixMilli(), Answer: &proto.BotAnswer{Message: "yes", At: at.Add(time.Minute).UnixMilli()}}); err != nil {
+	if err := x.b.put(mainOf(x.bot), proto.BotMessage{ID: newID("m_"), From: proto.FromBot, Kind: proto.SaysAsk, At: at.Add(-time.Hour).UnixMilli(), Answer: &proto.BotAnswer{Message: "yes", At: at.Add(time.Minute).UnixMilli()}}); err != nil {
 		t.Fatal(err)
 	}
 	if !x.b.answered(x.bot, at.UnixMilli()) {
@@ -837,12 +837,12 @@ func TestACheckInKnowsWhatWasSaidDaysAgo(t *testing.T) {
 // asks has the bot ask a question at at, which the user answers with said at answered.
 func (x *asked) asks(id string, at time.Time) (answers func(said string, answered time.Time)) {
 	x.t.Helper()
-	if err := x.b.put(x.bot, proto.BotMessage{ID: id, From: proto.FromBot, Kind: proto.SaysAsk, At: at.UnixMilli(), Ask: &proto.PermissionRequest{RequestID: id, ToolName: question, Detail: proto.ToolDetail{Kind: "other"}}}); err != nil {
+	if err := x.b.put(mainOf(x.bot), proto.BotMessage{ID: id, From: proto.FromBot, Kind: proto.SaysAsk, At: at.UnixMilli(), Ask: &proto.PermissionRequest{RequestID: id, ToolName: question, Detail: proto.ToolDetail{Kind: "other"}}}); err != nil {
 		x.t.Fatal(err)
 	}
 	return func(said string, answered time.Time) {
 		x.t.Helper()
-		if err := x.b.amend(x.bot, id, func(m *proto.BotMessage) {
+		if err := x.b.amend(mainOf(x.bot), id, func(m *proto.BotMessage) {
 			m.Closed, m.Answer = true, &proto.BotAnswer{Message: said, At: answered.UnixMilli()}
 		}); err != nil {
 			x.t.Fatal(err)

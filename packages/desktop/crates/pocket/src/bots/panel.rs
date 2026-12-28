@@ -63,18 +63,66 @@ pub(super) fn boxed(rows: impl IntoIterator<Item = AnyElement>) -> Div {
     bare_box().flex().flex_col().children(rows)
 }
 
+/// Whether a panel `at` of the way open shows nothing any more.
+pub(super) fn gone(at: f32, open: bool) -> bool {
+    at * (CARD_W + GAP) < 0.5 && !open
+}
+
+/// A panel's card beside the chat, or over it when it `floats`, `at` of the way open.
+pub(super) fn dock(id: &'static str, at: f32, floats: bool, bar: impl IntoElement, body: impl IntoElement) -> AnyElement {
+    let card = div()
+        .w(px(CARD_W))
+        .h_full()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .map(|d| if floats { d.bg(POPOVER).shadow(vec![ui::shadow(SHADOW, 12., 32.)]) } else { d.when_some(crate::panels::bare_card(), |d, fill| d.bg(fill)) })
+        .border_1()
+        .border_color(SEPARATOR)
+        .rounded(px(CARD_RADIUS))
+        .child(bar)
+        .child(body);
+    let gap = caption::drag_space(drag_area(div().w(px(GAP)).h_full().flex_none()));
+    let dock = div().id(id).w(px(at.max(0.) * (CARD_W + GAP))).h_full().flex_none().flex().overflow_hidden().child(gap).child(card);
+    dock.when(floats, |d| d.absolute().top_0().right_0().occlude()).into_any_element()
+}
+
+/// The bar over a panel: `lead`, then the button that shuts it, and the caption buttons when it holds them.
+pub(super) fn bar(
+    lead: impl IntoIterator<Item = AnyElement>,
+    close: &'static str,
+    holds_caption: bool,
+    shut: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    let close = ui::icon_button_sized(close, "x", 24., TEXT_2).tooltip(|window, cx| Tooltip::new(i18n::t("Close panel")).build(window, cx)).on_click(shut);
+    let caption = holds_caption.then(caption::in_bar).flatten();
+    div()
+        .h(px(40.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .pl(px(crate::panels::TAB_INSET))
+        .pr(px(6.))
+        .border_b_1()
+        .border_color(SEPARATOR)
+        .children(lead)
+        .child(caption::drag_space(div().flex_1().self_stretch()))
+        .child(close)
+        .children(caption.map(|c| c.self_stretch().mr(px(-6.))))
+}
+
 impl Desktop {
     /// The card beside the chat, springing open and shut; nothing once it is shut.
     pub(super) fn bot_panel(&mut self, bot: &Bot, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let beside = f32::from(window.viewport_size().width) - self.lead_width(cx) - 2. * GAP - (CARD_W + GAP);
-        self.bots.floats = beside < CHAT_MIN_W;
+        self.bots.floats = self.panel_floats(window, cx);
         let (open, floats) = (self.bot_panel_open(), self.bots.floats);
         if self.bots.glide.tick(if open { 1. } else { 0. }, Instant::now(), cx.reduce_motion() || self.capturing) {
             window.request_animation_frame();
         }
-        let at = self.bots.glide.at().max(0.);
-        let dock = at * (CARD_W + GAP);
-        if dock < 0.5 && !open {
+        let at = self.bots.glide.at();
+        if gone(at, open) {
             return None;
         }
         let bar = self.panel_bar(cx);
@@ -100,50 +148,18 @@ impl Desktop {
                 .child(page)
                 .into_any_element(),
         };
-        let card =
-            div()
-                .w(px(CARD_W))
-                .h_full()
-                .flex_none()
-                .flex()
-                .flex_col()
-                .overflow_hidden()
-                .map(|d| {
-                    if floats {
-                        d.bg(POPOVER).shadow(vec![ui::shadow(SHADOW, 12., 32.)])
-                    } else {
-                        d.when_some(crate::panels::bare_card(), |d, fill| d.bg(fill))
-                    }
-                })
-                .border_1()
-                .border_color(SEPARATOR)
-                .rounded(px(CARD_RADIUS))
-                .child(bar)
-                .child(body);
-        let gap = caption::drag_space(drag_area(div().w(px(GAP)).h_full().flex_none()));
-        let dock = div().id("bot-panel").w(px(dock)).h_full().flex_none().flex().overflow_hidden().child(gap).child(card);
-        Some(dock.when(floats, |d| d.absolute().top_0().right_0().occlude()).into_any_element())
+        Some(dock("bot-panel", at, floats, bar, body))
+    }
+
+    /// Whether the window is too narrow for a panel to stand beside the chat.
+    pub(super) fn panel_floats(&self, window: &Window, cx: &App) -> bool {
+        f32::from(window.viewport_size().width) - self.lead_width(cx) - 2. * GAP - (CARD_W + GAP) < CHAT_MIN_W
     }
 
     fn panel_bar(&self, cx: &mut Context<Self>) -> Div {
-        let tabs: Vec<_> = PAGES.into_iter().map(|(page, label)| self.panel_tab(page, label, cx)).collect();
-        let bar = div()
-            .h(px(40.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(2.))
-            .pl(px(crate::panels::TAB_INSET))
-            .pr(px(6.))
-            .border_b_1()
-            .border_color(SEPARATOR)
-            .children(tabs)
-            .child(caption::drag_space(div().flex_1().self_stretch()));
-        let close = ui::icon_button_sized("bot-panel-close", "x", 24., TEXT_2)
-            .tooltip(|window, cx| Tooltip::new(i18n::t("Close panel")).build(window, cx))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_bot_panel(window, cx)));
-        let caption = self.bots.holds_caption(self.bot_panel_open()).then(caption::in_bar).flatten();
-        bar.child(close).children(caption.map(|c| c.self_stretch().mr(px(-6.))))
+        let tabs: Vec<_> = PAGES.into_iter().map(|(page, label)| self.panel_tab(page, label, cx).into_any_element()).collect();
+        let shut = cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_bot_panel(window, cx));
+        bar(tabs, "bot-panel-close", self.bots.holds_caption(self.bot_panel_open()), shut)
     }
 
     fn panel_tab(&self, page: Page, label: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {

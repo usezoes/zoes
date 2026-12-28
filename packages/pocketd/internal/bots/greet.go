@@ -18,7 +18,7 @@ func (b *Bots) Greet(bot, language string) error {
 		return err
 	}
 	b.chats.greeting.Store(bot, true)
-	return b.Sessions.Wake(x.AgentID, greeting+"\n\nWrite in the language "+strings.TrimSpace(language)+", unless your soul is in another.")
+	return b.Sessions.Wake(x.AgentID, "", greeting+"\n\nWrite in the language "+strings.TrimSpace(language)+", unless your soul is in another.")
 }
 
 // spokenOver reports, once, whether the user writes to bot before its greeting is in the chat.

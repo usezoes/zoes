@@ -1,0 +1,89 @@
+{
+  "type": "bots.chat",
+  "id": "ch",
+  "botId": "b1",
+  "messages": [
+    {
+      "id": "a1/9",
+      "seq": 12,
+      "from": "bot",
+      "kind": "text",
+      "text": "Both are fixed.",
+      "at": 13,
+      "reactions": [
+        {
+          "emoji": "🎉",
+          "by": "user",
+          "at": 14,
+          "heard": true
+        },
+        {
+          "emoji": "👀",
+          "by": "b1",
+          "at": 15
+        }
+      ]
+    },
+    {
+      "id": "exp_1",
+      "seq": 13,
+      "from": "bot",
+      "kind": "passed",
+      "title": "Tally",
+      "text": "Is the build green?",
+      "at": 16,
+      "peerId": "b2"
+    },
+    {
+      "id": "exw_1",
+      "seq": 14,
+      "from": "teammate",
+      "kind": "waits",
+      "title": "Tally",
+      "at": 17,
+      "peerId": "b2"
+    },
+    {
+      "id": "exa_1",
+      "seq": 15,
+      "from": "teammate",
+      "kind": "answer",
+      "title": "Tally",
+      "text": "It is.",
+      "at": 18,
+      "peerId": "b2"
+    },
+    {
+      "id": "exa_2",
+      "seq": 16,
+      "from": "teammate",
+      "kind": "ended",
+      "title": "Tally",
+      "at": 19,
+      "peerId": "b2",
+      "error": "The user paused it"
+    },
+    {
+      "id": "exq_3",
+      "seq": 17,
+      "from": "teammate",
+      "kind": "text",
+      "title": "Tally",
+      "text": "Who reported it?",
+      "at": 20,
+      "peerId": "b2"
+    },
+    {
+      "id": "a1/12",
+      "seq": 18,
+      "from": "bot",
+      "kind": "text",
+      "title": "Tally",
+      "text": "Maya did.",
+      "at": 21,
+      "peerId": "b2",
+      "told": true
+    }
+  ],
+  "older": false
+}

@@ -1,0 +1,21 @@
+{
+  "type": "groups.doing",
+  "groupId": "g1",
+  "choosing": true,
+  "bots": [
+    {
+      "botId": "b1",
+      "item": {
+        "kind": "thinking",
+        "id": "8",
+        "seq": 8,
+        "ts": 9,
+        "text": "Two are left"
+      }
+    },
+    {
+      "botId": "b2",
+      "waits": true
+    }
+  ]
+}

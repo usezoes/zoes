@@ -52,6 +52,16 @@ type Bots struct {
 	threads  map[string]*thread // by id
 	starting map[string]member  // by the terminal its agent is about to show up in
 	ending   map[string]bool    // bots being deleted: their main chats may close
+	// exchanges are what bots asked each other, oldest first.
+	exchanges []*exchange
+	// turns are the turn each chat is in, and those taken before the end of that was heard of.
+	turns map[chat][]turn
+	// voice is, by chat, the exchange it speaks for: a turn's last words come after its end.
+	voice map[chat]string
+	// groups are in creation order.
+	groups []*group
+	// recovered is once every session that comes back after a start is listed.
+	recovered bool
 
 	// writing serialises what changes a bot's folder.
 	writing sync.Mutex
@@ -61,15 +71,63 @@ type Bots struct {
 	upkeep upkeep
 }
 
-// member is what a session is of: thread is "" for the main chat.
-type member struct{ bot, thread string }
+// chat is one that a bot coordinates its work in: its main chat, or its seat in group.
+type chat struct{ bot, group string }
+
+func mainOf(bot string) chat { return chat{bot: bot} }
+
+// groupOf is where the messages of group id are, those of no bot.
+func groupOf(id string) chat { return chat{group: id} }
+
+// member is what a session is: chat itself, or for a thread the one started from chat.
+type member struct {
+	chat
+	thread string
+}
+
+// in is the chat that keeps what m says: a thread's words are with its bot, wherever it was started.
+func (m member) in() chat {
+	if m.thread != "" {
+		return mainOf(m.bot)
+	}
+	return m.chat
+}
+
+// Role is what a session is to its bot.
+type Role string
+
+const (
+	RoleMain   Role = "main"
+	RoleThread Role = "thread"
+	// RoleSeat is the bot's session in a group.
+	RoleSeat Role = "seat"
+)
+
+func (m member) role() Role {
+	switch {
+	case m.thread != "":
+		return RoleThread
+	case m.group != "":
+		return RoleSeat
+	}
+	return RoleMain
+}
 
 // Open reads the bots from db. Their folders are under home, pocketd's own.
 func Open(db *sql.DB, home string, files func() registry.File) (*Bots, error) {
-	b := &Bots{db: db, home: home, files: files, hub: hub.New(), threads: map[string]*thread{}, starting: map[string]member{}, ending: map[string]bool{}, chats: newChats()}
+	b := &Bots{db: db, home: home, files: files, hub: hub.New(), threads: map[string]*thread{}, turns: map[chat][]turn{}, voice: map[chat]string{}, starting: map[string]member{}, ending: map[string]bool{}, chats: newChats()}
 	var err error
 	if b.bots, err = load(db); err == nil {
 		err = b.loadThreads()
+	}
+	if err == nil {
+		err = b.loadGroups()
+	}
+	if err == nil {
+		err = b.loadExchanges()
+	}
+	if err == nil {
+		err = b.loadTurns()
 	}
 	if err != nil {
 		return nil, fmt.Errorf("bots: %w", err)
@@ -158,21 +216,39 @@ func (b *Bots) member(agent string) (member, bool) {
 	}
 	for _, t := range b.threads {
 		if t.AgentID == agent {
-			return member{t.BotID, t.ID}, true
+			return member{t.chat(), t.ID}, true
+		}
+	}
+	for _, g := range b.groups {
+		if i := slices.IndexFunc(g.seats, func(s *seat) bool { return s.AgentID == agent }); i >= 0 {
+			return member{chat: chat{g.seats[i].BotID, g.ID}}, true
 		}
 	}
 	if i := slices.IndexFunc(b.bots, func(x proto.Bot) bool { return x.AgentID == agent }); i >= 0 {
-		return member{bot: b.bots[i].ID}, true
+		return member{chat: mainOf(b.bots[i].ID)}, true
 	}
 	return member{}, false
 }
 
-// Lasts is whether agent is a main chat that must not end: its bot isn't being deleted.
+// As is Of with what agent is to the bot.
+func (b *Bots) As(agent string) (proto.Bot, Role, bool) {
+	b.mu.Lock()
+	m, _ := b.member(agent)
+	b.mu.Unlock()
+	x, ok := b.Get(m.bot)
+	return x, m.role(), ok
+}
+
+// Lasts is whether agent is a main chat or a seat that must not end: neither its bot nor the seat is going.
 func (b *Bots) Lasts(agent string) bool {
-	x, ok := b.OfSession(agent)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return ok && !b.ending[x.ID]
+	m, ok := b.member(agent)
+	if !ok || m.role() == RoleThread || b.ending[m.bot] {
+		return false
+	}
+	s := b.seat(m.chat)
+	return m.group == "" || s != nil && !s.Left && !s.resting
 }
 
 func (b *Bots) find(is func(proto.Bot) bool) (proto.Bot, bool) {
@@ -233,15 +309,22 @@ func (b *Bots) project(path string) (any, error) {
 func (b *Bots) Starting(terminal, bot, thread string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.starting[terminal] = member{bot, thread}
+	b.starting[terminal] = member{mainOf(bot), thread}
 }
 
-// StartingIn is the bot whose agent is about to show up in terminal, or "", and whether that is its main chat.
-func (b *Bots) StartingIn(terminal string) (bot string, main bool) {
+// Seating is Starting for bot's seat in group.
+func (b *Bots) Seating(terminal, bot, group string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.starting[terminal] = member{chat: chat{bot, group}}
+}
+
+// StartingIn is the bot whose agent is about to show up in terminal, or "", and what that is to it.
+func (b *Bots) StartingIn(terminal string) (bot string, role Role) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	m := b.starting[terminal]
-	return m.bot, m.bot != "" && m.thread == ""
+	return m.bot, m.role()
 }
 
 // HasTerminal is whether terminal, in cwd, is a bot's whose agent hasn't shown up yet or has just left.
@@ -265,6 +348,13 @@ func (b *Bots) Arrived(agent, terminal string) {
 		t.AgentID = agent
 		if err = b.save(t); err == nil {
 			b.publish()
+		}
+	} else if m.group != "" {
+		if s := b.seat(m.chat); s != nil && !s.Left {
+			s.AgentID = agent
+			if err = b.saveSeat(m.group, s); err == nil {
+				b.publishGroups()
+			}
 		}
 	} else if m.thread != "" {
 		return
@@ -342,7 +432,11 @@ func (b *Bots) HandedOff(agent, provider, model string) error {
 }
 
 func (b *Bots) Pause(id string, paused bool) error {
-	return b.change(`UPDATE zoes_bots SET paused = ? WHERE id = ?`, paused, id)
+	err := b.change(`UPDATE zoes_bots SET paused = ? WHERE id = ?`, paused, id)
+	if err == nil && paused {
+		b.refuse(func(c chat) bool { return c.bot == id }, "The user paused it", false)
+	}
+	return err
 }
 
 func (b *Bots) change(query string, args ...any) error {
@@ -382,22 +476,48 @@ func (b *Bots) Refuse(cmd orch.Command) error {
 		if x.Paused {
 			return ErrPaused
 		}
-		if !strings.HasPrefix(cmd.ID, said) {
+		if !strings.HasPrefix(cmd.ID, said) && !strings.HasPrefix(cmd.ID, woke) {
 			return ErrSession
 		}
 	}
 	return nil
 }
 
-// End lets the bot's main chat close, for Delete.
-func (b *Bots) End(id string) {
+// End lets the bot's main chat close, for Delete, and takes the bot out of its groups. It returns every session of the
+// bot, which are to close.
+func (b *Bots) End(id string) []string {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	b.ending[id] = true
+	var in []string
+	var sessions []string
+	for _, x := range b.bots {
+		if x.ID == id {
+			sessions = append(sessions, x.AgentID)
+		}
+	}
+	for _, t := range b.threads {
+		if t.BotID == id {
+			sessions = append(sessions, t.AgentID)
+		}
+	}
+	for _, g := range b.groups {
+		if s := g.seat(id); s != nil {
+			sessions = append(sessions, s.AgentID)
+			if !s.Left {
+				in = append(in, g.ID)
+			}
+		}
+	}
+	b.mu.Unlock()
+	for _, g := range in {
+		b.leave(chat{id, g}, "It was deleted")
+	}
+	return slices.DeleteFunc(sessions, func(s string) bool { return s == "" })
 }
 
 // Delete removes the bot, its folder and what the database keeps of it. Its sessions have closed by then.
 func (b *Bots) Delete(id string) error {
+	b.refuse(func(c chat) bool { return c.bot == id }, "The user deleted it", true)
 	b.writing.Lock()
 	defer b.writing.Unlock()
 	b.mu.Lock()
@@ -415,7 +535,8 @@ func (b *Bots) Delete(id string) error {
 			delete(b.threads, at)
 		}
 	}
-	return errors.Join(b.reload(), os.RemoveAll(b.Dir(id)), remove(b.instructions(id, false)), remove(b.instructions(id, true)))
+	b.dropExchanges(id)
+	return errors.Join(b.reload(), os.RemoveAll(b.Dir(id)), remove(b.instructions(id, RoleMain)), remove(b.instructions(id, RoleThread)), remove(b.instructions(id, RoleSeat)))
 }
 
 func remove(path string) error {

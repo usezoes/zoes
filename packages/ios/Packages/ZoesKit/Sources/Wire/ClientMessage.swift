@@ -89,6 +89,15 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case botSend(ClientMessage.BotSend)
     case botStop(ClientMessage.BotStop)
     case botStepsGet(ClientMessage.BotStepsGet)
+    case botReact(ClientMessage.BotReact)
+    case groupCreate(ClientMessage.GroupEdit)
+    case groupUpdate(ClientMessage.GroupEdit)
+    case groupDelete(GroupRef)
+    case groupChatGet(ClientMessage.GroupChatGet)
+    case groupSend(ClientMessage.GroupSend)
+    case groupStop(GroupRef)
+    case groupStepsGet(ClientMessage.GroupStepsGet)
+    case groupReact(ClientMessage.GroupReact)
     case simOpen
     case worktreeCreate(ClientMessage.WorktreeCreate)
     case projectAdd(ClientMessage.ProjectAdd)
@@ -269,6 +278,15 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "bots.send": self = .botSend(try ClientMessage.BotSend(from: decoder))
         case "bots.stop": self = .botStop(try ClientMessage.BotStop(from: decoder))
         case "bots.steps.get": self = .botStepsGet(try ClientMessage.BotStepsGet(from: decoder))
+        case "bots.react": self = .botReact(try ClientMessage.BotReact(from: decoder))
+        case "groups.create": self = .groupCreate(try ClientMessage.GroupEdit(from: decoder))
+        case "groups.update": self = .groupUpdate(try ClientMessage.GroupEdit(from: decoder))
+        case "groups.delete": self = .groupDelete(try GroupRef(from: decoder))
+        case "groups.chat.get": self = .groupChatGet(try ClientMessage.GroupChatGet(from: decoder))
+        case "groups.send": self = .groupSend(try ClientMessage.GroupSend(from: decoder))
+        case "groups.stop": self = .groupStop(try GroupRef(from: decoder))
+        case "groups.steps.get": self = .groupStepsGet(try ClientMessage.GroupStepsGet(from: decoder))
+        case "groups.react": self = .groupReact(try ClientMessage.GroupReact(from: decoder))
         case "sim.open": self = .simOpen
         case "worktree.create": self = .worktreeCreate(try ClientMessage.WorktreeCreate(from: decoder))
         case "project.add": self = .projectAdd(try ClientMessage.ProjectAdd(from: decoder))
@@ -447,6 +465,15 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botSend(let m): try m.encode(to: encoder)
         case .botStop(let m): try m.encode(to: encoder)
         case .botStepsGet(let m): try m.encode(to: encoder)
+        case .botReact(let m): try m.encode(to: encoder)
+        case .groupCreate(let m): try m.encode(to: encoder)
+        case .groupUpdate(let m): try m.encode(to: encoder)
+        case .groupDelete(let m): try m.encode(to: encoder)
+        case .groupChatGet(let m): try m.encode(to: encoder)
+        case .groupSend(let m): try m.encode(to: encoder)
+        case .groupStop(let m): try m.encode(to: encoder)
+        case .groupStepsGet(let m): try m.encode(to: encoder)
+        case .groupReact(let m): try m.encode(to: encoder)
         case .terminalAttach(let m): try m.encode(to: encoder)
         case .terminalDetach(let m): try m.encode(to: encoder)
         case .terminalInput(let m): try m.encode(to: encoder)
@@ -621,6 +648,15 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botSend: "bots.send"
         case .botStop: "bots.stop"
         case .botStepsGet: "bots.steps.get"
+        case .botReact: "bots.react"
+        case .groupCreate: "groups.create"
+        case .groupUpdate: "groups.update"
+        case .groupDelete: "groups.delete"
+        case .groupChatGet: "groups.chat.get"
+        case .groupSend: "groups.send"
+        case .groupStop: "groups.stop"
+        case .groupStepsGet: "groups.steps.get"
+        case .groupReact: "groups.react"
         case .simOpen: "sim.open"
         case .worktreeCreate: "worktree.create"
         case .projectAdd: "project.add"

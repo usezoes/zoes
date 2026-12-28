@@ -1,0 +1,44 @@
+{
+  "type": "groups.chat",
+  "id": "gc",
+  "groupId": "g1",
+  "messages": [
+    {
+      "id": "m1",
+      "seq": 4,
+      "from": "user",
+      "kind": "text",
+      "text": "Can we ship?",
+      "at": 5,
+      "to": [
+        "b1"
+      ]
+    },
+    {
+      "id": "exp_1",
+      "seq": 5,
+      "from": "bot",
+      "kind": "passed",
+      "text": "Is the build green?",
+      "at": 6,
+      "author": "b1",
+      "to": [
+        "b2"
+      ]
+    },
+    {
+      "id": "a8/2",
+      "seq": 6,
+      "from": "bot",
+      "kind": "text",
+      "title": "Scout",
+      "text": "It is.",
+      "at": 7,
+      "peerId": "b1",
+      "told": true,
+      "author": "b2",
+      "under": "exp_1"
+    }
+  ],
+  "older": true
+}

@@ -290,14 +290,14 @@ func (b *Bots) setFollowUp(bot, id, state string, until int64, now time.Time) er
 	return nil
 }
 
-// answered is whether the user wrote to the bot, or answered a question of its, after at.
+// answered is whether the user wrote to the bot, answered a question of its or reacted, after at.
 func (b *Bots) answered(bot string, at int64) bool {
-	wrote, err := b.messages(`bot_id = ? AND json_extract(message, '$.from') = 'user' ORDER BY seq DESC LIMIT 1`, bot)
+	wrote, err := b.messages(mainOf(bot), `json_extract(message, '$.from') = 'user' ORDER BY seq DESC LIMIT 1`)
 	if err != nil || len(wrote) > 0 && wrote[0].At > at {
 		return err == nil
 	}
-	chose, err := b.messages(`bot_id = ? AND json_extract(message, '$.answer.at') > ? LIMIT 1`, bot, at)
-	return err == nil && len(chose) > 0
+	chose, err := b.messages(mainOf(bot), `json_extract(message, '$.answer.at') > ? LIMIT 1`, at)
+	return err == nil && len(chose) > 0 || b.reactedSince(bot, at)
 }
 
 // BringUp has each bot tell its user of the follow-ups whose moment has come.
@@ -354,7 +354,7 @@ func (b *Bots) bringUp(x proto.Bot, now time.Time) error {
 		}
 	}
 	defer b.publishFollowUps(x.ID)
-	if err := b.Sessions.Wake(x.AgentID, bringing(tell, now)); err != nil {
+	if err := b.Sessions.Wake(x.AgentID, "", bringing(tell, now)); err != nil {
 		for _, f := range was {
 			err = errors.Join(err, b.keepFollowUp(x.ID, f, now))
 		}

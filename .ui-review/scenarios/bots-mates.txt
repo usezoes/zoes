@@ -1,0 +1,24 @@
+# Two bots that work together: what one asked the other and got back, in both chats, light and dark.
+fixture sessions
+env FIXTURE_BOTS=mates
+click #nav-bots
+wait 1500
+shot mates-asker
+click #relay-open-b1-bm13
+wait 400
+shot mates-answer
+click #relay-open-b1-bm12
+wait 400
+shot mates-ended
+click #relay-to-b1-bm13
+wait 1200
+shot mates-asked
+click #relay-open-b2-bm9
+wait 400
+shot mates-request
+dark
+wait 400
+shot mates-asked-dark
+click #bot-b1
+wait 1000
+shot mates-dark

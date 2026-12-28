@@ -231,6 +231,14 @@ func (c *chatter) turn(p sentPrompt) {
 		time.Sleep(500 * time.Millisecond)
 	}
 	told, text := cutNote(text)
+	if _, name, ok := strings.Cut(text, "\n\n> await "); ok && strings.HasPrefix(text, "From Zoes: this is from your teammate") {
+		name, _, _ = strings.Cut(name, "\n")
+		text = "await " + name
+	}
+	if strings.HasPrefix(text, "@") {
+		// In a group a message starts with the bot it is for.
+		_, text, _ = strings.Cut(text, " ")
+	}
 	history := c.s.history
 	c.s.history = append(c.s.history, text)
 	c.next++

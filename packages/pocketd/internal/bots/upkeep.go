@@ -91,6 +91,7 @@ func (b *Bots) Run(ctx context.Context) {
 	for {
 		now := Now()
 		b.BringUp(now)
+		b.rest(now)
 		if b.upkeep.working.CompareAndSwap(false, true) {
 			go func() {
 				defer b.upkeep.working.Store(false)
@@ -141,12 +142,12 @@ func (b *Bots) since(bot string, mark, read int64, now time.Time) ([]proto.BotMe
 	if mark == 0 {
 		from = now.Add(-lookBack).UnixMilli()
 	}
-	fresh, err := b.messages(`bot_id = ? AND seq > ? AND json_extract(message, '$.at') >= ? ORDER BY seq`, bot, mark, from)
+	fresh, err := b.messages(mainOf(bot), `seq > ? AND json_extract(message, '$.at') >= ? ORDER BY seq`, mark, from)
 	if err != nil {
 		return nil, mark, err
 	}
 	// A late answer is a message of its own. The + has SQLite search by the answer, not read every message up to mark.
-	said, err := b.messages(`bot_id = ? AND json_extract(message, '$.answer.at') > ? AND +seq <= ? AND json_extract(message, '$.late') IS NULL`, bot, read, mark)
+	said, err := b.messages(mainOf(bot), `json_extract(message, '$.answer.at') > ? AND +seq <= ? AND json_extract(message, '$.late') IS NULL`, read, mark)
 	if err != nil {
 		return nil, mark, err
 	}
@@ -186,7 +187,7 @@ func (b *Bots) quiet(x proto.Bot, now time.Time) bool {
 	if busy(b.Sessions.Status(x.AgentID)) {
 		return false
 	}
-	last, err := b.messages(`bot_id = ? ORDER BY seq DESC LIMIT 1`, x.ID)
+	last, err := b.messages(mainOf(x.ID), `TRUE ORDER BY seq DESC LIMIT 1`)
 	return err == nil && (len(last) == 0 || now.Sub(time.UnixMilli(last[0].At)) >= quietFor)
 }
 
@@ -262,6 +263,8 @@ func speaker(m proto.BotMessage) string {
 		return "An automation"
 	case proto.FromMain, proto.FromThread:
 		return "Another chat of the bot"
+	case proto.FromTeammate:
+		return "Another bot"
 	}
 	return "The bot"
 }

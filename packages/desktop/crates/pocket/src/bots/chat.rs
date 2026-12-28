@@ -1,14 +1,15 @@
 //! A bot's main chat or one of its threads: what was said as bubbles, and the box to write in.
 
 mod ask;
-mod bubble;
+pub(super) mod bubble;
 mod card;
-mod composer;
-mod doing;
+pub(super) mod composer;
+pub(super) mod doing;
 mod glide;
 mod links;
-mod look;
+pub(super) mod look;
 mod made;
+pub(super) mod react;
 mod relay;
 mod typed;
 
@@ -24,6 +25,7 @@ use crate::status::Status;
 use agents::Summary;
 use agents::bot_chat::{Gap, Message, Picks, Row, reports, row_id, rows};
 use agents::bots::{Bot, Verb};
+use agents::groups::{self, GroupVerb};
 use bubble::Near;
 use doing::Doing;
 use glide::Glide;
@@ -47,21 +49,31 @@ const DOING: &str = "doing";
 const TAKEN_UP: Duration = Duration::from_secs(10);
 
 pub(super) use made::Made;
+pub(super) use react::PICKER;
 
-/// The chats drawn so far, by the bot or the thread each is of.
+/// The chats drawn so far, by the bot, the thread or the group each is of.
 pub(super) type Talks = HashMap<String, Talk>;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Kind {
+    Main,
+    Thread,
+    Group,
+}
 
 /// A chat as this window shows it.
 pub(super) struct Talk {
-    input: Entity<TextareaState>,
+    pub(super) input: Entity<TextareaState>,
     /// The placeholder `input` holds, which is only set as it changes.
     hint: String,
     /// How wide the box it is typed in was drawn, and the controls after the text in it.
     boxed: Rc<Cell<(f32, f32)>>,
-    rows: Vec<Row>,
+    pub(super) rows: Vec<Row>,
     ids: Vec<String>,
     /// The messages with a card under them of what their thread made.
     reports: HashSet<String>,
+    /// In a group, the threads whose work is under each message.
+    pub(super) made: HashMap<String, Vec<String>>,
     /// The messages' revision when the rows were laid out, and whether the row under them was kept.
     laid: Option<(u64, bool)>,
     list: ListState,
@@ -73,7 +85,7 @@ pub(super) struct Talk {
     doing: Doing,
     /// Whether the row of `doing` is kept under the messages: from the first time it is needed, so that nothing drops
     /// back down as an agent rests.
-    works: bool,
+    pub(super) works: bool,
     /// When a message was sent that the agent has yet to work on.
     waits: Option<Instant>,
     /// Draws again once the line of what the agent does has to change.
@@ -116,6 +128,7 @@ impl Talk {
             rows: Vec::new(),
             ids: Vec::new(),
             reports: HashSet::new(),
+            made: HashMap::new(),
             laid: None,
             list,
             glide: None,
@@ -147,13 +160,16 @@ impl Talk {
     }
 
     /// Lays out the rows again once the messages changed. A chat at its end glides on to the new one, for `glides`.
-    fn lay_out(&mut self, revision: u64, messages: &[Message], main: bool, glides: bool) {
+    pub(super) fn lay_out(&mut self, revision: u64, messages: &[Message], of: Kind, glides: bool) {
         let laid = (revision, self.works);
         if self.laid.replace(laid) == Some(laid) {
             return;
         }
-        self.rows = rows(messages, main);
-        self.reports = reports(messages, main);
+        if of == Kind::Group {
+            (self.rows, self.made) = (groups::rows(messages), groups::reports(messages));
+        } else {
+            (self.rows, self.reports) = (rows(messages, of == Kind::Main), reports(messages, of == Kind::Main));
+        }
         let mut ids: Vec<String> = self.rows.iter().map(|r| row_id(messages, *r)).collect();
         if self.works {
             ids.push(DOING.into());
@@ -185,7 +201,7 @@ impl Talk {
     }
 
     /// Glides on by a frame, unless the user scrolled.
-    fn move_on(&mut self, window: &mut Window) {
+    pub(super) fn move_on(&mut self, window: &mut Window) {
         match self.first_new().filter(|_| !self.scrolled.get()) {
             Some(ix) => glide::follow(&mut self.glide, ix, &self.list, window),
             None => self.glide = None,
@@ -193,8 +209,18 @@ impl Talk {
         self.scrolled.set(false);
     }
 
+    /// Whether a message was sent that nobody works on yet.
+    pub(super) fn waits(&self) -> bool {
+        self.waits.is_some()
+    }
+
+    /// Whether the message `m` is the one just sent, with nothing said since.
+    pub(super) fn is_last_sent(&self, m: Option<&Message>) -> bool {
+        m.is_none_or(|m| m.id == self.sent && !m.unsent)
+    }
+
     /// How far under its place the row `ix` still is.
-    fn rise(&self, ix: usize) -> f32 {
+    pub(super) fn rise(&self, ix: usize) -> f32 {
         let new = self.glide.as_ref().filter(|_| self.first_new().is_some_and(|first| ix >= first));
         new.map_or(0., |g| g.rise(Instant::now()))
     }
@@ -205,7 +231,7 @@ impl Talk {
     }
 
     /// Whether the agent works, or is about to on what was just sent.
-    fn at_work(&mut self, busy: bool, unanswered: bool) -> bool {
+    pub(super) fn at_work(&mut self, busy: bool, unanswered: bool) -> bool {
         self.waits = self.waits.filter(|at| !busy && unanswered && at.elapsed() < TAKEN_UP);
         busy || self.waits.is_some()
     }
@@ -287,17 +313,34 @@ impl Desktop {
         }
     }
 
-    fn talk_busy(&self, chat: &str) -> bool {
+    pub(super) fn talk_busy(&self, chat: &str) -> bool {
+        if self.agents.bots.group(chat).is_some() {
+            return self.agents.bots.group_work(chat).is_some_and(|w| w.choosing || !w.bots.is_empty());
+        }
         self.chat_session(chat).and_then(Status::of) == Some(Status::Working)
     }
 
-    /// Asks for the newest page of each bot's main chat it doesn't hold, which the list says a line of.
+    /// Asks for the newest page of each bot's main chat and each group's it doesn't hold, which the list says a line of.
     pub(crate) fn ask_main_chats(&mut self) {
         let bots: Vec<String> = self.agents.bots.iter().map(|b| b.id.clone()).collect();
         for bot in bots {
             if self.agents.bots.wants_page(&bot) {
                 self.outbox.bot(&bot, Verb::Chat { thread_id: String::new(), before: None });
             }
+        }
+        let groups: Vec<String> = self.agents.bots.groups().map(|g| g.id.clone()).collect();
+        for group in groups {
+            if self.agents.bots.wants_page(&group) {
+                self.outbox.group(&group, GroupVerb::Chat { before: None });
+            }
+        }
+    }
+
+    pub(super) fn ask_older_of_group(&mut self, group: &str) {
+        if self.bots.talks.get(group).is_some_and(Talk::near_top)
+            && let Some(before) = self.agents.bots.wants_older(group)
+        {
+            self.outbox.group(group, GroupVerb::Chat { before: Some(before) });
         }
     }
 
@@ -326,11 +369,11 @@ impl Desktop {
         let (loaded, empty) = held.map_or((false, true), |c| (c.loaded, c.messages.is_empty()));
         let mut working = busy;
         if let (Some(c), Some(talk)) = (held, self.bots.talks.get_mut(&chat)) {
-            working = talk.at_work(busy, c.messages.last().is_none_or(|m| m.id == talk.sent && !m.unsent));
+            working = talk.at_work(busy, talk.is_last_sent(c.messages.last()));
             // An empty main chat shows the work in its middle, not in a row.
             let working = working && !(empty && thread.is_empty());
             talk.works |= working;
-            talk.lay_out(c.revision, &c.messages, thread.is_empty(), !cx.reduce_motion());
+            talk.lay_out(c.revision, &c.messages, if thread.is_empty() { Kind::Main } else { Kind::Thread }, !cx.reduce_motion());
             talk.move_on(window);
             let now = self.agents.bots.doing(&chat).filter(|_| busy).and_then(|item| doing::said(item, &bot.provider));
             let now = working.then(|| now.unwrap_or_else(|| (i18n::t("Thinking it through…").into(), Act::Thinking)));
@@ -341,27 +384,12 @@ impl Desktop {
                 })
             });
         }
-        let far = self.bots.talks.get_mut(&chat).is_some_and(|t| t.far_up() && t.glide.is_none());
-        let body = match self.bots.talks.get(&chat) {
-            Some(_) if empty && loaded && thread.is_empty() => {
-                // Its question can arrive just after the session says it waits for the user.
-                let asks = self.chat_session(&chat).and_then(Status::of) == Some(Status::NeedsYou);
-                self.hello(bot, working || asks, window, cx).into_any_element()
-            }
-            Some(talk) => {
-                let (state, chat) = (talk.list.clone(), chat.clone());
-                let rows =
-                    list(state.clone(), cx.processor(move |this, ix, _, cx| this.talk_row(&chat, ix, cx))).size_full().pt(px(glide::TOP)).pb(px(glide::BOTTOM));
-                let end = state.clone();
-                let pill = far.then(|| {
-                    jump::pill(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                        end.set_follow_mode(FollowMode::Tail);
-                        cx.notify();
-                    }))
-                });
-                div().relative().size_full().child(rows).children(pill).into_any_element()
-            }
-            None => Empty.into_any_element(),
+        let body = if empty && loaded && thread.is_empty() {
+            // Its question can arrive just after the session says it waits for the user.
+            let asks = self.chat_session(&chat).and_then(Status::of) == Some(Status::NeedsYou);
+            self.hello(bot, working || asks, window, cx).into_any_element()
+        } else {
+            self.talk_list(&chat, cx)
         };
         // One that never started has no agent to write to.
         let dead = self.thread_now(thread).is_some_and(|t| t.session.is_none() && !t.thread.error.is_empty());
@@ -370,12 +398,32 @@ impl Desktop {
         whole.relative().flex_1().min_h_0().flex().flex_col().child(div().flex_1().min_h_0().child(body)).children(composer)
     }
 
+    /// The rows of `chat`, with the way back to its end once it is scrolled far up.
+    pub(super) fn talk_list(&mut self, chat: &str, cx: &mut Context<Self>) -> AnyElement {
+        let Some(talk) = self.bots.talks.get_mut(chat) else { return Empty.into_any_element() };
+        let far = talk.far_up() && talk.glide.is_none();
+        let (state, chat) = (talk.list.clone(), chat.to_string());
+        let rows = list(state.clone(), cx.processor(move |this, ix, _, cx| this.talk_row(&chat, ix, cx))).size_full().pt(px(glide::TOP)).pb(px(glide::BOTTOM));
+        let pill = far.then(|| {
+            jump::pill(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                state.set_follow_mode(FollowMode::Tail);
+                cx.notify();
+            }))
+        });
+        div().relative().size_full().child(rows).children(pill).into_any_element()
+    }
+
     fn talk_row(&mut self, chat: &str, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(group) = self.agents.bots.group(chat).cloned() {
+            return self.group_row(&group, ix, cx);
+        }
         let Some((bot, thread)) = self.talk_of(chat) else { return Empty.into_any_element() };
         let Some(talk) = self.bots.talks.get(chat) else { return Empty.into_any_element() };
         let rise = talk.rise(ix);
         let under = matches!(talk.rows.get(ix + 1), Some(Row::Said { gap: Gap::Near, .. }));
         let (gap, body) = match talk.rows.get(ix).copied() {
+            // A group's.
+            Some(Row::Answered(_)) => return Empty.into_any_element(),
             None => (8., talk.doing.row(chat, Looks::of(&bot), cx.reduce_motion()).into_any_element()),
             Some(Row::Time(at)) => (if ix == 0 { 4. } else { 22. }, bubble::time(at).into_any_element()),
             Some(Row::Answers { first, last, gap }) => {
@@ -450,11 +498,14 @@ impl Desktop {
 
     /// The session whose files a message's links are read from.
     fn message_session(&self, chat: &str, m: &Message) -> Option<&Summary> {
+        if let Some(seat) = self.agents.bots.group(chat).filter(|_| m.thread_id.is_empty()).and_then(|g| g.member(&m.author)) {
+            return self.agents.get(&seat.agent_id);
+        }
         self.chat_session(if m.thread_id.is_empty() { chat } else { &m.thread_id })
     }
 }
 
-fn room(gap: Gap) -> f32 {
+pub(super) fn room(gap: Gap) -> f32 {
     match gap {
         Gap::Wide => 14.,
         Gap::After => 5.,

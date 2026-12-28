@@ -61,6 +61,10 @@ func (c *conn) helloBots() {
 	for _, f := range c.s.Bots.AllFollowUps() {
 		c.send(f)
 	}
+	c.send(proto.NewGroupList(c.s.Bots.Groups()))
+	for _, d := range c.s.Bots.GroupsDoing() {
+		c.send(d)
+	}
 	go c.forward(msgs)
 }
 
@@ -77,16 +81,7 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 		return proto.ErrMalformed
 	}
 	v, bots, now := *m.Bot, c.s.Bots, bots.Now
-	later := func(do func() error) error {
-		go func() {
-			if err := do(); err != nil {
-				c.send(errorReply(m.ID, err))
-				return
-			}
-			c.send(proto.NewAck(m.ID))
-		}()
-		return nil
-	}
+	later := func(do func() error) error { return c.later(m.ID, do) }
 	var err error
 	switch m.Type {
 	case "bots.create":
@@ -122,6 +117,8 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 		err = bots.UndoTidy(v.ID, v.TidyID)
 	case "bots.followup.set":
 		err = bots.SetFollowUp(v.ID, v.FollowUpID, v.State, v.Until, now())
+	case "bots.react":
+		err = bots.React(v.ID, v.MessageID, proto.FromUser, v.Emoji)
 	case "bots.pause":
 		err = bots.Pause(v.ID, v.Paused)
 	case "bots.soul.set":
@@ -150,6 +147,57 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 		return later(func() error { return bots.Say(v.ID, v.ThreadID, v.MessageID, v.Text) })
 	case "bots.stop":
 		return later(func() error { return bots.StopTurn(v.ID, v.ThreadID) })
+	}
+	if err == nil {
+		c.send(proto.NewAck(m.ID))
+	}
+	return err
+}
+
+// later answers the message id once do is done.
+func (c *conn) later(id string, do func() error) error {
+	go func() {
+		if err := do(); err != nil {
+			c.send(errorReply(id, err))
+			return
+		}
+		c.send(proto.NewAck(id))
+	}()
+	return nil
+}
+
+// groupVerb serves groups.*, as botVerb does bots.*.
+func (c *conn) groupVerb(m proto.ClientMessage) error {
+	if !c.servesBots() {
+		return proto.ErrMalformed
+	}
+	v, bots := *m.Group, c.s.Bots
+	var err error
+	switch m.Type {
+	case "groups.create":
+		err = bots.CreateGroup(v.ID, v.Edit)
+	case "groups.update":
+		err = bots.UpdateGroup(v.ID, v.Edit)
+	case "groups.delete":
+		return c.later(m.ID, func() error { return bots.DeleteGroup(v.ID) })
+	case "groups.chat.get":
+		messages, older, err := bots.GroupChat(v.ID, "", v.Before, v.Limit)
+		if err == nil {
+			c.send(proto.NewGroupChat(m.ID, v.ID, messages, older))
+		}
+		return err
+	case "groups.steps.get":
+		items, err := bots.GroupSteps(v.ID, v.MessageID)
+		if err == nil {
+			c.send(proto.NewGroupSteps(m.ID, v.ID, v.MessageID, items))
+		}
+		return err
+	case "groups.send":
+		err = bots.SayGroup(v.ID, v.MessageID, v.Text)
+	case "groups.react":
+		err = bots.ReactIn(v.ID, v.MessageID, v.Emoji)
+	case "groups.stop":
+		return c.later(m.ID, func() error { return bots.StopGroup(v.ID) })
 	}
 	if err == nil {
 		c.send(proto.NewAck(m.ID))
@@ -285,17 +333,10 @@ func (s *Server) updateBot(id string, e proto.BotEdit) error {
 
 // deleteBot closes the bot's sessions and drops the rest of it. A thread's worktree with uncommitted work stays.
 func (s *Server) deleteBot(id string) error {
-	b, ok := s.Bots.Get(id)
-	if !ok {
+	if _, ok := s.Bots.Get(id); !ok {
 		return nil
 	}
-	s.Bots.End(id)
-	sessions := []string{b.AgentID}
-	for _, t := range s.Bots.Threads(id) {
-		if t.AgentID != "" {
-			sessions = append(sessions, t.AgentID)
-		}
-	}
+	sessions := s.Bots.End(id)
 	for _, x := range sessions {
 		if err := s.closeSession(x); err != nil {
 			log.Printf("bot %s: closing session %s: %v", id, x, err)

@@ -190,7 +190,7 @@ func (s *Server) call(ctx context.Context, g Grant, direct bool, req rpcRequest)
 		}
 		browserHint += ". For passwords, tokens and codes, call request_secret and use_secret. Never ask for them in chat text. Use another browser only if the user requests one."
 		delegation := " For delegation, call orchestrator_capabilities first."
-		if _, main := s.Tools.botIn(g.Terminal); main {
+		if coordinates(s.Tools.roleIn(g.Terminal)) {
 			delegation = ""
 		}
 		res.Result = map[string]any{

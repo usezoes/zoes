@@ -1,0 +1,29 @@
+{
+  "type": "groups.list",
+  "groups": [
+    {
+      "id": "g1",
+      "name": "Release crew",
+      "purpose": "Get 2.4 out",
+      "lead": "b1",
+      "notify": true,
+      "createdAt": 5,
+      "members": [
+        {
+          "botId": "b1",
+          "agentId": "a7"
+        },
+        {
+          "botId": "b2"
+        },
+        {
+          "botId": "b3",
+          "left": true,
+          "name": "Wren",
+          "shape": "cloud",
+          "color": "green"
+        }
+      ]
+    }
+  ]
+}

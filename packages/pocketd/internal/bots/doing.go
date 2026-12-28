@@ -132,7 +132,7 @@ func (b *Bots) Doing() []proto.BotDoing {
 	defer f.mu.Unlock()
 	var out []proto.BotDoing
 	for _, w := range f.work {
-		if it := w.now(); it != nil {
+		if it := w.now(); it != nil && w.role() != RoleSeat {
 			out = append(out, proto.NewBotDoing(w.bot, w.thread, it))
 		}
 	}

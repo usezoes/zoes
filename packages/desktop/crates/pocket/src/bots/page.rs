@@ -19,11 +19,14 @@ const TAB_MIN: f32 = 128.;
 impl Desktop {
     /// The Bots page: one bot's tabs and chat, with its panel beside them.
     pub(crate) fn bots_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        if let Some(group) = self.group_shown().filter(|_| !self.bots.all).cloned() {
+            return self.group_page(&group, window, cx);
+        }
         self.name_bot_field(window, cx);
         let bot = self.bot_shown().cloned();
         let (strip, body, panel) = match bot {
+            _ if self.bots.all => (self.bots_bar(Some("All bots"), cx), self.bots_grid(cx).into_any_element(), None),
             None => (self.bots_bar(None, cx), self.no_bots(cx), None),
-            Some(_) if self.bots.all => (self.bots_bar(Some("All bots"), cx), self.bots_grid(cx).into_any_element(), None),
             Some(bot) => {
                 let tabs = super::tabs_of(&self.bots, &self.agents, &bot.id);
                 // Before the strip, which holds the caption buttons only when the panel doesn't.
@@ -37,16 +40,7 @@ impl Desktop {
 
     fn bots_bar(&self, title: Option<&'static str>, cx: &mut Context<Self>) -> Div {
         let (pad, toggle) = self.bar_start(6., cx);
-        let bar = drag_area(div())
-            .h(px(40.))
-            .flex_none()
-            .pl(px(pad))
-            .pr(px(6.))
-            .flex()
-            .items_center()
-            .gap(px(2.))
-            .border_b_1()
-            .border_color(SEPARATOR)
+        let bar = top_bar(pad)
             .children(toggle)
             .children(title.map(|t| div().px(px(10.)).text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(i18n::t(t))))
             .child(caption::drag_space(div().flex_1().self_stretch()));
@@ -92,16 +86,7 @@ impl Desktop {
             .when(side, |d| d.bg(FILL_2))
             .tooltip(move |window, cx| Tooltip::new(i18n::t(if side { "Hide panel" } else { "Show panel" })).build(window, cx))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_bot_panel(window, cx)));
-        let bar = drag_area(div())
-            .h(px(40.))
-            .flex_none()
-            .pl(px(pad))
-            .pr(px(6.))
-            .flex()
-            .items_center()
-            .gap(px(2.))
-            .border_b_1()
-            .border_color(SEPARATOR)
+        let bar = top_bar(pad)
             .children(toggle)
             .child(div().id("bot-tabs").min_w_0().flex().items_center().gap(px(2.)).overflow_x_scroll().track_scroll(&self.bots.strip).children(items))
             .child(plus.ml(px(2.)))
@@ -190,15 +175,20 @@ impl Desktop {
     }
 }
 
+/// The bar over a chat, `pad` from the left.
+pub(super) fn top_bar(pad: f32) -> Div {
+    drag_area(div()).h(px(40.)).flex_none().pl(px(pad)).pr(px(6.)).flex().items_center().gap(px(2.)).border_b_1().border_color(SEPARATOR)
+}
+
 /// `bar` ending in the caption buttons where it holds them.
-fn with_caption(bar: Div) -> Div {
+pub(super) fn with_caption(bar: Div) -> Div {
     match caption::in_bar() {
         Some(buttons) => bar.pr_0().child(buttons.self_stretch()),
         None => bar,
     }
 }
 
-fn banner(glyph: &str, text: String) -> Div {
+pub(super) fn banner(glyph: &str, text: String) -> Div {
     div()
         .flex_none()
         .min_h(px(40.))

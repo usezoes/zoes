@@ -3,6 +3,7 @@ package mcp
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,43 +15,52 @@ import (
 
 // botHost is a Host that runs bots.
 type botHost interface {
-	// BotOf is the bot session works for, and whether it is the bot's main chat.
-	BotOf(session string) (b proto.Bot, main, ok bool)
-	// BotIn is the id of the bot whose session runs in terminal, also before its agent shows up, and whether that is
-	// its main chat.
-	BotIn(terminal string) (bot string, main bool)
+	// BotOf is the bot session works for, and what it is to the bot.
+	BotOf(session string) (b proto.Bot, role bots.Role, ok bool)
+	// BotIn is the id of the bot whose session runs in terminal, also before its agent shows up, and what that is to it.
+	BotIn(terminal string) (bot string, role bots.Role)
 	BotChats() *bots.Bots
 	Remember(session string, r bots.Remember) error
 	// AskUser shows a question of session's to the user and waits for the answer.
 	AskUser(ctx context.Context, session string, question proto.ToolDetail) broker.Answer
 }
 
-func (k *Toolkit) mainIs(session string) bool {
-	h, ok := k.Host.(botHost)
-	if !ok {
-		return false
+// roleOf is what session is to its bot, "" for one that isn't a bot's.
+func (k *Toolkit) roleOf(session string) (role bots.Role) {
+	if h, ok := k.Host.(botHost); ok {
+		if _, r, ok := h.BotOf(session); ok {
+			role = r
+		}
 	}
-	_, main, _ := h.BotOf(session)
-	return main
+	return role
 }
 
-func (k *Toolkit) botIn(terminal string) (bot, main bool) {
-	h, ok := k.Host.(botHost)
-	if !ok {
-		return false, false
+// roleIn is roleOf for the session in terminal.
+func (k *Toolkit) roleIn(terminal string) (role bots.Role) {
+	if h, ok := k.Host.(botHost); ok {
+		if bot, r := h.BotIn(terminal); bot != "" {
+			role = r
+		}
 	}
-	id, main := h.BotIn(terminal)
-	return id != "", main
+	return role
 }
 
-// isMain is whether a bot's main chat makes the call.
-func (c *Call) isMain() bool {
+// coordinates is whether a session of role has threads to hand work to.
+func coordinates(role bots.Role) bool { return role == bots.RoleMain || role == bots.RoleSeat }
+
+// has is whether a session of role gets the bots' tool t.
+func has(role bots.Role, t Tool) bool {
+	return role != "" && (len(t.Roles) == 0 || slices.Contains(t.Roles, role))
+}
+
+// coordinates is whether a bot makes the call from a chat that has threads to hand work to.
+func (c *Call) coordinates() bool {
 	h, ok := c.Host.(botHost)
 	if !ok {
 		return false
 	}
-	_, main, _ := h.BotOf(c.Caller.ID)
-	return main
+	_, role, ok := h.BotOf(c.Caller.ID)
+	return ok && coordinates(role)
 }
 
 // runsWith is the access a's next run has: a bot's is what the bot has by then.
@@ -78,10 +88,10 @@ func (c *Call) botSchedule(a *proto.Automation) bool {
 	return true
 }
 
-// errThreads refuses a main chat the tools that start sessions it wouldn't be told of.
+// errThreads refuses a main chat and a seat the tools that start sessions it wouldn't be told of.
 var errThreads = fail(orch.CodeForbidden, "A bot starts its threads with bot_thread_start")
 
-// delegating are the tools a bot's main chat isn't listed: its threads take their place.
+// delegating are the tools a bot's main chat and its seats aren't listed: threads take their place.
 var delegating = []string{"delegate_task", "task_status", "orchestrator_capabilities"}
 
 var botNames = func() []string {
@@ -94,6 +104,8 @@ var botNames = func() []string {
 
 // botTools are what the sessions of a bot have: its memory, and its threads.
 func botTools() []Tool {
+	main, chats := []bots.Role{bots.RoleMain}, []bots.Role{bots.RoleMain, bots.RoleSeat}
+	seat := []bots.Role{bots.RoleSeat}
 	return []Tool{
 		{Name: "remember", Group: "A", Bots: true,
 			Description: "Change your memory, which every session of yours is told. add keeps text as a new line; replace puts text in the place of the line old names; remove forgets the line old names; note writes the whole of a longer note on one topic. " +
@@ -105,7 +117,27 @@ func botTools() []Tool {
 				"list shows the open ones; done and dismiss close one; later brings one up again at at.",
 			Schema: `{"type":"object","required":["action"],"properties":{"action":{"type":"string","enum":["list","add","done","dismiss","later"]},"id":{"type":"string","description":"done, dismiss and later: the follow-up."},"title":{"type":"string","description":"add: what to bring up, or what to do then, in one short line that makes sense without this chat."},"at":{"type":"string","description":"add and later: local time as 2026-01-31T15:00, or a day as 2026-01-31. Leave it out of add for no date."},"remind":{"type":"boolean"}}}`,
 			Run:    followUp},
-		{Name: "bot_thread_start", Group: "A", Bots: true, Main: true,
+		{Name: "react", Group: "A", Bots: true,
+			Description: "Put an emoji on the user's last message, in the place of the one you had there. For a moment that clearly has a feeling to it; write your reply as you would without it. In a group, position picks another message than the last one the user wrote to you.",
+			Schema:      `{"type":"object","required":["emoji"],"properties":{"emoji":{"type":"string","enum":["` + strings.Join(proto.BotReactions, `","`) + `"]},"position":{"type":"integer","description":"In a group: the position of the message, from the note or group_read."}}}`,
+			Run:         react},
+		{Name: "bot_list", Group: "A", Bots: true, Roles: main,
+			Description: "List your teammates, the user's other bots on this computer: what each is for and whether it is free.",
+			Schema:      `{"type":"object","properties":{}}`,
+			Run:         botList},
+		{Name: "bot_send", Group: "A", Bots: true, Roles: main,
+			Description: "Ask another bot for something. It returns at once; Zoes brings you the answer in a later turn. It can't see this chat, so the message is all it knows.",
+			Schema:      `{"type":"object","required":["bot","message"],"properties":{"bot":{"type":"string","description":"Its id or name from bot_list."},"message":{"type":"string"},"expects_answer":{"type":"boolean","description":"False for something it should only know. True when left out."}}}`,
+			Run:         botSend},
+		{Name: "group_ask", Group: "A", Bots: true, Roles: seat,
+			Description: "Ask one or more members of this group to do something. It returns at once; Zoes brings you all their answers together in a later turn. They read what was said in the group too.",
+			Schema:      `{"type":"object","required":["bots","message"],"properties":{"bots":{"type":"array","minItems":1,"maxItems":7,"items":{"type":"string"},"description":"The members' names."},"message":{"type":"string","description":"What each of them should do."}}}`,
+			Run:         groupAsk},
+		{Name: "group_read", Group: "A", Bots: true, Roles: seat,
+			Description: "Read what was said in this group: the last messages, in time order. query keeps those that hold the words. before takes an older page.",
+			Schema:      `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":100},"before":{"type":"integer"}}}`,
+			Run:         groupRead},
+		{Name: "bot_thread_start", Group: "A", Bots: true, Roles: chats,
 			Description: "Start a thread: a chat of yours with its own worktree and branch that does one piece of work. It returns at once; Zoes tells you when the work has ended. Call it several times in one turn for parts that can go side by side.",
 			Schema:      `{"type":"object","required":["title","brief"],"properties":{"title":{"type":"string","description":"A few words the user knows the work by."},"brief":{"type":"string","description":"All the thread knows of the work: the goal, what you found out, limits, and how to check it. It can't see this chat."},"project":{"type":"string","description":"The absolute path of the project it works on, when that isn't yours."}}}`,
 			Run:         botThreadStart},
@@ -121,11 +153,11 @@ func botTools() []Tool {
 			Description: "Read what was said in your main chat, or in one of your threads: the last messages, in time order. query keeps those that hold the words. before takes an older page.",
 			Schema:      `{"type":"object","properties":{"thread":{"type":"string","description":"The id of a thread. Leave it out for your main chat."},"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":100},"before":{"type":"integer"}}}`,
 			Run:         botThreadRead},
-		{Name: "bot_thread_stop", Group: "A", Bots: true, Main: true,
+		{Name: "bot_thread_stop", Group: "A", Bots: true, Roles: chats,
 			Description: "Stop what one of your threads is doing.",
 			Schema:      `{"type":"object","required":["thread"],"properties":{"thread":{"type":"string"}}}`,
 			Run:         botThreadStop},
-		{Name: "bot_thread_done", Group: "A", Bots: true, Main: true,
+		{Name: "bot_thread_done", Group: "A", Bots: true, Roles: chats,
 			Description: "Mark one of your threads done once nothing is left to do in it, such as when its pull request is merged. A new message opens it again.",
 			Schema:      `{"type":"object","required":["thread"],"properties":{"thread":{"type":"string"}}}`,
 			Run:         botThreadDone},
@@ -154,7 +186,7 @@ func botThreadStart(_ context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	t, err := chats.StartThread(c.Caller.BotID, bots.Work{Title: p.Title, Brief: p.Brief, Project: p.Project})
+	t, err := chats.StartThread(c.Caller.ID, bots.Work{Title: p.Title, Brief: p.Brief, Project: p.Project})
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +221,7 @@ func botThreadList(_ context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"threads": chats.Overview(c.Caller.BotID, p.All)}, nil
+	return map[string]any{"threads": chats.Overview(c.Caller.ID, p.All)}, nil
 }
 
 func botThreadRead(_ context.Context, c *Call) (any, error) {
@@ -235,6 +267,87 @@ func botThreadDone(_ context.Context, c *Call) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"thread": p.Thread, "done": true}, nil
+}
+
+func react(_ context.Context, c *Call) (any, error) {
+	var p struct {
+		Emoji    string `json:"emoji"`
+		Position int64  `json:"position"`
+	}
+	if err := c.args(&p); err != nil {
+		return nil, err
+	}
+	if !slices.Contains(proto.BotReactions, p.Emoji) {
+		return nil, fail(orch.CodeInvalid, "emoji is one of "+strings.Join(proto.BotReactions, " "))
+	}
+	if err := c.Host.(botHost).BotChats().ReactAs(c.Caller.ID, p.Emoji, p.Position); err != nil {
+		return nil, err
+	}
+	return map[string]any{"reacted": p.Emoji}, nil
+}
+
+func botList(_ context.Context, c *Call) (any, error) {
+	return map[string]any{"bots": c.Host.(botHost).BotChats().Mates(c.Caller.BotID)}, nil
+}
+
+func botSend(_ context.Context, c *Call) (any, error) {
+	p := struct {
+		Bot     string `json:"bot"`
+		Message string `json:"message"`
+		Expects bool   `json:"expects_answer"`
+	}{Expects: true}
+	if err := c.args(&p); err != nil {
+		return nil, err
+	}
+	y, err := c.Host.(botHost).BotChats().Ask(c.Caller.BotID, p.Bot, p.Message, p.Expects)
+	if err != nil {
+		return nil, err
+	}
+	next := "Nothing comes back for it."
+	if p.Expects {
+		next = "Tell the user in one line and end your turn. Zoes brings you the answer."
+	}
+	return map[string]any{"bot": y.ID, "name": y.Name, "sent": true, "next": next}, nil
+}
+
+func groupAsk(_ context.Context, c *Call) (any, error) {
+	var p struct {
+		Bots    []string `json:"bots"`
+		Message string   `json:"message"`
+	}
+	if err := c.args(&p); err != nil {
+		return nil, err
+	}
+	asked, err := c.Host.(botHost).BotChats().AskGroup(c.Caller.ID, p.Bots, p.Message)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, x := range asked {
+		names = append(names, x.Name)
+	}
+	return map[string]any{"asked": names, "next": "Say in one line whom you asked for what, and end your turn. Zoes brings you their answers."}, nil
+}
+
+func groupRead(_ context.Context, c *Call) (any, error) {
+	p, chats, err := c.thread()
+	if err != nil {
+		return nil, err
+	}
+	said, older, err := chats.GroupRead(c.Caller.ID, strings.TrimSpace(p.Query), p.Before, min(max(p.Limit, 0), 100))
+	if err != nil {
+		return nil, err
+	}
+	type line struct {
+		At   int64  `json:"position"`
+		From string `json:"from"`
+		Text string `json:"text"`
+	}
+	lines := []line{}
+	for _, m := range said {
+		lines = append(lines, line{m.Position, m.Who, clip(m.Text, 4000)})
+	}
+	return map[string]any{"messages": lines, "older": older}, nil
 }
 
 func followUp(_ context.Context, c *Call) (any, error) {

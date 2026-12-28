@@ -22,7 +22,7 @@ func asksLate(b *Bots, session, request string) {
 
 func ask(t *testing.T, b *Bots, bot, request string) proto.BotMessage {
 	t.Helper()
-	m, ok := b.message(bot, askID(request))
+	m, ok := b.message(mainOf(bot), askID(request))
 	if !ok {
 		t.Fatalf("no ask %s", request)
 	}
@@ -106,7 +106,7 @@ func TestALateAnswerSentAgainLeavesTheOtherLateQuestionsOpen(t *testing.T) {
 		return func() bool { a.mu.Lock(); defer a.mu.Unlock(); return len(a.sent) == n }
 	}
 	eventually(t, "the answer", sent(1))
-	if err := a.b.amend(bot, "late_r1", func(m *proto.BotMessage) { m.Unsent = true }); err != nil {
+	if err := a.b.amend(mainOf(bot), "late_r1", func(m *proto.BotMessage) { m.Unsent = true }); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.b.Say(bot, "", "late_r1", "Yes"); err != nil {
@@ -124,7 +124,7 @@ func TestALateQuestionStaysOpenUntilItsAnswerIsStored(t *testing.T) {
 		go a.b.AnswerLate("r1", yes)
 	}
 	eventually(t, "the question closed", func() bool { return ask(t, a.b, bot, "r1").Closed })
-	if m, ok := a.b.message(bot, "late_r1"); !ok || m.Text != "> Flag?\n\nYes" {
+	if m, ok := a.b.message(mainOf(bot), "late_r1"); !ok || m.Text != "> Flag?\n\nYes" {
 		t.Fatalf("%+v", m)
 	}
 	eventually(t, "the answer sent", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return len(a.sent) > 0 })

@@ -1,4 +1,6 @@
 // The bots of FIXTURE_BOTS: who they are, what their chats say, and what the bots.* messages answer.
+import * as groups from "./bots-groups.ts";
+import * as mates from "./bots-mates.ts";
 import * as rich from "./bots-rich.ts";
 import * as ship from "./bots-ship.ts";
 import * as worst from "./bots-worst.ts";
@@ -6,6 +8,8 @@ import * as worst from "./bots-worst.ts";
 const WORST = process.env.FIXTURE_BOTS === "worst";
 const RICH = process.env.FIXTURE_BOTS === "rich";
 const SHIP = process.env.FIXTURE_BOTS === "ship";
+const MATES = process.env.FIXTURE_BOTS === "mates";
+const GROUPS = process.env.FIXTURE_BOTS === "groups";
 const LATE = process.env.FIXTURE_LATE === "1";
 
 const said = (id: string, kind: string, text: string) => ({ id, kind, text });
@@ -14,7 +18,7 @@ const tool = (id: string, name: string, detail: object, call: object = { status:
 
 const FOLD: [string, number, number][] = [["src/theme/colors.ts", 24, 6], ["src/theme/use-scheme.ts", 9, 14]];
 
-export const BOT_AGENTS: any[] = RICH ? rich.AGENTS : SHIP ? ship.AGENTS : WORST ? worst.AGENTS : [
+export const BOT_AGENTS: any[] = RICH ? rich.AGENTS : MATES ? mates.AGENTS : GROUPS ? groups.AGENTS : SHIP ? ship.AGENTS : WORST ? worst.AGENTS : [
   {
     id: "scout", botId: "b1", title: "Scout", provider: "claude", model: "opus", repo: "", status: "idle", ago: 2,
     items: [
@@ -58,7 +62,7 @@ const questions = (...questions: object[]) => ({ kind: "other", name: "AskUserQu
 const question = (text: string, options: [string, string][]) => questions(one(text, options));
 
 /** What a bot's thread waits for, by its session. */
-export const BOT_ASKS: Record<string, any> = WORST ? worst.ASKS : {
+export const BOT_ASKS: Record<string, any> = GROUPS ? groups.ASKS : WORST ? worst.ASKS : {
   stall: asks("stall", "AskUserQuestion", question("Turn the fix on for everyone, or behind upload_ack_v2 first?", [["Behind the flag", "It can be turned off without a release"], ["For everyone", "One path to look after"]])),
   tally: asks("tally", "AskUserQuestion", questions(
     one("Which projects should the report cover?", [["app-android", "11 merged last week"], ["app-ios", "4 merged last week"], ["pocketd", ""]], true),
@@ -70,7 +74,7 @@ export const BOT_ASKS: Record<string, any> = WORST ? worst.ASKS : {
 
 const MIN = 60_000;
 /** What was said in each main chat and thread, oldest first, by the bot's or the thread's id. `ago` is minutes. */
-const chats = (): Record<string, any[]> => RICH ? rich.CHATS : SHIP ? ship.CHATS : WORST ? worst.CHATS : ({
+const chats = (): Record<string, any[]> => RICH ? rich.CHATS : MATES ? mates.CHATS : GROUPS ? groups.CHATS : SHIP ? ship.CHATS : WORST ? worst.CHATS : ({
   b1: [
     { from: "automation", ago: 300, title: "Morning bug digest" },
     { from: "bot", ago: 298, steps: 5, text: "Morning! Three new reports overnight:\n\n- **Uploads stall at 99%** on slow networks\n- **Opening a note offline** crashes the app\n- A white flash in dark mode" },
@@ -119,7 +123,7 @@ const chats = (): Record<string, any[]> => RICH ? rich.CHATS : SHIP ? ship.CHATS
 });
 
 const thread = (id: string, agentId: string, title: string, ago: number, rest = {}) => ({ id, botId: "b1", agentId, title, ago, ...rest });
-const THREADS: any[] = RICH ? rich.THREADS : SHIP ? ship.THREADS : WORST ? worst.THREADS : [
+const THREADS: any[] = RICH ? rich.THREADS : MATES ? mates.THREADS : GROUPS ? groups.THREADS : SHIP ? ship.THREADS : WORST ? worst.THREADS : [
   thread("bt-stall", "stall", "Uploads stall at 99% on slow networks", 189),
   thread("bt-crash", "crash-offline", "Crash opening a note offline", 189),
   thread("bt-dark", "dark-flicker", "Dark mode flickers at launch", 189),
@@ -156,7 +160,7 @@ type Bot = { id: string; name: string; project?: string; provider: string; model
 
 /** `opened` has `gh` know of the pull request of a session from then on. */
 export const botVerbs = (seeded: boolean, project: string, now: number, opened: (agentId: string) => void) => {
-  let bots: Bot[] = !seeded ? [] : RICH ? rich.BOTS : SHIP ? ship.BOTS : WORST ? worst.BOTS : [
+  let bots: Bot[] = !seeded ? [] : RICH ? rich.BOTS : MATES ? mates.BOTS : GROUPS ? groups.BOTS : SHIP ? ship.BOTS : WORST ? worst.BOTS : [
     { id: "b1", name: "Scout", project, provider: "claude", model: "opus", access: "auto", agentId: "scout", notifyNeeds: true, notifyDone: true },
     { id: "b2", name: "Tally", provider: "codex", access: "ask", agentId: "tally", notifyNeeds: true, shape: "cloud", color: "green" },
     { id: "b3", name: "Pico", provider: "claude", access: "auto", agentId: "pico", paused: true, notifyNeeds: true, shape: "squircle", color: "blue" },
@@ -164,7 +168,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
   bots.forEach((b) => Object.assign(b, { tidy: "night", followUps: true }));
   // The app runs at 14:00 local time.
   const day = (n: number, hour = 0) => Math.floor(now / 3_600_000) * 3_600_000 + (n * 24 + hour - 14) * 3_600_000;
-  const followUps: Record<string, any[]> = !seeded || RICH || SHIP ? {} : WORST ? worst.FOLLOW_UPS : {
+  const followUps: Record<string, any[]> = !seeded || RICH || SHIP || MATES ? {} : WORST ? worst.FOLLOW_UPS : {
     b1: [
       { id: "fu1", kind: "reminder", title: "Turn the test phones off", state: "open", due: day(0, 18), at: now },
       { id: "fu2", kind: "promise", title: "Send Maya the crash numbers", quote: "I still owe Maya the crash numbers", state: "open", due: day(3), dueDay: true, at: now },
@@ -209,7 +213,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
   ];
   const list = () => ({ type: "bots.list", bots, threads });
   /** What agents do as a client connects. */
-  const doing = () => (!seeded || RICH || WORST || SHIP ? [] : [{ type: "bots.doing", botId: "b1", threadId: "bt-crash", item: ISSUE }]);
+  const doing = () => (!seeded || RICH || WORST || SHIP || MATES || GROUPS ? [] : [{ type: "bots.doing", botId: "b1", threadId: "bt-crash", item: ISSUE }]);
   const kept = () => Object.entries(followUps).map(([botId, items]) => ({ type: "bots.followups", botId, items }));
   const told = () => ({ type: "automations", automations, runs });
   const wire = ({ botId, ...m }: any) => m;
@@ -233,8 +237,10 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
       say(send, botId, { from: "bot", kind: "ask", ask: request });
     }, 3000);
   };
-  /** Answers `f` when it is a bots.* message, or one about a bot's automation. */
+  const grouped = groups.groupVerbs(GROUPS, now, () => bots);
+  /** Answers `f` when it is a bots.* or groups.* message, or one about a bot's automation. */
   const verb = (f: any, send: (msg: object) => void, create: (id: string, botId: string, title: string) => object, status: (agentId: string, status: string) => void) => {
+    if (grouped.verb(f, send)) return true;
     if (f.type === "automation.save" && f.automation?.botId) {
       const saved = { nextRunAt: now + 3_600_000, ...f.automation, id: f.automation.id || `ba${Date.now()}` };
       automations = [...automations.filter((a) => a.id !== saved.id), saved];
@@ -326,6 +332,13 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
           }
         }, WORK.at(-1)![0]);
         return true;
+      case "bots.react": {
+        const m = messages.find((m) => m.id === f.messageId);
+        const others = (m.reactions ?? []).filter((r: any) => r.by !== "user");
+        m.reactions = f.emoji ? [...others, { emoji: f.emoji, by: "user", at: Date.now() }] : others;
+        send({ type: "ack", id: f.id });
+        return send({ type: "bots.message", botId: f.botId, message: wire(m) }), true;
+      }
       case "bots.steps.get":
         return send({ type: "bots.steps", id: f.id, botId: f.botId, messageId: f.messageId, items: [tool("x1", "Read", { kind: "read", path: "src/upload/queue.ts" }), tool("x2", "Edit", { kind: "edit", path: "src/upload/queue.ts" }), tool("x3", "Bash", { kind: "shell", command: "pnpm test --filter upload" })].map((i, n) => ({ ...i, seq: n + 1, ts: now })) }), true;
       case "bots.memory.get": return send({ type: "bots.memory", id: f.id, botId: f.botId, ...mind }), true;
@@ -351,5 +364,5 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
     }
     return send({ type: "ack", id: f.id }), true;
   };
-  return { list, doing, kept, verb, automations: () => [automations, runs] };
+  return { list, groups: grouped.list, doing, kept, verb, automations: () => [automations, runs] };
 };

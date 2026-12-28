@@ -17,8 +17,8 @@ func scoutOf(t *testing.T) (*Bots, string) {
 	t.Helper()
 	b := newWorld(t).open(t)
 	x := create(t, b, proto.NewBot{Name: "Scout"})
-	chat(b, x.ID, "a1", false)
-	chat(b, x.ID, "a2", true)
+	runs(b, x.ID, "a1", false)
+	runs(b, x.ID, "a2", true)
 	return b, x.ID
 }
 
