@@ -62,7 +62,7 @@
 .b-head-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; margin-top: 22px; }
 .b-share { display: flex; gap: 8px; }
 
-.b-progress { position: fixed; top: var(--site-nav-h); left: 0; right: 0; z-index: 49; height: 2px; pointer-events: none; }
+.b-progress { position: absolute; top: 100%; left: 0; right: 0; height: 2px; pointer-events: none; }
 .b-progress i { display: block; height: 100%; background: #cc511f; transform: scaleX(0); transform-origin: 0 50%; }
 
 .b-layout { display: grid; grid-template-columns: minmax(0, 720px) 260px; justify-content: center; gap: clamp(48px, 7vw, 112px); padding-block: clamp(48px, 6vw, 80px) 0; }

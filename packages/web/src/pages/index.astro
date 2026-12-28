@@ -1,12 +1,13 @@
 ---
 import Head from "../components/Head.astro";
+import GitHubLink from "../components/GitHubLink.astro";
 import SiteFooter from "../components/SiteFooter.astro";
 import World from "../components/orbit/World.astro";
 import Launch from "../components/orbit/Launch.astro";
 import Features from "../components/orbit/Features.astro";
 import { icon } from "../lib/ui.js";
+import { repo } from "../data/github";
 
-const repo = "https://github.com/usezoes/zoes";
 const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 ---
 <!doctype html>
@@ -33,12 +34,7 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 					<a href="/blog/">Blog</a>
 					<a href="/changelog">Changelog</a>
 				</nav>
-				<a class="pill github" href={repo}>
-					<Fragment set:html={icon("github-mark", 18)} />GitHub
-					<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-						<path d="M3 13 13 3M4 3h9v9"/>
-					</svg>
-				</a>
+				<GitHubLink class="pill github" />
 			</header>
 			<div class="intro" id="main">
 				<div class="sky">
@@ -306,7 +302,6 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 	}
 	#get[href="/download/mac"] > svg, #get:not([href="/download/mac"]) :global(.z-icon) { display: none; }
 	.github { font-size: 15px; height: 41px; padding-inline: 16px; gap: 8px; }
-	.github svg { opacity: .7; }
 	.night .pill { background-color: #372a43; border-color: #846275; box-shadow: 0 3px 6px #09031488; }
 	.night .primary { color: var(--ink); background-color: #ffb35c; border-color: #ffd291; box-shadow: 0 2px #df8940; }
 	#download {
@@ -370,7 +365,6 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 		nav { margin-left: auto; margin-right: 20px; }
 		nav a:not([href="/docs/"]) { display: none; }
 		.github { height: 38px; padding-inline: 13px; }
-		.github svg { display: none; }
 		h1 { font-size: 12vw; }
 		.intro { padding-block: 3svh 23vw; }
 		.sky { --size: 18vw; inset: auto 0 2vw; height: 18vw; }

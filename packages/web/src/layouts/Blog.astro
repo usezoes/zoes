@@ -31,10 +31,11 @@ const more = post ? related(post.slug) : [];
 	</Head>
 </head>
 <body>
-	<SiteNav current="blog" />
+	<SiteNav current="blog">
+		{post && <div class="b-progress" aria-hidden="true"><i></i></div>}
+	</SiteNav>
 	{post && article ? (
 		<>
-			<div class="b-progress" aria-hidden="true"><i></i></div>
 			<main id="main" class="b-post">
 				<header class="b-head s-container">
 					<p class="b-crumbs"><a href="/blog/">Blog</a><span aria-hidden="true">/</span><span>{post.category}</span></p>

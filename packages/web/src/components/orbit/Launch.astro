@@ -35,6 +35,7 @@ import { desktop, sessions } from "./launch.js";
 		tasks.forEach((button, i) => {
 			button.setAttribute("aria-pressed", String(i === task));
 			rows[i].classList.toggle("z-on", i === task);
+			rows[i].setAttribute("aria-pressed", String(i === task));
 		});
 		const visible = tab === 0 ? task : review + tab;
 		panels.forEach((panel, i) => panel.hidden = i !== visible);
@@ -99,7 +100,7 @@ import { desktop, sessions } from "./launch.js";
 		pointer-events: none;
 	}
 	.desktop::before { right: -2%; top: -12px; }
-	.desktop::after { left: -2%; bottom: -12px; }
+	.desktop::after { left: -3%; bottom: -24px; }
 	.desktop :global(.z-window) {
 		--z-window: #161419f7;
 		--z-sans: Geist, sans-serif;
@@ -108,8 +109,23 @@ import { desktop, sessions } from "./launch.js";
 		height: auto;
 		box-shadow: 0 0 0 7px #fff8e9, 0 3px 0 7px #caa884, 4px 18px 28px #602b1938;
 	}
-	.desktop :global(.z-search) { white-space: nowrap; }
-	.desktop :global(.z-wt) { cursor: pointer; }
+	.desktop :global(.z-side) { height: auto; padding-right: 4px; }
+	.desktop :global(.z-side-top) { padding-left: 76px; }
+	.desktop :global(.new-session) { margin-top: 8px; padding-right: 10px; }
+	.desktop :global(.z-section-head) { font-size: 12px; font-weight: 600; }
+	.desktop :global(.z-section-head + .z-section-head) { margin-top: -10px; }
+	.desktop :global(.z-section-head b) { color: var(--z-text); }
+	.desktop :global(.chat-group) { padding: 2px 4px; margin-bottom: 8px; border-radius: 10px; background: var(--z-fill-1); }
+	.desktop :global(.z-proj), .desktop :global(.z-rows) { margin-left: 16px; }
+	.desktop :global(.z-wt) { width: 100%; height: 44px; border: 0; font: inherit; text-align: left; cursor: pointer; }
+	.desktop :global(.chat-group > .z-wt) { padding-left: 6px; }
+	.desktop :global(.z-wt:not(.z-on)) { background: transparent; }
+	.desktop :global(.z-wt .z-truncate) { display: block; }
+	.desktop :global(.z-side small) { font: 400 11px/16px var(--z-sans); color: var(--z-text-3); }
+	.desktop :global(.z-side small .z-icon) { vertical-align: -1px; }
+	.desktop :global(.stats) { display: flex; flex-direction: column; align-items: end; }
+	.desktop :global(.z-rail) { flex-direction: row; width: 100%; margin-top: auto; padding: 10px 2px 0; gap: 5px; }
+	.desktop :global(.z-rail-foot) { margin: 0 0 0 auto; }
 	.desktop :global(.z-card) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
 	.desktop :global(.z-strip) { height: 46px; gap: 5px; }
 	.desktop :global(.z-tab) { border: none; background: transparent; font-family: inherit; cursor: pointer; height: 32px; min-width: 0; max-width: 280px; }
@@ -132,7 +148,7 @@ import { desktop, sessions } from "./launch.js";
 	@media (hover: hover) and (pointer: fine) {
 		button[aria-pressed="false"]:hover { background-color: white; }
 		:global(.night) button[aria-pressed="false"]:hover { background-color: #5e4862; }
-		.desktop :global(.z-wt:hover), .desktop :global(.z-tab:not(.z-on):hover) { background: var(--z-fill-3); }
+		.desktop :global(.z-wt:not(.z-on):hover), .desktop :global(.z-tab:not(.z-on):hover) { background: var(--z-fill-3); }
 		a:hover { text-decoration: underline; }
 	}
 	@media (prefers-reduced-motion: no-preference) {
