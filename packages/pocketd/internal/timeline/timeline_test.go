@@ -859,9 +859,25 @@ func TestAFileIsSentOnlyByALinkInTheAgentsReply(t *testing.T) {
 		{"a link to its folder", "assistant", "[out](/home/me/out/)", false},
 		{"the user's link", "user", "[Q3 report](/home/me/out/Q3%20report.pdf)", false},
 	} {
-		if got := LinksFile([]proto.Item{{Kind: c.kind, Text: c.text}}, file); got != c.want {
+		if got := LinksFile([]proto.Item{{Kind: c.kind, Text: c.text}}, file, ""); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
 		}
+	}
+}
+
+func TestARelativeLinkSendsTheFileItNamesFromTheSessionsFolder(t *testing.T) {
+	reply := []proto.Item{{Kind: "assistant", Text: "[report](out/report.pdf) and [notes](../notes.txt)"}}
+	for path, want := range map[string]bool{
+		"/home/me/app/out/report.pdf": true,
+		"/home/me/notes.txt":          true,
+		"/home/me/out/report.pdf":     false,
+	} {
+		if got := LinksFile(reply, path, "/home/me/app"); got != want {
+			t.Errorf("%s: %v", path, got)
+		}
+	}
+	if LinksFile(reply, "/home/me/app/out/report.pdf", "") {
+		t.Error("a session with no folder resolved a relative link")
 	}
 }
 

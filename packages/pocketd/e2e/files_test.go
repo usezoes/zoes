@@ -111,8 +111,10 @@ func TestAPhoneOnTheMacReadsAFileASessionOnAHostLinks(t *testing.T) {
 	report := filepath.Join(t.TempDir(), "report.pdf")
 	pdf := []byte("%PDF-1.4\n\x00\xff only on the host")
 	os.WriteFile(report, pdf, 0o644)
+	os.MkdirAll(filepath.Join(host.Repo, "out"), 0o755)
+	os.WriteFile(filepath.Join(host.Repo, "out", "made.pdf"), pdf, 0o644)
 	there := host.Owner()
-	create(there, "r1", inRepo(host, map[string]any{"provider": "hermes", "chat": true, "prompt": "[report.pdf](" + report + ")"}))
+	create(there, "r1", inRepo(host, map[string]any{"provider": "hermes", "chat": true, "prompt": "[report.pdf](" + report + ") [made](out/made.pdf)"}))
 	done := reply(there, "agent.created", "error")
 	if done.Type != "agent.created" {
 		t.Fatalf("got %s", done.Raw)
@@ -128,6 +130,11 @@ func TestAPhoneOnTheMacReadsAFileASessionOnAHostLinks(t *testing.T) {
 	r := fsReply(t, p.WaitFor("fs.read", byID("b")))
 	data, _ := r["data"].(string)
 	if got, _ := base64.StdEncoding.DecodeString(data); r["kind"] != "binary" || string(got) != string(pdf) || r["tree"] != mac.Repo {
+		t.Fatalf("%v", r)
+	}
+
+	read("r", filepath.Join(host.Repo, "out", "made.pdf"))
+	if r := fsReply(t, p.WaitFor("fs.read", byID("r"))); r["kind"] != "binary" || r["data"] == nil {
 		t.Fatalf("%v", r)
 	}
 

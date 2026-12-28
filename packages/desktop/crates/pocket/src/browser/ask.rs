@@ -155,7 +155,7 @@ fn download_notice(d: &web::Download) -> Result<String, String> {
 }
 
 pub(crate) fn downloads_dir() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join("Downloads")
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default().join("Downloads")
 }
 
 impl Desktop {

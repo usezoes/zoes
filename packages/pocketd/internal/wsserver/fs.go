@@ -168,8 +168,14 @@ func (c *conn) chatFile(agentID, tree, path string, max int, whole bool) (proto.
 		}
 	}
 	var kept []proto.Item
-	if err != nil && c.s.Orch != nil {
+	var cwd string
+	if err == nil {
+		cwd = a.Summary().Cwd
+	} else if c.s.Orch != nil {
 		kept, _ = c.s.Orch.Store().Items(agentID)
+		if s, _ := c.s.Orch.Store().Session(agentID); s != nil {
+			cwd = s.Cwd
+		}
 	}
 	shows := func(live func(*timeline.Timeline, string) bool, stored func([]proto.Item, string) bool) bool {
 		if err == nil {
@@ -182,7 +188,7 @@ func (c *conn) chatFile(agentID, tree, path string, max int, whole bool) (proto.
 		if shows((*timeline.Timeline).ShowsPage, timeline.ShowsPage) {
 			return fsview.ReadPage(path, max)
 		}
-	case shows((*timeline.Timeline).LinksFile, timeline.LinksFile):
+	case err == nil && a.Timeline.LinksFile(path, cwd), err != nil && timeline.LinksFile(kept, path, cwd):
 		return fsview.ReadLinked(path, max, whole)
 	case shows((*timeline.Timeline).EmbedsImage, timeline.EmbedsImage):
 		return fsview.ReadImage(path)

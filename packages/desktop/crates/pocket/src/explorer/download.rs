@@ -2,16 +2,31 @@ use crate::desktop::Desktop;
 use crate::fs::fs_for;
 use crate::util::basename;
 use gpui_kit::*;
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
 /// Saves the file at `key`, on its host, into `dir` under its own name or the next one free there; where it landed.
 fn download(key: &str, dir: &Path) -> io::Result<PathBuf> {
-    let bytes = fs_for(key).read_whole(Path::new(key))?;
     std::fs::create_dir_all(dir)?;
-    let to = web::free_path(dir, &web::download_name(key), |p| p.exists());
-    std::fs::write(&to, bytes)?;
-    Ok(to)
+    let (to, mut file) = reserve(dir, &web::download_name(key))?;
+    let saved = fs_for(key).copy(Path::new(key), &mut file);
+    if saved.is_err() {
+        std::fs::remove_file(&to).ok();
+    }
+    saved.map(|()| to)
+}
+
+/// The next free `name` in `dir`, made there at once so two downloads at a time never share one.
+fn reserve(dir: &Path, name: &str) -> io::Result<(PathBuf, File)> {
+    loop {
+        let to = web::free_path(dir, name, |p| p.exists());
+        match File::create_new(&to) {
+            Ok(file) => return Ok((to, file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 impl Desktop {
@@ -44,6 +59,7 @@ mod tests {
         assert_eq!((first.clone(), second), (downloads.join("Q3 report.pdf"), downloads.join("Q3 report (1).pdf")));
         assert_eq!(std::fs::read(first).unwrap(), b"%PDF-1.7");
         assert!(download(&dir.join("missing.pdf").to_string_lossy(), &downloads).is_err());
+        assert!(!downloads.join("missing.pdf").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
