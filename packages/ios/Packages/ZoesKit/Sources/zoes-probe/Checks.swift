@@ -253,7 +253,8 @@ extension Probe {
         await check("a status read cut by the phone waking leaves no error over the list (GitStore)", cap: Caps.git) {
             let reads = changes.reads
             async let cut: Void = store.refresh(project)
-            while !changes.loading { await Task.yield() }
+            for _ in 0..<10_000 where !changes.loading { await Task.yield() }
+            guard changes.loading else { throw Failure("the read was over before it could be cut") }
             await connection.foregrounded(after: .seconds(600))
             await cut
             try await until("the read after the reconnect") { changes.reads > reads && host.link == .online && !changes.loading }
