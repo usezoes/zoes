@@ -112,7 +112,7 @@ func (s *Service) guard(ctx context.Context, device, does string) (context.Conte
 	if u == nil {
 		return nil, nil, errors.New("no agent asks")
 	}
-	s.idle.Used()
+	s.Used()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h := s.held(device)
@@ -166,7 +166,7 @@ func (s *Service) guard(ctx context.Context, device, does string) (context.Conte
 		close(a.over)
 		delete(h.acts, a)
 		h.at = time.Now()
-		s.idle.Used()
+		s.Used()
 		if len(h.acts) != 0 {
 			return
 		}

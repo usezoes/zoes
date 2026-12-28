@@ -11,25 +11,57 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mingo023/zoes-device/device"
-
-	"pocketd/internal/idlestop"
 	"pocketd/internal/proc"
 )
 
-// offAfter is how long nobody uses a device and no agent works before the emulators Zoes started are turned off. They
-// run without a window, so nothing else shows that one still holds gigabytes of memory.
-const offAfter = 30 * time.Minute
+const (
+	// offAfter is how long nobody uses a device and no agent works before the emulators Zoes started are turned off.
+	// They run without a window, so nothing else shows that one still holds gigabytes of memory.
+	offAfter = 30 * time.Minute
+	// offWait bounds turning one off: it saves its state first, and kills itself when that takes 20 seconds.
+	offWait = time.Minute
+)
 
-// TurnOffIdle turns off the emulators this pocketd started once they have gone unused for offAfter, until ctx ends.
-// busy is whether something here may use one without its page or tools, as an agent that runs adb does.
-func (s *Service) TurnOffIdle(ctx context.Context, busy func() bool) {
-	s.idle.Busy = func() bool { return s.inUse() || busy() }
-	s.idle.Run(ctx)
+// emulator is one that pocketd started.
+type emulator struct {
+	pid int
+	avd string
 }
 
-func (s *Service) watchdog() *idlestop.Watchdog {
-	return &idlestop.Watchdog{Idle: offAfter, Every: time.Minute, Now: time.Now, Stop: s.turnOff}
+// Used puts turning off idle emulators off. It is for use the page and tools don't see, as someone typing in a
+// terminal; it takes no lock, so any callback may call it.
+func (s *Service) Used() { s.used.Store(new(time.Now())) }
+
+// TurnOffIdle turns off the emulators this pocketd started once they have gone unused for offAfter, until ctx ends.
+// busy is whether something here may be using one without its page or tools, as an agent that runs adb does.
+func (s *Service) TurnOffIdle(ctx context.Context, busy func() bool) {
+	s.Used()
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		if !s.unused(busy) {
+			continue
+		}
+		if err := s.turnOff(ctx, busy); err != nil {
+			log.Printf("sim: %v", err)
+		}
+		// One that didn't turn off is tried again after another idle spell, not every tick.
+		s.Used()
+	}
+}
+
+// unused is whether nothing has used a device for offAfter. Something using one now starts that time over.
+func (s *Service) unused(busy func() bool) bool {
+	if s.inUse() || busy() {
+		s.Used()
+		return false
+	}
+	return time.Since(*s.used.Load()) >= offAfter
 }
 
 // inUse is whether a device is open on a page, is the user's until they give it back, or has something done to it.
@@ -59,46 +91,62 @@ func (s *Service) viewed(h http.Handler) http.Handler {
 }
 
 func (s *Service) view(n int) {
+	s.Used()
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.viewers += n
-	s.mu.Unlock()
-	s.idle.Used()
 }
 
-func (s *Service) turnOff(ctx context.Context) error {
-	avds, err := s.started()
-	if err != nil || len(avds) == 0 {
+// turnOff ends the emulators' own processes rather than ask adb to: adb knows them by a name another may share, and
+// doesn't reach one that refuses this machine's key. They save their state on SIGTERM as they do when adb asks.
+func (s *Service) turnOff(ctx context.Context, busy func() bool) error {
+	ours, err := s.started()
+	if err != nil {
 		return err
 	}
-	list, _ := s.hub.List(ctx)
 	var errs []error
-	for _, d := range list {
-		if !d.Booted || d.Kind != device.Emulator || !slices.ContainsFunc(avds, func(avd string) bool { return strings.ReplaceAll(avd, "_", " ") == d.Name }) {
-			continue
-		}
+	for _, e := range ours {
 		// Turning off the one before took a while.
-		if s.inUse() {
+		if !s.unused(busy) {
 			break
 		}
-		if err := s.hub.Shutdown(ctx, d.ID); err != nil {
-			errs = append(errs, fmt.Errorf("turning off %s: %w", d.Name, err))
+		s.end(e.pid)
+		if err := s.gone(ctx, e); err != nil {
+			errs = append(errs, err)
 			continue
 		}
-		log.Printf("sim: turned off %s, unused for %s", d.Name, offAfter)
+		log.Printf("sim: turned off %s, unused for %s", e.avd, offAfter)
 	}
 	return errors.Join(errs...)
 }
 
-// startedHere is the AVDs whose emulator is pocketd's own child. One the user or an agent started has another parent,
-// and an upgrade, which keeps pocketd's pid, keeps its children.
-func startedHere() ([]string, error) { return childAVDs(os.Getpid()) }
+// gone waits for e to be off.
+func (s *Service) gone(ctx context.Context, e emulator) error {
+	ctx, cancel := context.WithTimeout(ctx, offWait)
+	defer cancel()
+	for {
+		ours, err := s.started()
+		if err != nil || !slices.Contains(ours, e) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%s is still on after being told to turn off", e.avd)
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+}
 
-func childAVDs(parent int) ([]string, error) {
+// startedHere is the emulators that are pocketd's own children. One the user or an agent started has another parent,
+// and an upgrade, which keeps pocketd's pid, keeps its children.
+func startedHere() ([]emulator, error) { return emulatorsOf(os.Getpid()) }
+
+func emulatorsOf(parent int) ([]emulator, error) {
 	all, err := proc.Table()
 	if err != nil {
 		return nil, err
 	}
-	var avds []string
+	var out []emulator
 	for _, e := range all {
 		if e.Ppid != parent {
 			continue
@@ -108,8 +156,8 @@ func childAVDs(parent int) ([]string, error) {
 			continue
 		}
 		if i := slices.Index(p.Argv, "-avd"); i >= 0 && i+1 < len(p.Argv) {
-			avds = append(avds, p.Argv[i+1])
+			out = append(out, emulator{e.Pid, p.Argv[i+1]})
 		}
 	}
-	return avds, nil
+	return out, nil
 }

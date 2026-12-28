@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mingo023/zoes-device/android"
@@ -22,7 +23,7 @@ import (
 	"github.com/mingo023/zoes-device/server"
 	"github.com/mingo023/zoes-device/tools"
 
-	"pocketd/internal/idlestop"
+	"pocketd/internal/proc"
 )
 
 const Prefix = "/sim/"
@@ -53,9 +54,10 @@ type Service struct {
 	// viewers is the requests for a device being answered now.
 	viewers int
 
-	// idle turns off what started says this pocketd started, by AVD.
-	idle    *idlestop.Watchdog
-	started func() ([]string, error)
+	// used is when a device was last used, for turning off the emulators started lists, which end does by pid.
+	used    atomic.Pointer[time.Time]
+	started func() ([]emulator, error)
+	end     func(pid int)
 
 	notes notes
 	tests tests
@@ -75,7 +77,8 @@ func serve(dir string, h *hub.Hub) *Service {
 	s := &Service{dir: dir, token: secret(), ownToken: secret(), hub: h, listWait: listWait, linked: map[string]*linked{}, allowed: map[string]string{},
 		holds: map[string]*hold{}, idleAfter: idleAfter, doingFor: doingFor, settle: settle, missed: map[string]bool{}, notes: notes{news: make(chan struct{})},
 		tests: tests{recs: map[string]*recording{}, news: make(chan struct{})}}
-	s.idle, s.started = s.watchdog(), startedHere
+	s.started, s.end = startedHere, proc.Terminate
+	s.Used()
 	h.OnDown = s.down
 	s.tools = tools.Guarded(h, s.guard)
 	// Here rather than in Tools, which a linked machine's calls don't go through.
