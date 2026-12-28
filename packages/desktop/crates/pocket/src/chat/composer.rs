@@ -530,7 +530,7 @@ impl ComposerState {
             format!("This goes to {}", m.machine_name)
         } else if ghost.is_some() {
             String::new()
-        } else if let Some(wakes) = sandbox.as_ref().and_then(|s| s.placeholder()) {
+        } else if let Some(wakes) = sandbox.as_ref().and_then(|s| s.power.placeholder()) {
             wakes
         } else {
             placeholder(busy, stopping, can_queue).into()

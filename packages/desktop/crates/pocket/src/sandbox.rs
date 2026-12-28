@@ -2,6 +2,7 @@
 
 pub(crate) mod kind;
 mod page;
+pub(crate) mod power;
 pub(crate) mod seats;
 mod state;
 pub(crate) mod tray;

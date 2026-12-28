@@ -14,7 +14,7 @@ hand-click #chat-sandbox
 wait 600
 shot paused-menu
 key escape
-click #chat-sandbox-wake
+click #sandbox-wake
 shot waking
 wait 2500
 shot awake

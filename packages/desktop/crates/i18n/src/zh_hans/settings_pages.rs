@@ -631,7 +631,6 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Sign in to {}", "登录 {}"),
     ("Starting {}", "正在启动 {}"),
     ("Wake now", "立即唤醒"),
-    ("Your code is as you left it", "你的代码保持原样"),
     ("Ask a follow-up to wake {}…", "发送后续消息以唤醒 {}…"),
     ("Zoes couldn’t check what isn’t pushed after 12 hours idle", "空闲 12 小时后，Zoes 无法检查哪些内容尚未推送"),
     ("{} not pushed after 12 hours idle", "空闲 12 小时后仍有 {} 未推送"),
