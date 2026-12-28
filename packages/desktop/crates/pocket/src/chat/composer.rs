@@ -573,7 +573,7 @@ impl ComposerState {
                 None => chip,
             }
         });
-        let host = sandbox.map(|s| self.sandbox_chip(&s, cx)).or(host);
+        let host = sandbox.map(|s| self.sandbox_chip(&s, window, cx)).or(host);
         let sandbox_tray = sandbox_tray.map(|t| {
             let this = cx.entity().downgrade();
             let on = move |act: &crate::sandbox::Act, _: &mut Window, cx: &mut App| {

@@ -55,6 +55,8 @@
 // FIXTURE_EXTRA_HOSTS=n adds n more hosts, box-1…box-n, all retrying.
 // FIXTURE_SANDBOX=off|on speaks sandbox.v1 with no Instabox key, or with one and both sign-ins. FIXTURE_SANDBOX=failed|paused|kept|deleted is on
 // with one session in that state; FIXTURE_SANDBOX=shared has four on zoes-1, three of them working, and FIXTURE_SANDBOX=full takes its last seat.
+// FIXTURE_SANDBOX_BESIDE=worst|one|none|<n> changes who the first of the four shares it with: the longest titles pocketd keeps, twins, other
+// scripts, one with no title and one still starting; a single session; nobody; or n of them.
 // sandbox.start walks its steps, FIXTURE_SANDBOX_STEP_MS apart (400), and lands its session on the machine named next.
 // A key starts with ibk_, a GitHub token with github_pat_, and Claude's code holds a #; each is refused otherwise.
 // FIXTURE_SANDBOX_CHECK_MS is how long checking one (300) or signing out (0) takes, and FIXTURE_SANDBOX_PAGE_MS how long Claude's page takes to come (0).
@@ -611,6 +613,20 @@ const hostVerb = (ws: Ws, f: { type: string; id: string; hostId: string; target:
 const SANDBOX = process.env.FIXTURE_SANDBOX;
 type Sandbox = { requestId: string; state: string; step?: string; reason?: string; hostId?: string; machine?: string; agentId?: string; folder?: string; worktree?: string; project: string; branch?: string; provider: Provider; prompt?: string; vcpus: number; memMiB: number; hourly: number; since?: number; work?: { files: number; commits: number }; kept?: boolean };
 type SandboxMachine = { name: string; hostId?: string; vcpus: number; memMiB: number; hourly: number; seats: number; paused?: boolean; tell: (session: Sandbox, status: string) => void; drop: (session: Sandbox) => void };
+const SANDBOX_BESIDE = process.env.FIXTURE_SANDBOX_BESIDE;
+const besideWorst = [
+  "Migrate every invoice, credit note and refund the billing service wrote before the March currency change, then check each against the ledger export",
+  "packages/billing/src/invoices/reconciliation/LegacyCurrencyConversionServiceImplementation.integration.test.ts",
+  "Fix the flaky login test",
+  "Fix the flaky login test",
+  "Sửa lỗi đăng nhập bằng Đặng Thị Ngọc Hân bị mất đường dẫn quay lại",
+  "إصلاح إعادة التوجيه بعد تسجيل الدخول",
+  "修复登录重定向丢失返回路径的问题",
+  "<script>alert(1)</script> &amp; **bold**",
+  "👩🏽‍💻 ok",
+  "",
+];
+const besideTitles = !SANDBOX_BESIDE || SANDBOX_BESIDE === "none" ? [] : SANDBOX_BESIDE === "worst" ? besideWorst : SANDBOX_BESIDE === "one" ? ["Jo"] : Array.from({ length: Number(SANDBOX_BESIDE) }, (_, i) => `Session ${i + 1} on the shared machine`);
 const sandboxLogins = { connected: SANDBOX !== "off", claude: SANDBOX !== "off", github: SANDBOX !== "off" };
 const SANDBOX_FREE = !!process.env.FIXTURE_SANDBOX_FREE;
 const sandboxSizes = [[2, 4096, 0.017], [4, 8192, 0.034], [8, 16384, 0.068]]
@@ -752,13 +768,15 @@ if (SANDBOX && !["off", "on"].includes(SANDBOX)) {
   } else {
     m.hostId = m.name;
     const asleep = SANDBOX === "paused" || SANDBOX === "kept";
-    if (!asleep) {
+    if (SANDBOX_BESIDE) besideTitles.forEach((title, i) => add(`beside${i}`, title, `beside-${i}`));
+    else if (!asleep) {
       add("dark", "Dark mode for invoices", "invoice-dark-mode");
       add("rate", "Rate-limit the search API", "search-rate-limit");
       add("hook", "Retry webhooks on 502", "webhook-retry");
     }
     sandboxes.forEach((s) => sandboxPlace(s, m));
-    if (!asleep) sandboxes.slice(SANDBOX === "full" ? 0 : 1).forEach((s) => sandboxBusy.add(s));
+    if (SANDBOX_BESIDE === "worst") sandboxes.push({ ...sandboxOf("starting", repoPath(scenario.repos[0]), "claude", "Still starting", "still-starting", m), step: "copying" });
+    if (!asleep) sandboxes.slice(SANDBOX === "full" ? 0 : 1, SANDBOX_BESIDE ? m.seats : undefined).forEach((s) => sandboxBusy.add(s));
     held.work = SANDBOX === "paused" ? { files: 0, commits: 0 } : { files: 3, commits: 1 };
     Object.assign(held, { kept: SANDBOX === "kept", since: asleep ? undefined : now });
     m.paused = asleep || undefined;

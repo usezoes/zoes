@@ -33,8 +33,12 @@ pub(crate) fn is_tree(tree: &str) -> bool {
 
 /// What that row is called: its branch, else what it was asked.
 fn row_name(s: &Sandbox) -> String {
-    let asked = || s.prompt.as_deref().and_then(|p| p.lines().find(|l| !l.trim().is_empty())).map(|l| l.trim().to_string());
-    s.branch.clone().or_else(asked).unwrap_or_else(|| "New session".into())
+    s.branch.clone().unwrap_or_else(|| asked(s))
+}
+
+/// The first line of what the session was asked.
+pub(crate) fn asked(s: &Sandbox) -> String {
+    s.prompt.as_deref().and_then(|p| p.lines().find(|l| !l.trim().is_empty())).map_or_else(|| "New session".into(), |l| l.trim().to_string())
 }
 
 /// What a press on a sandbox's tray, chip or page asks for.
@@ -45,6 +49,8 @@ pub(crate) enum Act {
     Open(String),
     /// Goes to this agent's session.
     Show(String),
+    /// Goes to the page of a session that has no agent yet.
+    Page(String),
     Retry(String),
     SignIn(String),
     /// Asks before closing the session.
@@ -264,6 +270,10 @@ impl Desktop {
             Act::Wake(host) => self.wake_host(host),
             Act::Open(url) => self.open_link(url, cx),
             Act::Show(agent) => self.focus_agent(agent, window, cx),
+            Act::Page(request) => {
+                let Some(project) = self.fleet.sandboxes.state.get(request).map(|s| s.project.clone()) else { return };
+                self.select_tree(project, Some(tree(request)), cx);
+            }
             Act::Retry(request) => self.retry_sandbox(request),
             Act::SignIn(request) => {
                 let Some((host, provider)) = self.fleet.sandboxes.state.get(request).and_then(|s| Some((s.host.clone()?, s.provider.clone()))) else { return };
