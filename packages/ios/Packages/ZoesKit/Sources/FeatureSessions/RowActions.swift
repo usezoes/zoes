@@ -11,7 +11,7 @@ enum RowAction: Identifiable, Hashable {
     case forceDelete(machine: String, Removal)
     /// `tree` is the worktree or Local to delete with it, when no session there would be left.
     case close(machine: String, sessionId: String, title: String, tree: HomeList.Tree?)
-    case newLocal(project: String)
+    case newLocal(machine: String, project: String)
 
     var id: String {
         switch self {
@@ -19,7 +19,7 @@ enum RowAction: Identifiable, Hashable {
         case .delete(let t): "delete:" + t.id
         case .forceDelete(let machine, let r): "force:\(machine):\(r.id)"
         case .close(let machine, let id, _, _): "close:\(machine):\(id)"
-        case .newLocal(let project): "local:" + project
+        case .newLocal(let machine, let project): "local:\(machine):\(project)"
         }
     }
 
@@ -104,9 +104,10 @@ struct RowActions: ViewModifier {
                 case nil: notice()
                 case .rename(let tree)?:
                     name = tree.label
-                case .newLocal(let project)?:
+                case .newLocal(let machine, let project)?:
                     action = nil
-                    run { try await host.workspace.createLocal(project: project) }
+                    guard let owner = hosts.first(where: { $0.id == machine }) else { return }
+                    run(on: owner) { try await owner.workspace.createLocal(project: project) }
                 default:
                     break
                 }

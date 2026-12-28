@@ -588,9 +588,11 @@ type Worktree struct {
 }
 
 type Project struct {
-	ID        string     `json:"id,omitempty"`
-	Path      string     `json:"path"`
-	Name      string     `json:"name"`
+	ID   string `json:"id,omitempty"`
+	Path string `json:"path"`
+	Name string `json:"name"`
+	// Repo is the git origin as registry.RepoKey gives it, which clones on two machines share; absent without one.
+	Repo      string     `json:"repo,omitempty"`
 	Worktrees []Worktree `json:"worktrees"`
 }
 

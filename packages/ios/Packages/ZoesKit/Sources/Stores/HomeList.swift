@@ -49,6 +49,7 @@ public enum HomeList {
         /// The project's path.
         public var id: String
         public var name: String
+        public var repo: String?
         public var trees: [Tree]
         public var rollUp: RollUp?
     }
@@ -152,7 +153,7 @@ public enum HomeList {
                 shown.append(tree)
             }
             guard projectMatches || !shown.isEmpty else { continue }
-            sections.append(Section(id: project.path, name: project.name, trees: shown, rollUp: rollUp(all)))
+            sections.append(Section(id: project.path, name: project.name, repo: project.repo, trees: shown, rollUp: rollUp(all)))
             recent[project.path] = all.map(\.updatedAt).max() ?? 0
         }
         switch projectSort {

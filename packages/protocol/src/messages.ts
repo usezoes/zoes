@@ -27,7 +27,7 @@ import { CheckpointClient, CheckpointServer } from "./checkpoint.js";
 export const ProjectListRequest = Schema.Struct({ type: Schema.Literal("project.list"), id: Schema.String });
 export const Worktree = Schema.Struct({ name: Schema.String, path: Schema.String, branch: Schema.String, isMain: Schema.Boolean, createdAt: Schema.optional(Schema.Number) });
 export type Worktree = typeof Worktree.Type;
-export const Project = Schema.Struct({ id: Schema.optional(Schema.String), path: Schema.String, name: Schema.String, worktrees: Schema.Array(Worktree) });
+export const Project = Schema.Struct({ id: Schema.optional(Schema.String), path: Schema.String, name: Schema.String, repo: Schema.optional(Schema.String), worktrees: Schema.Array(Worktree) });
 export type Project = typeof Project.Type;
 export const ProjectList = Schema.Struct({
   type: Schema.Literal("project.list"),
