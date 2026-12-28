@@ -213,7 +213,7 @@ func TestAPhoneReadsAnImageOutsideItsTreesOnlyWhenTheReplyEmbedsIt(t *testing.T)
 	}
 }
 
-func TestAPhoneReadsAFileOutsideItsTreesOnlyWhenTheReplyLinksIt(t *testing.T) {
+func TestAPhoneReadsAFileOutsideItsTreesOnlyWhenTheReplyLinksOrNamesIt(t *testing.T) {
 	files, root, _ := withFiles(t)
 	dir := t.TempDir()
 	pdf, png := []byte("%PDF-1.7\n\x00the rest"), []byte("\x89PNG\r\n\x1a\nshot")
@@ -246,7 +246,7 @@ func TestAPhoneReadsAFileOutsideItsTreesOnlyWhenTheReplyLinksIt(t *testing.T) {
 		return p.recv()
 	}
 	sent := base64.StdEncoding.EncodeToString(pdf)
-	for _, path := range []string{linked, spaced} {
+	for _, path := range []string{linked, spaced, named} {
 		if m := read(root, path, "a1", true); m["type"] != "fs.read" || m["path"] != path || m["kind"] != "binary" || m["data"] != sent || m["tree"] != root {
 			t.Errorf("%s: %v", path, m)
 		}
@@ -260,7 +260,7 @@ func TestAPhoneReadsAFileOutsideItsTreesOnlyWhenTheReplyLinksIt(t *testing.T) {
 	if m := read(root, shot, "a1", false); m["kind"] != "image" || m["data"] != base64.StdEncoding.EncodeToString(png) {
 		t.Errorf("%v", m)
 	}
-	for _, refused := range [][2]string{{linked, "nobody"}, {named, "a1"}, {embedded, "a1"}, {prompted, "a1"}, {printed, "a1"}, {other, "a1"}} {
+	for _, refused := range [][2]string{{linked, "nobody"}, {embedded, "a1"}, {prompted, "a1"}, {printed, "a1"}, {other, "a1"}} {
 		if m := read(root, refused[0], refused[1], true); m["type"] != "error" || m["code"] != proto.CodeOutsideTree {
 			t.Errorf("unexpected access for %v: %v", refused, m)
 		}

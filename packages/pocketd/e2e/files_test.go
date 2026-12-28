@@ -77,7 +77,7 @@ func TestAPairedPhoneReadsAFileTheAgentsReplyLinksOutsideItsProject(t *testing.T
 	os.WriteFile(secret, []byte("\x00\x01"), 0o644)
 	p := h.Paired(proto.CapFiles, proto.CapLaunch)
 	create(p, "r1", inRepo(h, map[string]any{"provider": "hermes", "chat": true,
-		"prompt": "[Q3 report.pdf](<" + report + ">) and `" + secret + "`"}))
+		"prompt": "[Q3 report.pdf](<" + report + ">) and `cat " + secret + "`"}))
 	done := reply(p, "agent.created", "error")
 	if done.Type != "agent.created" {
 		t.Fatalf("got %s", done.Raw)
@@ -113,8 +113,9 @@ func TestAPhoneOnTheMacReadsAFileASessionOnAHostLinks(t *testing.T) {
 	os.WriteFile(report, pdf, 0o644)
 	os.MkdirAll(filepath.Join(host.Repo, "out"), 0o755)
 	os.WriteFile(filepath.Join(host.Repo, "out", "made.pdf"), pdf, 0o644)
+	os.WriteFile(filepath.Join(host.Repo, "out", "named.pdf"), pdf, 0o644)
 	there := host.Owner()
-	create(there, "r1", inRepo(host, map[string]any{"provider": "hermes", "chat": true, "prompt": "[report.pdf](" + report + ") [made](out/made.pdf)"}))
+	create(there, "r1", inRepo(host, map[string]any{"provider": "hermes", "chat": true, "prompt": "[report.pdf](" + report + ") [made](out/made.pdf) `out/named.pdf`"}))
 	done := reply(there, "agent.created", "error")
 	if done.Type != "agent.created" {
 		t.Fatalf("got %s", done.Raw)
@@ -133,9 +134,11 @@ func TestAPhoneOnTheMacReadsAFileASessionOnAHostLinks(t *testing.T) {
 		t.Fatalf("%v", r)
 	}
 
-	read("r", filepath.Join(host.Repo, "out", "made.pdf"))
-	if r := fsReply(t, p.WaitFor("fs.read", byID("r"))); r["kind"] != "binary" || r["data"] == nil {
-		t.Fatalf("%v", r)
+	for id, name := range map[string]string{"r": "made.pdf", "c": "named.pdf"} {
+		read(id, filepath.Join(host.Repo, "out", name))
+		if r := fsReply(t, p.WaitFor("fs.read", byID(id))); r["kind"] != "binary" || r["data"] == nil {
+			t.Fatalf("%s: %v", name, r)
+		}
 	}
 
 	read("s", filepath.Join(host.Home, "desktop.json"))

@@ -76,7 +76,7 @@ struct FilePreviewScreen: View {
             }
             ToolbarItemGroup(placement: .primaryAction) { actions(read, shown) }
         }
-        .task(id: preview.path) { if reads { files.load(preview) } }
+        .task(id: ObjectIdentifier(preview)) { if reads { files.load(preview) } }
         .navigationDestination(item: $linked) { pick in
             FilePreviewScreen(files: files, preview: files.preview(tree: preview.tree, path: pick.path), line: pick.line, context: context)
         }

@@ -22,7 +22,7 @@
  {
   "id": "a1",
   "kind": "assistant",
-  "text": "The report is ready, with the data behind it:\n\n[Q3 report.pdf](</home/dev/out/Q3 report.pdf>)\n[q3-data.xlsx](/home/dev/out/q3-data.xlsx)\n[charts.zip](/home/dev/out/charts.zip)\n\nIt covers revenue, churn and NPS for the quarter."
+  "text": "The report is ready, with the data behind it:\n\n[Q3 report.pdf](</home/dev/out/Q3 report.pdf>)\n[q3-data.xlsx](/home/dev/out/q3-data.xlsx)\n[charts.zip](/home/dev/out/charts.zip)\n\nIt covers revenue, churn and NPS for the quarter. The write-up is in `release-notes.md`."
  },
  {
   "id": "r1",

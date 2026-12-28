@@ -89,6 +89,13 @@ public enum FileText {
         linked(path.hasPrefix("/") ? path : cwd + "/" + path, from: "", tree: top)
     }
 
+    /// The one of `paths` a chat means by the path it wrote: that path, or the only one ending in it.
+    public static func meant(by written: String, among paths: [String]) -> String? {
+        let tail = "/" + written
+        let found = paths.filter { $0 == written || $0.hasSuffix(tail) }
+        return found.count == 1 ? found[0] : nil
+    }
+
     /// Where a link in the file at `file` points, relative to the tree; nil when it leads out of it.
     public static func linked(_ link: String, from file: String, tree: String) -> String? {
         // Only a file outside the tree has an absolute path here, and what is beside it is outside too.

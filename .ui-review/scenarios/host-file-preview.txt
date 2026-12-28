@@ -13,3 +13,6 @@ shot host-file-tab-menu
 click #tab-download
 wait 1500
 shot host-file-downloaded
+click #path-release-notes.md
+wait 3000
+shot host-file-named

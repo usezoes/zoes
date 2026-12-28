@@ -107,18 +107,31 @@ public final class FilesStore: HostStore {
         preview.reading()
         Task {
             do {
-                guard case .fsRead(let read) = try await read(tree: tree, path: path, chat: chat) else { return }
-                // fs.read can't tell a folder from a file it can't read; a folder lists.
-                if read.kind == .unreadable, read.mtime == 0, case .fsList? = try? await request(.fsList(.init(tree: tree, dir: path))) {
-                    preview.folder()
-                } else {
-                    // The reply doesn't say which chat asked, so it can't be found by its tree and path as `apply` does.
-                    preview.loaded(read)
+                guard case .fsRead(var read) = try await read(tree: tree, path: path, chat: chat) else { return }
+                if read.kind == .unreadable, read.mtime == 0 {
+                    // fs.read can't tell a folder from a file it can't read; a folder lists.
+                    if case .fsList? = try? await request(.fsList(.init(tree: tree, dir: path))) { return preview.folder() }
+                    if let chat, let found = await meant(tree: tree, by: path, chat: chat), case .fsRead(let there) = try await self.read(tree: tree, path: found, chat: chat) {
+                        preview.found(at: found)
+                        read = there
+                    }
                 }
+                // The reply doesn't say which chat asked, so it can't be found by its tree and path as `apply` does.
+                preview.loaded(read)
             } catch {
                 preview.failed(describe(error))
             }
         }
+    }
+
+    /// The file a chat here means by a path nothing is at, as the desktop looks one up: the only one in the project
+    /// whose path ends in it. pocketd lists files so named first; a search that still fills its limit may leave one
+    /// out, so it finds none. A session on another machine has its project there, which this Mac can't search.
+    private func meant(tree: String, by path: String, chat: String) async -> String? {
+        guard !chat.contains("/"), !FileText.isAbsolute(path),
+            let found = try? await search(tree: tree, query: FileText.baseName(path), limit: Limits.fsSearchMost), found.count < Limits.fsSearchMost
+        else { return nil }
+        return FileText.meant(by: path, among: found)
     }
 
     /// A preview's read; one a chat opened takes a binary file's bytes too. pocketd checks a chat linked the file only
@@ -358,7 +371,8 @@ public final class FilePreview {
     }
 
     public let tree: String
-    public let path: String
+    /// Where a chat's name for the file was found, once it was looked up.
+    public private(set) var path: String
     /// The chat that opened it; nil from the Files browser.
     public let agentId: String?
     public private(set) var phase = Phase.loading
@@ -401,6 +415,8 @@ public final class FilePreview {
     }
 
     func folder() { phase = .folder }
+
+    func found(at path: String) { self.path = path }
 
     /// A preview that failed shows it loads again.
     func reading() {

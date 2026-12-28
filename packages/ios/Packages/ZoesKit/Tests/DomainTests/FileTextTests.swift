@@ -48,6 +48,17 @@ struct FileTextTests {
         #expect(FileText.join("src", "a.rs") == "src/a.rs")
     }
 
+    @Test("a name a chat wrote means the one file whose path ends in it, and none when two do")
+    func meant() {
+        let files = ["out/report.pdf", "docs/report.pdf", "src/out/data.csv", "notes.md"]
+        #expect(FileText.meant(by: "data.csv", among: files) == "src/out/data.csv")
+        #expect(FileText.meant(by: "out/data.csv", among: files) == "src/out/data.csv")
+        #expect(FileText.meant(by: "notes.md", among: files) == "notes.md")
+        #expect(FileText.meant(by: "report.pdf", among: files) == nil)
+        #expect(FileText.meant(by: "port.pdf", among: files) == nil)
+        #expect(FileText.meant(by: "missing.md", among: files) == nil)
+    }
+
     @Test("a markdown file's link finds its file beside it, inside the tree or nowhere")
     func links() {
         #expect(FileText.linked("lanes.md", from: "docs/README.md", tree: "/w") == "docs/lanes.md")

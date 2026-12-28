@@ -1363,8 +1363,10 @@ if (process.env.FIXTURE_HOST_GH) Object.assign(HOST_FILES, { [HOST_LOGIN]: [".gi
 if (ONE_SIDEBAR) {
   HOST_FILES["/home/dev/code/app-android"] = [".git/", "README.md"];
   HOST_FILES["/home/dev/code/app-android/.git"] = [];
-  HOST_FILES["/home/dev/code/app-android-search"] = [".git/", "README.md"];
+  HOST_FILES["/home/dev/code/app-android-search"] = [".git/", "docs/", "README.md"];
   HOST_FILES["/home/dev/code/app-android-search/.git"] = [];
+  HOST_FILES["/home/dev/code/app-android-search/docs"] = ["release-notes.md"];
+  HOST_FILES["/home/dev/code/app-android-search/docs/release-notes.md"] = "# Release notes\n\nQ3: revenue up 12%, churn down 3%, NPS 61.\n";
 }
 const hostEntryOf = (dir: string, name: string) => {
   const folder = name.endsWith("/");
@@ -1378,6 +1380,7 @@ const hostGit = ([, , dir, ...args]: string[]) => {
   const run = args.join(" ");
   const at = Math.floor(now / 1000);
   const login = process.env.FIXTURE_HOST_GH && dir.startsWith("/home/dev/code/app-ios") ? `worktree ${HOST_LOGIN}\nHEAD ${"1".repeat(40)}\nbranch refs/heads/fix/login\n\n` : "";
+  if (run.startsWith("ls-files") && dir === "/home/dev/code/app-android-search") return "README.md\ndocs/release-notes.md\n";
   if (ONE_SIDEBAR && run.startsWith("worktree list") && dir.startsWith("/home/dev/code/app-android")) return `worktree /home/dev/code/app-android\nHEAD ${"0".repeat(40)}\nbranch refs/heads/main\n\nworktree /home/dev/code/app-android-search\nHEAD ${"1".repeat(40)}\nbranch refs/heads/${process.env.FIXTURE_MOVE === "moved" ? "refactor/fold" : "search-all"}\n\n${stageTree()}`;
   if (run.startsWith("worktree list")) return `worktree ${dir === HOST_LOGIN ? "/home/dev/code/app-ios" : dir}\nHEAD ${"0".repeat(40)}\nbranch refs/heads/main\n\n${login}`;
   if (run === "rev-parse --abbrev-ref HEAD") return dir === HOST_LOGIN ? "fix/login\n" : "main\n";

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -890,13 +891,13 @@ var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Foo
 func LinksPage(items []proto.Item, path string) bool {
 	return slices.ContainsFunc(items, func(it proto.Item) bool {
 		// Only a reply that may name a page is worth parsing.
-		return it.Kind == "assistant" && strings.Contains(strings.ToLower(it.Text), ".htm") && links(it.Text, path, "", true)
+		return it.Kind == "assistant" && strings.Contains(strings.ToLower(it.Text), ".htm") && links(it.Text, path, "")
 	})
 }
 
-// LinksFile says whether the agent's reply links the file at path, which sends it: whoever reads the chat may then read
-// the file, wherever it lies. A code span only names a path, as agents name keys and .env files, so it sends nothing.
-// A relative link names a file from cwd, the session's folder.
+// LinksFile says whether the agent's reply links the file at path or names it in a code span, which sends it: whoever
+// reads the chat may then read the file, wherever it lies. The span must be the path and nothing else, so a command
+// that mentions one sends nothing. A relative path names a file from cwd, the session's folder.
 func (t *Timeline) LinksFile(path, cwd string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -905,28 +906,29 @@ func (t *Timeline) LinksFile(path, cwd string) bool {
 
 func LinksFile(items []proto.Item, path, cwd string) bool {
 	return slices.ContainsFunc(items, func(it proto.Item) bool {
-		return it.Kind == "assistant" && links(it.Text, path, cwd, false)
+		return it.Kind == "assistant" && links(it.Text, path, cwd)
 	})
 }
 
-// links says whether the Markdown text has a link naming the file at path, or with spans a code span that does. With
-// cwd, a relative link is read from there.
-func links(text, path, cwd string, spans bool) bool {
+// links says whether the Markdown text has a link or a code span naming the file at path. With cwd, a relative one is
+// read from there.
+func links(text, path, cwd string) bool {
 	source, found := []byte(text), false
 	_ = ast.Walk(markdown.Parse(gmtext.NewReader(source)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
 		}
 		var link string
+		span := false
 		switch n := n.(type) {
+		case *ast.Image:
+			return ast.WalkSkipChildren, nil
 		case *ast.Link:
 			link = string(util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(n.Destination))))
 		case *ast.AutoLink:
 			link = string(n.URL(source))
 		case *ast.CodeSpan:
-			if !spans {
-				return ast.WalkContinue, nil
-			}
+			span = true
 			for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 				if t, ok := c.(*ast.Text); ok {
 					link += string(t.Segment.Value(source))
@@ -937,6 +939,10 @@ func links(text, path, cwd string, spans bool) bool {
 		}
 		file := linkedFile(link)
 		if cwd != "" && !filepath.IsAbs(file) && !otherScheme.MatchString(file) {
+			// A command's words would join into a path: `cat ../../x` names no file.
+			if span && strings.ContainsFunc(file, unicode.IsSpace) {
+				return ast.WalkContinue, nil
+			}
 			file = filepath.Join(cwd, file)
 		}
 		if found = filepath.ToSlash(file) == filepath.ToSlash(path); found {

@@ -388,6 +388,55 @@ private func waitFor(_ done: @MainActor () -> Bool) async throws {
     #expect(sent.map(\.bytes) == [true, true, nil])
 }
 
+@Test("a file a chat names where none is opens as the only file in the project whose path ends in that name")
+@MainActor func readChatPreviewByName() async throws {
+    let server = try await TestServer { peer, frame in
+        switch frame.message {
+        case .hello: peer.send(ServerFrame(id: frame.id, .helloOk(Sample.hello)))
+        case .fsRead(let r) where r.path == "out/report.pdf":
+            peer.send(ServerFrame(id: frame.id, .fsRead(FsRead(tree: r.tree, path: r.path, kind: .binary, size: 4, mtime: 1, data: Data("%PDF".utf8)))))
+        case .fsRead(let r): peer.send(ServerFrame(id: frame.id, .fsRead(FsRead(tree: r.tree, path: r.path, kind: .unreadable, size: 0, mtime: 0))))
+        case .fsSearch(let s):
+            let found = ["report.pdf": ["out/report.pdf", "out/report.pdf.bak"], "data.csv": ["a/data.csv", "b/data.csv"]]
+            peer.send(ServerFrame(id: frame.id, .fsSearch(FsSearch(paths: found[s.query] ?? []))))
+        case .fsList: peer.send(ServerFrame(id: frame.id, .error(.init(message: "That isn't a folder"))))
+        default: break
+        }
+    }
+    defer { server.stop() }
+    let connection = DaemonConnection(config: .init(host: server.host, token: "t", clientId: "c"))
+    await connection.start()
+    defer { Task { await connection.stop() } }
+    for _ in 0..<200 where await !connection.isOnline { try await Task.sleep(for: .milliseconds(5)) }
+    let files = FilesStore(connection: connection)
+    func open(_ path: String, agentId: String?) async throws -> FilePreview {
+        let preview = files.preview(tree: "/project", path: path, agentId: agentId)
+        files.load(preview)
+        try await waitFor { preview.phase != .loading }
+        return preview
+    }
+    let found = try await open("report.pdf", agentId: "a1")
+    #expect(found.path == "out/report.pdf")
+    guard case .loaded(let read) = found.phase else {
+        Issue.record("the named file didn't load")
+        return
+    }
+    #expect(read.data == Data("%PDF".utf8))
+    for (path, chat) in [("data.csv", "a1"), ("missing.md", "a1"), ("report.pdf", nil), ("report.pdf", "devbox/a1")] {
+        let preview = try await open(path, agentId: chat)
+        #expect(preview.path == path)
+        guard case .loaded(let read) = preview.phase else {
+            Issue.record("\(path) didn't settle")
+            continue
+        }
+        #expect(read.kind == .unreadable)
+    }
+    let searched = server.received.compactMap { if case .fsSearch(let s) = $0.message { s.query } else { nil } }
+    #expect(searched == ["report.pdf", "data.csv", "missing.md"])
+    let limits = server.received.compactMap { if case .fsSearch(let s) = $0.message { s.limit } else { nil } }
+    #expect(limits == [500, 500, 500])
+}
+
 @Test("a file a chat here links inside a folder that is no project is asked for again by its whole path, naming the chat")
 @MainActor func readChatPreviewOutsideAnyProject() async throws {
     let server = try await TestServer { peer, frame in
