@@ -889,12 +889,26 @@ var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Foo
 func LinksPage(items []proto.Item, path string) bool {
 	return slices.ContainsFunc(items, func(it proto.Item) bool {
 		// Only a reply that may name a page is worth parsing.
-		return it.Kind == "assistant" && strings.Contains(strings.ToLower(it.Text), ".htm") && links(it.Text, path)
+		return it.Kind == "assistant" && strings.Contains(strings.ToLower(it.Text), ".htm") && links(it.Text, path, true)
 	})
 }
 
-// links says whether the Markdown text has a link or a code span naming the file at path.
-func links(text, path string) bool {
+// LinksFile says whether the agent's reply links the file at path, which sends it: whoever reads the chat may then read
+// the file, wherever it lies. A code span only names a path, as agents name keys and .env files, so it sends nothing.
+func (t *Timeline) LinksFile(path string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return LinksFile(t.items, path)
+}
+
+func LinksFile(items []proto.Item, path string) bool {
+	return slices.ContainsFunc(items, func(it proto.Item) bool {
+		return it.Kind == "assistant" && links(it.Text, path, false)
+	})
+}
+
+// links says whether the Markdown text has a link naming the file at path, or with spans a code span that does.
+func links(text, path string, spans bool) bool {
 	source, found := []byte(text), false
 	_ = ast.Walk(markdown.Parse(gmtext.NewReader(source)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
@@ -907,6 +921,9 @@ func links(text, path string) bool {
 		case *ast.AutoLink:
 			link = string(n.URL(source))
 		case *ast.CodeSpan:
+			if !spans {
+				return ast.WalkContinue, nil
+			}
 			for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 				if t, ok := c.(*ast.Text); ok {
 					link += string(t.Segment.Value(source))

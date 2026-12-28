@@ -843,6 +843,28 @@ func TestRenderedPageUsesOnlyTheResultEvenInOlderTranscripts(t *testing.T) {
 	}
 }
 
+func TestAFileIsSentOnlyByALinkInTheAgentsReply(t *testing.T) {
+	const file = "/home/me/out/Q3 report.pdf"
+	for _, c := range []struct {
+		name, kind, text string
+		want             bool
+	}{
+		{"a link", "assistant", "Here it is: [Q3 report](/home/me/out/Q3%20report.pdf)", true},
+		{"a link in angle brackets", "assistant", "[Q3 report](</home/me/out/Q3 report.pdf>)", true},
+		{"a file URL in angle brackets", "assistant", "<file:///home/me/out/Q3%20report.pdf>", true},
+		{"a code span", "assistant", "Saved to `/home/me/out/Q3 report.pdf`.", false},
+		{"an image", "assistant", "![Q3 report](/home/me/out/Q3%20report.pdf)", false},
+		{"a fenced example", "assistant", "```md\n[Q3 report](/home/me/out/Q3%20report.pdf)\n```", false},
+		{"plain text", "assistant", "Saved to /home/me/out/Q3 report.pdf", false},
+		{"a link to its folder", "assistant", "[out](/home/me/out/)", false},
+		{"the user's link", "user", "[Q3 report](/home/me/out/Q3%20report.pdf)", false},
+	} {
+		if got := LinksFile([]proto.Item{{Kind: c.kind, Text: c.text}}, file); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
 func TestAPageIsOfferedOnlyByALinkOrCodeSpanInTheAgentsReply(t *testing.T) {
 	const page = "/home/me/Downloads/my page(1).html"
 	for _, c := range []struct {
