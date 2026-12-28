@@ -119,10 +119,7 @@ fn summary_outcome(pr: &Pr) -> Option<Outcome> {
 
 impl PrSide {
     pub(crate) fn pr_main(&self, tree: &str, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
-        let opened = match pr.state {
-            PrState::Merged => "merged".to_string(),
-            _ => format!("opened {} ago", ago(pr.opened as i64, now_ms())),
-        };
+        let opened = format!("opened {} ago", ago(pr.opened as i64, now_ms()));
         let byline = div()
             .min_w_0()
             .flex()
@@ -152,15 +149,17 @@ impl PrSide {
             .child(div().mb(px(10.)).text_size(px(15.5)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(pr.title.clone()))
             .child(div().flex().items_center().gap(px(8.)).child(byline.flex_1()).child(self.pr_actions(cx)))
             .children(self.merge_bar(tree, pr, cx))
-            .child(self.props(pr, repo, cx))
+            .child(self.props(tree, pr, repo, cx))
             .child(self.description(pr, cx))
     }
 
-    fn props(&self, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
+    fn props(&self, tree: &str, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
         let (glyph, label, tone) = status_label(pr);
         let draft = pr.state == PrState::Open && pr.draft;
         let state = match pr.state {
-            PrState::Merged => value().child(merged_chip(glyph, label, tone)),
+            PrState::Merged => {
+                value().flex_wrap().child(merged_chip(glyph, label, tone)).children(self.frame.deletable.then(|| self.delete_worktree(tree, cx)))
+            }
             _ => value().child(icon(glyph, 14., tone)).child(div().min_w_0().truncate().child(label)),
         };
         let status = prop("pr-status", "activity", "Status")
@@ -297,6 +296,31 @@ impl PrSide {
             .child(branch)
             .children(reviewers.map(|r| div().relative().child(r).children(reviewers_menu)))
             .children(labels)
+    }
+
+    fn delete_worktree(&self, tree: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let tree = tree.to_string();
+        div()
+            .id("pr-delete-tree")
+            .group("pr-delete-tree")
+            .ml_auto()
+            .my(px(-2.))
+            .h(px(24.))
+            .px(px(8.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(5.))
+            .rounded(px(7.))
+            .text_size(px(12.))
+            .text_color(TEXT_2)
+            .whitespace_nowrap()
+            .cursor_pointer()
+            .hover(|s| s.bg(FAILED_BG).text_color(FAILED_TEXT))
+            .active(|s| s.opacity(0.76))
+            .child(icon("trash", 13., TEXT_3).group_hover("pr-delete-tree", |s| s.text_color(FAILED_TEXT)))
+            .child("Delete worktree")
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.delete_merged(&tree, cx)))
     }
 
     /// A menu hung under its row's value, wide enough for a name beside its verdict.

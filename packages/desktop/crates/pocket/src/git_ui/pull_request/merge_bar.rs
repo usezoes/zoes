@@ -7,48 +7,12 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
-fn row_button(id: &'static str, label: &'static str, bg: Token, fg: Token) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex_none()
-        .h(px(34.))
-        .px(px(14.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(9.))
-        .bg(bg)
-        .text_color(fg)
-        .font_weight(FontWeight::MEDIUM)
-        .cursor_pointer()
-        .hover(|s| s.opacity(0.88))
-        .active(|s| s.opacity(0.76))
-        .child(label)
-}
-
 impl PrSide {
-    /// The buttons under the PR's properties: merge an open PR, mark a draft ready, or decide a merged one's worktree.
+    /// The buttons under the PR's properties: merge an open PR or mark a draft ready.
     pub(crate) fn merge_bar(&self, tree: &str, pr: &Pr, cx: &mut Context<Self>) -> Option<Div> {
         let bar = div().mt(px(12.)).flex().flex_col().gap(px(8.)).text_size(px(13.));
         let busy = card_busy(self.busy.as_ref(), self.composing.as_deref(), tree);
         match pr.state {
-            PrState::Merged => {
-                let row = (self.frame.deletable && !self.track.kept(tree)).then(|| {
-                    let (keep, delete) = (tree.to_string(), tree.to_string());
-                    div()
-                        .flex()
-                        .gap(px(8.))
-                        .child(
-                            row_button("pr-delete-tree", "Delete worktree", FAILED_BG, FAILED_TEXT)
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.delete_merged(&delete, cx))),
-                        )
-                        .child(row_button("pr-keep", "Keep", FILL_2, TEXT).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.track.keep(&keep);
-                            cx.notify();
-                        })))
-                });
-                row.map(|row| bar.child(row))
-            }
             PrState::Open if pr.draft => {
                 let lead = match busy {
                     Some(_) => spinner("pr-readying", 14., ON_TEXT).into_any_element(),
