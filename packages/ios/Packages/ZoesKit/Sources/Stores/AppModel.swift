@@ -177,6 +177,7 @@ public final class AppModel {
             record.pin = hello.pin
         }
         save(record)
+        if let name = names[host.id], hostId(host) != nil { rename(host, to: name) }
         showName(host)
         if named, let cloud { syncCloud(cloud.machines) }
     }
