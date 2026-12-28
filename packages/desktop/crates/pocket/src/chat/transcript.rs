@@ -657,15 +657,25 @@ fn answer(t: &Transcript, turns: Range<usize>) -> String {
     texts.collect::<Vec<_>>().join("\n\n")
 }
 
-/// Whether `row` hangs off its fold's rail: a phase, or the text between phases while the fold is open. The live tail's
-/// fold shows no header, its line having moved to the bottom, so nothing hangs off it.
+/// Whether `row` hangs off its fold's rail: a phase, or the text and compactions amid the work while the fold is open.
+/// The live tail's fold shows no header, its line having moved to the bottom, so nothing hangs off it.
 fn in_fold(t: &Transcript, live_tail: Option<usize>, row: &Row, fold_open: bool) -> bool {
     let headed = row.turn().and_then(|turn| chat::fold_of(t, turn)).is_some_and(|fold| live_tail != Some(fold));
-    headed && (matches!(row, Row::Phase { .. }) || (fold_open && narration(t, row)))
+    headed && (matches!(row, Row::Phase { .. }) || (fold_open && (narration(t, row) || compacts_amid_work(t, row))))
 }
 
 fn narration(t: &Transcript, row: &Row) -> bool {
     matches!(row, Row::Text { turn, block, .. } if chat::narrates(&t.turns[*turn], *block))
+}
+
+/// Whether `row` is a compaction its turn worked on after.
+fn compacts_amid_work(t: &Transcript, row: &Row) -> bool {
+    matches!(row, Row::Compacted { turn, block } if t.turns[*turn].blocks[*block..].iter().any(chat::is_work))
+}
+
+/// Whether `turn` has the agent doing or saying something, which a compaction in it is only part of.
+fn replies(turn: &Turn) -> bool {
+    turn.blocks.iter().any(|b| chat::is_work(b) || text_of(b).is_some())
 }
 
 /// Whether `a` and `b` are markdown blocks of one message.
@@ -1399,7 +1409,7 @@ impl View {
                 _ => div(),
             },
             Row::Compacted { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
-                Some(Block::Compacted { auto, .. }) => end_row::compacted(*auto),
+                Some(Block::Compacted { auto, .. }) => end_row::compacted(*auto, replies(&t.turns[*turn])),
                 _ => div(),
             },
             Row::End { turn } => match t.turns.get(*turn).and_then(|t| t.end.as_ref()) {
@@ -1548,7 +1558,7 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::{
-        Live, answer, code_span, content_width, easing, hides_under_live, in_fold, live_state, moved_at, notice_label, phase_live, reaches_top, shown,
+        Live, answer, code_span, content_width, easing, hides_under_live, in_fold, live_state, moved_at, notice_label, phase_live, reaches_top, replies, shown,
         stream_in, tells_scroll, took,
     };
     use chat::{Block, End, Message, Row, SubAgent, ToolCall, ToolKind, ToolStatus, Transcript, Turn};
@@ -1725,6 +1735,26 @@ mod tests {
         assert!(shown(&t, &text(0), false) && shown(&t, &text(2), false));
         assert!(in_fold(&t, None, &text(0), true) && !in_fold(&t, None, &text(0), false), "it hangs off the rail only while the work shows");
         assert!(!in_fold(&t, None, &text(2), true));
+    }
+
+    #[test]
+    fn a_compaction_hangs_off_the_rail_only_while_a_step_follows_it() {
+        let compacted = |id: &str| Block::Compacted { id: id.into(), auto: true };
+        let row = |block| Row::Compacted { turn: 0, block };
+        let blocks = vec![compacted("first"), shell(1), compacted("mid"), shell(2), compacted("last"), Block::Text(msg("All good.", 3))];
+        let t = turn(blocks, Some(End::Done { duration_ms: 1, usage: None }));
+        assert!(in_fold(&t, None, &row(0), true) && in_fold(&t, None, &row(2), true));
+        assert!(!in_fold(&t, None, &row(2), false), "it hangs off the rail only while the work shows");
+        assert!(!in_fold(&t, None, &row(4), true));
+    }
+
+    #[test]
+    fn a_compaction_is_part_of_a_reply_unless_it_stands_alone() {
+        let compacted = || Block::Compacted { id: "c".into(), auto: true };
+        let part = |blocks| replies(&turn(blocks, None).turns[0]);
+        assert!(part(vec![compacted(), shell(1)]) && part(vec![shell(1), compacted()]));
+        assert!(part(vec![compacted(), Block::Text(msg("All good.", 1))]));
+        assert!(!part(vec![compacted()]));
     }
 
     #[test]
