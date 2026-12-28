@@ -752,11 +752,10 @@ fn prompt_bubble(
     window: &mut Window,
     cx: &mut Context<View>,
 ) -> Div {
-    let lines = user_bubble::lines(text, width, window);
-    let toggle = user_bubble::needs_collapse(lines).then(|| {
-        let toggled = view.toggled.as_ref().filter(|(row, _)| row == id).map(|(_, at)| *at);
+    let toggled = view.toggled.as_ref().filter(|(row, _)| row == id).map(|(_, at)| *at);
+    let toggle = user_bubble::Fold::of(&user_bubble::part_lines(text, width, window), toggled).map(|fold| {
         let row = id.to_string();
-        (user_bubble::Fold { lines, toggled }, cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_expanded(&row, cx)))
+        (fold, cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_expanded(&row, cx)))
     });
     let open = {
         let this = cx.weak_entity();

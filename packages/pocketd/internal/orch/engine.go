@@ -48,14 +48,15 @@ type Engine struct {
 	Live func(id string) (Session, bool)
 	Now  func() time.Time
 
-	mu      sync.Mutex
-	locks   map[string]*sync.Mutex
-	lanes   map[string]*lane
-	waits   map[int64]*wait
-	stopped bool
-	running sync.WaitGroup
-	ctx     context.Context
-	cancel  context.CancelFunc
+	mu       sync.Mutex
+	locks    map[string]*sync.Mutex
+	lanes    map[string]*lane
+	waits    map[int64]*wait
+	stopped  bool
+	running  sync.WaitGroup
+	settling sync.Map
+	ctx      context.Context
+	cancel   context.CancelFunc
 	// PR is the pull request open on the branch of session's worktree, asked of GitHub now.
 	PR func(session string) proto.PRRef
 	// Diff is what session changed on its worktree's branch.
@@ -750,6 +751,25 @@ func (s *Store) Held() (tasks map[string][]string, until map[string]int64, err e
 
 func (s *Store) Delegations(where string, args ...any) ([]Delegation, error) {
 	return loadDelegations(s.db, where, args...)
+}
+
+// WorkingOn is each session at work on host that was launched from here, and "" for a task whose session is starting.
+func (s *Store) WorkingOn(host string) ([]string, error) {
+	rows, err := s.db.Query(`SELECT child_id FROM delegations WHERE environment_id = ?1 AND status IN ('starting', 'working')
+		UNION SELECT id FROM sessions WHERE id GLOB ?1 || '/*' AND closed_at = 0 AND status IN ('working', 'needsYou')`, host)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // Queue reads session's entries; liveOnly leaves out sent and cancelled ones.

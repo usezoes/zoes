@@ -358,16 +358,25 @@ func (h *Host) runHostTask(ctx context.Context, p orch.LaunchPayload, result *pr
 	h.waitHostTask(ctx, id, child, result)
 }
 
+// reasonWait bounds how long a failed turn is given to say why.
+const reasonWait = 3 * time.Second
+
 func (h *Host) waitHostTask(ctx context.Context, id, child string, result *proto.TaskResult) {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
+	var ended time.Time
 	for {
 		if ctx.Err() != nil {
 			result.Error = ctx.Err().Error()
 			return
 		}
 		s, ok := h.Summary(child)
-		if ok && s.Status != "working" && s.Status != "needsYou" {
+		if s.Failed && s.Error == "" && ended.IsZero() {
+			ended = time.Now()
+		}
+		// An agent can say a turn failed before it says why.
+		unsaid := s.Failed && s.Error == "" && time.Since(ended) < reasonWait
+		if ok && s.Status != "working" && s.Status != "needsYou" && !unsaid {
 			for _, item := range h.Items(child) {
 				if item.Kind == "assistant" {
 					result.Summary = item.Text
