@@ -101,6 +101,18 @@ struct MachineNameTests {
         #expect(AppModel(defaults: defaults).add(paired("d2", hostId: "h1"), start: false).name == "Work laptop")
     }
 
+    @Test("a Mac too old to say its hostId keeps its name when it is paired again")
+    func pairedAgainWithoutHostId() throws {
+        let (defaults, suite) = try defaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppModel(defaults: defaults)
+        app.rename(app.add(paired("d1"), start: false), to: "Work laptop")
+        let host = app.paired(PairOk(deviceId: "d2", token: "t"), link: PairingLink(host: "100.64.0.1:4517", code: "c", name: "Mac"))
+        host.stop()
+        #expect(host.name == "Work laptop")
+        #expect(AppModel(defaults: defaults).add(paired("d2"), start: false).name == "Work laptop")
+    }
+
     @Test("two Macs with one hostname keep their own names")
     func sameHostname() {
         let app = AppModel()

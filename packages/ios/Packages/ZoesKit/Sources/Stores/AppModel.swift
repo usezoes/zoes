@@ -128,7 +128,13 @@ public final class AppModel {
             host: link.host, deviceToken: ok.token, deviceId: ok.deviceId, macName: link.name,
             clientId: earlier?.credentials.clientId ?? Credentials.newClientId(), serverId: earlier.flatMap { saved[$0.id]?.serverId },
             hostId: hostId, addedFrom: addedFrom ?? earlier.flatMap { saved[$0.id]?.addedFrom })
-        if let earlier { remove(earlier.id) }
+        if let earlier {
+            if let name = names.removeValue(forKey: earlier.id) {
+                names[ok.deviceId] = name
+                defaults?.set(names, forKey: Self.namesKey)
+            }
+            remove(earlier.id)
+        }
         save(credentials)
         if select { lastPaired = credentials.deviceId }
         return add(HostModel(credentials: credentials), at: place ?? hosts.count, start: true)
