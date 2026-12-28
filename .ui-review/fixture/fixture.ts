@@ -58,10 +58,9 @@
 // FIXTURE_SANDBOX=fleet has a machine of each kind and in each state. FIXTURE_SANDBOX_NONE_FREE=1 finds no GPU or Mac free unless asked to wait, and
 // FIXTURE_SANDBOX_MAKE_MS is how long sandbox.machine.create takes (400). FIXTURE_SANDBOX_UNREACHABLE=1 leaves the account without sizes, as when
 // Instabox can't be reached.
-// FIXTURE_SANDBOX_BESIDE=worst|one|none|<n> changes who the first of the four shares it with: the longest titles pocketd keeps, twins, other
-// scripts, one with no title and one still starting; a single session; nobody; or n of them.
 // sandbox.start walks its steps, FIXTURE_SANDBOX_STEP_MS apart (400), and lands its session on the machine named next.
 // A key starts with ibk_, a GitHub token with github_pat_, and Claude's code holds a #; each is refused otherwise.
+// FIXTURE_SANDBOX_PAUSES_MS=n pauses a machine n ms after the app has its sessions. FIXTURE_SANDBOX_WAKE_MS is how long waking takes (400).
 // FIXTURE_SANDBOX_CHECK_MS is how long checking one (300) or signing out (0) takes, and FIXTURE_SANDBOX_PAGE_MS how long Claude's page takes to come (0).
 // FIXTURE_SANDBOX_FREE=1 makes the account free; FIXTURE_SANDBOX_DELETE=fail refuses sandbox.delete, as pocketd does while Instabox can't delete it.
 // FIXTURE_MOVE_RUN=1 carries a session.move to devbox through packing, sending and opening to moved, as pocketd does: while it
@@ -619,20 +618,6 @@ const hostVerb = (ws: Ws, f: { type: string; id: string; hostId: string; target:
 const SANDBOX = process.env.FIXTURE_SANDBOX;
 type Sandbox = { requestId: string; state: string; step?: string; reason?: string; hostId?: string; machine?: string; agentId?: string; folder?: string; worktree?: string; project: string; branch?: string; provider: Provider; prompt?: string; vcpus: number; memMiB: number; hourly: number; since?: number; work?: { files: number; commits: number }; kept?: boolean };
 type SandboxMachine = { id: string; name: string; work?: { files: number; commits: number }; fresh?: boolean; hostId?: string; vcpus: number; memMiB: number; hourly: number; seats: number; paused?: boolean; os?: string; gpu?: string; gpus?: number; starting?: boolean; failed?: boolean; queue?: number; stays?: boolean; tell: (session: Sandbox, status: string) => void; drop: (session: Sandbox) => void };
-const SANDBOX_BESIDE = process.env.FIXTURE_SANDBOX_BESIDE;
-const besideWorst = [
-  "Migrate every invoice, credit note and refund the billing service wrote before the March currency change, then check each against the ledger export",
-  "packages/billing/src/invoices/reconciliation/LegacyCurrencyConversionServiceImplementation.integration.test.ts",
-  "Fix the flaky login test",
-  "Fix the flaky login test",
-  "Sửa lỗi đăng nhập bằng Đặng Thị Ngọc Hân bị mất đường dẫn quay lại",
-  "إصلاح إعادة التوجيه بعد تسجيل الدخول",
-  "修复登录重定向丢失返回路径的问题",
-  "<script>alert(1)</script> &amp; **bold**",
-  "👩🏽‍💻 ok",
-  "",
-];
-const besideTitles = !SANDBOX_BESIDE || SANDBOX_BESIDE === "none" ? [] : SANDBOX_BESIDE === "worst" ? besideWorst : SANDBOX_BESIDE === "one" ? ["Jo"] : Array.from({ length: Number(SANDBOX_BESIDE) }, (_, i) => `Session ${i + 1} on the shared machine`);
 const sandboxLogins = { connected: SANDBOX !== "off", claude: SANDBOX !== "off", github: SANDBOX !== "off" };
 const SANDBOX_FREE = !!process.env.FIXTURE_SANDBOX_FREE;
 const sandboxSizes = [[2, 4096, 0.017], [4, 8192, 0.034], [8, 16384, 0.068]]
@@ -678,6 +663,9 @@ const SANDBOX_HOME = "/home/instabox";
 // A machine's host holds its sessions, which answer their prompts. The socket takes the daemon protocol and, as pocketd's does, a websocket.
 const sandboxHost = (m: SandboxMachine, link: Host["link"]) => {
   const conns = new Set<any>(), clients = new Set<any>();
+  let paused = false;
+  // The sent Claude login's usage is known only once a reply reports it.
+  let reported: ReturnType<typeof usage> | undefined;
   const id = (s: Sandbox) => s.agentId!.split("/")[1];
   const here = () => sandboxOn(m).filter((s) => s.agentId);
   const agent = (s: Sandbox) => ({ ...summaries[0], id: id(s), terminalId: id(s), title: s.prompt ?? "New session", cwd: s.worktree!, provider: s.provider, status: sandboxBusy.has(s) ? "working" : "idle", pinned: false, chatOnly: true, createdAt: now - 14 * 60_000, updatedAt: now - 2 * 60_000 });
@@ -712,6 +700,11 @@ const sandboxHost = (m: SandboxMachine, link: Host["link"]) => {
           clients.add(ws);
           send({ type: "hello.ok", id: f.id, serverId: m.hostId, hostname: m.name, protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "workspace.v1", "registry.v2"], protocol: { min: 3, max: 3 }, scopes: ["owner"] });
           lists(send);
+          const pauses = Number(process.env.FIXTURE_SANDBOX_PAUSES_MS);
+          if (pauses && !paused) {
+            paused = true;
+            setTimeout(() => hostsWs && setLink(hostsWs, m.hostId!, { state: "asleep" }), pauses);
+          }
         } else if (f.type === "agent.timeline" && s) send({ type: "agent.timeline", id: f.id, agentId: f.agentId, items: stamp(f.agentId, said(s)), hasOlder: false });
         else if (f.type === "agent.prompt" && s) {
           send({ type: "ack", id: f.id });
@@ -721,6 +714,7 @@ const sandboxHost = (m: SandboxMachine, link: Host["link"]) => {
             item(ws, f.agentId, { id: `a-${Date.now()}`, kind: "assistant", text: "Done. I pushed the branch." } as Item);
             item(ws, f.agentId, { id: `r-${Date.now()}`, kind: "result", ok: true, durationMs: 1200 });
             if (/push/i.test(f.text)) s.work = process.env.FIXTURE_SANDBOX_UNPUSHED ? { files: 1, commits: 0 } : { files: 0, commits: 0 };
+            reported = usage(41, 16);
             m.tell(s, "idle");
           }, Number(process.env.FIXTURE_SANDBOX_TURN_MS) || 1200);
         } else if (f.id) send({ type: "ack", id: f.id });
@@ -748,10 +742,11 @@ const sandboxHost = (m: SandboxMachine, link: Host["link"]) => {
         else if (op.op === "list") answer({ ev: "terminals", items: terminals() });
         else if (op.op === "attach") answer({ ev: "snapshot", cols: 140, rows: ROWS, data: "" });
         else if (op.op === "detach" || op.op === "resize") answer({});
+        else if (op.op === "exec" && h.link.state === "asleep") answer({ ev: "error", error: "asleep" });
         else if (op.op === "exec" && op.argv[3] === "worktree") {
           const listed = folders().flatMap(trees).map((t) => `worktree ${t.path}\nHEAD ${"0".repeat(40)}\nbranch refs/heads/${t.branch}\n\n`).join("");
           answer({ ev: "exec", stdout: Buffer.from(listed).toString("base64") });
-        } else if (op.op === "accounts" || op.op === "accounts.usage") answer({ ev: "accounts", accounts: [] });
+        } else if (op.op === "accounts" || op.op === "accounts.usage") answer({ ev: "accounts", accounts: [{ id: "builtin", provider: "claude", signedIn: sandboxLogins.claude, default: true, usage: reported }], autoSwitch: true });
         else answer({ ev: "error", error: `${op.op} isn't in the fixture` });
       }
     });
@@ -787,15 +782,13 @@ if (SANDBOX && !["off", "on"].includes(SANDBOX)) {
   } else {
     m.hostId = m.name;
     const asleep = SANDBOX === "paused" || SANDBOX === "kept";
-    if (SANDBOX_BESIDE) besideTitles.forEach((title, i) => add(`beside${i}`, title, `beside-${i}`));
-    else if (!asleep) {
+    if (!asleep) {
       add("dark", "Dark mode for invoices", "invoice-dark-mode");
       add("rate", "Rate-limit the search API", "search-rate-limit");
       add("hook", "Retry webhooks on 502", "webhook-retry");
     }
     sandboxes.forEach((s) => sandboxPlace(s, m));
-    if (SANDBOX_BESIDE === "worst") sandboxes.push({ ...sandboxOf("starting", repoPath(scenario.repos[0]), "claude", "Still starting", "still-starting", m), step: "copying" });
-    if (!asleep) sandboxes.slice(SANDBOX === "full" ? 0 : 1, SANDBOX_BESIDE ? m.seats : undefined).forEach((s) => sandboxBusy.add(s));
+    if (!asleep) sandboxes.slice(SANDBOX === "full" ? 0 : 1).forEach((s) => sandboxBusy.add(s));
     held.work = SANDBOX === "paused" ? { files: 0, commits: 0 } : { files: 3, commits: 1 };
     Object.assign(held, { kept: SANDBOX === "kept", since: asleep ? undefined : now });
     m.paused = asleep || undefined;
@@ -924,7 +917,7 @@ const sandboxVerb = (ws: Ws, f: any) => {
       m.paused = undefined;
       setLink(ws, f.hostId, ONLINE);
       sandboxOn(m).forEach((s) => sandboxUpdate(ws, s, { since: Date.now(), kept: false }));
-    }, 400);
+    }, Number(process.env.FIXTURE_SANDBOX_WAKE_MS) || 400);
   }
 };
 let sandboxClaude = "";
