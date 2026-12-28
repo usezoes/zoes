@@ -19,8 +19,8 @@ public final class GitStore: HostStore {
     @ObservationIgnored private var diffs = DiffCache(capacity: 24)
     @ObservationIgnored private var commits: [String: CommitDetail] = [:]
     @ObservationIgnored private var compares: [CompareKey: TreeCompare] = [:]
-    /// The Mac's name, as errors say it; its hostname once it has said hello.
-    @ObservationIgnored public private(set) var macName: String
+    /// The Mac's name, as errors say it.
+    @ObservationIgnored public internal(set) var macName: String
 
     public init(connection: DaemonConnection? = nil, macName: String = ErrorText.unnamedMac) {
         self.connection = connection

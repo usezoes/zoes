@@ -76,8 +76,8 @@ public final class GitHubStore: HostStore {
     @ObservationIgnored private var notices = 0
     /// How long a notice with Undo stays, as the desktop's.
     @ObservationIgnored var noticeFor: Duration = .seconds(4)
-    /// The Mac's name, as errors say it; its hostname once it has said hello.
-    @ObservationIgnored public private(set) var macName: String
+    /// The Mac's name, as errors say it.
+    @ObservationIgnored public internal(set) var macName: String
 
     public init(connection: DaemonConnection? = nil, macName: String = ErrorText.unnamedMac) {
         self.connection = connection

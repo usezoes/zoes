@@ -26,7 +26,7 @@ public final class FilesStore: HostStore {
     @ObservationIgnored private var previews: [String: FilePreview] = [:]
     /// Preview keys, least recently opened first.
     @ObservationIgnored private var recent: [String] = []
-    /// The Mac's name, as errors say it; its hostname once it has said hello.
+    /// The Mac's name, as errors say it.
     @ObservationIgnored public var macName = ErrorText.unnamedMac
 
     /// What every tree hides.
