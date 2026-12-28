@@ -2,7 +2,6 @@
 import Head from "../components/Head.astro";
 import SiteNav from "../components/SiteNav.astro";
 import SiteFooter from "../components/SiteFooter.astro";
-import Support from "../components/Support.astro";
 
 type Props = { title: string; description: string; path: string; os?: string };
 const { os, ...head } = Astro.props;
@@ -24,7 +23,6 @@ const { os, ...head } = Astro.props;
 			<h1><slot name="headline" /></h1>
 			<slot name="retry" />
 		</header>
-		<Support />
 		<slot />
 	</main>
 	<SiteFooter paper />

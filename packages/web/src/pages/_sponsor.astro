@@ -1,9 +1,11 @@
 ---
+import Support from "../components/Support.astro";
 import Sponsor from "../layouts/Sponsor.astro";
 import { icon } from "../lib/ui.js";
 ---
 <Sponsor title="Support Zoes" description="Help keep Zoes free with a one-time contribution or a monthly sponsorship." path="/sponsor">
 	<Fragment slot="headline">Zoes is free. <br />You can <span>help it along.</span></Fragment>
+	<Support />
 	<ul class="facts">
 		<li><Fragment set:html={icon("sparkle", 20, "#672d15")} /><strong>Nothing is locked</strong>Zoes works the same whether you pay or not.</li>
 		<li><Fragment set:html={icon("circle-check", 20, "#174539")} /><strong>One-time support</strong>Choose a preset or enter your own amount, starting at $5.</li>
