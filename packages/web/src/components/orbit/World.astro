@@ -11,8 +11,11 @@ const crew = [
 ---
 <div class="bridge" role="group" aria-label="Meet the agents">
 	<picture>
+		<source media="(max-width: 480px) and (max-aspect-ratio: 4/5) and (max-resolution: 2x)" type="image/avif" srcset="/orbit/mission-mobile-828.avif" width="1254" height="1254">
 		<source media="(max-width: 480px) and (max-aspect-ratio: 4/5) and (max-resolution: 2x)" srcset="/orbit/mission-mobile-828.webp" width="1254" height="1254">
+		<source media="(max-aspect-ratio: 4/5)" type="image/avif" srcset="/orbit/mission-mobile.avif" width="1254" height="1254">
 		<source media="(max-aspect-ratio: 4/5)" srcset="/orbit/mission-mobile.webp" width="1254" height="1254">
+		<source type="image/avif" srcset="/orbit/mission.avif" width="1838" height="856">
 		<img src="/orbit/mission.webp" width="1838" height="856" fetchpriority="high" alt="">
 	</picture>
 	<svg class="steam" viewBox="0 0 24 52" fill="none" stroke="white" stroke-linecap="round" aria-hidden="true">
@@ -279,8 +282,20 @@ const crew = [
 		:is(.research, .write) .reply { top: calc(100% + 10px); bottom: auto; transform-origin: top; }
 		:is(.research, .write) .reply::after { top: -4px; }
 	}
-	/* Must match the first <source>, or a phone downloads the scene twice. */
+	/* --art must match the <source>s, or a browser downloads the scene twice. */
 	@media (max-width: 480px) and (max-aspect-ratio: 4/5) and (max-resolution: 2x) {
-		.bridge { --art: url("/orbit/mission-mobile-828.webp"); }
+		.bridge {
+			--art: url("/orbit/mission-mobile-828.webp");
+			--evening: url("/orbit/paper/evening-mobile-828.webp");
+		}
+	}
+	@supports (background: image-set(url("a") type("image/avif"))) {
+		.bridge { --art: image-set(url("/orbit/mission.avif") type("image/avif"), url("/orbit/mission.webp") type("image/webp")); }
+		@media (max-aspect-ratio: 4/5) {
+			.bridge { --art: image-set(url("/orbit/mission-mobile.avif") type("image/avif"), url("/orbit/mission-mobile.webp") type("image/webp")); }
+		}
+		@media (max-width: 480px) and (max-aspect-ratio: 4/5) and (max-resolution: 2x) {
+			.bridge { --art: image-set(url("/orbit/mission-mobile-828.avif") type("image/avif"), url("/orbit/mission-mobile-828.webp") type("image/webp")); }
+		}
 	}
 </style>
