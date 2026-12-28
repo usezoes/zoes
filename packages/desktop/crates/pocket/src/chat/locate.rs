@@ -4,7 +4,6 @@ use gpui_kit::*;
 use std::collections::HashSet;
 use std::path::Path;
 use theme::*;
-use workspace::Doc;
 
 /// Files a chip may mean, offered under it: the agent's id, where it was clicked, the paths.
 pub(crate) type Choice = (String, Point<Pixels>, Vec<String>);
@@ -36,21 +35,30 @@ fn naming(written: &str, paths: Vec<String>) -> Vec<String> {
     paths.into_iter().filter(|p| p == written || p.ends_with(&tail)).collect()
 }
 
+/// Only search the transcript and repo for links within this session's directory on the same machine.
+fn relative_name(path: &str, cwd: &str) -> Option<String> {
+    let (host, path) = hosts::split(path);
+    let (root_host, root) = hosts::split(cwd);
+    if host != root_host {
+        return None;
+    }
+    Path::new(path).strip_prefix(root).ok().map(|p| p.to_string_lossy().into_owned())
+}
+
 /// The files a chip naming `written` may mean: the latest the agent touched, else each in the repo under `cwd`. The
 /// agent names a file by its path on its own machine, so one in a session on a host is placed there.
 fn candidates(written: &str, cwd: &str, touched: Vec<String>, repo: impl FnOnce() -> Vec<String>) -> Vec<String> {
     if let Some(latest) = naming(written, touched).into_iter().next() {
         return vec![match hosts::split(cwd) {
             (Some(host), _) if latest.starts_with('/') || hosts::on_windows(&latest) => hosts::place(host, &latest),
-            (Some(_), _) => crate::util::join(cwd, &latest),
-            _ => latest,
+            _ => crate::util::join(cwd, &latest),
         }];
     }
     naming(written, repo()).into_iter().map(|p| crate::util::join(cwd, &p)).collect()
 }
 
 /// A shell command can leave an HTML file without a page card. A link to it opens the same preview.
-/// Check the resolved file off the UI thread, keeping missing files and directories in the file viewer.
+/// Check the resolved file off the UI thread. Missing files and directories never open in a browser.
 fn linked_page(path: &str, cwd: &str) -> Option<chat::Preview> {
     if !chat::is_html(path) || hosts::split(cwd).0.is_some() || hosts::split(path).0.is_some() || path.starts_with(r"\\") {
         return None;
@@ -66,6 +74,7 @@ fn linked_page(path: &str, cwd: &str) -> Option<chat::Preview> {
 }
 
 enum Located {
+    Folder(String),
     File(String),
     Page(chat::Preview),
     Choices(Vec<String>),
@@ -79,6 +88,9 @@ impl Located {
         {
             return Self::Page(page);
         }
+        if path.ends_with(['/', '\\']) || path == cwd || crate::fs::fs_for(&path).is_dir(&path) {
+            return Self::Folder(path);
+        }
         Self::File(path)
     }
 }
@@ -86,10 +98,7 @@ impl Located {
 impl Desktop {
     /// Opens a chat link, looking up a missing name among the files the agent touched and then in the repo.
     pub(super) fn chat_open_file(&mut self, agent: &str, path: String, cwd: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let written = path.strip_prefix(cwd).map(|w| w.trim_start_matches('/').to_string());
-        if written.is_none() && !(web::IN_APP && chat::is_html(&path)) {
-            return self.open_doc(Doc::File(path), false, cx);
-        }
+        let written = relative_name(&path, cwd);
         let touched = written.as_ref().and_then(|_| self.chats.views.get(agent)).map(|v| touched(&v.read(cx).transcript())).unwrap_or_default();
         let (cwd, runner) = (cwd.to_string(), hosts::runner_for(cwd));
         let task = cx.background_executor().spawn(async move {
@@ -112,20 +121,27 @@ impl Desktop {
     fn show_chat_file(&mut self, agent: &str, task: Task<Located>, window: &mut Window, cx: &mut Context<Self>) {
         let at = window.mouse_position();
         let agent = agent.to_string();
-        cx.spawn_in(window, async move |this, cx| {
+        let tree = self.session_tree(cx);
+        let session = self.session().map(str::to_owned);
+        self.chats.locating = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            this.update_in(cx, |d, window, cx| match result {
-                Located::Page(page) => d.preview_page(page, &agent, window, cx),
-                Located::File(path) => d.open_doc(Doc::File(path), false, cx),
-                Located::Choices(found) => {
-                    d.close_menus(cx);
-                    d.chats.files = Some((agent, at, found));
-                    cx.notify();
+            this.update_in(cx, |d, window, cx| {
+                if d.session_tree(cx) != tree || d.session() != session.as_deref() || d.overlay.is_some() {
+                    return;
+                }
+                match result {
+                    Located::Page(page) => d.preview_page(page, &agent, window, cx),
+                    Located::File(path) => d.preview_chat_file(path, window, cx),
+                    Located::Folder(path) => d.show_chat_folder(path, cx),
+                    Located::Choices(found) => {
+                        d.close_menus(cx);
+                        d.chats.files = Some((agent, at, found));
+                        cx.notify();
+                    }
                 }
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
     /// The files a chip in `agent`'s chat may mean, while they're offered.
@@ -158,7 +174,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Located, candidates, linked_page, touched};
+    use super::{Located, candidates, linked_page, relative_name, touched};
     use chat::{Block, SubAgent, ToolCall, ToolKind, ToolStatus, Transcript, Turn};
 
     #[test]
@@ -187,6 +203,26 @@ mod tests {
             assert_eq!(linked_page(name, cwd), None);
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_link_goes_to_files_even_without_a_trailing_separator() {
+        let dir = std::env::temp_dir().join(format!("zoes-folder-link-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.to_str().unwrap();
+        assert!(matches!(Located::exact(path.into(), "/other"), Located::Folder(p) if p == path));
+        assert!(matches!(Located::exact("//box/repo/docs/".into(), "//box/repo"), Located::Folder(_)));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_missing_link_is_only_looked_up_in_its_own_project() {
+        let cwd = "//box/home/dev/app";
+        assert_eq!(relative_name("//box/home/dev/app/report.pdf", cwd).as_deref(), Some("report.pdf"));
+        assert_eq!(relative_name("//box/home/dev/app-old/report.pdf", cwd), None);
+        assert_eq!(relative_name("//other/home/dev/app/report.pdf", cwd), None);
+        assert_eq!(relative_name("/box/home/dev/app/report.pdf", cwd), None);
+        assert_eq!(candidates("notes.md", "/repo", vec!["docs/notes.md".into()], Vec::new), ["/repo/docs/notes.md"]);
     }
 
     #[test]
