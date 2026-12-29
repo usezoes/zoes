@@ -324,7 +324,7 @@ impl Desktop {
     }
 
     /// Whether a panel's preview key still shows a file: a closed preview, or one in a hidden panel, isn't read again.
-    pub(crate) fn preview_live(&self, pane: PaneId, cx: &App) -> bool {
+    fn preview_live(&self, pane: PaneId, cx: &App) -> bool {
         match pane {
             CHANGES_PREVIEW => self.changes.read(cx).preview.is_some() && self.panel_shown(Panel::Changes, cx),
             FILES_PREVIEW => self.explorer.read(cx).preview.path.is_some() && self.panel_shown(Panel::Files, cx),

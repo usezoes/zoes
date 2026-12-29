@@ -28,7 +28,7 @@ use theme::*;
 use ui::Segment;
 use video::Videos;
 use workspace::tree::PaneId;
-use workspace::{Doc, Tab};
+use workspace::{Doc, Panel, Tab};
 
 const MAX_BYTES: u64 = 50 * 1024 * 1024;
 /// Each keystroke copies the whole text out of the editor to keep the draft, ~0.8ms a megabyte, so past this a file only previews.
@@ -948,20 +948,18 @@ impl Desktop {
     /// Parks video pages under overlays, and drops those no longer shown.
     pub(crate) fn sync_videos(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let covered = self.covers_pages(cx);
-        let mut shown: Vec<(PaneId, String)> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
+        let shown: Vec<(PaneId, String)> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
             Some(w) if !self.preview.read(cx).videos.is_empty() => w
                 .shown()
                 .into_iter()
                 .filter_map(|(pane, tab)| match tab {
                     Tab::Doc(Doc::File(path)) => Some((pane, path.clone())),
+                    Tab::Panel(Panel::Files) => Some((FILES_PREVIEW, self.explorer.read(cx).preview.path.clone()?)),
                     _ => None,
                 })
                 .collect(),
             _ => Vec::new(),
         };
-        if self.preview_live(FILES_PREVIEW, cx) {
-            shown.extend(self.explorer.read(cx).preview.path.clone().map(|path| (FILES_PREVIEW, path)));
-        }
         let mut asked = Vec::new();
         let freed = self.preview.update(cx, |p, _| {
             p.show_videos(&shown, covered, |pane, page| {
