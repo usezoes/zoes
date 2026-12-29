@@ -73,6 +73,8 @@ type Steer struct {
 	// User is a message the user wrote, which is read soon whatever the agent does; another session's waits for the
 	// tools that run.
 	User bool
+	// Tries is how many agents ended before they read it.
+	Tries int
 }
 
 // SideAsker is a driver that answers a question beside the conversation, leaving it as it was.

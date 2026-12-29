@@ -284,6 +284,26 @@ func (h BotSessions) Stop(session string) error {
 	return err
 }
 
+// narrows is how long a session that is being resumed has to take a lower access.
+const narrows = 2 * time.Minute
+
+func (h BotSessions) Narrow(session, access string) {
+	for until := time.Now().Add(narrows); ; time.Sleep(time.Second) {
+		s, ok := h.Summary(session)
+		if !ok || !orch.Broader(s.Access, access) {
+			return
+		}
+		_, err := h.engine.DispatchWait(orch.NewCommand("", orch.CmdSessionSettings, session, orch.SettingsPayload{Access: access}), botStops)
+		if err == nil {
+			return
+		}
+		if time.Now().After(until) {
+			log.Printf("bots: session %s keeps %s access: %v", session, s.Access, err)
+			return
+		}
+	}
+}
+
 func (h BotSessions) Status(session string) string {
 	a, err := h.Registry.Get(session)
 	if err != nil {

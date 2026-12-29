@@ -33,6 +33,8 @@ type Sessions interface {
 	Fate(id string) Fate
 	// Stop ends the turn of session, and what waits for its end but for the user's own words.
 	Stop(session string) error
+	// Narrow lowers what session may do to access, once it runs, unless that is no less than it may do now.
+	Narrow(session, access string)
 	// Status is "" for a session that isn't running.
 	Status(session string) string
 	// Ended waits for what session said in turn to reach its timeline.

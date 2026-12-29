@@ -133,6 +133,12 @@ func (a *agents) Stop(session string) error {
 	return nil
 }
 
+func (a *agents) Narrow(session, access string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.sent = append(a.sent, session+" may "+access)
+}
+
 func (a *agents) Status(session string) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()

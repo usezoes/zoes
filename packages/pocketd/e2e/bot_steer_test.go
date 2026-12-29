@@ -5,8 +5,10 @@ package e2e
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -161,6 +163,48 @@ func TestAMessageSentAgainIsSentOnceMoreWhenItsBotEndsAgain(t *testing.T) {
 	time.Sleep(200 * time.Millisecond) // for the second message to go into that turn
 	killHeld(s.h, holdersOf(t, s.h.cmd.Process.Pid)[0])
 	s.hears("still there?")
+}
+
+// ends kills the bot's process and, when it isn't the last, waits until the next was sent what that one hadn't read.
+func (s steerable) ends(last bool) {
+	s.h.t.Helper()
+	killHeld(s.h, holdersOf(s.h.t, s.h.cmd.Process.Pid)[0])
+	if last {
+		return
+	}
+	s.h.waits(20*time.Second, "its next process", func() bool {
+		holder, err := exec.Command("pgrep", "-P", strconv.Itoa(s.h.cmd.Process.Pid), "-f", "pocketd hold").Output()
+		if err != nil {
+			return false
+		}
+		runs, _ := exec.Command("pgrep", "-P", strings.TrimSpace(string(holder))).Output()
+		return len(runs) > 0
+	})
+	time.Sleep(3 * time.Second)
+}
+
+func TestAMessageNoAgentReadIsHandedToThreeThenShownAsNotSent(t *testing.T) {
+	for _, reads := range []bool{true, false} {
+		t.Run(map[bool]string{true: "the third reads it", false: "none reads it"}[reads], func(t *testing.T) {
+			t.Parallel()
+			s := steer(t, nil)
+			s.say("hang")
+			s.h.eventually("its turn", func() bool { return s.status() == "working" })
+			s.let("deaf")
+			s.say("still there?")
+			s.ends(false)
+			s.ends(false)
+			if reads {
+				os.Remove(filepath.Join(s.h.UserHome(), "deaf"))
+				s.hears("still there?")
+				return
+			}
+			s.ends(true)
+			s.h.eventually("the message shown as not sent", func() bool {
+				return slices.ContainsFunc(s.o.chat(""), func(m proto.BotMessage) bool { return m.Text == "still there?" && m.Unsent })
+			})
+		})
+	}
 }
 
 func TestAMessageABotNeverReadIsSentAgainOnceItIsBack(t *testing.T) {

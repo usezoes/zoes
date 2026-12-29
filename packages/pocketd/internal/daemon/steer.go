@@ -289,10 +289,65 @@ func (s *stream) dropSteers() {
 
 // resend sends a the message m again, tracked until it is read where a's driver can.
 func resend(a *agent.Agent, m agent.Steer) error {
+	if s, ok := a.Driver().(streamDriver); ok {
+		return s.again(m)
+	}
 	if s, ok := a.Driver().(agent.Steerer); ok {
 		return s.Steer(m)
 	}
 	return a.Driver().Prompt(m.Text)
+}
+
+// again is Steer for a message sent before, which is tracked even when it starts a turn.
+func (c streamDriver) again(m agent.Steer) error {
+	if _, _, command := slashCommand(m.Text); command || midTurn(c.a.Turn()) || !c.inForeground() {
+		return c.Steer(m)
+	}
+	text, told := c.d.noted(c.pr, m.Text)
+	m.Text = text
+	c.a.Prompted()
+	c.pr.stream.steer(steer{terminal.NewID(), m})
+	told()
+	return nil
+}
+
+// maxTries is how many agents a message is handed to.
+const maxTries = 3
+
+// tried counts one more agent that ended with messages, and parts those worth another one from those given up.
+func tried(messages []agent.Steer) (again, lost []agent.Steer) {
+	for _, m := range messages {
+		if m.Tries++; m.Tries < maxTries {
+			again = append(again, m)
+		} else {
+			lost = append(lost, m)
+		}
+	}
+	return again, lost
+}
+
+// notRead tells whose messages were given up.
+func (d *Daemon) notRead(id string, lost []agent.Steer) {
+	if len(lost) > 0 && d.Unheard != nil {
+		d.Unheard(id, lost)
+	}
+}
+
+// handOver has the next start of h's agent, which ended while it was sent them, send rest. It is false when there is none.
+func (d *Daemon) handOver(h *hint, rest []agent.Steer) bool {
+	for until := time.Now().Add(turnShows); time.Now().Before(until); time.Sleep(50 * time.Millisecond) {
+		d.mu.Lock()
+		next := d.restoring[h.saved.TerminalID]
+		found := next != nil && next != h && next.a == h.a
+		if found {
+			next.unheard = append(next.unheard, rest...)
+		}
+		d.mu.Unlock()
+		if found {
+			return true
+		}
+	}
+	return false
 }
 
 // sendHeld sends what waits for the end of a reply: nothing carries it to the next pocketd.

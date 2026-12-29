@@ -1,7 +1,9 @@
 package bots
 
 import (
+	"slices"
 	"testing"
+	"time"
 
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
@@ -54,6 +56,36 @@ func TestTheUserIsToldNothingOfWhatBotsSayToEachOther(t *testing.T) {
 	a.userSays(t, patch, "m1", "And now?")
 	a.says(p.AgentID, "All fixed.", orch.TurnChange{From: "working", To: "done"})
 	a.alerts(t, p.AgentID, push.Done, true)
+}
+
+func TestThreadsMayDoNoMoreOnceTheirBotMayDoLess(t *testing.T) {
+	a, scout, _ := scoutAtWork(t)
+	a.start(t, scout, "Crash")
+	a.sent = nil
+	narrowed := func() []string {
+		time.Sleep(50 * time.Millisecond)
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		got := a.sent
+		a.sent = nil
+		return got
+	}
+	full, ask, edits := "full", "ask", "edits"
+	for _, step := range []struct {
+		do   func() error
+		want []string
+	}{
+		{func() error { return a.b.Update(scout, proto.BotEdit{Access: &full}) }, nil},
+		{func() error { return a.b.Update(scout, proto.BotEdit{Access: &edits}) }, []string{"s-Crash may edits"}},
+		{func() error { return a.b.Switched("main", "claude", "", "", ask) }, []string{"s-Crash may ask"}},
+	} {
+		if err := step.do(); err != nil {
+			t.Fatal(err)
+		}
+		if got := narrowed(); !slices.Equal(got, step.want) {
+			t.Fatalf("%q, want %q", got, step.want)
+		}
+	}
 }
 
 func TestAGroupsAlertsGoByItsOwnSwitch(t *testing.T) {

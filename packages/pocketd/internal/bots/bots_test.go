@@ -255,6 +255,7 @@ func TestADeletedBotLeavesNothing(t *testing.T) {
 
 func TestABotTakesTheSettingsItsMainChatWasSwitchedTo(t *testing.T) {
 	b := newWorld(t).open(t)
+	b.Sessions = &agents{b: b, status: map[string]string{}}
 	x := create(t, b, proto.NewBot{Name: "Scout", Provider: "claude", Model: "opus", Effort: "high", Access: "auto"})
 	runs(b, x.ID, "a1", false)
 	runs(b, x.ID, "a2", true)

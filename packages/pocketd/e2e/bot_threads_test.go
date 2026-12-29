@@ -221,7 +221,11 @@ func TestABotsMainChatCantWriteToAThreadThatMayDoMore(t *testing.T) {
 	chat := startBot(o, map[string]any{"project": h.Repo, "access": "full"})
 	th := startThread(h, o, chat, "Look around", "look around")
 	o.bot("update", map[string]any{"access": "ask"})
-	h.eventually("the bot's access", func() bool { s, _ := o.summary(chat); return s.Access == "ask" })
+	for _, session := range []string{chat, th.ID} {
+		h.eventually("the lower access of "+session, func() bool { s, _ := o.summary(session); return s.Access == "ask" })
+	}
+	o.Send(map[string]any{"type": "agent.settings", "id": "full", "agentId": th.ID, "access": "full"})
+	h.eventually("the user's own choice for the thread", func() bool { s, _ := o.summary(th.ID); return s.Access == "full" })
 	args, _ := json.Marshal(map[string]string{"thread": threadOf(th.ID), "message": "delete it all"})
 	if said := botSays(o, chat, "mcp bot_thread_send "+string(args)); !strings.Contains(said, "broader") {
 		t.Fatalf("%q", said)

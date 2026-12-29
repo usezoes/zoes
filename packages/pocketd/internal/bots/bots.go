@@ -385,6 +385,7 @@ func (b *Bots) Update(id string, e proto.BotEdit) error {
 	set(&x.Provider, e.Provider)
 	set(&x.Model, e.Model)
 	set(&x.Effort, e.Effort)
+	had := x.Access
 	set(&x.Access, e.Access)
 	set(&x.Tidy, e.Tidy)
 	set(&x.NotifyNeeds, e.NotifyNeeds)
@@ -410,8 +411,23 @@ func (b *Bots) Update(id string, e proto.BotEdit) error {
 			return err
 		}
 	}
-	return b.change(`UPDATE zoes_bots SET name = ?, project_id = ?, provider = ?, model = ?, effort = ?, access = ?, notify_needs = ?, notify_done = ?, queue = ?, tidy = ?, follow_ups = ?, check_in = ? WHERE id = ?`,
+	err = b.change(`UPDATE zoes_bots SET name = ?, project_id = ?, provider = ?, model = ?, effort = ?, access = ?, notify_needs = ?, notify_done = ?, queue = ?, tidy = ?, follow_ups = ?, check_in = ? WHERE id = ?`,
 		x.Name, project, x.Provider, x.Model, x.Effort, x.Access, x.NotifyNeeds, x.NotifyDone, x.Queue, x.Tidy, x.FollowUps, x.CheckIn, id)
+	if err == nil && orch.Broader(had, x.Access) {
+		b.narrow(id, x.Access)
+	}
+	return err
+}
+
+// narrow has the bot's threads do no more than access lets them, from their next turn at the latest.
+func (b *Bots) narrow(bot, access string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, t := range b.threads {
+		if t.BotID == bot && t.AgentID != "" {
+			go b.Sessions.Narrow(t.AgentID, access)
+		}
+	}
 }
 
 // Switched keeps what the main chat agent was switched to in its own settings; "" is unchanged.
@@ -424,8 +440,12 @@ func (b *Bots) Switched(agent, provider, model, effort, access string) error {
 	if !ok || cmp.Or(model, effort, access) == "" {
 		return nil
 	}
-	return b.change(`UPDATE zoes_bots SET model = ?, effort = ?, access = ? WHERE id = ?`,
+	err := b.change(`UPDATE zoes_bots SET model = ?, effort = ?, access = ? WHERE id = ?`,
 		cmp.Or(model, x.Model), cmp.Or(effort, x.Effort), cmp.Or(access, x.Access), x.ID)
+	if err == nil && access != "" && orch.Broader(x.Access, access) {
+		b.narrow(x.ID, access)
+	}
+	return err
 }
 
 // HandedOff keeps the agent its main chat went on with.

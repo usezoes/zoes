@@ -305,6 +305,9 @@ func (b *Bots) startThread(c chat, w Work) (proto.BotThread, error) {
 		t.launching = false
 		stop, session := t.stop, t.AgentID
 		b.mu.Unlock()
+		if now, ok := b.Get(bot); err == nil && ok && orch.Broader(x.Access, now.Access) {
+			go b.Sessions.Narrow(session, now.Access)
+		}
 		switch {
 		case err != nil:
 			b.settle(bot, t.ID, report{Outcome: workFailed, Error: err.Error()})

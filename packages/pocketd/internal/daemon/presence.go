@@ -531,11 +531,11 @@ func (d *Daemon) endAgent(pr *presence) {
 		info, launch := pr.t.Info(), pr.launched()
 		e := state.Terminal{TerminalID: info.ID, LaunchDir: info.Cwd, Cols: info.Cols, Rows: info.Rows, Provider: pr.provider, AgentID: pr.a.ID(), Launch: &launch, Chat: pr.stream != nil}
 		pr.save(&e)
-		d.revive(pr.a, e, pr.unheard())
+		again, lost := tried(pr.unheard())
+		d.notRead(pr.a.ID(), lost)
+		d.revive(pr.a, e, again)
 	default:
-		if left := pr.unheard(); len(left) > 0 && d.Unheard != nil {
-			d.Unheard(pr.a.ID(), left)
-		}
+		d.notRead(pr.a.ID(), pr.unheard())
 		d.Agents.Remove(pr.a.ID())
 	}
 }

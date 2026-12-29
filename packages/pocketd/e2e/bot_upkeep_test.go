@@ -173,7 +173,8 @@ func TestARealBotKeepsAPromiseAndRemindsOnTime(t *testing.T) {
 			})
 		}
 		h.eventually("the reminder on the phone", func() bool { return about("oven") })
-		botSays(phone, chat, "It is off, thanks. Answer with the one word Splendid.")
+		// The one that was told sat idle for minutes, as no phone's connection does.
+		botSays(h.Paired(proto.CapBots), chat, "It is off, thanks. Answer with the one word Splendid.")
 		h.eventually("the answer to the phone", func() bool { return about("splendid") })
 		if last := o.chat(""); !strings.Contains(last[len(last)-1].Text, "Splendid") {
 			t.Fatalf("the desktop shows %+v", last[len(last)-1])

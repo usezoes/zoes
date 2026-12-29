@@ -78,6 +78,12 @@ func chat() {
 	note("fake claude ready")
 	go c.read()
 	for p := range c.prompts {
+		// It is slow to read.
+		for deaf := filepath.Join(os.Getenv("HOME"), "deaf"); ; time.Sleep(20 * time.Millisecond) {
+			if _, err := os.Stat(deaf); err != nil {
+				break
+			}
+		}
 		c.took(p)
 		c.turn(p)
 	}

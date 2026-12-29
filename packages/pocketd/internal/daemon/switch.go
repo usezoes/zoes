@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"pocketd/internal/accounts"
+	"pocketd/internal/agent"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
 	"pocketd/internal/state"
@@ -372,16 +373,21 @@ const turnShows = 3 * time.Second
 
 // moved sends a moved agent's resend, once it has settled on its new account.
 func (d *Daemon) moved(h *hint) {
-	for i, m := range h.unheard {
+	d.mu.Lock()
+	unheard := h.unheard
+	d.mu.Unlock()
+	for i, m := range unheard {
 		// Only one sent into a turn is tracked, and the turn of the first shows up a moment after it.
 		for until := time.Now().Add(turnShows); i > 0 && !midTurn(h.a.Turn()) && time.Now().Before(until); {
 			time.Sleep(50 * time.Millisecond)
 		}
 		if err := resend(h.a, m); err != nil {
 			log.Printf("agent %s: sending a message again: %v", h.a.ID(), err)
-			if d.Unheard != nil {
-				d.Unheard(h.a.ID(), h.unheard[i:])
+			rest, lost := tried(unheard[i:])
+			if !errors.Is(err, agent.ErrResuming) || len(rest) > 0 && !d.handOver(h, rest) {
+				rest, lost = nil, unheard[i:]
 			}
+			d.notRead(h.a.ID(), lost)
 			break
 		}
 	}
