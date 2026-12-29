@@ -6,6 +6,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+mod ko;
 mod zh_hans;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -18,11 +19,13 @@ pub enum Language {
     English,
     #[serde(rename = "zh-Hans")]
     ChineseSimplified,
+    #[serde(rename = "ko")]
+    Korean,
 }
 
 impl Language {
     /// In the order Settings lists them.
-    pub const ALL: [Language; 3] = [Language::System, Language::English, Language::ChineseSimplified];
+    pub const ALL: [Language; 4] = [Language::System, Language::English, Language::ChineseSimplified, Language::Korean];
 
     /// Each choice by its own name, so a reader finds theirs whatever the labels show.
     pub const fn native_name(self) -> &'static str {
@@ -30,6 +33,7 @@ impl Language {
             Language::System => "Follow system",
             Language::English => "English",
             Language::ChineseSimplified => "简体中文",
+            Language::Korean => "한국어",
         }
     }
 
@@ -39,6 +43,7 @@ impl Language {
             Language::System => system.into_iter().find_map(Locale::from_tag).unwrap_or_default(),
             Language::English => Locale::English,
             Language::ChineseSimplified => Locale::ChineseSimplified,
+            Language::Korean => Locale::Korean,
         }
     }
 }
@@ -48,6 +53,7 @@ pub enum Locale {
     #[default]
     English,
     ChineseSimplified,
+    Korean,
 }
 
 impl Locale {
@@ -57,6 +63,7 @@ impl Locale {
         let mut parts = tag.split('-');
         match parts.next()? {
             "en" => Some(Locale::English),
+            "ko" => Some(Locale::Korean),
             "zh" => {
                 let rest: Vec<&str> = parts.collect();
                 let traditional = !rest.contains(&"hans") && rest.iter().any(|p| matches!(*p, "hant" | "tw" | "hk" | "mo"));
@@ -77,10 +84,12 @@ pub fn translate(locale: Locale, text: &str) -> &str {
     match locale {
         Locale::English => text,
         Locale::ChineseSimplified => ZH_HANS.get(text).copied().unwrap_or(text),
+        Locale::Korean => KO.get(text).copied().unwrap_or(text),
     }
 }
 
 static ZH_HANS: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| zh_hans::phrases().collect());
+static KO: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| ko::phrases().collect());
 
 thread_local! {
     /// Labels are drawn on the UI thread; a test thread starts in English and sets its own.
@@ -129,6 +138,24 @@ mod tests {
     }
 
     #[test]
+    fn korean_can_follow_the_system_or_override_it() {
+        let korean = serde_json::from_str::<Language>(r#""ko""#).unwrap();
+        assert_eq!(korean.native_name(), "한국어");
+        let ko = korean.locale(["zh-CN"]);
+        assert_eq!(ko, Locale::Korean);
+        assert_eq!(translate(ko, "Settings"), "설정");
+        assert_eq!(translate(ko, "An untranslated label"), "An untranslated label");
+        assert_eq!(Language::System.locale(["fr", "ko-KR", "en"]), ko);
+        assert_eq!(Language::System.locale(["zh-Hant", "KO_kr"]), ko);
+        assert_eq!(Language::System.locale(["en", "ko"]), Locale::English);
+        assert_eq!(Language::System.locale(["kok-IN"]), Locale::English);
+        set(ko);
+        let shown = tf("Reset {} to defaults?", &[t("General")]);
+        set(Locale::English);
+        assert_eq!(shown, "일반 설정을 기본값으로 되돌릴까요?");
+    }
+
+    #[test]
     fn t_follows_the_language_set_on_this_thread() {
         set(Locale::ChineseSimplified);
         let shown = t("General");
@@ -168,29 +195,37 @@ mod tests {
     #[test]
     fn the_choice_saves_as_its_language_tag() {
         let saved: Vec<String> = Language::ALL.iter().map(|l| serde_json::to_string(l).unwrap()).collect();
-        assert_eq!(saved, [r#""auto""#, r#""en""#, r#""zh-Hans""#]);
+        assert_eq!(saved, [r#""auto""#, r#""en""#, r#""zh-Hans""#, r#""ko""#]);
         assert_eq!(serde_json::from_str::<Language>(r#""zh-Hans""#).unwrap(), Language::ChineseSimplified);
     }
 
     #[test]
-    fn every_translation_is_written_once_and_says_something() {
-        let mut seen = std::collections::HashSet::new();
-        for (en, zh) in zh_hans::phrases() {
-            assert!(seen.insert(en), "{en:?} is translated twice");
-            assert!(!zh.trim().is_empty(), "{en:?} translates to nothing");
-            assert_ne!(en, zh, "{en:?} translates to itself; leave it out");
+    fn both_languages_translate_each_phrase_once() {
+        fn check(phrases: impl Iterator<Item = (&'static str, &'static str)>) -> std::collections::BTreeSet<&'static str> {
+            let mut seen = std::collections::BTreeSet::new();
+            for (en, translated) in phrases {
+                assert!(seen.insert(en), "{en:?} is translated twice");
+                assert!(!translated.trim().is_empty(), "{en:?} translates to nothing");
+                assert_ne!(en, translated, "{en:?} translates to itself; leave it out");
+            }
+            seen
         }
+        let zh = check(zh_hans::phrases());
+        let ko = check(ko::phrases());
+        let missing: Vec<_> = zh.symmetric_difference(&ko).collect();
+        assert!(missing.is_empty(), "Only one language translates {missing:?}");
     }
 
     fn wrapped_phrases(source: &str) -> Vec<String> {
         let mut found = Vec::new();
-        for call in ["t(\"", "tf(\""] {
+        for call in ["t(", "tf("] {
             for (at, _) in source.match_indices(call) {
                 if source[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
                     continue;
                 }
                 let mut text = String::new();
-                let mut chars = source[at + call.len()..].chars();
+                let Some(literal) = source[at + call.len()..].trim_start().strip_prefix('"') else { continue };
+                let mut chars = literal.chars();
                 while let Some(c) = chars.next() {
                     match c {
                         '"' => break,
@@ -241,15 +276,16 @@ mod tests {
 
     #[test]
     fn a_wrapped_phrase_is_read_as_the_program_sees_it() {
-        let source = r#"t("Couldn\u{2019}t save") i18n::tf("{} \"x\"", &[a]) set("no") format("no")"#;
+        let source = r#"t("Couldn\u{2019}t save") i18n::tf(
+            "{} \"x\"", &[a]) set("no") format("no")"#;
         assert_eq!(wrapped_phrases(source), ["Couldn’t save", "{} \"x\""]);
     }
 
     #[test]
     fn a_translation_keeps_every_placeholder() {
-        for (en, zh) in zh_hans::phrases() {
-            for mark in ["{}", "%s", "⌘"] {
-                assert_eq!(en.matches(mark).count(), zh.matches(mark).count(), "{en:?} → {zh:?} changes the {mark}s");
+        for (en, translated) in zh_hans::phrases().chain(ko::phrases()) {
+            for mark in ["{}", "%s", "⌘", "\n"] {
+                assert_eq!(en.matches(mark).count(), translated.matches(mark).count(), "{en:?} → {translated:?} changes the {mark}s");
             }
         }
     }

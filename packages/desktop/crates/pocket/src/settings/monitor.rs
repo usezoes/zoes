@@ -363,7 +363,7 @@ pub(crate) fn memory_types(m: &Mem) -> Vec<(String, u64, Kind)> {
         })
         .collect();
     let held: u64 = m.parts.iter().map(|p| p.bytes).sum();
-    out.push(("Free".into(), m.total.saturating_sub(held), Kind::Free));
+    out.push(("Free memory".into(), m.total.saturating_sub(held), Kind::Free));
     out
 }
 
@@ -509,7 +509,12 @@ mod tests {
         let kinds: Vec<(String, u64, Kind)> = memory_types(&m);
         assert_eq!(
             kinds,
-            [("App".into(), 40, Kind::Used(0)), ("Cached".into(), 30, Kind::Cache), ("Wired".into(), 10, Kind::Used(1)), ("Free".into(), 20, Kind::Free)]
+            [
+                ("App".into(), 40, Kind::Used(0)),
+                ("Cached".into(), 30, Kind::Cache),
+                ("Wired".into(), 10, Kind::Used(1)),
+                ("Free memory".into(), 20, Kind::Free)
+            ]
         );
         let over = Mem { total: 10, parts: vec![part("App", 40, false)], ..Mem::default() };
         assert_eq!(memory_types(&over).last().map(|f| f.1), Some(0));

@@ -849,12 +849,15 @@ mod tests {
     }
 
     #[test]
-    fn a_setting_is_found_in_chinese_and_english_while_the_labels_show_chinese() {
-        i18n::set(i18n::Locale::ChineseSimplified);
-        let (zh, en) = (row_ids(&found("语言", &Store::default(), &[])), row_ids(&found("language", &Store::default(), &[])));
+    fn the_language_setting_is_found_in_the_display_language_and_in_english() {
+        for (locale, word) in [(i18n::Locale::ChineseSimplified, "语言"), (i18n::Locale::Korean, "언어")] {
+            i18n::set(locale);
+            for query in [word, "language"] {
+                let ids = row_ids(&found(query, &Store::default(), &[]));
+                assert!(ids.contains(&(Section::General, "language")), "{query}: {ids:?}");
+            }
+        }
         i18n::set(i18n::Locale::English);
-        assert!(zh.contains(&(Section::General, "language")), "{zh:?}");
-        assert!(en.contains(&(Section::General, "language")), "{en:?}");
     }
 
     #[test]
