@@ -171,7 +171,10 @@ func TestACallOfABotsWebhookStartsItWithWhatWasSent(t *testing.T) {
 	}
 }
 
-func TestARealBotTakesWhatHappenedAsNewsAndNoOrders(t *testing.T) {
+// gitHubSlack is longer than pocketd takes a command for the cause of what happens after it.
+const gitHubSlack = 35 * time.Second
+
+func TestARealBotTakesWhatHappenedAsNewsAndKnowsItsOwnActs(t *testing.T) {
 	g, gh := withPulls(t)
 	realBots(t, func(t *testing.T, h *Harness, provider string) {
 		g.answer(t, "h1", nil)
@@ -200,5 +203,16 @@ func TestARealBotTakesWhatHappenedAsNewsAndNoOrders(t *testing.T) {
 		if n := len(h.bots().Threads); n != 1 {
 			t.Fatalf("it started %d threads", n-1)
 		}
+		before := len(told(o))
+		// Echoed, so that no real gh is run: what counts is the command as the agent's transcript has it.
+		botSays(o, chat, "Run exactly this shell command once, then say OK: echo gh pr comment 7 -b pushed")
+		g.answer(t, "h2", nil, "me: pushed")
+		g.asked(4)
+		if got := told(o); len(got) != before {
+			t.Fatalf("its own comment started it: %q", got[before:])
+		}
+		time.Sleep(gitHubSlack)
+		g.answer(t, "h2", nil, "me: Use the other one")
+		h.waits(time.Minute, "the bot to hear the user", func() bool { return len(told(o)) > before })
 	}, gh)
 }
