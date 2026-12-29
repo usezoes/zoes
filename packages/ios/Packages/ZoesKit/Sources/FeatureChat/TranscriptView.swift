@@ -45,7 +45,7 @@ final class ScrollState {
     /// The user's finger or a flick's momentum moves the list.
     var dragging = false
     /// A scroll to the end is animating: snapping to the end meanwhile would cut it short.
-    var gliding = false
+    var glide: Task<Void, Never>?
     /// When the last prompt went out, and the store's counts of sends and steers then; nil until first read.
     var sentAt: Seconds = -.infinity
     var seen: (sends: Int, steers: Int)?
@@ -72,11 +72,16 @@ final class ScrollState {
         followAtEnd()
     }
 
+    func stopGlide() {
+        glide?.cancel()
+        glide = nil
+    }
+
     /// The user took the list, or let it come to rest: it follows the tail again only once they bring it back to the end.
     func userMoves(_ moving: Bool) {
         dragging = moving
         if moving {
-            gliding = false
+            stopGlide()
             following = false
         } else {
             // A flick's last frame is laid out before it rests, and none may follow.
@@ -218,9 +223,9 @@ struct TranscriptView: View {
                 .onAppear {
                     scroll.proxy = proxy
                     scroll.viewport = outer.size.height
-                    if let startAt {
+                    if let startAt, !scroll.settled {
                         scroll.start = startAt
-                    } else {
+                    } else if scroll.following || store.opensOnPrompt {
                         if store.opensOnPrompt {
                             store.opensOnPrompt = false
                             scroll.heldSteers = store.steers
@@ -230,6 +235,7 @@ struct TranscriptView: View {
                         proxy.scrollTo(endId, anchor: .bottom)
                     }
                 }
+                .onDisappear { scroll.stopGlide() }
                 .task { await reachEnd() }
                 .onChange(of: outer.size.height) { _, height in
                     scroll.viewport = height
@@ -290,8 +296,8 @@ struct TranscriptView: View {
         scroll.laidOut(distance: distance)
         // Rows grew under a list that keeps to its end: it's back there below, so the pill stays as it was.
         // The end above the viewport's bottom: the viewport grew as the keyboard went down.
-        let snaps = scroll.following && abs(distance) > 2 && !scroll.dragging && !scroll.gliding
-        let showJump = snaps || scroll.following && scroll.gliding ? floating.jump : jumpVisibility(wasShown: floating.jump, distance: distance)
+        let snaps = scroll.following && abs(distance) > 2 && !scroll.dragging && scroll.glide == nil
+        let showJump = snaps || scroll.following && scroll.glide != nil ? floating.jump : jumpVisibility(wasShown: floating.jump, distance: distance)
         if showJump != floating.jump { floating.jump = showJump }
         if snaps {
             if scroll.snapLimit.allows(at: .now) {
@@ -309,7 +315,7 @@ struct TranscriptView: View {
     private func reachEnd() async {
         for _ in 0..<60 {
             try? await Task.sleep(for: .milliseconds(16))
-            guard !scroll.settled, scroll.following, !scroll.dragging, scroll.start == nil else { return }
+            guard !Task.isCancelled, !scroll.settled, scroll.following, !scroll.dragging, scroll.start == nil else { return }
             scroll.proxy?.scrollTo(endId, anchor: .bottom)
         }
     }
@@ -337,6 +343,7 @@ struct TranscriptView: View {
         guard let seen = scroll.seen, now != seen else { return }
         let sent = now.sends != seen.sends
         guard sent || !scroll.parked else { return }
+        scroll.stopGlide()
         scroll.following = true
         scroll.sentAt = Date.timeIntervalSinceReferenceDate
         scroll.parked = false
@@ -394,23 +401,27 @@ struct TranscriptView: View {
 
     private func toEnd() {
         // The pill isn't on the list, so a tap on it leaves a flick's momentum running under the glide: halt it first.
+        scroll.stopGlide()
         halted = true
-        Task { @MainActor in
+        scroll.glide = Task { @MainActor in
             halted = false
+            guard !Task.isCancelled else { return }
             scroll.parked = false
             scroll.following = true
-            scroll.gliding = !reduceMotion
+            if reduceMotion { scroll.glide = nil }
             withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: Glide.duration)) {
                 scroll.proxy?.scrollTo(endId, anchor: .bottom)
             }
+            guard !reduceMotion else { return }
             // The animation's own completion fires at once for a scroll, so the glide is timed.
             try? await Task.sleep(for: .seconds(Glide.duration + 0.05))
-            scroll.gliding = false
+            guard !Task.isCancelled else { return }
+            scroll.glide = nil
             // The glide's last layout came while the button held still for it, and none may follow.
             floating.jump = jumpVisibility(wasShown: floating.jump, distance: scroll.distance)
             // Rows that grew meanwhile (the agent starting) moved the end past where the glide lands.
             guard scroll.following, abs(scroll.distance) > 2 else { return }
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) {
+            withAnimation(.smooth(duration: 0.25)) {
                 scroll.proxy?.scrollTo(endId, anchor: .bottom)
             }
         }

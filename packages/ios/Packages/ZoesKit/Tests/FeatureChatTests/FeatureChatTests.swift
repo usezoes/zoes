@@ -328,6 +328,17 @@ private final class Reads {
 }
 
 @MainActor
+@Test func takingTheListCancelsTheGlideToItsEnd() {
+    let scroll = ScrollState()
+    let glide = Task { @MainActor in }
+    scroll.glide = glide
+    scroll.userMoves(true)
+    #expect(glide.isCancelled)
+    #expect(scroll.glide == nil)
+    #expect(!scroll.following)
+}
+
+@MainActor
 @Test func aListFlickedToItsEndFollowsOnceItRests() {
     let scroll = ScrollState()
     scroll.userMoves(true)
