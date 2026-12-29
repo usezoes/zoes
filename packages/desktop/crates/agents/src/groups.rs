@@ -190,11 +190,6 @@ pub fn rows(messages: &[Message]) -> Vec<Row> {
     lay_out(messages.iter().enumerate().filter(|(_, m)| !m.between()))
 }
 
-/// The rows of what the message `asked` had the other bots say.
-pub fn exchange(messages: &[Message], asked: &str) -> Vec<Row> {
-    lay_out(messages.iter().enumerate().filter(|(_, m)| m.id == asked || m.under == asked))
-}
-
 fn lay_out<'a>(messages: impl Iterator<Item = (usize, &'a Message)>) -> Vec<Row> {
     let mut rows = Vec::new();
     // Who spoke last and when.
@@ -214,16 +209,6 @@ fn lay_out<'a>(messages: impl Iterator<Item = (usize, &'a Message)>) -> Vec<Row>
         }
     }
     rows
-}
-
-/// How many of the bots that `m` asks have answered, or never will.
-pub fn answered(messages: &[Message], m: &Message) -> usize {
-    m.to.iter().filter(|bot| is_over(messages, m, bot)).count()
-}
-
-/// Whether `bot` has answered what `m` asks, or never will.
-pub fn is_over(messages: &[Message], m: &Message, bot: &str) -> bool {
-    messages.iter().any(|x| x.under == m.id && x.author == bot && (x.told || x.kind == Says::Ended))
 }
 
 /// Those of `bots` that some other of them can't ask for work, as they may do more than it, in pocketd's order of access.
@@ -250,6 +235,40 @@ pub fn reports(messages: &[Message]) -> HashMap<String, Vec<String>> {
 }
 
 impl Chat {
+    /// The message `asked`, with which a bot asked others.
+    pub fn asking(&self, asked: &str) -> Option<&Message> {
+        self.exchanged(asked).next().map(|(_, m)| m)
+    }
+
+    fn exchanged(&self, asked: &str) -> impl Iterator<Item = (usize, &Message)> {
+        self.digest.under.get(asked).into_iter().flatten().filter_map(|ix| Some((*ix, self.messages.get(*ix)?)))
+    }
+
+    /// The rows of what the message `asked` had the other bots say.
+    pub fn exchange(&self, asked: &str) -> Vec<Row> {
+        lay_out(self.exchanged(asked))
+    }
+
+    /// How many of the bots that `m` asks have answered, or never will.
+    pub fn answered(&self, m: &Message) -> usize {
+        m.to.iter().filter(|bot| self.is_over(m, bot)).count()
+    }
+
+    /// Whether `bot` has answered what `m` asks, or never will.
+    pub fn is_over(&self, m: &Message, bot: &str) -> bool {
+        self.exchanged(&m.id).any(|(_, x)| x.under == m.id && x.author == bot && (x.told || x.kind == Says::Ended))
+    }
+
+    /// What waits for the user's answer, oldest first.
+    pub fn open_asks(&self) -> impl DoubleEndedIterator<Item = &Message> {
+        self.digest.asks.iter().filter_map(|ix| self.messages.get(*ix))
+    }
+
+    /// The threads that work done in it started.
+    pub fn thread_ids(&self) -> &[String] {
+        &self.digest.threads
+    }
+
     /// What was said last in a group, for its row in the list.
     pub fn last_in_group(&self) -> Option<&Message> {
         self.messages.iter().rev().find(|m| m.kind == Says::Text && !m.between())
@@ -313,6 +332,12 @@ mod tests {
 
     fn under(asked: &str, m: Message) -> Message {
         Message { under: asked.into(), ..m }
+    }
+
+    fn chat(messages: &[Message]) -> Chat {
+        let mut c = Chat::default();
+        c.newest(messages.to_vec(), false);
+        c
     }
 
     /// Scout asks Patch and Tally, Patch starts a thread for it, and only Patch has answered.
@@ -403,7 +428,7 @@ mod tests {
     fn what_bots_say_to_each_other_is_left_to_the_line_that_asked_for_it() {
         let all = talk();
         assert_eq!(shown(&all, rows(&all)), [("m1", false), ("on it", false), ("asks", true), ("so far", true)]);
-        assert_eq!(shown(&all, exchange(&all, "asks")), [("asks", false), ("starts", false), ("fixed", true)]);
+        assert_eq!(shown(&all, chat(&all).exchange("asks")), [("asks", false), ("starts", false), ("fixed", true)]);
     }
 
     #[test]
@@ -415,11 +440,25 @@ mod tests {
     #[test]
     fn a_bot_has_answered_once_it_told_or_ended() {
         let mut all = talk();
-        assert_eq!(answered(&all, &all[2]), 1);
+        assert_eq!(chat(&all).answered(&all[2]), 1);
         all.push(under("asks", by("tally", "counting", Says::Text)));
-        assert_eq!(answered(&all, &all[2]), 1, "it is still at it");
+        assert_eq!(chat(&all).answered(&all[2]), 1, "it is still at it");
         all.push(under("asks", by("tally", "stopped", Says::Ended)));
-        assert_eq!(answered(&all, &all[2]), 2);
+        assert_eq!(chat(&all).answered(&all[2]), 2);
+    }
+
+    #[test]
+    fn what_a_draw_looks_for_follows_every_change_to_the_messages() {
+        let all = talk();
+        let mut c = chat(&all[3..]);
+        assert_eq!((c.asking("asks").is_some(), c.thread_ids()), (false, &["t1".to_string()][..]));
+        c.before(all[..3].to_vec(), false);
+        assert_eq!((c.asking("asks").map(|m| m.id.as_str()), c.answered(&all[2])), (Some("asks"), 1));
+        let ask = Message { seq: 9, ask: Some(Permission::default()), ..by("patch", "which?", Says::Ask) };
+        c.put(ask.clone());
+        assert_eq!(c.open_asks().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["which?"]);
+        c.put(Message { closed: true, ..ask });
+        assert_eq!(c.open_asks().count(), 0);
     }
 
     #[test]

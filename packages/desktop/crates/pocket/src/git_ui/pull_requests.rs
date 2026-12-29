@@ -1,8 +1,9 @@
 use crate::desktop::Desktop;
+use crate::git_ui::gh_accounts::Gh;
 use crate::git_ui::pull_request::tally;
-use git::github::{self, GhProblem, GhStatus, Pr, PrState};
+use git::github::{self, GhProblem, GhStatus, Pr, PrState, together};
 use gpui_kit::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use theme::*;
@@ -19,6 +20,8 @@ pub(crate) struct PullRequests {
     running: Option<(String, Instant)>,
     /// Why `gh` can't be asked, on this Mac (`None`) or a host, and since when.
     problems: HashMap<Option<String>, (GhProblem, Instant)>,
+    /// The trees asked about along with others, once each: what that didn't find, `gh pr view` is asked.
+    grouped: HashSet<String>,
     /// When `gh` last failed for a tree, which then waits its turn as if it had answered.
     failed: HashMap<String, Instant>,
     /// What the last Settings check of `gh` found; `Some(None)` while it runs.
@@ -80,6 +83,32 @@ impl PullRequests {
             self.problems.clear();
         }
         self.gh = Some(Some(status));
+    }
+
+    /// The trees to ask about in one run with `tree`, each with its branch: those of `peers` that nothing is known of yet,
+    /// `tree` among them. Empty when `tree` is better asked about on its own.
+    pub(crate) fn together(&mut self, tree: &str, peers: impl Iterator<Item = (String, String)>) -> Vec<(String, String)> {
+        let mut seen = HashSet::new();
+        let new = |t: &str| !self.by_tree.contains_key(t) && !self.failed.contains_key(t) && !self.grouped.contains(t);
+        let mut all: Vec<_> = peers.filter(|(t, _)| new(t) && seen.insert(t.clone())).collect();
+        all.sort_by_key(|(t, _)| t != tree);
+        all.truncate(together::MOST);
+        if all.len() < 2 || all[0].0 != tree {
+            return Vec::new();
+        }
+        self.grouped.extend(all.iter().map(|(t, _)| t.clone()));
+        all
+    }
+
+    /// Records the PRs that the run for `tree` begun at `started` found for it and others. True when it changes what's shown.
+    pub(crate) fn apply_together(&mut self, tree: &str, started: Instant, found: Vec<(String, Pr)>, now: Instant) -> bool {
+        if !self.running.as_ref().is_some_and(|(t, at)| t == tree && *at == started) {
+            return false;
+        }
+        self.running = None;
+        let any = !found.is_empty();
+        self.by_tree.extend(found.into_iter().map(|(t, pr)| (t, (now, Some(Arc::new(pr))))));
+        any
     }
 
     /// Marks `gh` as asked about `tree` since `started`, the run [`Self::apply`] expects an answer from.
@@ -313,6 +342,11 @@ impl Desktop {
         let started = Instant::now();
         self.prs.start(&tree, started);
         let (dir, gh) = (tree.clone(), self.gh_in(&tree, cx));
+        let peers = self.pr_peers(&tree, &trees, cx);
+        let group = self.prs.together(&tree, peers.into_iter());
+        if !group.is_empty() {
+            return self.ask_together(tree, started, group, gh, cx);
+        }
         let task = cx.background_executor().spawn(async move {
             let mut result = github::view(|argv| gh.run(argv, &dir, ""));
             let mut lost = false;
@@ -346,6 +380,41 @@ impl Desktop {
         })
         .detach();
     }
+
+    /// Those of `trees` in the same project as `tree`, each with its branch, the ones on the Bots page first.
+    fn pr_peers(&self, tree: &str, trees: &[String], cx: &App) -> Vec<(String, String)> {
+        let projects = self.projects(cx);
+        let project = self.project_of(tree, &projects);
+        let shown = self.shown_thread_trees();
+        let all = shown.iter().filter(|t| trees.contains(t)).chain(trees);
+        let branch = |t: &String| Some(self.worktree_of(t).filter(|w| w.path == *t && w.branch != "detached")?.branch.clone());
+        all.filter(|t| project.is_some() && self.project_of(t, &projects) == project).filter_map(|t| Some((t.clone(), branch(t)?))).collect()
+    }
+
+    /// Asks `gh` about the trees of `group` in one run; `tree`, which was due, is one of them.
+    fn ask_together(&mut self, tree: String, started: Instant, group: Vec<(String, String)>, gh: Gh, cx: &mut Context<Self>) {
+        let (trees, branches): (Vec<_>, Vec<_>) = group.into_iter().unzip();
+        let dir = tree.clone();
+        let task = cx.background_executor().spawn(async move {
+            let out = gh.run(&together::argv(&branches), &dir, "").unwrap_or_default();
+            let found = together::result(&out, branches.len());
+            trees.into_iter().zip(found).filter_map(|(t, pr)| Some((t, pr?))).collect::<Vec<_>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let found = task.await;
+            this.update(cx, |d, cx| {
+                let trees: Vec<String> = found.iter().map(|(t, _)| t.clone()).collect();
+                if d.prs.apply_together(&tree, started, found, Instant::now()) {
+                    trees.iter().for_each(|t| d.fetch_avatars(t, cx));
+                    d.refresh_pr_diffs(cx);
+                    d.activity_changed(cx);
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
 }
 
 #[cfg(test)]
@@ -368,6 +437,24 @@ mod tests {
 
     fn trees() -> Vec<String> {
         vec!["/a".into(), "/b".into(), "/c".into()]
+    }
+
+    fn on_branches(trees: &[&str]) -> Vec<(String, String)> {
+        trees.iter().map(|t| (t.to_string(), format!("branch-of-{t}"))).collect()
+    }
+
+    #[test]
+    fn a_projects_prs_nothing_is_known_of_are_asked_for_in_one_run() {
+        let (mut prs, now) = (PullRequests::default(), Instant::now());
+        answer(&mut prs, "/c", Ok(None), now);
+        let group = prs.together("/b", on_branches(&["/a", "/b", "/c", "/a"]).into_iter());
+        assert_eq!(group.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["/b", "/a"]);
+        prs.start("/b", now);
+        assert!(!prs.apply_together("/b", now - EVERY, vec![("/a".into(), pr(9))], now), "an older run's answer");
+        assert!(prs.apply_together("/b", now, vec![("/a".into(), pr(1))], now));
+        assert_eq!((prs.get("/a").map(|p| p.number), prs.get("/b")), (Some(1), None));
+        assert_eq!(prs.due(None, EVERY, &trees(), now).as_deref(), Some("/b"), "the run didn't find it, so it is asked about on its own");
+        assert!(prs.together("/b", on_branches(&["/a", "/b", "/c"]).into_iter()).is_empty());
     }
 
     #[test]

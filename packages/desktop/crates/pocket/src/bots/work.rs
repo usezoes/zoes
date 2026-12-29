@@ -278,6 +278,12 @@ impl Desktop {
         self.agents.list.iter().filter(|a| !a.bot_id.is_empty()).filter_map(|a| self.thread_tree(a))
     }
 
+    /// Those of the threads on screen, the last to move first.
+    pub(crate) fn shown_thread_trees(&self) -> Vec<String> {
+        let shown = if self.screen == Screen::Bots { self.threads_beside() } else { Vec::new() };
+        shown.iter().filter_map(|t| t.session).map(|a| a.tree.clone()).collect()
+    }
+
     /// The worktree whose pull request the page shows, so is asked about first.
     pub(crate) fn bot_tree(&self) -> Option<String> {
         if self.screen != Screen::Bots {
@@ -306,7 +312,7 @@ impl Desktop {
         let Some(g) = self.group_shown() else { return self.bot_shown().map_or(Vec::new(), |b| self.code_threads(b)) };
         let ids = self.group_threads(g);
         let mut threads: Vec<ThreadNow> = g.members.iter().filter_map(|m| self.agents.bots.get(&m.bot_id)).flat_map(|b| self.code_threads(b)).collect();
-        threads.retain(|t| ids.contains(&t.thread.id.as_str()));
+        threads.retain(|t| ids.contains(&t.thread.id));
         threads.sort_by_key(|t| std::cmp::Reverse(t.moved_at()));
         threads
     }

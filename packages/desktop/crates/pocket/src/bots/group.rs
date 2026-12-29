@@ -115,8 +115,8 @@ impl Desktop {
     }
 
     /// The threads that work done in `g` started.
-    pub(super) fn group_threads(&self, g: &Group) -> Vec<&str> {
-        self.agents.bots.chat(&g.id).into_iter().flat_map(|c| &c.messages).flat_map(|m| &m.thread_ids).map(String::as_str).collect()
+    pub(super) fn group_threads(&self, g: &Group) -> &[String] {
+        self.agents.bots.chat(&g.id).map_or(&[], |c| c.thread_ids())
     }
 
     /// Whether a bot in `g` waits for the user.

@@ -50,8 +50,8 @@ fn put(text: &str, cursor: usize, name: &str) -> Option<(String, usize)> {
 
 impl Desktop {
     pub(super) fn group_composer(&mut self, g: &Group, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let messages = self.agents.bots.chat(&g.id).map_or(&[][..], |c| &c.messages);
-        let asks = messages.iter().rev().find(|m| m.open_ask().is_some_and(|a| a.feedback || !a.questions().is_empty()));
+        let chat = self.agents.bots.chat(&g.id);
+        let asks = chat.into_iter().flat_map(|c| c.open_asks().rev()).find(|m| m.open_ask().is_some_and(|a| a.feedback || !a.questions().is_empty()));
         let hint = match asks {
             Some(m) => i18n::tf("Answer {}", &[&self.who(g, &m.author).name]),
             None => i18n::tf("Message {}", &[&self.group_name(g)]),

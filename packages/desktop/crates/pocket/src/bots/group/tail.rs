@@ -59,8 +59,8 @@ fn dots(t: Option<f32>) -> Div {
 impl Desktop {
     pub(super) fn group_tail(&self, g: &Group, cx: &App) -> Div {
         let row = div().h(px(HEIGHT)).w_full();
-        let messages = self.agents.bots.chat(&g.id).map_or(&[][..], |c| &c.messages);
-        let asking: Vec<&str> = messages.iter().filter(|m| m.open_ask().is_some()).map(|m| m.author.as_str()).collect();
+        let chat = self.agents.bots.chat(&g.id);
+        let asking: Vec<&str> = chat.into_iter().flat_map(|c| c.open_asks()).map(|m| m.author.as_str()).collect();
         let just_sent = self.bots.talks.get(&g.id).is_some_and(|t| t.waits());
         let Some(now) = now(self.agents.bots.group_work(&g.id), &asking, just_sent) else { return row };
         let who = |bot: &str| self.who(g, bot);

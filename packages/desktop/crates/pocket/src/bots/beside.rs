@@ -249,7 +249,7 @@ impl Desktop {
         let works = match bots.group(&home) {
             Some(g) => {
                 let thread = bots.thread_of(&session.id);
-                seat.is_some_and(|s| s.id == g.id) || thread.is_some_and(|t| self.group_threads(g).contains(&t.id.as_str()))
+                seat.is_some_and(|s| s.id == g.id) || thread.is_some_and(|t| self.group_threads(g).contains(&t.id))
             }
             None => session.bot_id == home && seat.is_none(),
         };

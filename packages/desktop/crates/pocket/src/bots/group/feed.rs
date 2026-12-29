@@ -8,7 +8,7 @@ use crate::bots::chat::react::HANGS;
 use crate::bots::chat::{lit_row, room};
 use crate::bots::face::{Looks, face};
 use agents::bot_chat::{From, Gap, Message, Row, Says};
-use agents::groups::{Group, answered};
+use agents::groups::Group;
 use agents::{Permission, Question};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -148,7 +148,7 @@ impl Desktop {
         let asked: Vec<_> = m.to.iter().map(|b| self.who(g, b)).collect();
         let looks: Vec<Looks> = asked.iter().map(|w| w.looks).collect();
         let names = joined(&asked.iter().map(|w| w.name.as_str()).collect::<Vec<_>>());
-        let back = self.agents.bots.chat(&g.id).map_or(0, |c| answered(&c.messages, m));
+        let back = self.agents.bots.chat(&g.id).map_or(0, |c| c.answered(m));
         let going = (!m.closed && back < asked.len()).then(|| {
             let so_far = i18n::tf("{} of {} answered", &[&back.to_string(), &asked.len().to_string()]);
             div().flex_none().text_color(TEXT_3).child(so_far)

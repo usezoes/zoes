@@ -373,6 +373,7 @@ impl Desktop {
             .text_color(TEXT_3)
             .hover(|s| s.bg(FILL_1).text_color(TEXT))
             .child(icon(if open { "chevron-down" } else { "chevron-right" }, 12., TEXT_3))
+            .child(icon("folder", 13., rgba(f.color)))
             .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).font_weight(FontWeight::MEDIUM).child(f.name.clone()))
             .when(!open, |d| d.child(faces))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {

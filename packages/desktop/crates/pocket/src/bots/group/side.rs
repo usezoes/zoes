@@ -12,7 +12,7 @@ use crate::bots::panel::{bar, dock, gone};
 use crate::bots::settings::toggles;
 use crate::status::Status;
 use agents::bot_chat::Row;
-use agents::groups::{Group, GroupEdit, GroupVerb, MOST, exchange, is_over, wider};
+use agents::groups::{Group, GroupEdit, GroupVerb, MOST, wider};
 use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -58,7 +58,7 @@ impl Filled {
 impl Desktop {
     pub(super) fn group_panel(&mut self, g: &Group, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.fill_group_fields(g, window, cx);
-        let gone_message = |id: &str| self.agents.bots.chat(&g.id).is_none_or(|c| !c.messages.iter().any(|m| m.id == id));
+        let gone_message = |id: &str| self.agents.bots.chat(&g.id).is_none_or(|c| c.asking(id).is_none());
         if matches!(&self.bots.groups.side, Some(Side::Exchange(id)) if gone_message(id)) {
             self.bots.groups.shut_side();
         }
@@ -88,13 +88,13 @@ impl Desktop {
 
     /// What the message `asked` had the other bots say, under the names of all of them.
     fn exchange_view(&mut self, g: &Group, asked: &str, cx: &mut Context<Self>) -> (String, AnyElement) {
-        let messages = self.agents.bots.chat(&g.id).map_or(&[][..], |c| &c.messages);
-        let Some(m) = messages.iter().find(|m| m.id == asked) else { return (String::new(), Empty.into_any_element()) };
+        let chat = self.agents.bots.chat(&g.id);
+        let Some((c, m)) = chat.and_then(|c| Some((c, c.asking(asked)?))) else { return (String::new(), Empty.into_any_element()) };
         let names: Vec<String> = [&m.author].into_iter().chain(&m.to).map(|b| self.who(g, b).name).collect();
-        let working = self.helpers_at_work(g, m, |bot| is_over(messages, m, bot));
-        let rows = exchange(messages, asked);
-        let drawn: Vec<_> = rows.iter().enumerate().map(|(ix, row)| (*row, placed(&rows, messages, ix))).collect();
-        let answers: Vec<_> = rows.iter().map(|r| if let Row::Answered(at) = r { messages.get(*at).cloned() } else { None }).collect();
+        let working = self.helpers_at_work(g, m, |bot| c.is_over(m, bot));
+        let rows = c.exchange(asked);
+        let drawn: Vec<_> = rows.iter().enumerate().map(|(ix, row)| (*row, placed(&rows, &c.messages, ix))).collect();
+        let answers: Vec<_> = rows.iter().map(|r| if let Row::Answered(at) = r { c.messages.get(*at).cloned() } else { None }).collect();
         let mut talk = div().pt(px(6.)).flex().flex_col();
         for (ix, ((row, said), answer)) in drawn.into_iter().zip(answers).enumerate() {
             let body = match (row, said, answer) {

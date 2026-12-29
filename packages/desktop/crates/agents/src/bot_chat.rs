@@ -263,16 +263,54 @@ pub struct Chat {
     pub loaded: bool,
     /// Goes up with each change to the messages.
     pub revision: u64,
+    /// What a group draws from all of the messages, worked out as they change and not at each draw.
+    pub(crate) digest: Digest,
     /// Asked for since this link opened.
     pub(crate) asked: bool,
     pub(crate) asked_older: bool,
 }
 
+/// Where the messages that a draw looks for are, so that it costs what it shows and not what is held.
+#[derive(Default, Debug, PartialEq)]
+pub(crate) struct Digest {
+    /// Those that wait for the user's answer.
+    pub asks: Vec<usize>,
+    /// The threads started by any.
+    pub threads: Vec<String>,
+    /// What a bot asked others, by its id: itself, then all that was said under it.
+    pub under: HashMap<String, Vec<usize>>,
+}
+
+impl Digest {
+    fn of(messages: &[Message]) -> Self {
+        let mut d = Self::default();
+        for (ix, m) in messages.iter().enumerate() {
+            if m.open_ask().is_some() {
+                d.asks.push(ix);
+            }
+            d.threads.extend(m.thread_ids.iter().cloned());
+            // One said under another that isn't held goes with none.
+            if let Some(all) = d.under.get_mut(&m.under) {
+                all.push(ix);
+            }
+            if m.kind == Says::Passed {
+                d.under.insert(m.id.clone(), vec![ix]);
+            }
+        }
+        d
+    }
+}
+
 impl Chat {
+    /// Notes that the messages changed.
+    fn changed(&mut self) {
+        self.revision += 1;
+        self.digest = Digest::of(&self.messages);
+    }
+
     /// Adds `m`, or puts it in the place of the one it changed.
     pub(crate) fn put(&mut self, m: Message) {
         let seq = m.seq;
-        self.revision += 1;
         // What changes is nearly always the last.
         match self.messages.iter_mut().rev().find(|x| x.id == m.id) {
             Some(x) if x.seq == seq => *x = m,
@@ -285,6 +323,7 @@ impl Chat {
                 self.messages.insert(at, m);
             }
         }
+        self.changed();
     }
 
     /// Takes the newest page, which stands for all held up to its last message: a link that was down may have missed some.
@@ -294,21 +333,25 @@ impl Chat {
         let after: Vec<Message> = self.messages.drain(..).filter(|m| m.seq > last && !page.iter().any(|p| p.id == m.id)).collect();
         self.messages = page;
         after.into_iter().for_each(|m| self.put(m));
-        (self.older, self.loaded, self.revision) = (older, true, self.revision + 1);
+        (self.older, self.loaded) = (older, true);
+        self.changed();
     }
 
     /// Drops the messages shown before pocketd had them whose id `is_it` says so of.
     pub(crate) fn take_back(&mut self, is_it: impl Fn(&str) -> bool) {
         let held = self.messages.len();
         self.messages.retain(|m| m.seq != i64::MAX || !is_it(&m.id));
-        self.revision += u64::from(held != self.messages.len());
+        if held != self.messages.len() {
+            self.changed();
+        }
     }
 
     pub(crate) fn before(&mut self, page: Vec<Message>, older: bool) {
         self.asked_older = false;
-        (self.older, self.revision) = (older, self.revision + 1);
+        self.older = older;
         let first = self.messages.first().map_or(i64::MAX, |m| m.seq);
         self.messages.splice(0..0, page.into_iter().filter(|m| m.seq < first));
+        self.changed();
     }
 
     /// What the bot said or was told last in its main chat, for its row in the list.
