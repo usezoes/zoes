@@ -505,6 +505,10 @@ impl<V> PreviewState<V> {
         for f in self.panes.values_mut() {
             if let Some(moved) = f.file.as_deref().and_then(|p| workspace::moved(p, from, to)) {
                 (f.file, f.stale, f.copying) = (Some(moved), true, None);
+                // Its page would open the old path, and a rename keeps the stamp that would skip reading it again.
+                if matches!(f.preview, Some(Preview::Pdf(..))) {
+                    (f.preview, f.stamp) = (None, None);
+                }
             }
         }
         self.drafts = self.drafts.drain().map(|(p, text)| (workspace::moved(&p, from, to).unwrap_or(p), text)).collect();
@@ -705,12 +709,12 @@ impl FileView {
                 if let Ok(page) = &page {
                     page.set_links_out(draws_pdf(&path));
                 }
-                let model = weak.clone();
+                let (model, view) = (weak.clone(), this.clone());
                 cx.spawn(async move |cx| {
                     while let Some(ev) = futures::StreamExt::next(&mut events).await {
                         let told = match ev {
                             // A page the app draws needs a redraw for each new frame.
-                            web::Event::Painted => this.update(cx, |_, cx| cx.notify()),
+                            web::Event::Painted => view.update(cx, |_, cx| cx.notify()),
                             ev => model.update(cx, |_, cx| cx.emit(PreviewEvent::Page(ev))),
                         };
                         if told.is_err() {
@@ -719,10 +723,9 @@ impl FileView {
                     }
                 })
                 .detach();
-                _ = weak.update(cx, |m, cx| {
-                    m.videos.opened(pane, &path, page);
-                    cx.notify();
-                });
+                _ = weak.update(cx, |m, _| m.videos.opened(pane, &path, page));
+                // The page draws only once this view has placed it.
+                _ = this.update(cx, |_, cx| cx.notify());
             })
             .detach();
         }
@@ -1100,6 +1103,15 @@ mod tests {
         assert!(state.apply(MAIN, read(1)));
         assert!(!state.redraws(MAIN, read(1).1.as_ref()) && !state.apply(MAIN, read(1)));
         assert!(state.redraws(MAIN, read(2).1.as_ref()) && state.apply(MAIN, read(2)));
+    }
+
+    #[test]
+    fn a_renamed_pdf_is_read_again_where_it_went() {
+        let mut state = opened("/r/a.pdf");
+        let stamp = Some((9, SystemTime::UNIX_EPOCH));
+        state.apply(MAIN, ("/r/a.pdf".into(), Some(Preview::Pdf("/r/a.pdf".into(), stamp)), stamp, Vec::new()));
+        state.move_files("/r/a.pdf", "/r/b.pdf");
+        assert_eq!((state.body(MAIN), main(&mut state).stamp), (Body::Blank, None));
     }
 
     #[test]
