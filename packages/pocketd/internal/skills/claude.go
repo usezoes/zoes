@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-var claude = Harness{ByDir: true, Roots: func(config, _, cwd string) []Root {
+var claude = Harness{SkillName: func(dir, _ string) string { return filepath.Base(dir) }, Roots: func(config, _, cwd string) []Root {
 	var roots []Root
 	if cwd != "" {
 		project := filepath.Join(cwd, ".claude")
@@ -65,8 +65,7 @@ func plugins(config, cwd string) []plugin {
 	return out
 }
 
-func readJSON(path string, v any) {
-	if raw, err := os.ReadFile(path); err == nil {
-		json.Unmarshal(raw, v)
-	}
+func readJSON(path string, v any) bool {
+	raw, err := os.ReadFile(path)
+	return err == nil && json.Unmarshal(raw, v) == nil
 }

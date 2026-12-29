@@ -106,6 +106,19 @@ func TestCodexNamesALinkedSkillAfterItsPlugin(t *testing.T) {
 	}
 }
 
+func TestCodexPluginSkillsDoNotHideAnAccountSkillWithTheSameName(t *testing.T) {
+	config, home, repo := t.TempDir(), t.TempDir(), t.TempDir()
+	write(t, filepath.Join(repo, ".claude-plugin", "plugin.json"), `{"name":"project"}`)
+	write(t, filepath.Join(repo, ".agents", "skills", "check", "SKILL.md"), "---\nname: check\n---\n")
+	write(t, filepath.Join(home, ".agents", "skills", "bundle", ".codex-plugin", "plugin.json"), "{}")
+	write(t, filepath.Join(home, ".agents", "skills", "bundle", "SKILL.md"), "---\nname: check\n---\n")
+	write(t, filepath.Join(config, "skills", "check", "SKILL.md"), "---\nname: check\n---\n")
+	want := []string{"project:check", "bundle:check", "check"}
+	if got := names(Scan("codex", config, home, repo)); !reflect.DeepEqual(got, want) {
+		t.Fatalf("names = %v", got)
+	}
+}
+
 func TestAProviderWithNoHarnessHasNoCommands(t *testing.T) {
 	if got := Scan("gemini", t.TempDir(), t.TempDir(), t.TempDir()); got != nil {
 		t.Fatalf("got %v", got)

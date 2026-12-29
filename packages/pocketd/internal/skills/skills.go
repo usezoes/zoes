@@ -1,9 +1,10 @@
 // Package skills lists the slash commands an agent CLI offers in a project
 // without running it, by reading the folders it keeps skills and commands in.
-// Each harness only says where those folders are.
+// Each harness defines where to look and how to name a skill.
 package skills
 
 import (
+	"cmp"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -21,22 +22,19 @@ type Root struct {
 	Skills bool
 	// Prefix leads each name, as a plugin's "<plugin>:".
 	Prefix string
-	// PluginLinks gives a linked skill the prefix of the plugin it belongs to.
-	PluginLinks bool
 }
 
 // Harness is an agent CLI whose slash commands can be read off disk.
 type Harness struct {
 	// Roots are the folders for an account's config dir, the user's home and a project's cwd, in the order the menu
 	// lists them; a name seen earlier wins. cwd is "" with no project.
-	Roots func(config, home, cwd string) []Root
-	// ByDir names a skill by its folder, as its CLI invokes it, rather than by its frontmatter's name.
-	ByDir bool
+	Roots     func(config, home, cwd string) []Root
+	SkillName func(dir, frontmatterName string) string
 }
 
 var harnesses = map[string]Harness{providers.Claude.ID: claude, providers.Codex.ID: codex}
 
-var codex = Harness{Roots: func(config, home, cwd string) []Root {
+var codex = Harness{SkillName: codexSkillName, Roots: func(config, home, cwd string) []Root {
 	var roots []Root
 	if cwd != "" {
 		for _, dir := range upToRepo(cwd) {
@@ -45,7 +43,7 @@ var codex = Harness{Roots: func(config, home, cwd string) []Root {
 	}
 	roots = append(roots, Root{Dir: filepath.Join(home, ".agents", "skills"), Skills: true})
 	if config != "" {
-		roots = append(roots, Root{Dir: filepath.Join(config, "skills"), Skills: true, PluginLinks: true})
+		roots = append(roots, Root{Dir: filepath.Join(config, "skills"), Skills: true})
 	}
 	return append(roots, Root{Dir: "/etc/codex/skills", Skills: true})
 }}
@@ -60,7 +58,7 @@ func Scan(provider, config, home, cwd string) []proto.Command {
 	var out []proto.Command
 	seen := map[string]bool{}
 	for _, r := range h.Roots(config, home, cwd) {
-		for _, c := range read(r, h.ByDir) {
+		for _, c := range h.read(r) {
 			if !seen[c.Name] {
 				seen[c.Name] = true
 				out = append(out, c)
@@ -70,7 +68,7 @@ func Scan(provider, config, home, cwd string) []proto.Command {
 	return out
 }
 
-func read(r Root, byDir bool) []proto.Command {
+func (h Harness) read(r Root) []proto.Command {
 	if !r.Skills {
 		return commands(r)
 	}
@@ -83,35 +81,32 @@ func read(r Root, byDir bool) []proto.Command {
 			continue
 		}
 		fm := frontmatter(string(raw))
-		name := fm["name"]
-		if byDir || name == "" {
-			name = e.Name()
-		}
-		if r.PluginLinks && e.Type()&fs.ModeSymlink != 0 {
-			name = pluginPrefix(dir) + name
-		}
 		if fm["user-invocable"] != "false" {
+			name := h.SkillName(dir, fm["name"])
 			out = append(out, proto.Command{Name: r.Prefix + name, Description: fm["description"], ArgumentHint: fm["argument-hint"]})
 		}
 	}
 	return out
 }
 
-func pluginPrefix(link string) string {
-	target, err := filepath.EvalSymlinks(link)
+func codexSkillName(dir, name string) string {
+	name = cmp.Or(name, filepath.Base(dir))
+	target, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return ""
+		return name
 	}
-	for dir := filepath.Dir(target); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+	for dir := target; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
 		for _, manifest := range []string{".codex-plugin", ".claude-plugin", ".cursor-plugin"} {
-			var p struct{ Name string }
-			readJSON(filepath.Join(dir, manifest, "plugin.json"), &p)
-			if p.Name != "" {
-				return p.Name + ":"
+			var p *struct{ Name string }
+			if readJSON(filepath.Join(dir, manifest, "plugin.json"), &p) && p != nil {
+				if strings.TrimSpace(p.Name) == "" {
+					p.Name = filepath.Base(dir)
+				}
+				return p.Name + ":" + name
 			}
 		}
 	}
-	return ""
+	return name
 }
 
 func commands(r Root) []proto.Command {
