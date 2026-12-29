@@ -5,6 +5,7 @@
 #   auth             what gh auth status prints; auth.fail makes it exit 1
 #   view.json        what gh pr view prints; view.err is printed to stderr with exit 1 instead
 #   threads.json     what the reviewThreads query prints
+#   follow.json      what the query about several branches prints
 #   created          what gh pr create prints
 #   fail             printed to stderr with exit 1 by every verb that acts
 #   unauthorized     the next call fails with HTTP 401 and removes it
@@ -42,6 +43,7 @@ case "$1 $2" in
 	;;
 "api graphql")
 	case "$*" in
+	*headRefName*) cat "$d/follow.json" ;;
 	*reviewThreads*) cat "$d/threads.json" ;;
 	*)
 		act

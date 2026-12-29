@@ -1,6 +1,6 @@
 use super::create::{Draft, clipped};
 use super::group::Making;
-use super::logic::{WHENS, When};
+use super::logic::{PULL_EVENTS, WHENS, When};
 use super::menu::{Field, Menu};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
@@ -164,7 +164,7 @@ impl Desktop {
                     .chain(WHENS)
                     .enumerate()
                     .map(|(i, w)| {
-                        let row = ui::menu_pick_text(("bot-when", i), &w.label(), w == when);
+                        let row = ui::menu_pick_text(("bot-when", i), i18n::t(&w.label()), w.same_row(&when));
                         let pick = move |dialog: &mut Dialog| {
                             if let Dialog::Automation { when, .. } = dialog {
                                 *when = w.clone();
@@ -212,7 +212,7 @@ impl Desktop {
         match dialog {
             Dialog::New(d) => self.new_bot_view(&d, ready, cx),
             Dialog::Automation { bot, was, when, error } => {
-                let picker = self.picker(Field::When, icon("clock", 14., TEXT_2), when.label(), cx);
+                let picker = self.picker(Field::When, icon(when.icon(), 14., TEXT_2), i18n::t(&when.label()).to_string(), cx);
                 let time = when.takes_time().then(|| {
                     let field = Input::new(&self.bots.fields.time).appearance(false).p_0().text_size(px(13.5));
                     ui::field_box().w(px(96.)).flex_none().child(div().flex_1().child(field))
@@ -225,7 +225,9 @@ impl Desktop {
                 }
                 body.extend([
                     field("Name", self.name_box()).into_any_element(),
-                    field("When", div().flex().gap(px(8.)).child(picker.flex_1().min_w_0()).children(time)).into_any_element(),
+                    field("When", div().flex().gap(px(8.)).child(picker.flex_1().min_w_0()).children(time))
+                        .children(self.when_details(&when, was.as_deref(), cx))
+                        .into_any_element(),
                     field("Do", self.text_box()).into_any_element(),
                 ]);
                 body.extend(was.as_ref().and_then(|a| self.automation_runs(&a.id, cx)).map(|r| field("Last runs", r).into_any_element()));
@@ -280,6 +282,58 @@ impl Desktop {
                 [warning(i18n::t("Its chat goes. Its branch and pull request stay."))],
                 self.dialog_buttons("Delete", ui::Variant::Danger, cx),
             ),
+        }
+    }
+
+    /// What starts an automation that no clock does: what on a pull request, or the webhook's address.
+    fn when_details(&self, when: &When, was: Option<&Automation>, cx: &mut Context<Self>) -> Option<Div> {
+        let note = |text: &str| div().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_3).child(i18n::t(text).to_string());
+        match when {
+            When::Pulls(on) => {
+                let events = PULL_EVENTS.iter().zip(*on).enumerate().map(|(i, ((_, text), on))| {
+                    div()
+                        .id(("bot-pull-event", i))
+                        .flex()
+                        .items_center()
+                        .gap(px(7.))
+                        .cursor_pointer()
+                        .text_size(px(13.))
+                        .child(ui::checkbox(on))
+                        .child(i18n::t(text).to_string())
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            if let Some(Dialog::Automation { when: When::Pulls(on), .. }) = &mut this.bots.dialog {
+                                on[i] = !on[i];
+                            }
+                            cx.notify();
+                        }))
+                });
+                let events = div().flex().flex_wrap().gap_x(px(16.)).gap_y(px(8.)).children(events);
+                Some(
+                    div()
+                        .mt(px(3.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(events)
+                        .child(note("On pull requests of its threads. What the bot does there itself doesn't start it.")),
+                )
+            }
+            When::Webhook => Some(match was.map(|a| a.webhook_url.clone()).filter(|url| !url.is_empty()) {
+                Some(url) => {
+                    let copied = url.clone();
+                    let copy = ui::icon_button("bot-webhook-copy", "copy")
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))));
+                    let address = div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(12.)).child(url);
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(7.))
+                        .child(ui::field_box().pr(px(4.)).child(address).child(copy))
+                        .child(note("A POST to this address starts it. It works on the bot's computer only."))
+                }
+                None => div().child(note("Its address is here once you turn it on.")),
+            }),
+            _ => None,
         }
     }
 

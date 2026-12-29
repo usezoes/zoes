@@ -46,6 +46,8 @@ type Bots struct {
 	Sessions Sessions
 	// Aside asks the agent of the bot's main chat beside it. Set it before Run.
 	Aside func(ctx context.Context, bot proto.Bot, a Aside) (string, error)
+	// Happenings start the bots on events. Set it before Run.
+	Happenings Happenings
 
 	mu       sync.Mutex
 	bots     []proto.Bot
@@ -71,6 +73,8 @@ type Bots struct {
 	waitings waitings
 
 	upkeep upkeep
+
+	happening happening
 }
 
 // chat is one that a bot coordinates its work in: its main chat, or its seat in group.
@@ -117,7 +121,7 @@ func (m member) role() Role {
 
 // Open reads the bots from db. Their folders are under home, pocketd's own.
 func Open(db *sql.DB, home string, files func() registry.File) (*Bots, error) {
-	b := &Bots{db: db, home: home, files: files, hub: hub.New(), threads: map[string]*thread{}, turns: map[chat][]turn{}, voice: map[chat]string{}, starting: map[string]member{}, ending: map[string]bool{}, chats: newChats(), waitings: waitings{sending: map[member]bool{}}}
+	b := &Bots{db: db, home: home, files: files, hub: hub.New(), threads: map[string]*thread{}, turns: map[chat][]turn{}, voice: map[chat]string{}, starting: map[string]member{}, ending: map[string]bool{}, chats: newChats(), waitings: waitings{sending: map[member]bool{}}, happening: happening{asked: map[string]time.Time{}, found: map[string]time.Time{}}}
 	var err error
 	if b.bots, err = load(db); err == nil {
 		err = b.loadThreads()

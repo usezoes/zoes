@@ -1,6 +1,6 @@
 use crate::status::Status;
 use agents::Summary;
-use agents::automations::Schedule;
+use agents::automations::{PullEvent, Schedule};
 use agents::bot_chat::{From, Message};
 use agents::bots::{MemoryLine, Thread};
 use std::collections::HashSet;
@@ -278,11 +278,17 @@ pub(crate) fn origin(line: &MemoryLine, thread: Option<String>) -> Origin {
 pub(crate) enum When {
     Hourly,
     Days(&'static [u8]),
+    /// Which of `PULL_EVENTS` start it.
+    Pulls([bool; 3]),
+    Webhook,
     /// A saved one the dialog has no row for, kept until another is picked.
     Kept(Schedule),
 }
 
-pub(crate) const WHENS: [When; 11] = [
+pub(crate) const PULL_EVENTS: [(PullEvent, &str); 3] =
+    [(PullEvent::Review, "Review or comment"), (PullEvent::Checks, "Checks fail"), (PullEvent::Merged, "Merged")];
+
+pub(crate) const WHENS: [When; 13] = [
     When::Hourly,
     When::Days(&[0, 1, 2, 3, 4, 5, 6]),
     When::Days(&[1, 2, 3, 4, 5]),
@@ -294,6 +300,8 @@ pub(crate) const WHENS: [When; 11] = [
     When::Days(&[5]),
     When::Days(&[6]),
     When::Days(&[0]),
+    When::Pulls([true; 3]),
+    When::Webhook,
 ];
 
 impl When {
@@ -307,6 +315,8 @@ impl When {
                 let known = WHENS.into_iter().find(|w| matches!(w, When::Days(d) if *d == sorted.as_slice()));
                 (known.unwrap_or_else(|| When::Kept(schedule.clone())), time.clone())
             }
+            Schedule::Pr { on } => (When::Pulls(PULL_EVENTS.map(|(e, _)| on.contains(&e))), crate::automations::logic::DEFAULT_TIME.into()),
+            Schedule::Webhook => (When::Webhook, crate::automations::logic::DEFAULT_TIME.into()),
             _ => (When::Kept(schedule.clone()), crate::automations::logic::DEFAULT_TIME.into()),
         }
     }
@@ -315,6 +325,8 @@ impl When {
         match self {
             When::Hourly => Schedule::Interval { every_min: 60 },
             When::Days(days) => Schedule::Days { days: days.to_vec(), time: time.trim().into() },
+            When::Pulls(on) => Schedule::Pr { on: PULL_EVENTS.iter().zip(on).filter(|(_, on)| **on).map(|((e, _), _)| *e).collect() },
+            When::Webhook => Schedule::Webhook,
             When::Kept(Schedule::Days { days, .. }) => Schedule::Days { days: days.clone(), time: time.trim().into() },
             When::Kept(schedule) => schedule.clone(),
         }
@@ -324,6 +336,19 @@ impl When {
         matches!(self, When::Days(_) | When::Kept(Schedule::Days { .. }))
     }
 
+    /// Whether `other` is the same row of the dialog's menu.
+    pub(crate) fn same_row(&self, other: &When) -> bool {
+        self == other || matches!((self, other), (When::Pulls(_), When::Pulls(_)))
+    }
+
+    pub(crate) fn icon(&self) -> &'static str {
+        match self {
+            When::Pulls(_) => "pull-request",
+            When::Webhook => "link",
+            _ => "clock",
+        }
+    }
+
     /// "Weekdays", "Every hour".
     pub(crate) fn label(&self) -> String {
         let label = crate::automations::logic::when_label(&self.schedule(""));
@@ -331,9 +356,33 @@ impl When {
     }
 }
 
+/// When a bot's automation runs, for its row: "Weekdays at 09:00", "Pull request · Checks fail, Merged".
+pub(crate) fn when_text(schedule: &Schedule) -> String {
+    let label = i18n::t(&crate::automations::logic::when_label(schedule)).to_string();
+    match schedule {
+        Schedule::Pr { on } if on.len() < PULL_EVENTS.len() => {
+            let some: Vec<&str> = PULL_EVENTS.iter().filter(|(e, _)| on.contains(e)).map(|(_, text)| i18n::t(text)).collect();
+            format!("{label} · {}", some.join(", "))
+        }
+        _ => label,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_automation_on_pull_requests_keeps_what_starts_it_and_stays_on_its_row_of_the_menu() {
+        let some = Schedule::Pr { on: vec![PullEvent::Merged, PullEvent::Checks] };
+        let (when, _) = When::of(&some);
+        assert_eq!(when, When::Pulls([false, true, true]));
+        assert_eq!(when.schedule("09:00"), Schedule::Pr { on: vec![PullEvent::Checks, PullEvent::Merged] });
+        assert!(when.same_row(&When::Pulls([true; 3])) && !when.same_row(&When::Webhook) && !when.takes_time());
+        assert_eq!(when_text(&some), "Pull request · Checks fail, Merged");
+        assert_eq!(when_text(&When::Pulls([true; 3]).schedule("")), "Pull request");
+        assert_eq!((When::of(&Schedule::Webhook).0, When::Webhook.schedule("09:00")), (When::Webhook, Schedule::Webhook));
+    }
 
     fn agent(id: &str, bot: &str, status: &str) -> Summary {
         Summary { id: id.into(), bot_id: bot.into(), status: status.into(), attached: true, ..Default::default() }

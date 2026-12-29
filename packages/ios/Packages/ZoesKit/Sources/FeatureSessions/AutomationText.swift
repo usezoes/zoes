@@ -23,6 +23,9 @@ enum AutomationText {
             return every(m, "minute")
         case .webhook:
             return "On a webhook"
+        case .pullRequest(let on):
+            let words = ["review": "comments", "checks": "failed checks", "merged": "merges"]
+            return "On \(on.compactMap { words[$0] }.joined(separator: ", "))"
         }
     }
 

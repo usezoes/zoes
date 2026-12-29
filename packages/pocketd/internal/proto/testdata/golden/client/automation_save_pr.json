@@ -1,0 +1,1 @@
+{"type":"automation.save","id":"p10","automation":{"name":"Look after my pull requests","prompt":"see what it needs","provider":"claude","folder":"","botId":"b1","schedule":{"kind":"pr","on":["review","checks"]},"enabled":true}}

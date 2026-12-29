@@ -208,6 +208,8 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
   let automations = !seeded ? [] : WORST ? worst.AUTOMATIONS : [
     { id: "ba1", botId: "b1", name: "Morning bug digest", prompt: "Read the new bug reports and tell me which ones matter", provider: "claude", folder: "", schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "09:00" }, enabled: true, nextRunAt: now + 3_600_000 },
     { id: "ba2", botId: "b1", name: "Stale threads", prompt: "Close what is merged", provider: "claude", folder: "", schedule: { kind: "interval", everyMin: 60 }, enabled: false, nextRunAt: 0 },
+    { id: "ba3", botId: "b1", name: "Look after pull requests", prompt: "Find out why, fix it and tell me what you changed", provider: "claude", folder: "", schedule: { kind: "pr", on: ["review", "checks"] }, enabled: true, nextRunAt: 0 },
+    { id: "ba4", botId: "b1", name: "Crash alerts", prompt: "Look into the crash and say how bad it is", provider: "claude", folder: "", schedule: { kind: "webhook" }, webhook: true, webhookUrl: "http://127.0.0.1:47615/hooks/ba4/q7Xw2mVd9KfLr3", enabled: true, nextRunAt: 0 },
   ] as any[];
   const runs = !seeded ? [] : [
     { id: "br1", automationId: "ba1", startedAt: now - 5 * 3_600_000, status: "succeeded", trigger: "schedule", why: "", agentId: WORST ? "w-long" : "dark-flicker" },

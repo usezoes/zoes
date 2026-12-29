@@ -50,8 +50,9 @@ type Scheduler struct {
 	// when that session is gone or runs with broader access, and the run starts a new one.
 	// after is the session's timeline seq before the prompt went in, and entry its queue entry when it queued behind others.
 	Post func(runID string, a proto.Automation) (res launch.Result, after int64, entry string, ok bool)
-	// PostBot puts a bot's automation into its main chat, waiting for one that is still starting.
-	PostBot func(a proto.Automation) Posted
+	// PostBot puts a bot's automation into its main chat, waiting for one that is still starting. shown is what the user
+	// sees of its prompt.
+	PostBot func(a proto.Automation, shown string) Posted
 	// Turn follows a posted run's own turn, as TurnWatcher finds it, not the session's earlier ones.
 	Turn func(after int64, prompt, entry string) Watcher
 	// OnFinish runs once a run has finished, with it as stored.
@@ -92,8 +93,19 @@ func (s *Scheduler) check() {
 	}
 }
 
+// Event is what a run of a bot's automation starts on.
+type Event struct {
+	// Name tells the run from others of its automation; "" for none.
+	Name string
+	// Told follows the prompt for the bot, and Shown for the user.
+	Told, Shown string
+}
+
 // RunNow starts a run of the automation now, ahead of its schedule.
-func (s *Scheduler) RunNow(id string) (proto.Run, error) {
+func (s *Scheduler) RunNow(id string) (proto.Run, error) { return s.RunOn(id, Event{}) }
+
+// RunOn is RunNow for a run that starts on e.
+func (s *Scheduler) RunOn(id string, e Event) (proto.Run, error) {
 	run, err := s.Store.Begin(id, s.Now())
 	if err != nil {
 		return run, err
@@ -102,7 +114,7 @@ func (s *Scheduler) RunNow(id string) (proto.Run, error) {
 	if !ok {
 		return run, ErrUnknown
 	}
-	go s.launch(run, a)
+	go s.launchOn(run, a, e)
 	return run, nil
 }
 
@@ -120,9 +132,18 @@ func (s *Scheduler) Resume() {
 	}
 }
 
-func (s *Scheduler) launch(run proto.Run, a proto.Automation) {
+func (s *Scheduler) launch(run proto.Run, a proto.Automation) { s.launchOn(run, a, Event{}) }
+
+func (s *Scheduler) launchOn(run proto.Run, a proto.Automation, e Event) {
 	if a.BotID != "" {
-		s.post(run, a)
+		shown := a.Prompt
+		if e.Name != "" {
+			a.Name += " · " + e.Name
+		}
+		if e.Told != "" {
+			a.Prompt, shown = a.Prompt+"\n\n"+e.Told, shown+"\n\n"+e.Shown
+		}
+		s.post(run, a, shown)
 		return
 	}
 	watch := s.Watch
@@ -161,8 +182,8 @@ func (s *Scheduler) launch(run proto.Run, a proto.Automation) {
 }
 
 // post runs a in its bot's main chat, never in a new session.
-func (s *Scheduler) post(run proto.Run, a proto.Automation) {
-	p := s.PostBot(a)
+func (s *Scheduler) post(run proto.Run, a proto.Automation, shown string) {
+	p := s.PostBot(a, shown)
 	err := s.Store.Update(run.ID, func(r *proto.Run) {
 		r.Access = p.Access
 		switch {

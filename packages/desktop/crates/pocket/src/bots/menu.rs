@@ -445,7 +445,7 @@ fn menu_panel(id: &'static str, menu: &Menu, rows: Vec<AnyElement>) -> Stateful<
         .occlude()
         .flex_none()
         .w(px(menu.width()))
-        .max_h(px(420.))
+        .max_h(px(440.))
         .overflow_y_scroll()
         .p(px(PAD))
         .flex()

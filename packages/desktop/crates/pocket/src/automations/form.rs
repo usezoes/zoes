@@ -108,6 +108,8 @@ impl Values {
             }
             Schedule::Interval { every_min } => Self { repeat: true, every: every_min.to_string(), ..base },
             Schedule::Webhook => Self { webhook_only: true, ..base },
+            // Only a bot has one, and its page has a form of its own.
+            Schedule::Pr { .. } => base,
         }
     }
 
@@ -131,7 +133,7 @@ impl Values {
         self.schedule().filter(|s| match s {
             Schedule::Days { days, time } => !days.is_empty() && valid_time(time),
             Schedule::Interval { every_min } => valid_every(*every_min),
-            Schedule::Webhook => true,
+            Schedule::Webhook | Schedule::Pr { .. } => true,
         })
     }
 

@@ -398,7 +398,7 @@ func scheduleJSON(s proto.Schedule) string {
 }
 
 func nextRunAt(a proto.Automation, now time.Time) int64 {
-	if !a.Enabled || a.Schedule.Kind == "webhook" {
+	if !a.Enabled || a.Schedule.Kind == "webhook" || a.Schedule.Kind == "pr" {
 		return 0
 	}
 	if loc := a.Location(); loc != nil {
@@ -431,6 +431,9 @@ func (s *Store) Save(a proto.Automation, now time.Time) (proto.Automation, error
 			// Turning it on stamps EnabledAt: an edit that doesn't was read before it was turned off.
 			if was := f.Automations[i]; a.Enabled && !was.Enabled && a.EnabledAt == was.EnabledAt {
 				a.Enabled, a.NextRunAt = false, 0
+			} else if a.Schedule.Kind == "pr" && !reflect.DeepEqual(a.Schedule, was.Schedule) {
+				// What happened before it was asked to look isn't news.
+				a.EnabledAt = now.UnixMilli()
 			}
 			f.Automations[i] = a
 		}

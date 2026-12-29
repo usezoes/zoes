@@ -26,15 +26,36 @@ const (
 )
 
 type Schedule struct {
-	Kind     string `json:"kind"`               // "days" | "interval" | "webhook"
+	Kind     string `json:"kind"`               // "days" | "interval" | "webhook" | "pr"
 	Days     []int  `json:"days,omitempty"`     // days only: 0=Sun..6=Sat, non-empty, unique
 	Time     string `json:"time,omitempty"`     // days only: "HH:MM" 24h, daemon local time
 	EveryMin int    `json:"everyMin,omitempty"` // interval only: 5..10080
+	// On are the PREvents that start it, for pr only: a bot's, on the pull requests of its threads. Non-empty, unique.
+	On []string `json:"on,omitempty"`
 }
 
-// Valid: a days schedule has days and a time but no everyMin; an interval has only everyMin.
+// What happens on a pull request: someone comments or reviews, a check fails, it is merged.
+const (
+	PRReview = "review"
+	PRChecks = "checks"
+	PRMerged = "merged"
+)
+
+var PREvents = []string{PRReview, PRChecks, PRMerged}
+
+// Valid: a days schedule has days and a time but no everyMin; an interval has only everyMin, and a pr one only on.
 func (s Schedule) Valid() bool {
+	if s.Kind != "pr" && len(s.On) > 0 {
+		return false
+	}
 	switch s.Kind {
+	case "pr":
+		for i, e := range s.On {
+			if !slices.Contains(PREvents, e) || slices.Contains(s.On[:i], e) {
+				return false
+			}
+		}
+		return len(s.On) > 0 && len(s.Days) == 0 && s.Time == "" && s.EveryMin == 0
 	case "days":
 		if len(s.Days) == 0 || s.EveryMin != 0 {
 			return false
@@ -55,7 +76,7 @@ func (s Schedule) Valid() bool {
 // ValidFor is Valid, or a webhook-only schedule when the automation runs on a webhook.
 func (s Schedule) ValidFor(webhook bool) bool {
 	if s.Kind == "webhook" {
-		return webhook && len(s.Days) == 0 && s.Time == "" && s.EveryMin == 0
+		return webhook && len(s.Days) == 0 && s.Time == "" && s.EveryMin == 0 && len(s.On) == 0
 	}
 	return s.Valid()
 }
@@ -119,7 +140,7 @@ type Automation struct {
 func (a Automation) Valid() bool {
 	name := utf8.RuneCountInString(strings.TrimSpace(a.Name))
 	return name >= 1 && name <= MaxName && a.Prompt != "" && len(a.Prompt) <= MaxPrompt &&
-		providers.Get(a.Provider) != nil && (a.Folder != "") != (a.BotID != "") && a.Schedule.ValidFor(a.Webhook) && a.validZone() &&
+		providers.Get(a.Provider) != nil && (a.Folder != "") != (a.BotID != "") && a.Schedule.ValidFor(a.Webhook) && (a.Schedule.Kind != "pr" || a.BotID != "") && a.validZone() &&
 		(a.Access == "" || slices.Contains(Accesses, a.Access)) && !strings.HasPrefix(a.Base, "-")
 }
 
@@ -191,7 +212,7 @@ func decodeAutomation(raw json.RawMessage, dst **Automation) bool {
 			return false
 		}
 	}
-	if _, ok := strictObject(f["schedule"], "kind", "days", "time", "everyMin"); !ok {
+	if _, ok := strictObject(f["schedule"], "kind", "days", "time", "everyMin", "on"); !ok {
 		return false
 	}
 	var a Automation

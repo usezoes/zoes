@@ -728,6 +728,7 @@ func TestEveryScheduleKindTheToolAdvertisesIsOneAutomationsTake(t *testing.T) {
 	valid := map[string]proto.Schedule{
 		"days":     {Kind: "days", Days: []int{1, 3}, Time: "09:30"},
 		"interval": {Kind: "interval", EveryMin: 60},
+		"pr":       {Kind: "pr", On: []string{proto.PRReview, proto.PRChecks, proto.PRMerged}},
 	}
 	var schema struct {
 		Properties struct {

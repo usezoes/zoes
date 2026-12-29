@@ -444,7 +444,7 @@ func serve(sock, handed string) error {
 	}
 	o.host.Sched = schedules{store: autos, scheduler: scheduler}
 	o.host.Tickets = tickets
-	o.server.Hooks = hooks(schedules{store: autos, scheduler: scheduler})
+	o.server.Hooks = hooks(schedules{store: autos, scheduler: scheduler}, botHook(botStore, scheduler))
 	statePath := state.Path(d.Home)
 	writer := state.NewWriter(statePath, d.Snapshot)
 	writer.Saved = func(f state.File) {
@@ -565,6 +565,20 @@ func serve(sock, handed string) error {
 	}
 	gh := github.New(func(dir string) []string { return d.GhEnv(d.LoginEnv(), dir) }, reg)
 	ws.GitHub, o.host.PRs = gh, gh.Cached
+	botStore.Happenings = bots.Happenings{
+		Automations: func() []proto.Automation { list, _ := autos.Snapshot(); return list },
+		Code:        o.host.Code, Follow: gh.Follow, Acted: o.host.ActedOnGitHub,
+		Start: func(id string, h bots.Happened) (bool, error) {
+			_, err := scheduler.RunOn(id, automation.Event(h))
+			if errors.Is(err, automation.ErrBusy) {
+				return false, nil
+			}
+			return err == nil, err
+		},
+	}
+	if every, err := time.ParseDuration(os.Getenv("POCKETD_EVENTS_EVERY")); err == nil {
+		botStore.Happenings.Every = every
+	}
 	o.engine.PR = func(session string) proto.PRRef { return workerPR(o.store, gh, session) }
 	git := gitview.New(d.LoginEnv)
 	o.engine.Diff = func(session string) proto.WorkDiff { return workerDiff(o.store, git, session) }

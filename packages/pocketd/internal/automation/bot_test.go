@@ -64,7 +64,7 @@ func TestARunOfABotNeverStartsASession(t *testing.T) {
 			}, nil)
 			told := make(chan proto.Run, 1)
 			sched.OnFinish = func(r proto.Run) { told <- r }
-			sched.PostBot = func(got proto.Automation) Posted {
+			sched.PostBot = func(got proto.Automation, _ string) Posted {
 				if got.ID != a.ID {
 					t.Errorf("%+v", got)
 				}

@@ -147,6 +147,11 @@ func TestInvalidSchedulesAreRefused(t *testing.T) {
 		"interval too short":  {Kind: "interval", EveryMin: MinEveryMin - 1},
 		"interval too long":   {Kind: "interval", EveryMin: MaxEveryMin + 1},
 		"mixed":               {Kind: "interval", EveryMin: 60, Days: []int{1}},
+		"pr on nothing":       {Kind: "pr"},
+		"pr on what isn't":    {Kind: "pr", On: []string{"opened"}},
+		"pr on one twice":     {Kind: "pr", On: []string{PRMerged, PRMerged}},
+		"pr at a time":        {Kind: "pr", On: []string{PRMerged}, Time: "09:00"},
+		"days on checks":      {Kind: "days", Days: []int{1}, Time: "09:00", On: []string{PRChecks}},
 	} {
 		if s.Valid() {
 			t.Errorf("%s is valid", name)
@@ -156,9 +161,21 @@ func TestInvalidSchedulesAreRefused(t *testing.T) {
 		"every day":   {Kind: "days", Days: []int{0, 1, 2, 3, 4, 5, 6}, Time: "00:00"},
 		"shortest":    {Kind: "interval", EveryMin: MinEveryMin},
 		"a full week": {Kind: "interval", EveryMin: MaxEveryMin},
+		"pr":          {Kind: "pr", On: []string{PRReview, PRChecks, PRMerged}},
 	} {
 		if !s.Valid() {
 			t.Errorf("%s is invalid", name)
 		}
+	}
+}
+
+func TestOnlyABotsAutomationStartsOnPullRequests(t *testing.T) {
+	a := Automation{Name: "n", Prompt: "p", Provider: "claude", BotID: "b1", Schedule: Schedule{Kind: "pr", On: []string{PRReview}}}
+	if !a.Valid() {
+		t.Error("a bot's is invalid")
+	}
+	a.BotID, a.Folder = "", "/f"
+	if a.Valid() {
+		t.Error("a project's is valid")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -189,5 +190,17 @@ func TestANewWebhookAutomationGetsItsAddressAndAnEditKeepsIt(t *testing.T) {
 	}
 	if edited, _ := autos.Automation(all[0].ID); !edited.Webhook || edited.WebhookToken != token {
 		t.Fatalf("an edit changed the webhook: %+v", edited)
+	}
+	timed := strings.Replace(form, `{"kind":"webhook"}`, `{"kind":"interval","everyMin":60}`, 1)
+	p.send(`{"type":"automation.save","id":"w3","automation":{` + timed + `}}`)
+	p.answer("w3")
+	all, _ = autos.Snapshot()
+	later := all[slices.IndexFunc(all, func(a proto.Automation) bool { return a.Schedule.Kind == "interval" })]
+	p.send(`{"type":"automation.save","id":"w4","automation":{"id":` + q(later.ID) + `,` + form + `}}`)
+	if m := p.answer("w4"); m["type"] != "ack" {
+		t.Fatalf("an edit to a webhook: %v", m)
+	}
+	if edited, _ := autos.Automation(later.ID); !edited.Webhook || edited.WebhookToken == "" {
+		t.Fatalf("it has no address: %+v", edited)
 	}
 }

@@ -51,7 +51,7 @@ func TestAWebhookWithABadSignatureIsSkipped(t *testing.T) {
 		"open":   {ID: "open", Webhook: true, WebhookToken: "t-open", Enabled: true},
 		"timed":  {ID: "timed"},
 	}}
-	h := hooks(s)
+	h := hooks(s, nil)
 	mac := hmac.New(sha256.New, []byte("s3cret"))
 	mac.Write([]byte(`{"x":1}`))
 	good := hex.EncodeToString(mac.Sum(nil))
@@ -78,7 +78,7 @@ func TestAWebhookWithABadSignatureIsSkipped(t *testing.T) {
 
 func TestAPausedAutomationsWebhookRunsNothing(t *testing.T) {
 	s := &fakeSchedules{autos: map[string]proto.Automation{"paused": {ID: "paused", Webhook: true, WebhookToken: "t"}}}
-	if got := post(hooks(s), "/hooks/paused/t", `{}`, ""); got != http.StatusNotFound {
+	if got := post(hooks(s, nil), "/hooks/paused/t", `{}`, ""); got != http.StatusNotFound {
 		t.Errorf("status %d, want %d", got, http.StatusNotFound)
 	}
 	if len(s.ran) > 0 {
@@ -299,5 +299,28 @@ func TestABotsRunIsToldOfByAPushOnlyWhenItsChatNeverHadIt(t *testing.T) {
 		if got := unposted(c.run); got != c.want {
 			t.Errorf("%+v: %v", c.run, got)
 		}
+	}
+}
+
+func TestABotsWebhookTellsTheBotWhatWasSentUntilItIsFull(t *testing.T) {
+	s := &fakeSchedules{autos: map[string]proto.Automation{"b": {ID: "b", BotID: "scout", Webhook: true, WebhookToken: "t", Enabled: true}}}
+	var told []string
+	full := false
+	h := hooks(s, func(a proto.Automation, body string) (proto.Run, error) {
+		if full {
+			return proto.Run{}, errEventsFull
+		}
+		told = append(told, a.BotID+": "+body)
+		return proto.Run{ID: "r"}, nil
+	})
+	if got := post(h, "/hooks/b/t", `{"build":"red"}`, ""); got >= 300 {
+		t.Fatalf("status %d", got)
+	}
+	full = true
+	if got := post(h, "/hooks/b/t", `{}`, ""); got != http.StatusTooManyRequests {
+		t.Errorf("status %d when full", got)
+	}
+	if len(s.ran) != 0 || len(told) != 1 || told[0] != `scout: {"build":"red"}` {
+		t.Errorf("ran %v, told %q", s.ran, told)
 	}
 }

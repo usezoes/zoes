@@ -1,12 +1,14 @@
-/// When an automation fires: chosen weekdays at a time, every few minutes, or only on its webhook.
+/// When an automation fires: chosen weekdays at a time, every few minutes, on what happens on pull requests, or only on its webhook.
 public enum Schedule: Codable, Hashable, Sendable {
     /// `days` 0 = Sunday … 6 = Saturday; `time` "HH:MM".
     case days([Int], time: String)
     case interval(everyMin: Int)
     case webhook
+    /// A bot's, `on` the pull requests of its threads: "review", "checks", "merged".
+    case pullRequest(on: [String])
 
     enum Keys: String, CodingKey {
-        case kind, days, time, everyMin
+        case kind, days, time, everyMin, on
     }
 
     public init(from decoder: any Decoder) throws {
@@ -15,6 +17,7 @@ public enum Schedule: Codable, Hashable, Sendable {
         case "days": self = .days(try c.decode([Int].self, forKey: .days), time: try c.decode(String.self, forKey: .time))
         case "interval": self = .interval(everyMin: try c.decode(Int.self, forKey: .everyMin))
         case "webhook": self = .webhook
+        case "pr": self = .pullRequest(on: try c.decode([String].self, forKey: .on))
         case let kind: throw malformed(decoder, "unknown schedule kind \(kind)")
         }
     }
@@ -31,6 +34,9 @@ public enum Schedule: Codable, Hashable, Sendable {
             try c.encode(every, forKey: .everyMin)
         case .webhook:
             try c.encode("webhook", forKey: .kind)
+        case .pullRequest(let on):
+            try c.encode("pr", forKey: .kind)
+            try c.encode(on, forKey: .on)
         }
     }
 }

@@ -561,8 +561,8 @@ const (
 )
 
 // postBot is automation.Scheduler.PostBot. The prompt waits for the turn under way, so the run has one of its own.
-func postBot(reg *agent.Registry, e *orch.Engine, store *bots.Bots) func(proto.Automation) automation.Posted {
-	return func(a proto.Automation) automation.Posted {
+func postBot(reg *agent.Registry, e *orch.Engine, store *bots.Bots) func(proto.Automation, string) automation.Posted {
+	return func(a proto.Automation, shown string) automation.Posted {
 		failed := func(err error) automation.Posted {
 			return automation.Posted{Result: launch.Result{Err: &launch.Failure{Message: err.Error()}}}
 		}
@@ -587,7 +587,7 @@ func postBot(reg *agent.Registry, e *orch.Engine, store *bots.Bots) func(proto.A
 					err = e.Wait(r.Effects, botChatTakes)
 				}
 				if err == nil {
-					if err := store.Posted(b.ID, a.Name, a.Prompt); err != nil {
+					if err := store.Posted(b.ID, a.Name, shown); err != nil {
 						log.Printf("bot %s: showing automation %s: %v", b.ID, a.ID, err)
 					}
 					var sent struct{ EntryID string }
@@ -646,7 +646,26 @@ func (s schedules) Delete(id string) error                 { return s.store.Dele
 func (s schedules) RunNow(id string) (proto.Run, error)    { return s.scheduler.RunNow(id) }
 func (s schedules) Get(id string) (proto.Automation, bool) { return s.store.Automation(id) }
 
-func hooks(s mcp.Schedules) http.Handler {
+var errEventsFull = errors.New("events started this bot as often as they may today")
+
+// botHook runs a bot's automation on a call of its webhook, telling the bot what the call sent.
+func botHook(store *bots.Bots, scheduler *automation.Scheduler) func(proto.Automation, string) (proto.Run, error) {
+	return func(a proto.Automation, body string) (proto.Run, error) {
+		if may, err := store.MayStart(a.BotID, bots.Now()); err != nil {
+			return proto.Run{}, err
+		} else if !may {
+			return proto.Run{}, errEventsFull
+		}
+		run, err := scheduler.RunOn(a.ID, automation.Event(bots.Called(body)))
+		if err != nil {
+			return run, err
+		}
+		return run, store.Started(a.BotID, bots.Now())
+	}
+}
+
+// hooks answers the automations' webhooks; ofBot runs a bot's.
+func hooks(s mcp.Schedules, ofBot func(a proto.Automation, body string) (proto.Run, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST only", http.StatusMethodNotAllowed)
@@ -668,9 +687,19 @@ func hooks(s mcp.Schedules) http.Handler {
 				return
 			}
 		}
-		run, err := s.RunNow(id)
+		var run proto.Run
+		var err error
+		if a.BotID != "" {
+			run, err = ofBot(a, string(body))
+		} else {
+			run, err = s.RunNow(id)
+		}
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusConflict)
+			status := http.StatusConflict
+			if errors.Is(err, errEventsFull) {
+				status = http.StatusTooManyRequests
+			}
+			http.Error(w, err.Error(), status)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

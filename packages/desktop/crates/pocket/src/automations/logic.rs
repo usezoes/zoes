@@ -105,6 +105,7 @@ pub fn when_label(s: &Schedule) -> String {
             m => every(*m, "minute"),
         },
         Schedule::Webhook => "Webhook".into(),
+        Schedule::Pr { .. } => "Pull request".into(),
     }
 }
 
@@ -112,7 +113,7 @@ pub fn when_label(s: &Schedule) -> String {
 pub fn next_fire<Tz: TimeZone>(s: &Schedule, now: i64, tz: &Tz) -> Option<i64> {
     match s {
         Schedule::Interval { every_min } => Some(now + i64::from(*every_min) * 60_000),
-        Schedule::Webhook => None,
+        Schedule::Webhook | Schedule::Pr { .. } => None,
         Schedule::Days { days, time } => {
             let (h, m) = time.split_once(':')?;
             let (h, m) = (h.parse().ok()?, m.parse().ok()?);

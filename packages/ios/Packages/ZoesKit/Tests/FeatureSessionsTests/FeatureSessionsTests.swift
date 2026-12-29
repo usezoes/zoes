@@ -129,6 +129,7 @@ struct AutomationTextTests {
         #expect([30, 60, 120, 1440, 2880, 90].map { AutomationText.when(.interval(everyMin: $0)) }
             == ["Every 30 minutes", "Every hour", "Every 2 hours", "Every day", "Every 2 days", "Every 90 minutes"])
         #expect(AutomationText.when(.webhook) == "On a webhook")
+        #expect(AutomationText.when(.pullRequest(on: ["review", "checks"])) == "On comments, failed checks")
     }
 
     @Test("the next run shows only while an automation is on")

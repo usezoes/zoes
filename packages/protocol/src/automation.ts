@@ -5,6 +5,8 @@ export const Schedule = Schema.Union(
   Schema.Struct({ kind: Schema.Literal("days"), days: Schema.Array(Schema.Int), time: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("interval"), everyMin: Schema.Int }),
   Schema.Struct({ kind: Schema.Literal("webhook") }),
+  /** A bot's only: what happens on the pull requests of its threads. */
+  Schema.Struct({ kind: Schema.Literal("pr"), on: Schema.Array(Schema.Literal("review", "checks", "merged")) }),
 );
 export type Schedule = typeof Schedule.Type;
 

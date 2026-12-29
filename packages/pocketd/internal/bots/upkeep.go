@@ -86,7 +86,7 @@ func Now() time.Time {
 // Run does what is due until ctx ends. It looks at the wall clock at every tick: a timer set for the next time would
 // stall while the computer sleeps.
 func (b *Bots) Run(ctx context.Context) {
-	tick := time.NewTicker(upkeepTick)
+	tick := time.NewTicker(b.Happenings.every(upkeepTick))
 	defer tick.Stop()
 	for {
 		now := Now()
@@ -96,6 +96,12 @@ func (b *Bots) Run(ctx context.Context) {
 			go func() {
 				defer b.upkeep.working.Store(false)
 				b.Upkeep(ctx, now)
+			}()
+		}
+		if b.happening.working.CompareAndSwap(false, true) {
+			go func() {
+				defer b.happening.working.Store(false)
+				b.Events(ctx, now)
 			}()
 		}
 		select {

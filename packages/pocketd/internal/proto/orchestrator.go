@@ -160,3 +160,27 @@ func orchestratorVerb(f fields, m *ClientMessage) (handled, ok bool) {
 	}
 	return false, false
 }
+
+// PRNews is the newest pull request of Branch and what was last said and done on it, times in unix ms. Never sent to clients.
+type PRNews struct {
+	Branch, Title, URL, State, Head string
+	Number                          int
+	Created, Merged                 int64
+	MergedBy                        PRPerson
+	// Failed names the checks of Head that failed.
+	Failed []string
+	Said   []PRSaid
+}
+
+// PRPerson is a login; Mine says it is the one gh is signed in as.
+type PRPerson struct {
+	Login string
+	Mine  bool
+}
+
+// PRSaid is a comment, or a submitted review with a Verdict.
+type PRSaid struct {
+	ID, Verdict, Text string
+	By                PRPerson
+	At                int64
+}

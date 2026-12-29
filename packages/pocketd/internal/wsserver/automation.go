@@ -90,7 +90,7 @@ func (c *conn) automate(m proto.ClientMessage) error {
 		old, _ := store.Automation(a.ID)
 		a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken = old.CreatedBy, old.Bound, old.Webhook, old.WebhookSecret, old.WebhookToken
 		a.EnabledAt = old.EnabledAt
-		if old.ID == "" && a.Schedule.Kind == "webhook" {
+		if a.Schedule.Kind == "webhook" {
 			a.Webhook = true
 		}
 		if a.Enabled && !old.Enabled {

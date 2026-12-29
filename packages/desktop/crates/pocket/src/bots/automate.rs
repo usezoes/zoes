@@ -1,8 +1,8 @@
 use super::dialog::Dialog;
-use super::logic::When;
+use super::logic::{When, when_text};
 use super::panel::{boxed, empty};
 use crate::automations::glyph::glyph;
-use crate::automations::logic::{fallback_name, stamp, when_label};
+use crate::automations::logic::{fallback_name, stamp};
 use crate::desktop::Desktop;
 use crate::util::now_ms;
 use agents::automations::{Automation, AutomationDraft, Run, RunStatus, Schedule};
@@ -26,8 +26,8 @@ impl Desktop {
         let new = div().flex().flex_none().child(new);
         let kept = self.follow_ups_group(bot, cx);
         if list.is_empty() && kept.is_none() {
-            let hint = i18n::tf("Tell {} what to do and when, or set it up here.", &[&bot.name]);
-            return div().h_full().flex().flex_col().child(new).child(empty("bolt", "Nothing on a schedule", hint).flex_1()).into_any_element();
+            let hint = i18n::tf("Tell {} what to do and when, or set it up here. It can also start on a pull request or a webhook.", &[&bot.name]);
+            return div().h_full().flex().flex_col().child(new).child(empty("bolt", "No automations yet", hint).flex_1()).into_any_element();
         }
         let rows: Vec<AnyElement> = list.iter().enumerate().map(|(i, a)| self.automation_row(i, a, bot, cx)).collect();
         let hint = div().px(px(4.)).text_size(px(12.)).text_color(TEXT_3).child(i18n::t("Each run reports in the main chat."));
@@ -49,7 +49,7 @@ impl Desktop {
             .gap(px(4.))
             .text_size(px(11.5))
             .text_color(TEXT_3)
-            .child(when_label(&a.schedule))
+            .child(when_text(&a.schedule))
             .children(late.map(|(text, ink)| div().text_color(ink).child(format!("· {}", i18n::t(text)))));
         let body = div()
             .id(("bot-auto", i))
@@ -61,7 +61,7 @@ impl Desktop {
             .items_center()
             .gap(px(11.))
             .cursor_pointer()
-            .child(icon("clock", 15., TEXT_2))
+            .child(icon(When::of(&a.schedule).0.icon(), 15., TEXT_2))
             .child(
                 div()
                     .flex_1()

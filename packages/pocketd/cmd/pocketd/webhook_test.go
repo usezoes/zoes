@@ -83,7 +83,7 @@ func TestASessionCannotLearnOrGuessTheWebhookOfABroaderAutomation(t *testing.T) 
 
 	req := httptest.NewRequest(http.MethodPost, "/hooks/"+a.ID, strings.NewReader(`{}`))
 	w := httptest.NewRecorder()
-	hooks(s).ServeHTTP(w, req)
+	hooks(s, nil).ServeHTTP(w, req)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("the id alone ran the automation: %d %s", w.Code, w.Body)
 	}

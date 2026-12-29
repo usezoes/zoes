@@ -19,6 +19,16 @@ pub enum Schedule {
     },
     /// Runs only on a POST to the automation's webhook.
     Webhook,
+    /// A bot's only: runs on what happens on the pull requests of its threads.
+    Pr { on: Vec<PullEvent> },
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum PullEvent {
+    Review,
+    Checks,
+    Merged,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -183,6 +193,7 @@ impl AutomationDraft {
             }
             Schedule::Interval { every_min } => (!valid_every(*every_min)).then_some("Repeat every 5 minutes to 7 days"),
             Schedule::Webhook => None,
+            Schedule::Pr { on } => on.is_empty().then_some("Pick at least one thing to start on"),
         }
     }
 }
@@ -386,6 +397,19 @@ mod tests {
             f.automations.iter().map(|a| (a.id.as_str(), a.schedule == Schedule::Webhook, a.webhook)).collect::<Vec<_>>(),
             [("au2", true, true), ("au3", false, true)]
         );
+    }
+
+    #[test]
+    fn a_draft_on_pull_requests_serializes_as_pocketd_reads_it_and_needs_something_to_start_on() {
+        let raw = include_str!("../../../../pocketd/internal/proto/testdata/golden/client/automation_save_pr.json");
+        let want: serde_json::Value = serde_json::from_str::<serde_json::Value>(raw).unwrap()["automation"]["schedule"].take();
+        let on = |on: &[PullEvent]| Schedule::Pr { on: on.to_vec() };
+        let schedule = on(&[PullEvent::Review, PullEvent::Checks]);
+        assert_eq!(serde_json::to_value(&schedule).unwrap(), want);
+        assert_eq!(serde_json::from_value::<Schedule>(want).unwrap(), schedule);
+        let problem = |schedule| AutomationDraft { schedule, bot_id: "b1".into(), folder: String::new(), ..draft() }.problem();
+        assert_eq!(problem(schedule), None);
+        assert_eq!(problem(on(&[])), Some("Pick at least one thing to start on"));
     }
 
     #[test]
