@@ -220,6 +220,7 @@ pub(crate) struct AsideFrame {
     pub(crate) toggle: Option<RailToggle>,
     /// The page buttons, in a bar under the list; `None` where the rail holds them.
     pub(crate) pages: Option<Entity<Rail>>,
+    pub(crate) show_counts: bool,
     /// Rows are listed by recency, so dragging one doesn't reorder them.
     pub(crate) by_recency: bool,
     pub(crate) trees_by_hand: bool,
@@ -461,7 +462,12 @@ impl Sidebar {
         }
         buttons.push(menu_button(path, menu.clone(), rf.menu.as_ref(), false, Self::send, cx));
         let setup = p.setting_up.then(|| ui::busy(id(format!("aside-setup:{path}")), i18n::t("Setting up…")).into_any_element());
-        let mark = setup.or_else(|| p.rolled.and_then(|(s, n)| ui::tally(id(format!("aside-roll:{path}")), s, n)));
+        let mark = setup.or_else(|| {
+            p.rolled.and_then(|(s, n)| {
+                let id = id(format!("aside-roll:{path}"));
+                if rf.show_counts { ui::tally(id, s, n) } else { ui::indicator(id, Some(s)) }
+            })
+        });
         let trail = ui::row_trail(mark, buttons, rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on_project(path));
         let (target, git, shelved) = (path.to_string(), p.git, p.section == Section::Quiet);
         let collapsed = git && !p.open && rf.menu.is_none();
@@ -549,7 +555,7 @@ impl Sidebar {
             Lane::Idle => ui::State::Idle(0, 0),
         };
         let mark = ui::indicator(("aside-lane-mark", at), Some(state)).unwrap_or_else(|| icon("state-idle", 13., TEXT_4).into_any_element());
-        let name = div().flex().items_center().gap(px(8.)).child(i18n::t(lane_name(lane))).child(ui::group_count(l.count));
+        let name = div().flex().items_center().gap(px(8.)).child(i18n::t(lane_name(lane))).when(rf.show_counts, |d| d.child(ui::group_count(l.count)));
         let head = ui::section_head(("aside-lane", at), mark, name, l.open, None, false)
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::ToggleLane(lane))));
         let rows: Vec<AnyElement> = l.rows.iter().map(|r| self.tree_row(r, None, "", rf, cx)).collect();
@@ -670,7 +676,7 @@ impl Sidebar {
                     .items_center()
                     .gap(px(8.))
                     .child(ui::section_label(i18n::t("Other")))
-                    .child(ui::group_count(rows.len())),
+                    .when(rf.show_counts, |d| d.child(ui::group_count(rows.len()))),
             )
         });
         let rows = self.tracks(List::Projects(Section::Other), div().id("rows")).px(px(BOX_PAD)).flex().flex_col().gap(px(1.)).children(rows);
@@ -701,7 +707,7 @@ impl Sidebar {
             .child(ui::section_label(i18n::t("Chats")))
             .child(chevron)
             .children(roll)
-            .when(!open && s.count > 0, |d| d.child(ui::group_count(s.count)))
+            .when(rf.show_counts && !open && s.count > 0, |d| d.child(ui::group_count(s.count)))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::ToggleScratch)));
         let new = icon_button_sized("aside-scratch-new", "plus", 22., TEXT_3)
             .rounded(px(6.))

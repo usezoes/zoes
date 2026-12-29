@@ -1,4 +1,4 @@
-# The sidebar's Active list: switched on from the header, its counts and shelf opened, a row kept active, then the same by status.
+# The sidebar's Active list: switched on in Settings, its folds and shelf opened, a row kept active, then the same by status.
 fixture quiet
 wait 5000
 # Opened first, so its pull request is asked about at once.
@@ -10,7 +10,11 @@ scroll #aside-repos 0 2000
 move 900 400
 wait 500
 shot all
-click #aside-active
+key cmd-,
+click #settings-section-16
+click #session-filter #segment-1
+shot active-settings
+click #settings-back
 move 900 400
 wait 600
 shot active

@@ -1,7 +1,7 @@
 # The Active list with the longest and oddest of everything, in groups and pinned, at the narrowest sidebar; then by status and by nothing.
 fixture quiet-worst
 wait 6000
-click #aside-active
+key cmd-shift-h
 move 900 400
 wait 600
 shot worst

@@ -34,6 +34,17 @@ pub(super) const ROWS: &[Setting] = &[
     )
     .hint("Bottom bar moves the page buttons under the list. Sorting by recent activity there puts working agents first"),
     Setting::choice(
+        "session-filter",
+        "Session list",
+        "Show sessions",
+        &["All", "Active only"],
+        Look::Segmented,
+        |s| usize::from(s.sections.active_only),
+        |s, i| s.sections.active_only = i == 1,
+    )
+    .hint("Active only folds quiet sessions and hides sidebar counts")
+    .effect(|d, cx| d.settle_quiet(cx)),
+    Setting::choice(
         "session-sort",
         "Session list",
         "Sort sessions by",
@@ -133,5 +144,18 @@ mod tests {
                 assert_eq!(get(&store), options.len() - 1, "{}", r.id);
             }
         }
+    }
+
+    #[test]
+    fn the_session_filter_uses_the_active_list_and_resets_to_all() {
+        let mut store = Store::default();
+        let filter = ROWS.iter().find(|r| r.id == "session-filter").expect("session filter");
+        let super::super::catalog::Control::Choice { get, set, .. } = filter.control else { panic!() };
+        assert_eq!(get(&store), 0);
+        set(&mut store, 1);
+        assert!(store.sections.active_only);
+        assert_eq!(get(&store.settings_view()), 1);
+        filter.reset_to_default(&mut store);
+        assert!(!store.sections.active_only);
     }
 }

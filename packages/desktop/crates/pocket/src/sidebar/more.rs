@@ -1,10 +1,9 @@
-//! What the Active list folds away: the line under a project counting its working and quiet rows, and the shelf of what is quiet.
+//! What the Active list folds away: a project's working and quiet rows, and the shelf of what is quiet.
 
 use super::Sidebar;
 use super::aside::{AsideFrame, BOX_PAD, ProjectFrame, SidebarEvent, TreeFrame, rows_height};
 use super::fold::{self, Fold};
 use crate::desktop::chrome::id;
-use crate::terminal_view::context::thousands;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
@@ -51,7 +50,6 @@ pub(crate) enum Shelved {
 #[derive(PartialEq)]
 pub(crate) struct ShelfFrame {
     pub(super) open: bool,
-    pub(super) count: usize,
     /// Whether it holds projects rather than sessions.
     pub(super) by_project: bool,
     pub(super) rows: Option<Shelved>,
@@ -65,7 +63,7 @@ impl Sidebar {
             return vec![];
         }
         let path = p.path.as_str();
-        let half = |part: &Part, name: &str, label: &str, fold: Fold| {
+        let half = |part: &Part, name: &str, label: &'static str, fold: Fold| {
             div()
                 .id(id(format!("aside-more-{name}:{path}")))
                 .h_full()
@@ -75,14 +73,14 @@ impl Sidebar {
                 .cursor_pointer()
                 .when(part.open, |d| d.text_color(TEXT))
                 .hover(|s| s.text_color(TEXT))
-                .child(i18n::tf(label, &[&thousands(part.count as u64)]))
+                .child(i18n::t(label))
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::ToggleFold(fold.clone()))))
         };
         let spinner = (working.count > 0).then(|| ui::indicator(id(format!("aside-more-spin:{path}")), Some(ui::State::Working))).flatten();
         let halves = [
-            (working.count > 0).then(|| half(working, "working", "{} working", Fold::Working(path.to_string())).into_any_element()),
+            (working.count > 0).then(|| half(working, "working", "Working", Fold::Working(path.to_string())).into_any_element()),
             (working.count > 0 && quiet.count > 0).then(|| div().mx(px(5.)).text_color(TEXT_4).child("\u{b7}").into_any_element()),
-            (quiet.count > 0).then(|| half(quiet, "quiet", "{} quiet", Fold::Quiet(path.to_string())).into_any_element()),
+            (quiet.count > 0).then(|| half(quiet, "quiet", "Quiet", Fold::Quiet(path.to_string())).into_any_element()),
         ];
         let line = div()
             .h(px(LINE_H))
@@ -114,7 +112,6 @@ impl Sidebar {
             .gap(px(6.))
             .cursor_pointer()
             .child(ui::section_label(i18n::t(label)))
-            .child(ui::group_count(s.count))
             .child(icon(if s.open { "chevron-down" } else { "chevron-right" }, 11., TEXT_4))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::ToggleFold(Fold::Shelf))));
         let rows: Vec<(AnyElement, f32)> = match &s.rows {

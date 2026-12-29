@@ -1,9 +1,10 @@
 use super::filter::{FIELD_H, Filter};
 use super::sections::section_head;
-use crate::terminal_view::context::thousands;
 use gpui_kit::component::input::{Input, InputEvent};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use std::cell::Cell;
+use std::rc::Rc;
 use store::sections::{GroupBy, QuietAfter, Sort};
 use theme::*;
 use ui::{self, icon_button_sized};
@@ -29,9 +30,9 @@ enum OrganizeMenu {
 
 #[derive(Clone, Copy)]
 enum Spot {
-    Menu,
-    Row(OrganizeMenu),
-    Options,
+    Menu(bool),
+    Row(OrganizeMenu, Point<Pixels>, Option<Bounds<Pixels>>),
+    Options(bool),
 }
 
 /// The open organize menu: what it shows, and where the pointer is on it.
@@ -40,31 +41,51 @@ struct OrganizeState {
     shown: OrganizeMenu,
     /// What the last row under the pointer shows.
     row: OrganizeMenu,
+    pointer: Option<Point<Pixels>>,
     on_menu: bool,
     on_options: bool,
 }
 
 impl OrganizeState {
-    /// Notes the pointer on or off `spot`; true when that opened a submenu at once.
-    fn point(&mut self, spot: Spot, on: bool) -> bool {
+    /// True when the pointer changed the submenu at once.
+    fn point(&mut self, spot: Spot) -> bool {
         match spot {
-            Spot::Menu => self.on_menu = on,
-            Spot::Options => {
+            Spot::Menu(on) => {
+                self.on_menu = on;
+                if !on {
+                    self.pointer = None;
+                }
+            }
+            Spot::Options(on) => {
                 self.on_options = on;
                 if on {
                     self.row = self.shown;
                 }
             }
-            Spot::Row(to) if on => {
+            Spot::Row(to, at, panel) => {
+                let from = self.pointer.replace(at);
                 self.row = to;
-                if self.shown == OrganizeMenu::Main {
-                    self.shown = to;
-                    return to != OrganizeMenu::Main;
+                if to == self.shown {
+                    return false;
                 }
+                if let (Some(from), Some(panel)) = (from, panel)
+                    && at.x > from.x
+                {
+                    // Keep the panel while the pointer's path crosses its left edge.
+                    let y = from.y + (at.y - from.y) * ((panel.left() - from.x) / (at.x - from.x));
+                    if (panel.top()..=panel.bottom()).contains(&y) {
+                        return false;
+                    }
+                }
+                return self.show_row();
             }
-            Spot::Row(_) => {}
         }
         false
+    }
+
+    fn needs_timer(&self) -> bool {
+        let target = if self.on_menu { self.row } else { OrganizeMenu::Main };
+        !self.on_options && self.shown != target
     }
 
     /// Shows what the pointer has come to rest on, and no submenu once it is off both; true when that changed.
@@ -75,6 +96,10 @@ impl OrganizeState {
         if !self.on_menu {
             self.row = OrganizeMenu::Main;
         }
+        self.show_row()
+    }
+
+    fn show_row(&mut self) -> bool {
         let changed = self.shown != self.row;
         self.shown = self.row;
         changed
@@ -91,7 +116,6 @@ pub(crate) enum HeaderEvent {
     NewGroup,
     Sort(Sort),
     GroupBy(GroupBy),
-    ActiveOnly(bool),
     QuietAfter(QuietAfter),
     FoldAll(bool),
     OpenFolder,
@@ -106,7 +130,7 @@ pub(crate) struct HeaderFrame {
     pub(crate) group_by: GroupBy,
     pub(crate) active_only: bool,
     pub(crate) quiet_after: QuietAfter,
-    pub(crate) tally: (usize, usize),
+    pub(crate) total: usize,
     pub(crate) host: Option<String>,
 }
 
@@ -158,10 +182,14 @@ impl ProjectsHeader {
         }
     }
 
-    fn point_organize(&mut self, spot: Spot, on: bool, cx: &mut Context<Self>) {
+    fn point_organize(&mut self, spot: Spot, cx: &mut Context<Self>) {
         let Some(menu) = &mut self.organize_menu else { return };
-        if menu.point(spot, on) {
+        if menu.point(spot) {
             cx.notify();
+        }
+        if !menu.needs_timer() {
+            self.submenu_timer = None;
+            return;
         }
         self.submenu_timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SUBMENU_LINGER).await;
@@ -277,15 +305,21 @@ impl ProjectsHeader {
         div().relative().child(button).when_some(self.organize_menu.as_ref().map(|m| m.shown), |d, open| {
             let (sort, group_by, quiet_after) = self.frame.as_ref().map(|f| (f.sort, f.group_by, f.quiet_after)).unwrap_or_default();
             let by_project = group_by == GroupBy::Project;
-            let hover = |spot| cx.listener(move |this, on: &bool, _, cx| this.point_organize(spot, *on, cx));
+            let hover = |spot: fn(bool) -> Spot| cx.listener(move |this, on: &bool, _, cx| this.point_organize(spot(*on), cx));
+            let panel_bounds = Rc::new(Cell::new(None));
+            let row_move = |to| {
+                let bounds = panel_bounds.clone();
+                cx.listener(move |this, ev: &MouseMoveEvent, _, cx| this.point_organize(Spot::Row(to, ev.position, bounds.get()), cx))
+            };
             let submenu = |id: &'static str, glyph: &str, label: &str, to| {
                 ui::menu_row(id, glyph, label, None)
                     .when(open == to, |d| d.bg(FILL_2))
                     .child(icon("chevron-right", 12., TEXT_3))
-                    .on_hover(hover(Spot::Row(to)))
+                    .on_mouse_move(row_move(to))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         let Some(menu) = &mut this.organize_menu else { return };
-                        if menu.point(Spot::Row(to), true) | menu.settle() {
+                        menu.row = to;
+                        if menu.show_row() {
                             cx.notify();
                         }
                     }))
@@ -297,7 +331,7 @@ impl ProjectsHeader {
                 })
             };
             let action = |id: &'static str, glyph: &str, label: &str, event| {
-                ui::menu_row(id, glyph, label, None).on_hover(hover(Spot::Row(OrganizeMenu::Main))).on_click(pick(event))
+                ui::menu_row(id, glyph, label, None).on_mouse_move(row_move(OrganizeMenu::Main)).on_click(pick(event))
             };
             let menu = ui::pop(div().id("aside-organize-menu"))
                 .w(px(WIDTH))
@@ -351,6 +385,7 @@ impl ProjectsHeader {
                     }
                 };
             let body = div()
+                .on_children_prepainted(move |drawn, _, _| panel_bounds.set(drawn.get(1).copied()))
                 .id("aside-organize-box")
                 .flex()
                 .items_start()
@@ -365,38 +400,17 @@ impl ProjectsHeader {
 }
 
 impl ProjectsHeader {
-    /// The switch between the active rows and all of them; the section's name while it has none.
-    fn title(&self, cx: &mut Context<Self>) -> Div {
-        const PAD: f32 = 6.;
-        let title = div().flex_1().min_w_0();
-        let Some(f) = self.frame.as_ref().filter(|f| f.tally.1 > 0) else { return title.child(ui::section_label(i18n::t("Sessions"))) };
-        let side = |id: &'static str, label: &'static str, count: usize, on: bool, picks: bool| {
-            div()
-                .id(id)
-                .h(px(22.))
-                .px(px(PAD))
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(5.))
-                .rounded(px(6.))
-                .whitespace_nowrap()
-                .text_size(px(ui::SIDEBAR_META_TEXT))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if on { TEXT } else { TEXT_4 })
-                .cursor_pointer()
-                .hover(|s| s.text_color(TEXT))
-                .child(i18n::t(label))
-                .child(div().font_weight(FontWeight::MEDIUM).when(on, |d| d.text_color(TEXT_3)).child(thousands(count as u64)))
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(HeaderEvent::ActiveOnly(picks))))
-        };
-        title.ml(px(-PAD)).flex().items_center().child(side("aside-active", "Active", f.tally.0, f.active_only, true)).child(side(
-            "aside-all",
-            "All",
-            f.tally.1,
-            !f.active_only,
-            false,
-        ))
+    fn title(&self) -> Div {
+        let active = self.frame.as_ref().is_some_and(|f| f.active_only);
+        let label = if active { "Active sessions" } else { "Sessions" };
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(ui::section_label(i18n::t(label)))
+            .when_some(self.frame.as_ref().filter(|f| !active && f.total > 0), |d, f| d.child(ui::group_count(f.total)))
     }
 }
 
@@ -408,7 +422,7 @@ impl Render for ProjectsHeader {
             let search = icon_button_sized("aside-filter", "search", 22., TEXT_3)
                 .rounded(px(6.))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(HeaderEvent::OpenFilter)));
-            section_head().pl(px(6.)).child(self.title(cx)).child(search)
+            section_head().pl(px(6.)).child(self.title()).child(search)
         };
         header.child(self.organize_menu(cx)).child(self.add_menu(cx))
     }
@@ -417,26 +431,70 @@ impl Render for ProjectsHeader {
 #[cfg(test)]
 mod tests {
     use super::{OrganizeMenu, OrganizeState, Spot};
+    use gpui_kit::{Bounds, point, px, size};
+
+    fn row(menu: OrganizeMenu, x: f32, y: f32) -> Spot {
+        let panel = Bounds::new(point(px(224.), px(0.)), size(px(112.), px(108.)));
+        Spot::Row(menu, point(px(x), px(y)), Some(panel))
+    }
 
     fn group_by_open() -> OrganizeState {
         let mut menu = OrganizeState::default();
-        menu.point(Spot::Menu, true);
-        assert!(menu.point(Spot::Row(OrganizeMenu::GroupBy), true));
+        menu.point(Spot::Menu(true));
+        assert!(menu.point(row(OrganizeMenu::GroupBy, 100., 22.)));
         menu
     }
 
     fn on_its_options() -> OrganizeState {
         let mut menu = group_by_open();
-        menu.point(Spot::Menu, false);
-        menu.point(Spot::Options, true);
+        menu.point(Spot::Menu(false));
+        menu.point(Spot::Options(true));
         menu
+    }
+
+    #[test]
+    fn moving_up_and_down_switches_submenus_without_waiting() {
+        let mut menu = group_by_open();
+        menu.point(row(OrganizeMenu::GroupBy, 100., 36.));
+        assert!(menu.point(row(OrganizeMenu::Sort, 106., 40.)));
+        assert!(menu.point(row(OrganizeMenu::GroupBy, 100., 22.)));
+        for (to, x, y) in [(OrganizeMenu::Sort, 100., 54.), (OrganizeMenu::QuietAfter, 104., 86.), (OrganizeMenu::GroupBy, 100., 22.)] {
+            assert!(menu.point(row(to, x, y)));
+            assert_eq!(menu.shown, to);
+            assert!(!menu.needs_timer());
+        }
+        assert!(!menu.settle());
+    }
+
+    #[test]
+    fn turning_down_after_a_diagonal_crossing_switches_at_once() {
+        let mut menu = group_by_open();
+        menu.point(row(OrganizeMenu::GroupBy, 152., 35.));
+        assert!(!menu.point(row(OrganizeMenu::Sort, 158., 39.)));
+        assert!(menu.needs_timer());
+        assert!(menu.point(row(OrganizeMenu::Sort, 158., 54.)));
+        assert!(!menu.needs_timer());
+        assert_eq!(menu.shown, OrganizeMenu::Sort);
+    }
+
+    #[test]
+    fn a_steep_diagonal_from_the_chevron_reaches_the_last_option() {
+        let mut menu = group_by_open();
+        menu.point(row(OrganizeMenu::GroupBy, 188., 22.));
+        assert!(!menu.point(row(OrganizeMenu::Sort, 202., 40.)));
+        assert!(menu.needs_timer());
+        menu.point(Spot::Menu(false));
+        menu.point(Spot::Options(true));
+        assert!(!menu.needs_timer());
+        assert_eq!(menu.shown, OrganizeMenu::GroupBy);
     }
 
     #[test]
     fn a_submenu_hides_once_the_pointer_leaves_its_options() {
         let mut menu = on_its_options();
         assert!(!menu.settle());
-        menu.point(Spot::Options, false);
+        menu.point(Spot::Options(false));
+        assert!(menu.needs_timer());
         assert!(menu.settle());
         assert_eq!(menu.shown, OrganizeMenu::Main);
     }
@@ -444,7 +502,7 @@ mod tests {
     #[test]
     fn a_submenu_hides_once_the_pointer_leaves_the_menu() {
         let mut menu = group_by_open();
-        menu.point(Spot::Menu, false);
+        menu.point(Spot::Menu(false));
         assert!(menu.settle());
         assert_eq!(menu.shown, OrganizeMenu::Main);
     }
@@ -452,32 +510,32 @@ mod tests {
     #[test]
     fn crossing_another_row_on_the_way_to_the_options_keeps_them() {
         let mut menu = group_by_open();
-        menu.point(Spot::Row(OrganizeMenu::Sort), true);
-        menu.point(Spot::Menu, false);
-        menu.point(Spot::Options, true);
+        assert!(!menu.point(row(OrganizeMenu::Sort, 180., 54.)));
+        menu.point(Spot::Menu(false));
+        menu.point(Spot::Options(true));
         assert!(!menu.settle());
         assert_eq!(menu.shown, OrganizeMenu::GroupBy);
     }
 
     #[test]
     fn a_jump_from_the_options_to_another_row_shows_that_rows_in_any_event_order() {
-        let moves = [(Spot::Options, false), (Spot::Menu, true), (Spot::Row(OrganizeMenu::Sort), true)];
+        let moves = [Spot::Options(false), Spot::Menu(true), row(OrganizeMenu::Sort, 180., 54.)];
         for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
             let mut menu = on_its_options();
             for i in order {
-                menu.point(moves[i].0, moves[i].1);
+                menu.point(moves[i]);
             }
-            assert!(menu.settle(), "{order:?}");
             assert_eq!(menu.shown, OrganizeMenu::Sort, "{order:?}");
+            assert!(!menu.settle(), "{order:?}");
         }
     }
 
     #[test]
     fn coming_back_to_the_menu_between_rows_opens_nothing() {
         let mut menu = group_by_open();
-        menu.point(Spot::Menu, false);
+        menu.point(Spot::Menu(false));
         menu.settle();
-        menu.point(Spot::Menu, true);
+        menu.point(Spot::Menu(true));
         assert!(!menu.settle());
         assert_eq!(menu.shown, OrganizeMenu::Main);
     }

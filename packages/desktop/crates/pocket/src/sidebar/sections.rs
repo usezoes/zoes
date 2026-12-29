@@ -322,7 +322,7 @@ impl Desktop {
             group_by: sections.group_by,
             active_only: sections.active_only,
             quiet_after: sections.quiet_after,
-            tally: self.sidebar.read(cx).quiet.tally,
+            total: self.sidebar.read(cx).quiet.total,
             host: self.space_host_name(&self.filtered_machine()),
         };
         let header = self.sidebar.read(cx).header.clone();
@@ -412,7 +412,7 @@ impl Desktop {
         let sidebar = self.sidebar.read(cx);
         let open = sidebar.quiet.is_open(&Fold::Shelf);
         let by_project = self.store.sections.group_by == GroupBy::Project;
-        (count > 0).then(|| ShelfFrame { open, count, by_project, rows: sidebar.closing.drawn(&Fold::Shelf, open).then(rows) })
+        (count > 0).then(|| ShelfFrame { open, by_project, rows: sidebar.closing.drawn(&Fold::Shelf, open).then(rows) })
     }
 
     /// The row of a project with no row of its own, as a folder outside git or a repository with nothing open: listed by

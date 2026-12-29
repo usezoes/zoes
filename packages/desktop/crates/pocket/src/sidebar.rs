@@ -347,7 +347,6 @@ impl Desktop {
                 self.store.save();
                 self.settle_quiet(cx);
             }
-            HeaderEvent::ActiveOnly(on) => self.show_active_only(*on, cx),
             HeaderEvent::QuietAfter(after) => {
                 self.store.sections.quiet_after = *after;
                 self.store.save();
@@ -552,6 +551,7 @@ impl Desktop {
         let sidebar = self.sidebar.read(cx);
         let title = crate::desktop::chrome::aside_title(HAS_LIGHTS, self.has_rail(), self.layout, sidebar.lead.at(), sidebar.drawer.open);
         let pages = (!self.has_rail()).then(|| sidebar.rail.clone());
+        let show_counts = !self.store.sections.active_only;
         AsideFrame {
             width: self.aside_width(),
             // The session pane already leaves an 8px gutter beside the docked sidebar.
@@ -562,13 +562,15 @@ impl Desktop {
             body: self.body_frame(&query, cx),
             toggle: title.toggle,
             pages,
+            show_counts,
             by_recency: self.by_recency(),
             trees_by_hand: self.trees_by_hand(),
             rule: title.rule,
             head_pad: crate::desktop::chrome::aside_head_pad(HAS_LIGHTS, self.has_rail(), self.store.appearance.zoom_factor()),
-            tools: self
-                .tools_in_aside(cx)
-                .then(|| Tools { unseen: crate::inbox::count(&self.agents), inbox: Inbox::hung_from(&self.sidebar.read(cx).inbox, cx) }),
+            tools: self.tools_in_aside(cx).then(|| Tools {
+                unseen: if show_counts { crate::inbox::count(&self.agents) } else { 0 },
+                inbox: Inbox::hung_from(&self.sidebar.read(cx).inbox, cx),
+            }),
             new_keys: crate::settings::hint(&crate::actions::StartSession, cx),
             update: self.updates.update.clone(),
             star: self.star.read(cx).visible().then(|| self.star.clone()),
