@@ -8,6 +8,8 @@ on:
     branches: [main]
     paths:
       - packages/desktop/**
+      - packages/pocketd/go.mod
+      - packages/pocketd/go.sum
       - scripts/build-ghostty.sh
       - .github/actions/setup-mbx/**
       - .github/actions/setup-zig/**
