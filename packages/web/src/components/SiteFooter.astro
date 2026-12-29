@@ -8,7 +8,7 @@ const columns: [string, [string, string][]][] = [
 	["Product", [["Features", "/#features"], ["Download", "/#download"], ["Zoes for iPhone", "/phone"], ["Alternatives", "/alternatives/"]]],
 	["Docs", [["Get started", "/docs/"], ["Install Zoes", "/docs/install"], ["Supported agents", "/docs/agents"], ["Command line", "/docs/cli"]]],
 	["Blog", [["All posts", "/blog/"], ["Parallel agents", "/blog/run-multiple-claude-code-agents-in-parallel"], ["Remote sessions", "/blog/move-claude-code-session-to-remote-server"], ["RSS feed", "/blog/rss.xml"]]],
-	["Community", [["GitHub", repo], ["Releases", `${repo}/releases`], ["Changelog", "/changelog"], ["Support", "/support"]]],
+	["Community", [["GitHub", repo], ["Releases", `${repo}/releases`], ["Changelog", "/changelog"], ["Support", "/support"], ["Sponsor", "/sponsor"]]],
 ];
 ---
 <footer class:list={["s-footer", { "s-footer-home": home, "s-footer-paper": paper }]}>
@@ -29,6 +29,7 @@ const columns: [string, [string, string][]][] = [
 			<span>© 2026 usezoes · <a href={`${repo}/blob/main/LICENSE`}>Sustainable Use License 1.0</a></span>
 			<a href="/privacy">Privacy</a>
 			<a href="/terms">Terms</a>
+			<a href="/terms#refunds">Refunds</a>
 		</div>
 	</div>
 </footer>

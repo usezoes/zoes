@@ -187,7 +187,12 @@
   </url>
   <url>
     <loc>https://zoes.dev/terms</loc>
-    <lastmod>2026-12-04</lastmod>
+    <lastmod>2026-12-29</lastmod>
+    <changefreq>monthly</changefreq>
+  </url>
+  <url>
+    <loc>https://zoes.dev/sponsor</loc>
+    <lastmod>2026-12-29</lastmod>
     <changefreq>monthly</changefreq>
   </url>
   <url>

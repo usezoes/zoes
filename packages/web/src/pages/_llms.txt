@@ -51,3 +51,4 @@ For a specific task, read the relevant Markdown file below. Each file links to i
 - [Privacy](https://zoes.dev/privacy): Privacy policy for the iPhone app, Zoes Cloud and this site.
 - [Terms](https://zoes.dev/terms): Terms of service.
 - [Support](https://zoes.dev/support): Where to get help.
+- [Sponsor](https://zoes.dev/sponsor): Pay for Zoes development, once or monthly. Optional; unlocks nothing.
