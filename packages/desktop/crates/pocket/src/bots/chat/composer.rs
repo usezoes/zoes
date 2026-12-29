@@ -31,6 +31,8 @@ pub(in crate::bots) struct MessageBox {
     pub(in crate::bots) hint: String,
     pub(in crate::bots) working: bool,
     pub(in crate::bots) model: Option<Div>,
+    /// The agent whose own voice dictation uses when it has one.
+    pub(in crate::bots) agent: String,
 }
 
 /// Whether `text` needs more than one line `room` wide, so that it gets the box's whole width over the controls. `None`
@@ -99,12 +101,12 @@ impl Desktop {
         let input = self.talk(chat, window, cx).input.read(cx).focus_handle(cx);
         let model = thread.is_empty().then(|| div().my(px(-1.)).child(self.bot_model_pill(bot, input, cx)));
         let working = self.talk_busy(chat);
-        let pill = self.message_box(chat, MessageBox { hint, working, model }, window, cx);
+        let pill = self.message_box(chat, MessageBox { hint, working, model, agent: bot.provider.clone() }, window, cx);
         div().flex_none().w_full().px(px(10.)).pb(px(10.)).flex().flex_col().children(self.tray(chat, &bot.name, cx)).child(pill)
     }
 
     pub(in crate::bots) fn message_box(&mut self, chat: &str, holds: MessageBox, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let MessageBox { hint, working, model } = holds;
+        let MessageBox { hint, working, model, agent } = holds;
         let shut = self.agents.observe_only();
         let own = chat.to_string();
         let attach = (!shut).then(|| {
@@ -128,8 +130,9 @@ impl Desktop {
         let target = Target::Prompt(input.clone());
         let host = &self.chats.composer;
         let dictates = host.read(cx).voice.owns(&target);
-        let to = voice::Recipient { agent: bot.provider.clone(), account: String::new(), project: String::new() };
-        let mic = (!shut).then(|| voice::control(host, &host.read(cx).voice, target, to, format!("talk-mic-{chat}").into(), SIDE, cx.reduce_motion())).flatten();
+        let to = voice::Recipient { agent, account: String::new(), project: String::new() };
+        let mic =
+            (!shut).then(|| voice::control(host, &host.read(cx).voice, target, to, format!("talk-mic-{chat}").into(), SIDE, cx.reduce_motion())).flatten();
         let stops = working && empty && !dictates;
         let off = shut || dictates;
         let own = chat.to_string();

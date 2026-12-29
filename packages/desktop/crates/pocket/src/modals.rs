@@ -55,7 +55,9 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         // Opened from a shortcut many times a day; motion would only slow it.
         Overlay::Palette => return None,
         Overlay::More => (150, -4.),
-        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::AddTo | Overlay::NewMachine | Overlay::Bot => (200, 8.),
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::AddTo | Overlay::NewMachine | Overlay::Bot => {
+            (200, 8.)
+        }
         // It grows into place itself.
         Overlay::Preview => (200, 0.),
     };

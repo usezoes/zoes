@@ -411,7 +411,15 @@ fn pill(id: ElementId, pill: Pill, still: bool, press: impl Fn(&ClickEvent, &mut
 }
 
 /// `voice` is `host`'s own, passed in because the chat box draws this while `host` is being updated. The mic is `side` wide.
-pub(crate) fn control(host: &Entity<ComposerState>, voice: &Voice<Target>, target: Target, to: Recipient, id: ElementId, side: f32, still: bool) -> Option<AnyElement> {
+pub(crate) fn control(
+    host: &Entity<ComposerState>,
+    voice: &Voice<Target>,
+    target: Target,
+    to: Recipient,
+    id: ElementId,
+    side: f32,
+    still: bool,
+) -> Option<AnyElement> {
     let (begin, end, of) = (host.clone(), host.clone(), target.clone());
     match voice.show(&target) {
         Show::Hidden => None,

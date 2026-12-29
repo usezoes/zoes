@@ -59,8 +59,9 @@ impl Desktop {
         let hint = if self.away(&g.id).is_some() { i18n::tf("Write to {} for later", &[&self.group_name(g)]) } else { hint };
         let found = self.names_offered(g, window, cx);
         let working = self.talk_busy(&g.id);
+        let agent = self.agents.bots.get(&g.lead).map(|b| b.provider.clone()).unwrap_or_default();
         let list = found.map(|found| self.names_menu(g, &found, cx));
-        let pill = self.message_box(&g.id, MessageBox { hint, working, model: None }, window, cx);
+        let pill = self.message_box(&g.id, MessageBox { hint, working, model: None, agent }, window, cx);
         let whole = self.naming_keys(div().w_full().max_w(px(WIDE)).mx_auto().relative(), g, cx);
         div()
             .flex_none()
@@ -71,16 +72,16 @@ impl Desktop {
     }
 
     /// The bots' names a message can call them by, everyone's first.
-    fn names_of(&self, g: &Group) -> Vec<String> {
+    fn callable_names(&self, g: &Group) -> Vec<String> {
         [EVERYONE.to_string()].into_iter().chain(g.bots().map(|b| self.who(g, b).name)).collect()
     }
 
-    /// The names to offer for the `@` word being written, by their place in `names_of`.
+    /// The names to offer for the `@` word being written, by their place in `callable_names`.
     fn names_offered(&mut self, g: &Group, window: &Window, cx: &App) -> Option<Vec<usize>> {
         let input = self.bots.talks.get(&g.id)?.input.read(cx);
         let text = input.value();
         let word = naming(&text[..input.cursor()]).filter(|_| input.focus_handle(cx).is_focused(window));
-        let names = self.names_of(g);
+        let names = self.callable_names(g);
         let shown = &mut self.bots.groups.naming;
         let Some((at, word)) = word else {
             *shown = Naming::default();
@@ -161,9 +162,9 @@ impl Desktop {
             .capture_action(cx.listener(move |this, _: &Escape, window, cx| shut(this, window, cx)))
     }
 
-    /// Writes the name at `ix` in `names_of` in place of what was written of it.
+    /// Writes the name at `ix` in `callable_names` in place of what was written of it.
     fn pick_name(&mut self, group: &str, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self.agents.bots.group(group).and_then(|g| self.names_of(g).into_iter().nth(ix)) else { return };
+        let Some(name) = self.agents.bots.group(group).and_then(|g| self.callable_names(g).into_iter().nth(ix)) else { return };
         let input = self.talk(group, window, cx).input.clone();
         input.update(cx, |s, cx| {
             if let Some((text, cursor)) = put(&s.value(), s.cursor(), &name) {

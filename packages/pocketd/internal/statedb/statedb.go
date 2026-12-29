@@ -49,6 +49,10 @@ func Open(home string) (*sql.DB, error) {
 	// One connection serialises writers, so a query or call into another store (or the registry) while a
 	// transaction or open rows hold the connection deadlocks.
 	db.SetMaxOpenConns(1)
+	if err := renumber(db, path); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := sqlmigrate.Run(db, migrations); err != nil {
 		db.Close()
 		return nil, err

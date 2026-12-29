@@ -813,7 +813,7 @@ func TestUpgradingPausesTheAutomationsBotsRanAndSkipsTheirHeldRuns(t *testing.T)
 }
 
 func TestUpgradingKeepsEveryAutomationAndItsRunsAndLetsOneBelongToABot(t *testing.T) {
-	db := upgraded(t, 54,
+	db := upgraded(t, 56,
 		`INSERT INTO projects (id, path, position) VALUES ('p1', '/p', 0)`,
 		`INSERT INTO automations (id, project_id, tree, name, prompt, provider, schedule, enabled, next_run_at, webhook, webhook_token, enabled_at, time_zone, position) VALUES
 			('a1', 'p1', '/p/tree', 'One', 'x', 'claude', '{}', 1, 7, 1, 'token', 5, 'UTC', 3)`,
