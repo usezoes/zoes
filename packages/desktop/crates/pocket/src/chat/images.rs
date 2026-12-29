@@ -48,12 +48,24 @@ impl Opener {
 
     /// `child` drawn as picture `at` of `group`, a click on it previewing `pictures` from there.
     pub(crate) fn wrap(&self, group: &SharedString, pictures: &[Picture], at: usize, child: impl IntoElement) -> Stateful<Div> {
-        let (drawn, key) = (self.drawn.clone(), (group.clone(), at));
-        let probe = canvas(move |b, _, _| _ = drawn.borrow_mut().insert(key.clone(), b), |_, _, _, _| {}).absolute().inset_0();
-        let (view, group, pictures) = (self.view.clone(), group.clone(), pictures.to_vec());
-        let id = SharedString::from(format!("picture:{group}:{at}"));
-        opens(id, child, move |window, cx| _ = view.update(cx, |v, cx| v.open_pictures(group.clone(), pictures.clone(), at, window, cx))).child(probe)
+        let (view, name, pictures) = (self.view.clone(), group.clone(), pictures.to_vec());
+        pictured(&self.drawn, group, at, child, move |window, cx| {
+            _ = view.update(cx, |v, cx| v.open_pictures(name.clone(), pictures.clone(), at, window, cx));
+        })
     }
+}
+
+/// `child` drawn as picture `at` of `group`, noted in `drawn`, a click on it calling `open`.
+pub(crate) fn pictured(
+    drawn: &Drawn,
+    group: &SharedString,
+    at: usize,
+    child: impl IntoElement,
+    open: impl Fn(&mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let (drawn, key) = (drawn.clone(), (group.clone(), at));
+    let probe = canvas(move |b, _, _| _ = drawn.borrow_mut().insert(key.clone(), b), |_, _, _, _| {}).absolute().inset_0();
+    opens(SharedString::from(format!("picture:{group}:{at}")), child, open).child(probe)
 }
 
 /// `child` opening a preview on a click; the press doesn't reach the text around it, whose selection would take the keys.
@@ -205,15 +217,30 @@ impl Gallery for View {
     fn open_link(&mut self, _: String, _: &mut Window, _: &mut Context<Self>) {}
 }
 
-impl View {
+impl Previews for View {
+    fn opened(&mut self) -> &mut HashMap<String, Loaded> {
+        &mut self.images.opened
+    }
+
+    fn files_of(&self, _: &str) -> Files {
+        self.files()
+    }
+}
+
+/// A view whose pictures are files, here or on a host.
+pub(crate) trait Previews: Gallery {
+    /// Each previewed picture, by its key.
+    fn opened(&mut self) -> &mut HashMap<String, Loaded>;
+    /// Where the picture `key` is read from.
+    fn files_of(&self, key: &str) -> Files;
+
     /// Previews `pictures` from picture `at`, opening those not read yet off the UI thread.
-    pub(crate) fn open_pictures(&mut self, group: SharedString, pictures: Vec<Picture>, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let unread: Vec<String> =
-            pictures.iter().map(|p| p.url.clone()).filter(|key| !matches!(self.images.opened.get(key), Some(Loaded::Ready(..)))).collect();
+    fn open_pictures(&mut self, group: SharedString, pictures: Vec<Picture>, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let unread: Vec<String> = pictures.iter().map(|p| p.url.clone()).filter(|key| !matches!(self.opened().get(key), Some(Loaded::Ready(..)))).collect();
         self.open_lightbox(group, pictures, at, window, cx);
         // Each on its own, so one its host is slow to send holds up no other.
         for key in unread {
-            let (files, path) = (self.files(), key.clone());
+            let (files, path) = (self.files_of(&key), key.clone());
             let opening = cx.background_spawn(async move { files.open(&path).and_then(|path| size_of(&path).map(|size| (path, size))) });
             cx.spawn(async move |this, cx| {
                 let opened = opening.await;
@@ -225,10 +252,10 @@ impl View {
                             if matches!(cx.fetch_asset::<ImgResourceLoader>(&drawn), Some(Err(_))) {
                                 cx.remove_asset::<ImgResourceLoader>(&drawn);
                             }
-                            v.images.opened.insert(key, Loaded::Ready(path, size));
+                            v.opened().insert(key, Loaded::Ready(path, size));
                         }
                         // An earlier try that fails late doesn't undo a later one that worked.
-                        None => _ = v.images.opened.entry(key).or_insert(Loaded::Failed),
+                        None => _ = v.opened().entry(key).or_insert(Loaded::Failed),
                     }
                     cx.notify();
                 })

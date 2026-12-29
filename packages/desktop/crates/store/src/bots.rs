@@ -1,3 +1,4 @@
+use agents::bot_chat::Said;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -27,6 +28,18 @@ pub struct Bots {
     pub at: Option<String>,
     /// The panel beside a bot's chat is closed.
     pub side_shut: bool,
+    /// What was written that no pocketd said it has yet, in the order written.
+    pub held: Vec<Held>,
+}
+
+/// A message of the user's that no pocketd said it has yet.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Held {
+    pub id: String,
+    /// The bot whose main chat it is for, or the thread or the group.
+    pub chat: String,
+    #[serde(flatten)]
+    pub said: Said,
 }
 
 impl Bots {
@@ -87,8 +100,20 @@ impl Bots {
         bots
     }
 
+    /// The first message held for each chat: a later one goes once that is with its pocketd.
+    pub fn next_held(&self) -> Vec<&Held> {
+        let first = |(i, h): (usize, &'_ Held)| self.held[..i].iter().all(|x| x.chat != h.chat);
+        self.held.iter().enumerate().filter(|x| first(*x)).map(|(_, h)| h).collect()
+    }
+
+    pub fn take_held(&mut self, id: &str) -> Option<Held> {
+        let at = self.held.iter().position(|h| h.id == id)?;
+        Some(self.held.remove(at))
+    }
+
     /// Forgets a deleted bot.
     pub fn forget(&mut self, bot: &str) {
+        self.held.retain(|h| h.chat != bot);
         self.members.remove(bot);
         self.order.retain(|b| b != bot);
         self.at.take_if(|at| at == bot);
@@ -97,7 +122,7 @@ impl Bots {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bots, COLORS};
+    use super::{Bots, COLORS, Held, Said};
 
     fn listed() -> Vec<String> {
         ["a", "b", "devbox/c"].map(String::from).to_vec()
@@ -119,6 +144,18 @@ mod tests {
     fn a_bot_never_dragged_lists_after_those_that_were() {
         let b = Bots { order: vec!["b".into()], ..Default::default() };
         assert_eq!(b.sorted(listed(), |x| x), ["b", "a", "devbox/c"]);
+    }
+
+    #[test]
+    fn messages_held_for_a_chat_go_one_after_the_other_and_with_a_deleted_bot() {
+        let held = [("m1", "a"), ("m2", "a"), ("m3", "b")].map(|(id, chat)| Held { id: id.into(), chat: chat.into(), said: Said::default() }).to_vec();
+        let mut b = Bots { held, ..Default::default() };
+        let next = |b: &Bots| b.next_held().into_iter().map(|h| h.id.clone()).collect::<Vec<_>>();
+        assert_eq!(next(&b), ["m1", "m3"]);
+        assert!(b.take_held("m1").is_some() && b.take_held("m1").is_none());
+        assert_eq!(next(&b), ["m2", "m3"]);
+        b.forget("a");
+        assert_eq!(next(&b), ["m3"]);
     }
 
     #[test]

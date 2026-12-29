@@ -1,7 +1,7 @@
 //! The box under a group's chat, and the bots it offers as an `@` is written in it.
 
 use super::{Desktop, EDGE, WIDE};
-use crate::bots::chat::composer::{MessageBox, lead};
+use crate::bots::chat::composer::MessageBox;
 use crate::bots::face::face;
 use agents::groups::{Group, naming};
 use gpui_kit::component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, RopeExt as _};
@@ -56,19 +56,18 @@ impl Desktop {
             Some(m) => i18n::tf("Answer {}", &[&self.who(g, &m.author).name]),
             None => i18n::tf("Message {}", &[&self.group_name(g)]),
         };
-        let shut = !self.group_takes_words(g);
-        let id = g.id.clone();
+        let hint = if self.away(&g.id).is_some() { i18n::tf("Write to {} for later", &[&self.group_name(g)]) } else { hint };
         let found = self.names_offered(g, window, cx);
-        let call = (!shut).then(|| {
-            let button = lead(format!("talk-call-{id}"), "Choose who answers");
-            let press = cx.listener(move |this, _: &MouseDownEvent, window, cx| this.write_at(&id, window, cx));
-            ui::popover_trigger(button, found.is_some(), press)
-        });
         let working = self.talk_busy(&g.id);
         let list = found.map(|found| self.names_menu(g, &found, cx));
-        let pill = self.message_box(&g.id, MessageBox { hint, shut, working, lead: call, model: None }, window, cx);
+        let pill = self.message_box(&g.id, MessageBox { hint, working, model: None }, window, cx);
         let whole = self.naming_keys(div().w_full().max_w(px(WIDE)).mx_auto().relative(), g, cx);
-        div().flex_none().w_full().px(px(EDGE)).pb(px(14.)).child(whole.child(pill).children(list))
+        div()
+            .flex_none()
+            .w_full()
+            .px(px(EDGE))
+            .pb(px(14.))
+            .child(whole.flex().flex_col().children(self.tray(&g.id, &self.group_name(g), cx)).child(pill).children(list))
     }
 
     /// The bots' names a message can call them by, everyone's first.
@@ -171,21 +170,6 @@ impl Desktop {
                 s.set_value(text, window, cx);
                 let cursor = s.text().offset_to_position(cursor);
                 s.set_cursor_position(cursor, window, cx);
-            }
-            s.focus(window, cx);
-        });
-        self.bots.groups.naming = Naming::default();
-        cx.notify();
-    }
-
-    /// Writes the `@` that opens the list.
-    fn write_at(&mut self, group: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let input = self.talk(group, window, cx).input.clone();
-        input.update(cx, |s, cx| {
-            let before = s.value()[..s.cursor()].to_string();
-            if naming(&before).is_none_or(|(_, word)| !word.is_empty()) {
-                let parted = before.chars().next_back().is_none_or(char::is_whitespace);
-                s.insert(if parted { "@" } else { " @" }, window, cx);
             }
             s.focus(window, cx);
         });

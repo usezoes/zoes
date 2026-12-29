@@ -33,7 +33,7 @@ func grouped(t *testing.T) *crew {
 
 func (r *crew) user(id, text string) {
 	r.t.Helper()
-	if err := r.b.SayGroup("g", id, text); err != nil {
+	if err := r.b.SayGroup("g", id, proto.Said{Text: text}); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -92,7 +92,7 @@ func (r *crew) quiet() {
 func (r *crew) said() []string {
 	r.t.Helper()
 	r.b.Flush()
-	page, _, err := r.b.GroupChat("g", "", 0, 0)
+	page, _, err := r.b.GroupChat("g", proto.ChatPage{})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -492,7 +492,7 @@ func TestABotThatCantStartSaysSoOnceAndTheOthersGoOn(t *testing.T) {
 	r.quiet()
 }
 
-func TestAPausedBotIsPassedOverAndAGroupOfPausedOnesTakesNoWords(t *testing.T) {
+func TestAPausedBotIsPassedOver(t *testing.T) {
 	r := grouped(t)
 	if err := r.b.Pause(r.patch, true); err != nil {
 		t.Fatal(err)
@@ -506,14 +506,6 @@ func TestAPausedBotIsPassedOverAndAGroupOfPausedOnesTakesNoWords(t *testing.T) {
 		r.says(s, "Hello.", orch.TurnChange{})
 	}
 	r.quiet()
-	for _, bot := range []string{r.scout, r.tally} {
-		if err := r.b.Pause(bot, true); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := r.b.SayGroup("g", "m3", "anyone?"); err != ErrGroupPaused {
-		t.Fatalf("%v", err)
-	}
 }
 
 func TestWhatTheUserAddsJoinsTheTurnOfABotThatWorksForThem(t *testing.T) {
@@ -561,7 +553,7 @@ func TestADeletedGroupTakesItsSessionsAndLeavesTheThreadsToTheirBot(t *testing.T
 	if x, err := r.b.Thread(r.patch, th.ID); err != nil || x.GroupID != "" {
 		t.Fatalf("%+v %v", x, err)
 	}
-	if err := r.b.SayGroup("g", "m2", "hello?"); err != ErrGroup {
+	if err := r.b.SayGroup("g", "m2", proto.Said{Text: "hello?"}); err != ErrGroup {
 		t.Fatalf("%v", err)
 	}
 }
@@ -577,7 +569,7 @@ func TestABotReactsToTheMessageAtThePositionItWasTold(t *testing.T) {
 	scout := r.seat(r.scout)
 	note, _ := r.got(scout)
 	contains(t, note, "Patch: Hello.")
-	lines, _, err := r.b.GroupRead(scout, "", 0, 0)
+	lines, _, err := r.b.GroupRead(scout, proto.ChatPage{})
 	if err != nil || len(lines) != 3 || lines[1].Who != "Patch" {
 		t.Fatalf("%+v %v", lines, err)
 	}
@@ -587,7 +579,7 @@ func TestABotReactsToTheMessageAtThePositionItWasTold(t *testing.T) {
 	if err := r.b.ReactAs(scout, "👍", 0); err != nil {
 		t.Fatal(err)
 	}
-	page, _, _ := r.b.GroupChat("g", "", 0, 0)
+	page, _, _ := r.b.GroupChat("g", proto.ChatPage{})
 	if page[1].Reactions[0].Emoji != "🎉" || page[2].Reactions[0].By != r.scout || page[0].Reactions != nil {
 		t.Fatalf("%+v", page)
 	}

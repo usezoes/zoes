@@ -1,6 +1,8 @@
 //! A bot's main chat or one of its threads: what was said as bubbles, and the box to write in.
 
 mod ask;
+mod attach;
+mod bar;
 pub(super) mod bubble;
 mod card;
 pub(super) mod composer;
@@ -9,8 +11,11 @@ mod glide;
 mod links;
 pub(super) mod look;
 mod made;
+mod quote;
 pub(super) mod react;
 mod relay;
+mod seek;
+mod tray;
 mod typed;
 
 use super::Desktop;
@@ -24,7 +29,7 @@ use crate::explorer::mermaid::{Diagrams, Resized};
 use crate::status::Status;
 use agents::Summary;
 use agents::bot_chat::{Gap, Message, Picks, Row, reports, row_id, rows};
-use agents::bots::{Bot, Verb};
+use agents::bots::{Bot, Page, Verb};
 use agents::groups::{self, GroupVerb};
 use bubble::Near;
 use doing::Doing;
@@ -33,6 +38,7 @@ use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::*;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use theme::*;
@@ -104,6 +110,13 @@ pub(super) struct Talk {
     /// Goes on to an ask's next question once the pick could be seen.
     turn: Option<Task<()>>,
     turned: Option<ask::Turned>,
+    pub(super) attached: attach::Attached,
+    /// Whether the messages that wait are folded into a line.
+    folded: bool,
+    /// The message to go to, once it is held.
+    wanted: Option<String>,
+    /// The row just gone to, since when it is lit, and what draws it unlit again.
+    lit: Option<(String, Instant, Task<()>)>,
     _sub: Subscription,
 }
 
@@ -146,6 +159,10 @@ impl Talk {
             picks: HashMap::new(),
             turn: None,
             turned: None,
+            attached: Default::default(),
+            folded: false,
+            wanted: None,
+            lit: None,
             _sub: sub,
         }
     }
@@ -157,6 +174,11 @@ impl Talk {
     /// What is typed in it and not sent.
     pub(super) fn typed(&self, cx: &App) -> String {
         self.input.read(cx).value().to_string()
+    }
+
+    /// Whether something is in its box.
+    pub(super) fn writes(&self, cx: &App) -> bool {
+        !self.typed(cx).trim().is_empty() || !self.attached.is_empty()
     }
 
     /// Lays out the rows again once the messages changed. A chat at its end glides on to the new one, for `glides`.
@@ -174,7 +196,8 @@ impl Talk {
         if self.works {
             ids.push(DOING.into());
         }
-        let (gone, added) = ::chat::splice(&self.ids, &ids);
+        let (gone, added) = swapped(&self.ids, &ids);
+        let ends = gone.start == 0 && (self.list.is_following_tail() || self.glide.is_some());
         // One just sent to its end has no place yet to glide from.
         let at_end = self.list.is_following_tail() && self.list.logical_scroll_top().item_ix < self.ids.len();
         if let Some(row) = ids.get(gone.start).filter(|_| glides && gone.start > 0 && at_end).cloned() {
@@ -183,6 +206,11 @@ impl Talk {
         }
         self.list.splice(gone, added);
         self.ids = ids;
+        // Its first rows changed with its last, as when a new link brought other messages: there is no row to stay at.
+        if ends {
+            self.glide = None;
+            self.list.set_follow_mode(FollowMode::Tail);
+        }
     }
 
     /// Goes to its end, where the message `id` was just sent.
@@ -305,7 +333,7 @@ impl Desktop {
     }
 
     /// The bot `chat` is of, and the thread it is; "" for the main chat.
-    fn talk_of(&self, chat: &str) -> Option<(Bot, String)> {
+    pub(super) fn talk_of(&self, chat: &str) -> Option<(Bot, String)> {
         let bots = &self.agents.bots;
         match bots.thread(chat) {
             Some(t) => Some((bots.get(&t.bot_id)?.clone(), t.id.clone())),
@@ -325,13 +353,13 @@ impl Desktop {
         let bots: Vec<String> = self.agents.bots.iter().map(|b| b.id.clone()).collect();
         for bot in bots {
             if self.agents.bots.wants_page(&bot) {
-                self.outbox.bot(&bot, Verb::Chat { thread_id: String::new(), before: None });
+                self.outbox.bot(&bot, Verb::Chat { thread_id: String::new(), page: Page::default() });
             }
         }
         let groups: Vec<String> = self.agents.bots.groups().map(|g| g.id.clone()).collect();
         for group in groups {
             if self.agents.bots.wants_page(&group) {
-                self.outbox.group(&group, GroupVerb::Chat { before: None });
+                self.outbox.group(&group, GroupVerb::Chat(Page::default()));
             }
         }
     }
@@ -340,18 +368,18 @@ impl Desktop {
         if self.bots.talks.get(group).is_some_and(Talk::near_top)
             && let Some(before) = self.agents.bots.wants_older(group)
         {
-            self.outbox.group(group, GroupVerb::Chat { before: Some(before) });
+            self.outbox.group(group, GroupVerb::Chat(Page::older(before)));
         }
     }
 
     fn ask_page(&mut self, chat: &str, bot: &Bot, thread: &str) {
         if self.bot_online(bot) && self.agents.bots.wants_page(chat) {
-            self.outbox.bot(&bot.id, Verb::Chat { thread_id: thread.into(), before: None });
+            self.outbox.bot(&bot.id, Verb::Chat { thread_id: thread.into(), page: Page::default() });
         }
         if self.bots.talks.get(chat).is_some_and(Talk::near_top)
             && let Some(before) = self.agents.bots.wants_older(chat)
         {
-            self.outbox.bot(&bot.id, Verb::Chat { thread_id: thread.into(), before: Some(before) });
+            self.outbox.bot(&bot.id, Verb::Chat { thread_id: thread.into(), page: Page::older(before) });
         }
     }
 
@@ -384,6 +412,7 @@ impl Desktop {
                 })
             });
         }
+        self.seek(&chat, cx);
         let body = if empty && loaded && thread.is_empty() {
             // Its question can arrive just after the session says it waits for the user.
             let asks = self.chat_session(&chat).and_then(Status::of) == Some(Status::NeedsYou);
@@ -395,7 +424,17 @@ impl Desktop {
         let dead = self.thread_now(thread).is_some_and(|t| t.session.is_none() && !t.thread.error.is_empty());
         let composer = (!dead).then(|| self.talk_composer(&chat, bot, thread, window, cx));
         let whole = div().id(SharedString::from(format!("talk-{chat}")));
-        whole.relative().flex_1().min_h_0().flex().flex_col().child(div().flex_1().min_h_0().child(body)).children(composer)
+        let drop = composer.is_some().then(|| self.drop_here(&chat, cx));
+        whole
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .children(drop)
+            .child(div().flex_1().min_h_0().child(body))
+            .children(composer)
+            .child(self.bots.pictures.clone())
     }
 
     /// The rows of `chat`, with the way back to its end once it is scrolled far up.
@@ -442,7 +481,9 @@ impl Desktop {
                 (room(gap), self.over_made(said, ends, main, cx))
             }
         };
-        div().w_full().relative().top(px(rise)).px(px(SIDE)).pt(px(if ix == 0 { 8. } else { gap })).child(body).into_any_element()
+        let lit = self.bots.talks.get(chat).is_some_and(|t| t.is_lit(ix));
+        let row = div().w_full().relative().top(px(rise)).px(px(SIDE)).pt(px(if ix == 0 { 8. } else { gap }));
+        row.children(lit.then(|| lit_row(gap))).child(body).into_any_element()
     }
 
     /// A chat nothing was said in yet: who the bot is, and what it could be asked, unless it is `about_to_speak`.
@@ -505,10 +546,40 @@ impl Desktop {
     }
 }
 
+/// The rows of `old` that go, and how many of `new` come in their place; those before and after stay.
+fn swapped(old: &[String], new: &[String]) -> (Range<usize>, usize) {
+    let (gone, added) = ::chat::splice(old, new);
+    let stay = old[gone.clone()].iter().rev().zip(new[gone.start..].iter().rev()).take_while(|(a, b)| a == b).count();
+    (gone.start..gone.end - stay, added - stay)
+}
+
+/// What lies behind the row just gone to, `gap` under the one before it.
+pub(super) fn lit_row(gap: f32) -> Div {
+    div().absolute().left(px(6.)).right(px(6.)).top(px(gap - 5.)).bottom(px(-5.)).rounded(px(14.)).bg(FILL_2)
+}
+
 pub(super) fn room(gap: Gap) -> f32 {
     match gap {
         Gap::Wide => 14.,
         Gap::After => 5.,
         Gap::Near => 3.,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::swapped;
+
+    fn rows(ids: &str) -> Vec<String> {
+        ids.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn only_the_rows_that_changed_are_swapped() {
+        assert_eq!(swapped(&rows("a b c"), &rows("a b c d")), (3..3, 1), "one more at the end");
+        assert_eq!(swapped(&rows("c d"), &rows("a b c d")), (0..0, 2), "older ones at the top");
+        assert_eq!(swapped(&rows("a b c"), &rows("a x y c")), (1..2, 2), "one in the middle");
+        assert_eq!(swapped(&rows("a b"), &rows("c d e")), (0..2, 3), "another chat");
+        assert_eq!(swapped(&rows("a a"), &rows("a")), (1..2, 0), "a row counts for one end only");
     }
 }

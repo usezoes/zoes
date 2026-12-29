@@ -957,6 +957,7 @@ impl Render for Desktop {
             .line_height(relative(1.2))
             .text_color(TEXT)
             .when(self.screen == Screen::Settings, |d| d.key_context(crate::settings::CONTEXT))
+            .when(self.screen == Screen::Bots, |d| d.key_context(crate::bots::CONTEXT))
             .when(self.explorer.read(cx).menu_open(), |d| d.key_context(crate::explorer::menu::CONTEXT))
             .track_focus(&self.root)
             .capture_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {

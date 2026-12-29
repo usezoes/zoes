@@ -14,7 +14,6 @@ pub(super) use side::Side;
 use super::beside::ChatPane;
 use super::chat::Kind;
 use super::face::{Looks, face};
-use super::page::banner;
 use super::panel::{RESPONSE, gone, panel_toggle};
 use super::{Bots, Desktop};
 use crate::glide::Glide;
@@ -164,11 +163,6 @@ impl Desktop {
         cluster(looks.len(), side, |i, side| face(looks[i], side))
     }
 
-    /// Whether some bot in `g` can be written to.
-    pub(super) fn group_takes_words(&self, g: &Group) -> bool {
-        self.group_online(g) && !self.agents.observe_only() && g.bots().any(|b| self.agents.bots.get(b).is_some_and(|b| !b.paused))
-    }
-
     pub(super) fn ask_group(&self, group: &str, verb: GroupVerb, cx: &mut Context<Self>) -> bool {
         self.asked(group, self.outbox.group(group, verb), cx)
     }
@@ -199,13 +193,8 @@ impl Desktop {
         let chat = ChatPane {
             tabs: self.group_tab(g, shows, cx),
             after: names,
-            body: shows.then(|| {
-                let away = (!self.group_online(g)).then(|| {
-                    banner("laptop", i18n::tf("{} is offline. You can write to {} when it is back.", &[&self.bot_host_name(&g.id), &self.group_name(g)]))
-                });
-                let chat = self.group_talk(g, window, cx);
-                div().flex_1().min_h_0().flex().flex_col().children(away).child(chat).into_any_element()
-            }),
+            body: shows.then(|| self.group_talk(g, window, cx).into_any_element()),
+            find: self.find_button(cx),
             panel: panel_toggle("group-panel-toggle", self.group_side_open()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 if !this.bots.groups.shut_side() {
                     this.bots.groups.show(Side::About);
@@ -272,10 +261,20 @@ impl Desktop {
             talk.lay_out(c.revision, &c.messages, Kind::Group, !cx.reduce_motion());
             talk.move_on(window);
         }
+        self.seek(&g.id, cx);
         let body = if empty && loaded { self.group_hello(g).into_any_element() } else { self.talk_list(&g.id, cx) };
         let composer = self.group_composer(g, window, cx);
         let whole = div().id(SharedString::from(format!("talk-{}", g.id)));
-        whole.relative().flex_1().min_h_0().flex().flex_col().child(div().flex_1().min_h_0().child(body)).child(composer)
+        whole
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(self.drop_here(&g.id, cx))
+            .child(div().flex_1().min_h_0().child(body))
+            .child(composer)
+            .child(self.bots.pictures.clone())
     }
 
     /// A group nothing was said in yet.

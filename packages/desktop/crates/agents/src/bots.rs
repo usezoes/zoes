@@ -1,9 +1,9 @@
 //! The bots a pocketd keeps, from `bots.list`, and what the desktop asks of them.
 
 use crate::automations::{Automation, Automations, Run};
-use crate::bot_chat::{Chat, From, Message};
+use crate::bot_chat::{Chat, From, Message, Said, Waiting};
 use crate::groups::{self, Group, GroupWork};
-use crate::ids::{BOT, BOT_CREATE, BOT_OLDER, BOT_SEND, BOT_TIDY, GROUP_CREATE, NEXT};
+use crate::ids::{BOT, BOT_CREATE, BOT_FIND, BOT_OLDER, BOT_SEND, BOT_TIDY, GROUP_CREATE, NEXT};
 use crate::outbox::Outbox;
 use crate::{Event, Item};
 use serde::{Deserialize, Serialize};
@@ -26,7 +26,7 @@ pub struct Bot {
     pub access: String,
     /// Its main chat; empty until that has started.
     pub agent_id: String,
-    /// It takes no message and skips its automations.
+    /// What is written to it waits, and its automations are skipped.
     pub paused: bool,
     pub notify_needs: bool,
     pub notify_done: bool,
@@ -187,6 +187,8 @@ pub struct Hold {
     follow_ups: HashMap<String, Vec<FollowUp>>,
     /// The bots the user asked to tidy their memory just now.
     tidying: HashSet<String>,
+    /// What the user wrote to paused bots and groups, in the order written.
+    waiting: Vec<Waiting>,
 }
 
 impl Hold {
@@ -257,12 +259,21 @@ impl Bots {
                     }
                 }
             }
+            BotEvent::Waiting(messages) => {
+                // One that was shown as sent isn't yet.
+                for c in hold.chats.values_mut() {
+                    c.take_back(|id| messages.iter().any(|w| w.id == id));
+                }
+                hold.waiting = messages;
+            }
             BotEvent::Steps { message, items } => _ = hold.steps.insert(message, items),
             BotEvent::FollowUps { bot, items } => _ = hold.follow_ups.insert(bot, items),
             BotEvent::Tidied { bot, .. } => _ = hold.tidying.remove(&bot),
             BotEvent::Created { .. }
             | BotEvent::CreateFailed { .. }
             | BotEvent::GroupNotCreated { .. }
+            | BotEvent::Sent(_)
+            | BotEvent::Found { .. }
             | BotEvent::Failed(_)
             | BotEvent::Memory { .. }
             | BotEvent::MemoryChanged(_) => {}
@@ -318,12 +329,44 @@ impl Bots {
         Some(before)
     }
 
+    /// What was written in `chat` that its pocketd sends once the bot or the group is resumed, in the order written.
+    pub fn waiting(&self, chat: &str) -> impl Iterator<Item = &Waiting> {
+        self.0.values().flat_map(|h| &h.waiting).filter(move |w| w.chat_id == chat)
+    }
+
+    /// Whether `source`'s pocketd listed all it has, and `chat` isn't there.
+    pub fn is_gone(&self, source: &str, chat: &str) -> bool {
+        self.0.get(source).is_some_and(|h| h.list.is_some() && h.groups.is_some() && !h.holds(chat))
+    }
+
     /// Shows what the user wrote in `chat` until its pocketd says it has it.
-    pub fn sending(&mut self, chat: &str, thread: &str, id: &str, text: &str, now: i64) {
+    pub fn sending(&mut self, chat: &str, thread: &str, id: &str, said: &Said, now: i64) {
         let Some(hold) = self.hold_of(chat) else { return };
         let c = hold.chats.entry(chat.into()).or_default();
         let seq = c.messages.iter().find(|m| m.id == id).map_or(i64::MAX, |m| m.seq);
-        c.put(Message { id: id.into(), seq, thread_id: thread.into(), from: From::User, text: text.into(), at: now, ..Message::default() });
+        c.put(Message { id: id.into(), seq, thread_id: thread.into(), from: From::User, at: now, ..said.clone().into() });
+    }
+
+    /// Drops the user's message `id` from `chat`, unless its pocketd has it.
+    pub fn unshow(&mut self, chat: &str, id: &str) {
+        if let Some(c) = self.hold_of(chat).and_then(|h| h.chats.get_mut(chat)) {
+            c.take_back(|m| m == id);
+        }
+    }
+
+    /// Drops the message `id` from what waits, as its pocketd was asked to.
+    pub fn unwait(&mut self, id: &str) -> Option<Waiting> {
+        let waiting = self.0.values_mut().map(|h| &mut h.waiting).find(|w| w.iter().any(|w| w.id == id))?;
+        let at = waiting.iter().position(|w| w.id == id)?;
+        Some(waiting.remove(at))
+    }
+
+    /// Marks the user's message `id`, which `chat` shows, as not sent for `reason`.
+    pub fn refuse(&mut self, chat: &str, id: &str, reason: &str) {
+        let Some(c) = self.hold_of(chat).and_then(|h| h.chats.get_mut(chat)) else { return };
+        if let Some(m) = c.messages.iter().find(|m| m.id == id).cloned() {
+            c.put(Message { unsent: true, error: reason.into(), ..m });
+        }
     }
 
     /// What the agent of `chat` does now, when that has a name.
@@ -463,6 +506,17 @@ pub enum BotEvent {
         chat: String,
         item: Option<Box<Item>>,
     },
+    /// The user's message its pocketd has now, whether the bot got it or it waits.
+    Sent(String),
+    /// Every message that waits for a paused bot or group.
+    Waiting(Vec<Waiting>),
+    /// What the search `search` found, oldest first.
+    Found {
+        search: u64,
+        messages: Vec<Message>,
+        /// There is more before.
+        older: bool,
+    },
     /// The user's `message` that its pocketd refused.
     Unsent {
         message: String,
@@ -548,6 +602,63 @@ pub struct Edit {
     pub check_in: Option<bool>,
 }
 
+/// Which messages of a chat are asked for: the newest page, or the one before the seq `before`.
+#[derive(Serialize, Default, Clone, Debug, PartialEq)]
+pub struct Page {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// Only the messages with these words, in any case.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub words: String,
+    /// Only those the user pinned.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    /// The search it is for, which `BotEvent::Found` answers.
+    #[serde(skip)]
+    pub search: Option<u64>,
+}
+
+impl Page {
+    pub fn older(before: i64) -> Self {
+        Self { before: Some(before), ..Self::default() }
+    }
+
+    /// The request id that has the answer read for what it is.
+    pub(crate) fn request(&self) -> String {
+        match (self.search, self.before) {
+            (Some(n), _) => format!("{BOT_FIND}{n}"),
+            (None, Some(_)) => format!("{BOT_OLDER}{}", NEXT.fetch_add(1, Ordering::Relaxed)),
+            (None, None) => format!("{BOT}{}", NEXT.fetch_add(1, Ordering::Relaxed)),
+        }
+    }
+}
+
+/// `Said` as pocketd takes it: `images` are paths there.
+#[derive(Serialize, Default, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Sending {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub reply_to: String,
+}
+
+impl std::convert::From<Said> for Sending {
+    fn from(said: Said) -> Self {
+        Self { text: said.text, images: said.images, reply_to: said.reply.map(|q| q.id).unwrap_or_default() }
+    }
+}
+
+impl std::convert::From<Said> for Message {
+    fn from(said: Said) -> Self {
+        Self { text: said.text, images: said.images, reply: said.reply, ..Self::default() }
+    }
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type", rename_all_fields = "camelCase")]
 pub enum Verb {
@@ -585,13 +696,13 @@ pub enum Verb {
         #[serde(skip_serializing_if = "Option::is_none")]
         until: Option<i64>,
     },
-    /// Asks for a page of the thread, or of the main chat for "": the newest one, or the one before `before`.
+    /// Asks for a page of the thread, or of the main chat for "".
     #[serde(rename = "bots.chat.get")]
     Chat {
         #[serde(skip_serializing_if = "String::is_empty")]
         thread_id: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        before: Option<i64>,
+        #[serde(flatten)]
+        page: Page,
     },
     /// Writes to the bot. Sent again with the same `message_id`, it is said once.
     #[serde(rename = "bots.send")]
@@ -599,8 +710,14 @@ pub enum Verb {
         #[serde(skip_serializing_if = "String::is_empty")]
         thread_id: String,
         message_id: String,
-        text: String,
+        #[serde(flatten)]
+        said: Sending,
     },
+    /// Takes back a message that still waits for the bot.
+    #[serde(rename = "bots.unsend")]
+    Unsend { message_id: String },
+    #[serde(rename = "bots.pin")]
+    Pin { message_id: String, pinned: bool },
     /// Stops the turn of the thread, or of the main chat for "".
     #[serde(rename = "bots.stop")]
     Stop {
@@ -648,6 +765,19 @@ struct FollowUpsFrame {
     items: Vec<FollowUp>,
 }
 
+#[derive(Deserialize)]
+struct WaitingFrame {
+    messages: Vec<Waiting>,
+}
+
+/// A page of `chat`, or what a search found in it, by the request `id` it answers.
+pub(crate) fn paged(id: &str, chat: String, messages: Vec<Message>, older: bool) -> BotEvent {
+    match id.strip_prefix(BOT_FIND).and_then(|n| n.parse().ok()) {
+        Some(search) => BotEvent::Found { search, messages, older },
+        None => BotEvent::Chat { chat, messages, older, earlier: id.starts_with(BOT_OLDER) },
+    }
+}
+
 pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
     if kind.starts_with("groups.") {
         return groups::decode(kind, raw).map(Event::Bot);
@@ -659,19 +789,26 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
         let f: FollowUpsFrame = serde_json::from_str(raw).ok()?;
         return Some(Event::Bot(BotEvent::FollowUps { bot: f.bot_id, items: f.items }));
     }
+    if kind == "bots.waiting" {
+        let f: WaitingFrame = serde_json::from_str(raw).ok()?;
+        return Some(Event::Bot(BotEvent::Waiting(f.messages)));
+    }
     let f: Frame = serde_json::from_str(raw).ok()?;
     let reason = || f.message.as_str().unwrap_or_default().to_string();
     let chat = if f.thread_id.is_empty() { &f.bot_id } else { &f.thread_id };
     let event = match kind {
         "bots.list" => BotEvent::List { bots: f.bots, threads: f.threads },
-        "bots.chat" => BotEvent::Chat { chat: chat.clone(), messages: f.messages, older: f.older, earlier: f.id.starts_with(BOT_OLDER) },
+        "bots.chat" => paged(&f.id, chat.clone(), f.messages, f.older),
         "bots.doing" => BotEvent::Doing { chat: chat.clone(), item: f.item },
         "bots.message" => BotEvent::Said { bot: f.bot_id, message: serde_json::from_value(f.message).ok()? },
         "bots.steps" => BotEvent::Steps { message: f.message_id, items: f.items },
         "bots.created" => BotEvent::Created { bot: f.bot_id, agent: f.agent_id },
         "bots.memory" => BotEvent::Memory { bot: f.bot_id, memory: Memory { soul: f.soul, lines: f.lines, tidies: f.tidies } },
         "bots.memory.changed" => BotEvent::MemoryChanged(f.bot_id),
-        "ack" => BotEvent::Tidied { bot: f.id.strip_prefix(BOT_TIDY)?.into(), failed: None },
+        "ack" => match f.id.strip_prefix(BOT_SEND) {
+            Some(message) => BotEvent::Sent(message.into()),
+            None => BotEvent::Tidied { bot: f.id.strip_prefix(BOT_TIDY)?.into(), failed: None },
+        },
         "error" => {
             if let Some(bot) = f.id.strip_prefix(BOT_TIDY) {
                 BotEvent::Tidied { bot: bot.into(), failed: Some(reason()) }
@@ -704,7 +841,7 @@ impl Outbox {
             Verb::Create(_) => format!("{BOT_CREATE}{bot}"),
             Verb::Tidy {} => format!("{BOT_TIDY}{bot}"),
             Verb::Send { message_id, .. } => format!("{BOT_SEND}{message_id}"),
-            Verb::Chat { before: Some(_), .. } => format!("{BOT_OLDER}{}", NEXT.fetch_add(1, Ordering::Relaxed)),
+            Verb::Chat { page, .. } => page.request(),
             _ => format!("{BOT}{}", NEXT.fetch_add(1, Ordering::Relaxed)),
         };
         let mut m = json!(verb);
@@ -717,7 +854,12 @@ impl Outbox {
 mod tests {
     use super::*;
     use crate::Agents;
+    use crate::bot_chat::Quote;
     use std::path::Path;
+
+    fn wrote(text: &str) -> Said {
+        Said { text: text.into(), ..Said::default() }
+    }
 
     fn golden(side: &str, name: &str) -> String {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../pocketd/internal/proto/testdata/golden");
@@ -770,6 +912,7 @@ mod tests {
         assert!(matches!(said("bottidy-b9"), Some(Event::Bot(BotEvent::Tidied { bot, failed: Some(m) })) if (bot.as_str(), m.as_str()) == ("b9", "No")));
         let acked = |id: &str| decode("ack", &json!({"type": "ack", "id": id}).to_string());
         assert!(matches!(acked("bottidy-b9"), Some(Event::Bot(BotEvent::Tidied { bot, failed: None })) if bot == "b9"));
+        assert!(matches!(acked("botsend-m9"), Some(Event::Bot(BotEvent::Sent(message))) if message == "m9"));
         assert!(said("board-4").is_none() && acked("bot-4").is_none() && acked("board-4").is_none());
     }
 
@@ -803,6 +946,8 @@ mod tests {
             color: "green".into(),
             greet_in: "en".into(),
         };
+        let reply = Some(Quote { id: "a2/7".into(), ..Quote::default() });
+        let with_image = Said { images: vec!["/Users/me/.anywhere/attachments/a.png".into()], reply, ..Said::default() };
         let verbs = [
             ("bots_create.json", Verb::Create(new)),
             ("bots_update.json", Verb::Update(edit)),
@@ -815,8 +960,12 @@ mod tests {
             ("bots_memory_tidy.json", Verb::Tidy {}),
             ("bots_tidy_undo.json", Verb::UndoTidy { tidy_id: "tidy_1".into() }),
             ("bots_followup_set.json", Verb::FollowUp { follow_up_id: "fu_1".into(), state: FollowUpState::Open, until: Some(1_790_000_000_000) }),
-            ("bots_chat_get.json", Verb::Chat { thread_id: String::new(), before: None }),
-            ("bots_send.json", Verb::Send { thread_id: "bt1".into(), message_id: "m1".into(), text: "on tablets too".into() }),
+            ("bots_chat_get.json", Verb::Chat { thread_id: String::new(), page: Page::default() }),
+            ("bots_chat_get_words.json", Verb::Chat { thread_id: String::new(), page: Page { words: "crash".into(), limit: Some(50), ..Page::default() } }),
+            ("bots_send.json", Verb::Send { thread_id: "bt1".into(), message_id: "m1".into(), said: wrote("on tablets too").into() }),
+            ("bots_send_images.json", Verb::Send { thread_id: String::new(), message_id: "m2".into(), said: with_image.into() }),
+            ("bots_unsend.json", Verb::Unsend { message_id: "m1".into() }),
+            ("bots_pin.json", Verb::Pin { message_id: "a2/7".into(), pinned: true }),
             ("bots_stop.json", Verb::Stop { thread_id: String::new() }),
             ("bots_steps_get.json", Verb::Steps { message_id: "a2/7".into() }),
             ("bots_react.json", Verb::React { message_id: "a2/7".into(), emoji: "🎉".into() }),
@@ -933,16 +1082,51 @@ mod tests {
     fn what_the_user_wrote_shows_until_pocketd_has_it_or_refuses_it() {
         let mut a = Agents::default();
         a.apply(Event::Bot(event("bots_list.json")));
-        a.bots.sending("bt1", "bt1", "m1", "on tablets too", 9);
+        a.bots.sending("bt1", "bt1", "m1", &wrote("on tablets too"), 9);
         a.apply(Event::Bot(BotEvent::Unsent { message: "m1".into(), reason: "Scout is paused".into() }));
         assert!(a.bots.chat("bt1").unwrap().messages[0].unsent);
-        a.bots.sending("bt1", "bt1", "m1", "on tablets too", 10);
+        a.bots.sending("bt1", "bt1", "m1", &wrote("on tablets too"), 10);
         let m = &a.bots.chat("bt1").unwrap().messages[0];
         assert_eq!((m.unsent, m.seq), (false, i64::MAX));
         let stored = [("m1", 1), ("m2", 2)].map(|(id, seq)| Message { id: id.into(), seq, ..Default::default() });
         a.apply(Event::Bot(BotEvent::Chat { chat: "bt1".into(), messages: stored.into(), older: false, earlier: false }));
         let held: Vec<_> = a.bots.chat("bt1").unwrap().messages.iter().map(|m| (m.id.as_str(), m.seq)).collect();
         assert_eq!(held, [("m1", 1), ("m2", 2)], "pocketd's own stands for what was held");
+    }
+
+    #[test]
+    fn what_waits_for_a_paused_bot_is_not_in_its_chat() {
+        let mut a = Agents::default();
+        a.apply(Event::Bot(event("bots_list.json")));
+        a.bots.sending("b1", "", "m1", &wrote("hello?"), 9);
+        a.apply(Event::Bot(event("bots_waiting.json")));
+        assert!(a.bots.chat("b1").unwrap().messages.is_empty());
+        assert_eq!(a.bots.waiting("b1").map(|w| w.said.text.as_str()).collect::<Vec<_>>(), ["hello?"]);
+        let quoted = a.bots.waiting("g1").next().unwrap().said.reply.clone().unwrap();
+        assert_eq!((quoted.by.as_str(), quoted.image.is_empty()), ("user", false));
+        a.apply(Event::Bot(event("bots_waiting_none.json")));
+        assert_eq!(a.bots.waiting("b1").count(), 0);
+    }
+
+    #[test]
+    fn what_a_search_finds_is_kept_out_of_the_chat() {
+        let raw = golden("server", "bots_chat_replies.json");
+        let request = Page { search: Some(7), before: Some(3), ..Page::default() }.request();
+        let mut frame: Value = serde_json::from_str(&raw).unwrap();
+        frame["id"] = json!(request);
+        let Some(Event::Bot(BotEvent::Found { search, messages, .. })) = decode("bots.chat", &frame.to_string()) else { panic!("not found") };
+        assert_eq!((search, messages[0].pinned_at, messages[1].images.len()), (7, 15, 1));
+        assert_eq!(messages[1].reply.as_ref().map(|q| q.text.as_str()), Some("Both are fixed."));
+    }
+
+    #[test]
+    fn a_chat_is_gone_only_once_its_pocketd_listed_the_bots_and_the_groups() {
+        let mut a = Agents::default();
+        assert!(!a.bots.is_gone("", "b9"));
+        a.apply(Event::Bot(event("bots_list.json")));
+        assert!(!a.bots.is_gone("", "g1"));
+        a.apply(Event::Bot(event("groups_list.json")));
+        assert_eq!(["b9", "b1", "bt1", "g1"].map(|c| a.bots.is_gone("", c)), [true, false, false, false]);
     }
 
     #[test]
@@ -954,7 +1138,7 @@ mod tests {
         a.bots.making("", bot("b2"));
         a.bots.making("", bot("b3"));
         assert!(a.bots.chat("b2").unwrap().loaded && !a.bots.wants_page("b2"), "its chat is empty, not on its way");
-        a.bots.sending("b2", "", "m1", "hello", 9);
+        a.bots.sending("b2", "", "m1", &wrote("hello"), 9);
         a.apply(list(&["b1"]));
         a.apply(list(&["b1", "b2"]));
         assert_eq!(a.bots.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["b1", "b2", "b3"]);

@@ -7,6 +7,7 @@ mod chat;
 mod create;
 mod dialog;
 mod face;
+mod find;
 mod fold;
 mod follow;
 mod group;
@@ -15,8 +16,10 @@ mod logic;
 mod memory;
 mod menu;
 mod model;
+mod outbox;
 mod page;
 mod panel;
+mod pictures;
 mod prs;
 mod settings;
 mod threads;
@@ -43,6 +46,9 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use store::Store;
 use workspace::Tab as PaneTab;
+
+/// The page's own keys.
+pub(crate) const CONTEXT: &str = "Bots";
 
 /// What the panel beside the chat shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -100,6 +106,9 @@ pub(crate) struct Bots {
     made: chat::Made,
     groups: group::Groups,
     beside: beside::Beside,
+    find: find::Find,
+    going: outbox::Going,
+    pictures: Entity<pictures::Pictures>,
 }
 
 struct Fields {
@@ -127,7 +136,11 @@ impl Bots {
         };
         let models = model::picker(window, cx);
         let (groups, group_subs) = group::Groups::new(window, cx);
+        let (find, find_sub) = find::Find::new(window, cx);
+        let copies = store.home().join("host-images");
+        let pictures = cx.new(|_| pictures::Pictures::new(copies));
         let mut subs = vec![
+            find_sub,
             cx.subscribe_in(&models, window, Desktop::on_bot_models),
             cx.observe(&models, |_, _, cx| cx.notify()),
             cx.subscribe(&models.read(cx).search.clone(), |_, _, _: &InputEvent, cx| cx.notify()),
@@ -184,6 +197,9 @@ impl Bots {
             made: chat::Made::default(),
             groups,
             beside: beside::Beside::default(),
+            find,
+            going: outbox::Going::default(),
+            pictures,
         };
         (bots, subs)
     }
@@ -194,7 +210,7 @@ impl Bots {
 
     /// Whether the user has something typed and not sent in `chat`.
     fn writes_in(&self, chat: &str, cx: &App) -> bool {
-        self.talks.get(chat).is_some_and(|t| !t.typed(cx).trim().is_empty())
+        self.talks.get(chat).is_some_and(|t| t.writes(cx))
     }
 
     pub(crate) fn menu_open(&self, cx: &App) -> bool {
@@ -518,6 +534,7 @@ impl Desktop {
         if matches!(ev, BotEvent::List { .. } | BotEvent::Groups(_)) {
             let bots = &self.agents.bots;
             self.bots.beside.retain(|chat| bots.get(chat).is_some() || bots.group(chat).is_some());
+            self.chats_listed(cx);
         }
         match ev {
             BotEvent::Created { bot, .. } => self.bot_created(&bot, cx),
@@ -540,13 +557,16 @@ impl Desktop {
             BotEvent::List { .. } if self.bots.page == Page::Memory => self.ask_memory(),
             BotEvent::Groups(_) => self.group_made(window, cx),
             BotEvent::GroupNotCreated { group, reason } => self.group_not_made(&group, reason, cx),
+            BotEvent::Sent(message) => self.settle_held(&message, None, cx),
+            BotEvent::Unsent { message, reason } => self.settle_held(&message, Some(&reason), cx),
+            BotEvent::Found { search, messages, older } => self.found(search, messages, older, cx),
             BotEvent::List { .. }
+            | BotEvent::Waiting(_)
             | BotEvent::Chat { .. }
             | BotEvent::Said { .. }
             | BotEvent::Doing { .. }
             | BotEvent::GroupSaid { .. }
             | BotEvent::GroupDoing { .. }
-            | BotEvent::Unsent { .. }
             | BotEvent::Steps { .. }
             | BotEvent::FollowUps { .. } => {}
         }

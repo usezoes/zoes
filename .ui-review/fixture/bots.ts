@@ -1,4 +1,5 @@
 // The bots of FIXTURE_BOTS: who they are, what their chats say, and what the bots.* messages answer.
+import * as box from "./bots-box.ts";
 import * as groups from "./bots-groups.ts";
 import * as mates from "./bots-mates.ts";
 import * as rich from "./bots-rich.ts";
@@ -10,6 +11,7 @@ const RICH = process.env.FIXTURE_BOTS === "rich";
 const SHIP = process.env.FIXTURE_BOTS === "ship";
 const MATES = process.env.FIXTURE_BOTS === "mates";
 const GROUPS = process.env.FIXTURE_BOTS === "groups";
+const BOX = process.env.FIXTURE_BOTS === "box";
 const LATE = process.env.FIXTURE_LATE === "1";
 
 const said = (id: string, kind: string, text: string) => ({ id, kind, text });
@@ -18,7 +20,7 @@ const tool = (id: string, name: string, detail: object, call: object = { status:
 
 const FOLD: [string, number, number][] = [["src/theme/colors.ts", 24, 6], ["src/theme/use-scheme.ts", 9, 14]];
 
-export const BOT_AGENTS: any[] = RICH ? rich.AGENTS : MATES ? mates.AGENTS : GROUPS ? groups.AGENTS : SHIP ? ship.AGENTS : WORST ? worst.AGENTS : [
+export const BOT_AGENTS: any[] = BOX ? box.AGENTS : RICH ? rich.AGENTS : MATES ? mates.AGENTS : GROUPS ? groups.AGENTS : SHIP ? ship.AGENTS : WORST ? worst.AGENTS : [
   {
     id: "scout", botId: "b1", title: "Scout", provider: "claude", model: "opus", repo: "", status: "idle", ago: 2,
     items: [
@@ -62,7 +64,7 @@ const questions = (...questions: object[]) => ({ kind: "other", name: "AskUserQu
 const question = (text: string, options: [string, string][]) => questions(one(text, options));
 
 /** What a bot's thread waits for, by its session. */
-export const BOT_ASKS: Record<string, any> = GROUPS ? groups.ASKS : WORST ? worst.ASKS : {
+export const BOT_ASKS: Record<string, any> = BOX ? {} : GROUPS ? groups.ASKS : WORST ? worst.ASKS : {
   stall: asks("stall", "AskUserQuestion", question("Turn the fix on for everyone, or behind upload_ack_v2 first?", [["Behind the flag", "It can be turned off without a release"], ["For everyone", "One path to look after"]])),
   tally: asks("tally", "AskUserQuestion", questions(
     one("Which projects should the report cover?", [["app-android", "11 merged last week"], ["app-ios", "4 merged last week"], ["pocketd", ""]], true),
@@ -74,7 +76,7 @@ export const BOT_ASKS: Record<string, any> = GROUPS ? groups.ASKS : WORST ? wors
 
 const MIN = 60_000;
 /** What was said in each main chat and thread, oldest first, by the bot's or the thread's id. `ago` is minutes. */
-const chats = (): Record<string, any[]> => RICH ? rich.CHATS : MATES ? mates.CHATS : GROUPS ? groups.CHATS : SHIP ? ship.CHATS : WORST ? worst.CHATS : ({
+const chats = (): Record<string, any[]> => BOX ? box.CHATS : RICH ? rich.CHATS : MATES ? mates.CHATS : GROUPS ? groups.CHATS : SHIP ? ship.CHATS : WORST ? worst.CHATS : ({
   b1: [
     { from: "automation", ago: 300, title: "Morning bug digest" },
     { from: "bot", ago: 298, steps: 5, text: "Morning! Three new reports overnight:\n\n- **Uploads stall at 99%** on slow networks\n- **Opening a note offline** crashes the app\n- A white flash in dark mode" },
@@ -123,7 +125,7 @@ const chats = (): Record<string, any[]> => RICH ? rich.CHATS : MATES ? mates.CHA
 });
 
 const thread = (id: string, agentId: string, title: string, ago: number, rest = {}) => ({ id, botId: "b1", agentId, title, ago, ...rest });
-const THREADS: any[] = RICH ? rich.THREADS : MATES ? mates.THREADS : GROUPS ? groups.THREADS : SHIP ? ship.THREADS : WORST ? worst.THREADS : [
+const THREADS: any[] = BOX ? box.THREADS : RICH ? rich.THREADS : MATES ? mates.THREADS : GROUPS ? groups.THREADS : SHIP ? ship.THREADS : WORST ? worst.THREADS : [
   thread("bt-stall", "stall", "Uploads stall at 99% on slow networks", 189),
   thread("bt-crash", "crash-offline", "Crash opening a note offline", 189),
   thread("bt-dark", "dark-flicker", "Dark mode flickers at launch", 189),
@@ -160,7 +162,7 @@ type Bot = { id: string; name: string; project?: string; provider: string; model
 
 /** `opened` has `gh` know of the pull request of a session from then on. `demo` has an agent open a page and work through it, and gives its address. */
 export const botVerbs = (seeded: boolean, project: string, now: number, opened: (agentId: string) => void, demo: (agentId: string, dark: boolean) => string) => {
-  let bots: Bot[] = !seeded ? [] : RICH ? rich.BOTS : MATES ? mates.BOTS : GROUPS ? groups.BOTS : SHIP ? ship.BOTS : WORST ? worst.BOTS : [
+  let bots: Bot[] = !seeded ? [] : BOX ? box.BOTS : RICH ? rich.BOTS : MATES ? mates.BOTS : GROUPS ? groups.BOTS : SHIP ? ship.BOTS : WORST ? worst.BOTS : [
     { id: "b1", name: "Scout", project, provider: "claude", model: "opus", access: "auto", agentId: "scout", notifyNeeds: true, notifyDone: true },
     { id: "b2", name: "Tally", provider: "codex", access: "ask", agentId: "tally", notifyNeeds: true, shape: "cloud", color: "green" },
     { id: "b3", name: "Pico", provider: "claude", access: "auto", agentId: "pico", paused: true, notifyNeeds: true, shape: "squircle", color: "blue" },
@@ -168,7 +170,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
   bots.forEach((b) => Object.assign(b, { tidy: "night", followUps: true }));
   // The app runs at 14:00 local time.
   const day = (n: number, hour = 0) => Math.floor(now / 3_600_000) * 3_600_000 + (n * 24 + hour - 14) * 3_600_000;
-  const followUps: Record<string, any[]> = !seeded || RICH || SHIP || MATES ? {} : WORST ? worst.FOLLOW_UPS : {
+  const followUps: Record<string, any[]> = !seeded || BOX || RICH || SHIP || MATES ? {} : WORST ? worst.FOLLOW_UPS : {
     b1: [
       { id: "fu1", kind: "reminder", title: "Turn the test phones off", state: "open", due: day(0, 18), at: now },
       { id: "fu2", kind: "promise", title: "Send Maya the crash numbers", quote: "I still owe Maya the crash numbers", state: "open", due: day(3), dueDay: true, at: now },
@@ -184,7 +186,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
   const messages: any[] = !seeded ? [] : Object.entries(chats())
     .flatMap(([chat, all]) => all.map((m, i) => ({ kind: "text", ...(/^[bw]t-/.test(chat) ? { threadId: chat, botId: "b1", ...(!i && { main: true }) } : { botId: chat }), ...m })))
     .sort((a, b) => b.ago - a.ago)
-    .map(({ ago, ...m }) => ({ ...m, id: `bm${++seq}`, seq, at: now - ago * MIN }));
+    .map(({ ago, ...m }) => ({ id: `bm${++seq}`, ...m, seq, at: now - ago * MIN }));
   const memory: Record<string, { soul: string; lines: { id: string; text: string; by?: string; agentId?: string; at?: number }[]; tidies?: any[] }> = WORST ? worst.MEMORY : {
     b1: {
       soul: "You are Scout. You take bug reports for app-android.\n\nReproduce first. Then say where it starts, and only then propose a fix. Every fix comes with a test that fails without it.",
@@ -211,9 +213,16 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
     { id: "br1", automationId: "ba1", startedAt: now - 5 * 3_600_000, status: "succeeded", trigger: "schedule", why: "", agentId: WORST ? "w-long" : "dark-flicker" },
     { id: "br2", automationId: "ba1", startedAt: now - 29 * 3_600_000, status: "failed", trigger: "schedule", why: "Claude Code was signed out", agentId: "" },
   ];
+  let waiting: any[] = BOX ? box.WAITING : [];
+  const waits = () => ({ type: "bots.waiting", messages: waiting });
+  /** What the message `id` among `all` was, for the one that answers it. */
+  const quote = (all: any[], bot: string, id?: string) => {
+    const m = all.find((m) => m.id === id);
+    return m && { id, by: m.from === "user" ? "user" : (m.author ?? bot), text: m.text, image: m.images?.[0] };
+  };
   const list = () => ({ type: "bots.list", bots, threads });
   /** What agents do as a client connects. */
-  const doing = () => (!seeded || RICH || WORST || SHIP || MATES || GROUPS ? [] : [{ type: "bots.doing", botId: "b1", threadId: "bt-crash", item: ISSUE }]);
+  const doing = () => (!seeded || BOX || RICH || WORST || SHIP || MATES || GROUPS ? [] : [{ type: "bots.doing", botId: "b1", threadId: "bt-crash", item: ISSUE }]);
   const kept = () => Object.entries(followUps).map(([botId, items]) => ({ type: "bots.followups", botId, items }));
   const told = () => ({ type: "automations", automations, runs });
   const wire = ({ botId, ...m }: any) => m;
@@ -237,7 +246,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
       say(send, botId, { from: "bot", kind: "ask", ask: request });
     }, 3000);
   };
-  const grouped = groups.groupVerbs(GROUPS, now, () => bots, demo);
+  const grouped = groups.groupVerbs(GROUPS || BOX, BOX ? box.TALK : groups.TALK, now, () => bots, demo, quote);
   /** Answers `f` when it is a bots.* or groups.* message, or one about a bot's automation. */
   const verb = (f: any, send: (msg: object) => void, create: (id: string, botId: string, title: string) => object, status: (agentId: string, status: string) => void) => {
     if (grouped.verb(f, send)) return true;
@@ -290,13 +299,28 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
         const { type, id, botId, ...edit } = f;
         return Object.assign(bot!, edit), changed();
       }
-      case "bots.pause": return (bot!.paused = f.paused), changed();
+      case "bots.pause": {
+        bot!.paused = f.paused;
+        const mine = f.paused ? [] : waiting.filter((w) => w.chatId === f.botId);
+        waiting = waiting.filter((w) => !mine.includes(w));
+        send(waits());
+        mine.forEach(({ chatId, ...w }) => say(send, f.botId, { ...w, from: "user", at: Date.now() }));
+        if (mine.length) setTimeout(() => say(send, f.botId, { from: "bot", text: "I'm back, and I have all of that." }), 1500);
+        return changed();
+      }
+      case "bots.unsend": return (waiting = waiting.filter((w) => w.id !== f.messageId)), send(waits()), send({ type: "ack", id: f.id }), true;
+      case "bots.pin": {
+        const m = messages.find((m) => m.id === f.messageId);
+        m.pinnedAt = f.pinned ? Date.now() : undefined;
+        send({ type: "ack", id: f.id });
+        return send({ type: "bots.message", botId: f.botId, message: wire(m) }), true;
+      }
       case "bots.delete": return (bots = bots.filter((b) => b !== bot)), changed();
       case "bots.thread.done": return Object.assign(threads.find((t) => t.id === f.threadId), { done: f.done }), changed();
       case "bots.thread.rename": return Object.assign(threads.find((t) => t.id === f.threadId), { title: f.title }), changed();
       case "bots.thread.delete": return (threads = threads.filter((t) => t.id !== f.threadId)), changed();
       case "bots.chat.get": {
-        const all = messages.filter((m) => m.botId === f.botId && (f.threadId ? m.threadId === f.threadId : !m.threadId || m.main) && (!f.before || m.seq < f.before));
+        const all = messages.filter((m) => m.botId === f.botId && (f.threadId ? m.threadId === f.threadId : !m.threadId || m.main) && (!f.before || m.seq < f.before) && (!f.pinned || m.pinnedAt) && (!f.words || (m.text ?? "").toLowerCase().includes(f.words.toLowerCase())));
         const page = all.slice(-(f.limit ?? 60));
         return send({ type: "bots.chat", id: f.id, botId: f.botId, threadId: f.threadId, messages: page.map(wire), older: all.length > page.length }), true;
       }
@@ -304,8 +328,10 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
         if (f.text === "refuse this" && !refused) return (refused = true), send({ type: "error", id: f.id, message: "Claude Code is signed out" }), true;
         send({ type: "ack", id: f.id });
         const chat = f.threadId ?? f.botId;
+        const reply = quote(messages, f.botId, f.replyTo);
+        if (bot!.paused) return waiting.push({ id: f.messageId, chatId: chat, text: f.text, images: f.images, reply, at: Date.now() }), send(waits()), true;
         const queued = !!bot!.queue && busy.has(chat);
-        say(send, f.botId, { id: f.messageId, threadId: f.threadId, from: "user", text: f.text, ...(queued && { queued }) });
+        say(send, f.botId, { id: f.messageId, threadId: f.threadId, from: "user", text: f.text, images: f.images, reply, ...(queued && { queued }) });
         if (queued) return true;
         if (SHIP && f.threadId && /open a pull request/i.test(f.text)) {
           const { agentId } = threads.find((t) => t.id === f.threadId);
@@ -317,19 +343,19 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
           }, 3000);
           return true;
         }
-        const demoed = /checklist/i.test(f.text) && demo(f.threadId ? threads.find((t) => t.id === f.threadId).agentId : bot!.agentId!, /dark/i.test(f.text));
-        const reply = () => say(send, f.botId, { threadId: f.threadId, from: "bot", text: demoed ? `It is on [the release checklist](${demoed}), and the last step waits for [ack.ts](src/upload/ack.ts).` : "Got it." });
-        if (!/take your time/i.test(f.text)) return setTimeout(reply, 600), true;
+        const demoed = /checklist/i.test(f.text ?? "") && demo(f.threadId ? threads.find((t) => t.id === f.threadId).agentId : bot!.agentId!, /dark/i.test(f.text));
+        const answer = () => say(send, f.botId, { threadId: f.threadId, from: "bot", text: demoed ? `It is on [the release checklist](${demoed}), and the last step waits for [ack.ts](src/upload/ack.ts).` : "Got it." });
+        if (!/take your time/i.test(f.text)) return setTimeout(answer, 600), true;
         const agent = f.threadId ? threads.find((t) => t.id === f.threadId).agentId : bot!.agentId;
         status(agent, "working");
         busy.add(chat);
         for (const [at, item] of WORK) setTimeout(() => send({ type: "bots.doing", botId: f.botId, threadId: f.threadId, item }), at);
         setTimeout(() => {
-          reply(), status(agent, "idle"), busy.delete(chat);
+          answer(), status(agent, "idle"), busy.delete(chat);
           for (const m of messages.filter((m) => m.queued && (m.threadId ?? m.botId) === chat)) {
             m.queued = undefined;
             send({ type: "bots.message", botId: m.botId, message: wire(m) });
-            setTimeout(reply, 600);
+            setTimeout(answer, 600);
           }
         }, WORK.at(-1)![0]);
         return true;
@@ -365,5 +391,5 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
     }
     return send({ type: "ack", id: f.id }), true;
   };
-  return { list, groups: grouped.list, doing, kept, verb, automations: () => [automations, runs] };
+  return { list, waits, groups: grouped.list, doing, kept, verb, automations: () => [automations, runs] };
 };

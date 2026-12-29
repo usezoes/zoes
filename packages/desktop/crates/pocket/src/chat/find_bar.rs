@@ -38,6 +38,12 @@ impl FindBar {
 impl Desktop {
     /// Opens the find bar over the shown chat, or selects what it holds when it's open there already.
     pub(crate) fn chat_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.screen == crate::desktop::chrome::Screen::Bots {
+            if !self.open_find(window, cx) {
+                cx.propagate();
+            }
+            return;
+        }
         let Some(agent) = self.session().map(str::to_string) else { return cx.propagate() };
         if !self.chats.views.contains_key(&agent) {
             return cx.propagate();

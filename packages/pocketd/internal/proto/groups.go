@@ -40,11 +40,12 @@ type GroupVerb struct {
 	ID   string
 	Edit GroupEdit
 	// MessageID is chosen by the client in groups.send, so that a retry says nothing twice.
-	MessageID, Text string
+	MessageID string
+	Said      Said
 	// Emoji is the user's reaction to MessageID, one of BotReactions; "" is none.
 	Emoji  string
-	Before int64
-	Limit  int
+	Pinned bool
+	Page   ChatPage
 }
 
 var groupVerbs = map[string]verbDecoder{
@@ -52,10 +53,14 @@ var groupVerbs = map[string]verbDecoder{
 	"groups.update": groupVerb(func(f fields, g *GroupVerb) bool { return g.Edit.decode(f) }),
 	"groups.delete": groupVerb(func(fields, *GroupVerb) bool { return true }),
 	"groups.chat.get": groupVerb(func(f fields, g *GroupVerb) bool {
-		return (!f.has("before") || f.get("before", &g.Before)) && f.optionalInt("limit", &g.Limit, 1, 200)
+		return g.Page.decode(f)
 	}),
 	"groups.send": groupVerb(func(f fields, g *GroupVerb) bool {
-		return f.get("messageId", &g.MessageID) && ValidLocalID(g.MessageID) && f.text("text", &g.Text)
+		return f.get("messageId", &g.MessageID) && ValidLocalID(g.MessageID) && g.Said.decode(f)
+	}),
+	"groups.unsend": groupVerb(func(f fields, g *GroupVerb) bool { return f.text("messageId", &g.MessageID) }),
+	"groups.pin": groupVerb(func(f fields, g *GroupVerb) bool {
+		return f.text("messageId", &g.MessageID) && f.get("pinned", &g.Pinned)
 	}),
 	"groups.stop":      groupVerb(func(fields, *GroupVerb) bool { return true }),
 	"groups.steps.get": groupVerb(func(f fields, g *GroupVerb) bool { return f.text("messageId", &g.MessageID) }),

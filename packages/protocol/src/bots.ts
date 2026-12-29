@@ -20,7 +20,7 @@ export const Bot = Schema.Struct({
   access: PhoneAccess,
   /** Its main chat; absent until that has started. */
   agentId: Schema.optional(Schema.String),
-  /** A paused bot takes no message and skips its automations. */
+  /** What is written to a paused bot waits, and its automations are skipped. */
   paused: Schema.optional(Schema.Boolean),
   /** Tell the user when one of its threads needs them, and when one is done. */
   notifyNeeds: Schema.optional(Schema.Boolean),
@@ -129,6 +129,16 @@ export const BotReaction = Schema.Struct({
 });
 export type BotReaction = typeof BotReaction.Type;
 
+/** What a message was when it was answered: its start, and its first image. */
+export const BotQuote = Schema.Struct({
+  id: Schema.String,
+  /** "user", or a bot's id. */
+  by: Schema.String,
+  text: Schema.optional(Schema.String),
+  image: Schema.optional(Schema.String),
+});
+export type BotQuote = typeof BotQuote.Type;
+
 /** One message of a bot's main chat or of a thread. One that comes again with the same id changed. */
 export const BotMessage = Schema.Struct({
   id: Schema.String,
@@ -174,8 +184,46 @@ export const BotMessage = Schema.Struct({
   under: Schema.optional(Schema.String),
   /** At most one of each author. */
   reactions: Schema.optional(Schema.Array(BotReaction)),
+  /** The paths of the images the user sent with it. */
+  images: Schema.optional(Schema.Array(Schema.String)),
+  /** The message the user answers with it. */
+  reply: Schema.optional(BotQuote),
+  pinnedAt: Schema.optional(Schema.Number),
 });
 export type BotMessage = typeof BotMessage.Type;
+
+/** A message of the user's that its bot or group gets once it is resumed. It is in no chat until then. */
+export const BotWaiting = Schema.Struct({
+  id: Schema.String,
+  /** The bot whose main chat it is for, or the thread or the group. */
+  chatId: Schema.String,
+  text: Schema.optional(Schema.String),
+  images: Schema.optional(Schema.Array(Schema.String)),
+  reply: Schema.optional(BotQuote),
+  at: Schema.Number,
+});
+export type BotWaiting = typeof BotWaiting.Type;
+
+/** What the user writes to a bot or a group: a text, images, or both. */
+export const said = {
+  /** The client picks messageId, so a retry says nothing twice. */
+  messageId: LocalId,
+  text: Schema.optional(Schema.String),
+  /** Paths in pocketd's attachments folder. */
+  images: Schema.optional(Schema.Array(Schema.String).pipe(Schema.maxItems(10))),
+  /** The message of the same chat it answers. */
+  replyTo: Schema.optional(Schema.String),
+};
+
+/** Which messages of a chat: the newest, or those before the seq `before`. */
+export const chatPage = {
+  before: Schema.optional(Schema.Number),
+  limit: Schema.optional(Schema.Int.pipe(Schema.between(1, 200))),
+  /** Only those with these words, in any case. */
+  words: Schema.optional(Schema.String),
+  /** Only those the user pinned. */
+  pinned: Schema.optional(Schema.Boolean),
+};
 
 const verb = <T extends string, F extends Schema.Struct.Fields>(type: T, fields: F) =>
   Schema.Struct({ type: Schema.Literal(type), id: Schema.String, botId: LocalId, ...fields });
@@ -226,14 +274,12 @@ export const BotsClient = [
   verb("bots.thread.done", { threadId: Schema.NonEmptyString, done: Schema.Boolean }),
   verb("bots.thread.rename", { threadId: Schema.NonEmptyString, title: Schema.NonEmptyString }),
   verb("bots.thread.delete", { threadId: Schema.NonEmptyString }),
-  /** The newest messages of the thread, or of the main chat without one; `before` is the seq of the oldest one held. */
-  verb("bots.chat.get", {
-    threadId: Schema.optional(Schema.String),
-    before: Schema.optional(Schema.Number),
-    limit: Schema.optional(Schema.Int.pipe(Schema.between(1, 200))),
-  }),
-  /** The client picks messageId, so a retry says nothing twice. */
-  verb("bots.send", { threadId: Schema.optional(Schema.String), messageId: LocalId, text: Schema.NonEmptyString }),
+  /** Messages of the thread, or of the main chat without one. */
+  verb("bots.chat.get", { threadId: Schema.optional(Schema.String), ...chatPage }),
+  verb("bots.send", { threadId: Schema.optional(Schema.String), ...said }),
+  /** Takes back a message that still waits. */
+  verb("bots.unsend", { messageId: Schema.NonEmptyString }),
+  verb("bots.pin", { messageId: Schema.NonEmptyString, pinned: Schema.Boolean }),
   verb("bots.stop", { threadId: Schema.optional(Schema.String) }),
   verb("bots.steps.get", { messageId: Schema.NonEmptyString }),
   /** Takes the place of the user's emoji there; an empty one takes it off. */
@@ -252,6 +298,8 @@ export const BotsServer = [
     messages: Schema.Array(BotMessage),
     older: Schema.Boolean,
   }),
+  /** Every message that waits for a paused bot or group, in the order written, sent whole on hello and on each change. */
+  Schema.Struct({ type: Schema.Literal("bots.waiting"), messages: Schema.Array(BotWaiting) }),
   /** A message added or changed. */
   Schema.Struct({ type: Schema.Literal("bots.message"), botId: Schema.String, message: BotMessage }),
   /** What the thread, or the main chat without one, does now: its latest thought, or the tool call it runs. No item is

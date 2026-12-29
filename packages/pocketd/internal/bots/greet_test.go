@@ -22,7 +22,7 @@ func TestANewBotIsToldToSpeakFirstInTheUsersLanguageWithNothingShownOfIt(t *test
 
 func TestABotTheUserAlreadyWroteToIsNotToldToSpeakFirst(t *testing.T) {
 	a, bot, _ := scoutAtWork(t)
-	if err := a.b.Say(bot, "", "m1", "look at the crash"); err != nil {
+	if err := say(a.b, bot, "", "m1", proto.Said{Text: "look at the crash"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.b.Greet(bot, "en"); err != nil {
@@ -41,7 +41,7 @@ func TestTheUsersFirstWordsStopAGreetingThatIsNotInTheChatYetAndNoOther(t *testi
 	a.woken()
 	say := func(id, text string, want ...string) {
 		t.Helper()
-		if err := a.b.Say(bot, "", id, text); err != nil {
+		if err := say(a.b, bot, "", id, proto.Said{Text: text}); err != nil {
 			t.Fatal(err)
 		}
 		a.mu.Lock()
@@ -62,7 +62,7 @@ func TestAGreetingThatIsInTheChatIsNotStopped(t *testing.T) {
 	}
 	a.b.Asked(proto.PermissionRequest{RequestID: "q", AgentID: "main", ToolName: "AskUserQuestion", Detail: proto.ToolDetail{Kind: "other", Name: "AskUserQuestion"}})
 	a.woken()
-	if err := a.b.Say(bot, "", "m1", "look at the crash"); err != nil {
+	if err := say(a.b, bot, "", "m1", proto.Said{Text: "look at the crash"}); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(a.sent, []string{"main: look at the crash"}) {

@@ -369,7 +369,7 @@ pub(crate) fn serve<S: Socket>(
 
 /// Whether a new link asks `m` again when the old one brought no answer: pocketd does it once however often it comes.
 fn again(m: &Value) -> bool {
-    matches!(m["type"].as_str(), Some("agent.create" | "bots.create" | "bots.send"))
+    matches!(m["type"].as_str(), Some("agent.create" | "bots.create"))
 }
 
 /// Sent requests that can fail when the connection closes. Prompts use `Resend`.
@@ -1040,19 +1040,25 @@ mod tests {
     }
 
     #[test]
-    fn a_bot_and_a_word_to_one_without_an_answer_are_sent_again_after_a_reconnect() {
+    fn a_bot_without_an_answer_is_asked_for_again_after_a_reconnect_and_a_word_to_it_is_left_to_the_desktop() {
         let (server, sock) = pocketd("bots-again");
         let (out, _events) = connect(&sock);
         let mut ws = accept(&server);
         welcome(&mut ws, true);
+        let say = |id: &str| {
+            let said = crate::bots::Sending { text: "hi".into(), ..Default::default() };
+            out.bot("b1", &crate::bots::Verb::Send { thread_id: String::new(), message_id: id.into(), said });
+        };
         out.bot("b1", &crate::bots::Verb::Create(Default::default()));
-        out.bot("b1", &crate::bots::Verb::Send { thread_id: String::new(), message_id: "m1".into(), text: "hi".into() });
+        say("m1");
         let sent = [read(&mut ws), read(&mut ws)];
         drop(ws);
 
         let mut ws = accept(&server);
         welcome(&mut ws, true);
-        assert_eq!([read(&mut ws), read(&mut ws)], sent);
+        say("m2");
+        let after = [read(&mut ws), read(&mut ws)];
+        assert_eq!((&after[0], &after[1]["messageId"]), (&sent[0], &json!("m2")));
         std::fs::remove_file(&sock).unwrap();
     }
 

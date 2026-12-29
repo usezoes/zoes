@@ -46,16 +46,18 @@ impl Draft {
 pub(super) struct Making {
     bot: String,
     draft: Draft,
-    /// What the user wrote to it meanwhile, as a message's id and text.
-    held: Vec<(String, String)>,
     /// The bot that was on screen before.
     was: Option<String>,
 }
 
 impl Making {
-    /// The draft to try again with, holding what was written: sent, then still `typed`.
-    fn again(self, typed: &str, reason: String) -> Draft {
-        let said = self.held.iter().map(|(_, text)| text.as_str()).chain([typed.trim()]).filter(|t| !t.is_empty());
+    pub(super) fn is_of(&self, bot: &str) -> bool {
+        self.bot == bot
+    }
+
+    /// The draft to try again with, holding what was written: `held`, then still `typed`.
+    fn again(self, held: &[String], typed: &str, reason: String) -> Draft {
+        let said = held.iter().map(String::as_str).chain([typed.trim()]).filter(|t| !t.is_empty());
         Draft { words: said.collect::<Vec<_>>().join("\n\n"), error: Some(reason), ..self.draft }
     }
 }
@@ -230,7 +232,7 @@ impl Desktop {
         let (words, was) = (d.words.clone(), self.store.bots.at.clone());
         self.close_overlay(window, cx);
         self.play_arrival(Arrival::new(&bot, &d, &name, computer, self.bots.preview.get()), cx);
-        self.bots.making.push(Making { bot: bot.clone(), draft: Draft { name, ..d }, held: Vec::new(), was });
+        self.bots.making.push(Making { bot: bot.clone(), draft: Draft { name, ..d }, was });
         self.pick_bot(&bot);
         self.bots.page = Page::Threads;
         self.bots.fresh.insert(bot.clone());
@@ -252,20 +254,12 @@ impl Desktop {
     }
 
     pub(super) fn is_making(&self, bot: &str) -> bool {
-        self.bots.making.iter().any(|m| m.bot == bot)
-    }
-
-    /// Keeps a message to a bot that hasn't started; false when it has, and can be sent it.
-    pub(super) fn hold_words(&mut self, bot: &str, id: &str, text: &str) -> bool {
-        let making = self.bots.making.iter_mut().find(|m| m.bot == bot);
-        making.map(|m| m.held.push((id.into(), text.into()))).is_some()
+        self.bots.making.iter().any(|m| m.is_of(bot))
     }
 
     pub(super) fn bot_created(&mut self, bot: &str, cx: &mut Context<Self>) {
-        let Some(at) = self.bots.making.iter().position(|m| m.bot == bot) else { return };
-        for (message_id, text) in self.bots.making.remove(at).held {
-            self.ask_bot(bot, Verb::Send { thread_id: String::new(), message_id, text }, cx);
-        }
+        self.bots.making.retain(|m| !m.is_of(bot));
+        self.flush_held(cx);
     }
 
     /// Takes the bot back, and the user to the sheet as they left it when they are still in its chat.
@@ -274,6 +268,7 @@ impl Desktop {
         let making = self.bots.making.remove(at);
         let typed = self.bots.talks.remove(bot).map(|t| t.typed(cx)).unwrap_or_default();
         let here = self.screen == Screen::Bots && self.overlay.is_none() && self.store.bots.at.as_deref() == Some(bot);
+        let held: Vec<String> = self.store.bots.held.iter().filter(|h| h.chat == bot).map(|h| h.said.text.clone()).collect();
         self.agents.bots.unmake(bot);
         self.store.bots.forget(bot);
         if !here {
@@ -281,7 +276,7 @@ impl Desktop {
         }
         (self.bots.arrival, self.store.bots.at) = (None, making.was.clone());
         self.save_soon(cx);
-        self.open_bot_dialog(Dialog::New(making.again(&typed, reason)), window, cx);
+        self.open_bot_dialog(Dialog::New(making.again(&held, &typed, reason)), window, cx);
         // The user may be in the middle of a word meant for the chat.
         window.focus(&self.root, cx);
     }
@@ -323,10 +318,10 @@ mod tests {
 
     #[test]
     fn a_bot_that_could_not_be_made_gives_back_its_sheet_and_every_word_written_to_it() {
-        let held = vec![("m1".into(), "Look at the crash".into()), ("m2".into(), "It is on tablets".into())];
+        let held = ["Look at the crash".to_string(), "It is on tablets".to_string()];
         let draft = Draft { name: "Scout".into(), ..Draft::after(2) };
-        let making = Making { bot: "b1".into(), draft: draft.clone(), held, was: None };
-        let again = making.again(" and phones ", "Claude Code is signed out".into());
+        let making = Making { bot: "b1".into(), draft: draft.clone(), was: None };
+        let again = making.again(&held, " and phones ", "Claude Code is signed out".into());
         assert_eq!(again.words, "Look at the crash\n\nIt is on tablets\n\nand phones");
         assert_eq!(again.error.as_deref(), Some("Claude Code is signed out"));
         assert_eq!((again.name.as_str(), again.looks), ("Scout", draft.looks));

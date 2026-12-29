@@ -247,11 +247,12 @@ impl Desktop {
         }
         if connected {
             self.renames.connected(host);
+            self.bots_relinked(host);
             self.delegated_reconnected(host);
             self.forget_removals(host, cx);
         }
         let bots = match &ev {
-            Event::Bot(ev @ (BotEvent::Tidied { .. } | BotEvent::List { .. } | BotEvent::Groups(_))) => Some(ev.clone()),
+            Event::Bot(ev @ (BotEvent::Tidied { .. } | BotEvent::List { .. } | BotEvent::Groups(_) | BotEvent::Unsent { .. })) => Some(ev.clone()),
             _ => None,
         };
         self.agents.apply_from(host, ev);
@@ -371,6 +372,8 @@ impl Desktop {
                 | BotEvent::CreateFailed { .. }
                 | BotEvent::GroupNotCreated { .. }
                 | BotEvent::Failed(_)
+                | BotEvent::Sent(_)
+                | BotEvent::Found { .. }
                 | BotEvent::Memory { .. }
                 | BotEvent::MemoryChanged(_)),
             ) => self.on_bot(ev, window, cx),

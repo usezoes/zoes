@@ -30,7 +30,7 @@ const input = { questions: [{ question, header: "", multiSelect: false, options 
 export const ASKS: Record<string, any> = { "g1-patch": { requestId: "ask-g1-patch", agentId: "g1-patch", toolName: "AskUserQuestion", detail: { kind: "question", input } } };
 
 const by = (author: string, emoji: string) => ({ emoji, by: author, at: 1 });
-const TALK = [
+export const TALK = [
   { from: "user", ago: 60, text: "Morning! Where are we with 4.12.1?", to: ["b1"] },
   { from: "bot", ago: 59, author: "b1", steps: 3, text: "Two fixes are merged. The crash on opening a note offline is the last thing in the way." },
   { from: "user", ago: 57, text: "@all what is left on your side?", to: ["b1", "b2", "b3"] },
@@ -48,7 +48,7 @@ const TALK = [
 ];
 
 /** The groups, and what they do with what is sent to them. "take your time" keeps the bots at work, "break" has one fail. */
-export const groupVerbs = (seeded: boolean, now: number, bots: () => any[], demo: (agentId: string, dark: boolean) => string) => {
+export const groupVerbs = (seeded: boolean, talk: any[], now: number, bots: () => any[], demo: (agentId: string, dark: boolean) => string, quote: (all: any[], bot: string, id?: string) => any) => {
   const member = (id: string, agentId = "") => {
     const { name, shape, color } = bots().find((b) => b.id === id) ?? {};
     return { botId: id, agentId, name, shape, color };
@@ -57,7 +57,7 @@ export const groupVerbs = (seeded: boolean, now: number, bots: () => any[], demo
     { id: "g1", name: "Release 4.12.1", purpose: "Get 4.12.1 out this week, with a fix for the offline crash.", lead: "b1", notify: true, createdAt: now - 90 * MIN, members: [member("b1", "g1-scout"), member("b2", "g1-tally"), member("b3", "g1-patch")] },
   ];
   let seq = 0;
-  const messages: Record<string, any[]> = { g1: TALK.map(({ ago, ...m }) => ({ kind: "text", id: `gm${++seq}`, ...m, seq, at: now - ago * MIN })) };
+  const messages: Record<string, any[]> = { g1: talk.map(({ ago, ...m }) => ({ kind: "text", id: `gm${++seq}`, ...m, seq, at: now - ago * MIN })) };
   let run = 0;
   const list = () => ({ type: "groups.list", groups });
   const verb = (f: any, send: (msg: object) => void) => {
@@ -82,6 +82,7 @@ export const groupVerbs = (seeded: boolean, now: number, bots: () => any[], demo
     }
     if (!f.type.startsWith("groups.")) return false;
     const id = f.groupId;
+    f.text ??= "";
     const group = groups.find((g) => g.id === id);
     const changed = () => (send({ type: "ack", id: f.id }), send(list()), true);
     switch (f.type) {
@@ -97,7 +98,7 @@ export const groupVerbs = (seeded: boolean, now: number, bots: () => any[], demo
       }
       case "groups.delete": return (groups = groups.filter((g) => g !== group)), changed();
       case "groups.chat.get": {
-        const all = (messages[id] ?? []).filter((m) => !f.before || m.seq < f.before);
+        const all = (messages[id] ?? []).filter((m) => (!f.before || m.seq < f.before) && (!f.pinned || m.pinnedAt) && (!f.words || (m.text ?? "").toLowerCase().includes(f.words.toLowerCase())));
         const page = all.slice(-(f.limit ?? 60));
         return send({ type: "groups.chat", id: f.id, groupId: id, messages: page, older: all.length > page.length }), true;
       }
@@ -108,6 +109,7 @@ export const groupVerbs = (seeded: boolean, now: number, bots: () => any[], demo
         put(id, { id: m.id, reactions: f.emoji ? [...others, by("user", f.emoji)] : others });
         return send({ type: "ack", id: f.id }), true;
       }
+      case "groups.pin": return put(id, { id: f.messageId, pinnedAt: f.pinned ? Date.now() : undefined }), send({ type: "ack", id: f.id }), true;
       case "groups.stop": {
         run++;
         doing(id, []);
@@ -121,11 +123,13 @@ export const groupVerbs = (seeded: boolean, now: number, bots: () => any[], demo
         const after = (ms: number, act: () => void) => setTimeout(() => mine === run && act(), ms);
         const names = group.members.map((m: any) => [m.botId, bots().find((b) => b.id === m.botId).name]);
         const named = /@all\b/i.test(f.text) ? names.map(([b]: any) => b) : names.filter(([, name]: any) => f.text.toLowerCase().includes(`@${name.toLowerCase()}`)).map(([b]: any) => b);
+        const reply = quote(messages[id], "", f.replyTo);
+        if (!named.length && reply && reply.by !== "user") named.push(reply.by);
         const to = named.length ? named : [group.lead];
         const slow = /take your time/i.test(f.text) ? 60_000 : 2500;
         if (/checklist/i.test(f.text)) demo(group.members.find((m: any) => m.botId === to[0]).agentId, /dark/i.test(f.text));
         send({ type: "ack", id: f.id });
-        put(id, { id: f.messageId, from: "user", text: f.text, ...(named.length && { to }) });
+        put(id, { id: f.messageId, from: "user", text: f.text, images: f.images, reply, ...(named.length && { to }) });
         if (!named.length) doing(id, [], true);
         after(named.length ? 100 : /choose/.test(f.text) ? 60_000 : 900, () => {
           if (!named.length) put(id, { id: f.messageId, to });

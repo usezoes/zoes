@@ -540,16 +540,69 @@ impl HostCopies {
 /// Mac's attachments folder. Err names a host that isn't connected.
 pub(crate) fn host_copies(draft: &Draft, tree: &str, here: &Path) -> Result<Option<HostCopies>, String> {
     let Some(host) = hosts::split(tree).0 else { return Ok(None) };
-    let client = hosts::remote::connected(host);
-    let dir = client.as_ref().and_then(|c| c.pocket_dir()).map(|pocket| hosts::place(host, &format!("{pocket}/attachments")));
-    let files = draft.host_copies(here, dir.as_deref().unwrap_or_default());
+    let there = attachments_on(host);
+    let files = draft.host_copies(here, there.as_ref().map_or("", |(_, dir)| dir));
     if files.is_empty() {
         return Ok(None);
     }
-    let (Some(client), Some(dir)) = (client, dir) else { return Err(host.to_string()) };
+    let Some((client, dir)) = there else { return Err(host.to_string()) };
     let outside = draft.images.iter().map(|a| &a.path).filter(|p| p.parent() != Some(here) && files.iter().any(|(from, _)| from == *p));
     let thumbs = outside.map(|p| (p.clone(), here.join(copy_name(p, here)))).collect();
     Ok(Some(HostCopies { client, dir, files, thumbs }))
+}
+
+/// The client of `host`, and the key of its attachments folder; `None` while it isn't connected.
+fn attachments_on(host: &str) -> Option<(Arc<Client>, String)> {
+    let client = hosts::remote::connected(host)?;
+    let dir = hosts::place(host, &format!("{}/attachments", client.pocket_dir()?));
+    Some((client, dir))
+}
+
+/// Names each of `images` that is in this Mac's attachments folder `here` by the copy of it that what is returned makes on
+/// `host`. Err names a host that isn't connected.
+pub(crate) fn image_copies(images: &mut [String], host: &str, here: &Path) -> Result<Option<HostCopies>, String> {
+    if images.iter().all(|key| hosts::split(key).0.is_some()) {
+        return Ok(None);
+    }
+    let (client, dir) = attachments_on(host).ok_or_else(|| host.to_string())?;
+    let files = renamed(images, &dir, here);
+    Ok(Some(HostCopies { client, dir, files, thumbs: Vec::new() }))
+}
+
+/// Names each of `images` on this Mac by its copy in `dir`; each file, and the copy to make of it.
+fn renamed(images: &mut [String], dir: &str, here: &Path) -> Vec<(PathBuf, String)> {
+    let on_mac = images.iter_mut().filter(|key| hosts::split(key).0.is_none());
+    on_mac
+        .map(|key| {
+            let copy = format!("{dir}/{}", copy_name(Path::new(key.as_str()), here));
+            (PathBuf::from(std::mem::replace(key, copy.clone())), copy)
+        })
+        .collect()
+}
+
+/// An image to put in this Mac's attachments folder, where it stays though the one it was taken from changes.
+pub(crate) enum NewImage {
+    File(PathBuf),
+    Pasted(Image),
+}
+
+impl NewImage {
+    /// Where it is in the attachments folder `here`. Blocks on the disk.
+    pub(crate) fn keep(self, here: &Path) -> std::io::Result<PathBuf> {
+        let (path, bytes) = match self {
+            NewImage::File(file) if file.parent() == Some(here) => return Ok(file),
+            NewImage::File(file) => {
+                let bytes = std::fs::read(&file)?;
+                (here.join(format!("{:016x}-{}", hashed(&bytes), file.file_name().unwrap_or_default().to_string_lossy())), bytes)
+            }
+            NewImage::Pasted(image) => (attachment_path(&image, here), image.bytes),
+        };
+        if !is_image(&path) {
+            return Err(std::io::Error::other(i18n::t("agents can't read this kind of image")));
+        }
+        save_private(&bytes, &path)?;
+        Ok(path)
+    }
 }
 
 const FILES: &str = "# Attached files\n\n";
@@ -1276,5 +1329,29 @@ mod tests {
         assert_eq!(super::host_copies(&draft, "//gonebox/home/dev/app", &here).err().as_deref(), Some("gonebox"));
         assert!(super::host_copies(&Draft::default(), "//gonebox/home/dev/app", &here).unwrap().is_none());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_picked_image_is_kept_as_it_was_and_named_by_its_copy_on_a_host() {
+        use super::{NewImage, renamed};
+        let dir = std::env::temp_dir().join(format!("kept-image-{}", std::process::id()));
+        let (shot, here) = (dir.join("shot.png"), dir.join("attachments"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&shot, "one").unwrap();
+        let first = NewImage::File(shot.clone()).keep(&here).unwrap();
+        std::fs::write(&shot, "two").unwrap();
+        let second = NewImage::File(shot.clone()).keep(&here).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read(&first).unwrap(), b"one");
+        assert_eq!(NewImage::File(first.clone()).keep(&here).unwrap(), first);
+        std::fs::write(dir.join("notes.md"), "x").unwrap();
+        assert!(NewImage::File(dir.join("notes.md")).keep(&here).is_err());
+
+        let mut images = vec![first.to_string_lossy().into_owned(), "//devbox/h/attachments/b.png".to_string()];
+        let copies = renamed(&mut images, "//devbox/h/attachments", &here);
+        assert_eq!(copies, [(first.clone(), images[0].clone())]);
+        assert_eq!(images[0], format!("//devbox/h/attachments/{}", first.file_name().unwrap().to_string_lossy()));
+        assert_eq!(images[1], "//devbox/h/attachments/b.png", "one already there goes as it is");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -20,7 +20,8 @@ wait 300
 shot group-about-hover
 click #group-panel-close
 wait 800
-click #talk-call-g1
+click #talk-g1 #input-state
+type @
 wait 500
 shot group-names
 key escape

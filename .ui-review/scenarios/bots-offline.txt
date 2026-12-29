@@ -1,0 +1,36 @@
+# A bot on another computer: an image sent to it, its computer gone with a message on its way, what is written meanwhile, all of it sent once it is back.
+fixture sessions
+env FIXTURE_BOTS=box FIXTURE_HOST_FILES=1 FIXTURE_HOST_AGENTS=1
+click #nav-bots
+wait 2500
+click #bot-devbox/h1
+wait 1200
+paste-image .ui-review/fixture/shots/chart.png
+wait 700
+type What happened on Tuesday?
+key enter
+wait 2500
+shot offline-before
+click #talk-devbox/h1 #input-state
+type lose the link
+key enter
+wait 1500
+paste-image .ui-review/fixture/shots/crash.png
+wait 700
+type Does the nightly build have this one?
+key enter
+wait 300
+type And run it again if it does
+key enter
+wait 800
+shot offline-tray
+key cmd-f
+wait 500
+shot offline-find
+key escape
+wait 13000
+shot offline-back-1
+wait 3000
+shot offline-back-2
+wait 8000
+shot offline-back

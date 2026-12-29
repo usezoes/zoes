@@ -59,6 +59,8 @@ pub(super) struct Row {
     when: String,
     line: Line,
     unread: bool,
+    /// How many messages wait for it while it is away.
+    waits: usize,
     /// It or one of its threads is at work, whatever else its line says.
     works: bool,
 }
@@ -86,6 +88,7 @@ impl Row {
             act: act(&line, status == Some(Status::Failed), works, unread),
             when: ago(latest, now),
             unread,
+            waits: d.waits_in(&bot.id).len(),
             works,
             line,
         }
@@ -113,6 +116,7 @@ impl Row {
             act: act(&line, false, false, unread),
             when: ago(latest, now),
             unread,
+            waits: d.waits_in(&g.id).len(),
             works: g.bots().any(at_work),
             line,
         }
@@ -177,6 +181,7 @@ fn stacked<'a>(held: &[&'a Row]) -> Vec<&'a Row> {
 fn says(row: &Row, host: impl Fn() -> String) -> String {
     let many = |one: &str, more: &str, n: usize| if n == 1 { i18n::t(one).to_string() } else { i18n::tf(more, &[&n.to_string()]) };
     match &row.line {
+        Line::Offline | Line::Paused if row.waits > 0 => many("1 message waits", "{} messages wait", row.waits),
         Line::Offline => i18n::tf("{} is offline", &[&host()]),
         Line::Paused => i18n::t("Paused").into(),
         Line::Asks(text, _) | Line::Failed(text) => text.clone(),
@@ -227,6 +232,7 @@ fn two_lines(row: &Row, more: Option<(SharedString, bool)>, host: impl Fn() -> S
                 .gap(px(8.))
                 .text_size(px(12.5))
                 .text_color(ink)
+                .children((row.away() && row.waits > 0).then(|| icon("clock", 13., TEXT_3)))
                 .child(div().flex_1().min_w_0().truncate().child(says(row, host)))
                 .children(waiting)
                 .when(row.unread, |d| d.child(ui::dot(7., ACCENT_FILL))),
@@ -534,6 +540,7 @@ mod tests {
             when: String::new(),
             line: Line::Said(String::new()),
             unread: false,
+            waits: 0,
             works: false,
         }
     }

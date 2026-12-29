@@ -17,12 +17,11 @@ import (
 )
 
 var (
-	ErrGroup       = &orch.Failure{Code: proto.CodeUnknownGroup, Message: "This group was deleted"}
-	ErrFewBots     = &orch.Failure{Code: proto.CodeGroupInvalid, Message: "A group needs at least two bots"}
-	ErrMember      = &orch.Failure{Code: proto.CodeGroupInvalid, Message: "One of these bots was deleted"}
-	ErrLead        = &orch.Failure{Code: proto.CodeGroupInvalid, Message: "The lead is one of the group's bots"}
-	ErrNobody      = &orch.Failure{Code: proto.CodeGroupInvalid, Message: "No bot is left in this group"}
-	ErrGroupPaused = &orch.Failure{Code: proto.CodeBotPaused, Message: "Every bot of this group is paused"}
+	ErrGroup   = &orch.Failure{Code: proto.CodeUnknownGroup, Message: "This group was deleted"}
+	ErrFewBots = &orch.Failure{Code: proto.CodeGroupInvalid, Message: "A group needs at least two bots"}
+	ErrMember  = &orch.Failure{Code: proto.CodeGroupInvalid, Message: "One of these bots was deleted"}
+	ErrLead    = &orch.Failure{Code: proto.CodeGroupInvalid, Message: "The lead is one of the group's bots"}
+	ErrNobody  = &orch.Failure{Code: proto.CodeGroupInvalid, Message: "No bot is left in this group"}
 )
 
 // group is a chat of the user with several bots.
@@ -223,6 +222,9 @@ func (b *Bots) UpdateGroup(id string, e proto.GroupEdit) error {
 		b.leave(c, "It was taken out of the group")
 		b.retire(c)
 	}
+	// One that joined may not be paused as the others are.
+	b.sendAllWaiting()
+	go b.route(id)
 	return nil
 }
 
@@ -321,6 +323,7 @@ func (b *Bots) dropAsked(c chat) error {
 
 // DeleteGroup closes the seats' sessions and drops the rest of the group. Threads started from it stay with their bots.
 func (b *Bots) DeleteGroup(id string) error {
+	defer b.waitingChanged()
 	b.mu.Lock()
 	g := b.group(id)
 	if g == nil {
@@ -365,40 +368,30 @@ func (b *Bots) DeleteGroup(id string) error {
 	return err
 }
 
-// GroupChat is the last limit messages of the group that hold words, in any case, before the message before, 0 for the
-// newest. They are oldest first; older says there are more.
-func (b *Bots) GroupChat(id, words string, before int64, limit int) (page []proto.BotMessage, older bool, err error) {
+// GroupChat is the page p of the group's chat, oldest message first. older says there are more.
+func (b *Bots) GroupChat(id string, p proto.ChatPage) (page []proto.BotMessage, older bool, err error) {
 	b.mu.Lock()
 	g := b.group(id)
 	b.mu.Unlock()
 	if g == nil {
 		return nil, false, ErrGroup
 	}
-	if limit == 0 {
-		limit = defaultPage
-	}
-	most := limit + 1
-	if words != "" {
-		most = -1
-	}
-	page, err = b.messages(groupOf(id), `(?2 = 0 OR seq < ?2) ORDER BY seq DESC LIMIT ?3`, before, most)
-	page, older = pageOf(page, words, limit)
-	return page, older, err
+	return b.page(groupOf(id), p, `TRUE`)
 }
 
 // GroupRead is GroupChat for the bot of session, with who said each message.
-func (b *Bots) GroupRead(session, words string, before int64, limit int) ([]Line, bool, error) {
+func (b *Bots) GroupRead(session string, p proto.ChatPage) ([]Line, bool, error) {
 	b.mu.Lock()
 	m, _ := b.member(session)
 	b.mu.Unlock()
-	page, older, err := b.GroupChat(m.group, words, before, limit)
+	page, older, err := b.GroupChat(m.group, p)
 	if err != nil {
 		return nil, false, err
 	}
 	who := b.namesIn(m.group)
 	lines := []Line{}
 	for _, x := range page {
-		if text := saidIn(x); text != "" {
+		if text := saidIn(x, who); text != "" {
 			lines = append(lines, Line{x.Seq, speaks(x, who), text})
 		}
 	}
@@ -429,7 +422,10 @@ func (b *Bots) namesIn(id string) map[string]string {
 	return out
 }
 
-func saidIn(m proto.BotMessage) string {
+func saidIn(m proto.BotMessage, who map[string]string) string {
+	if m.From == proto.FromUser {
+		return worded(m, who)
+	}
 	if m.Kind == proto.SaysEnded && m.ThreadID == "" {
 		if m.Error == "" {
 			return "[was stopped by the user]"
@@ -543,7 +539,7 @@ func (b *Bots) groupNow(c chat, was known, now *known) (out []string) {
 	var lines []string
 	room := maxCatchUp
 	for _, m := range said {
-		text := saidIn(m)
+		text := saidIn(m, who)
 		had := m.Author == c.bot || slices.Contains(m.To, c.bot) && !unread[m.ID] || m.Told && m.PeerID == c.bot
 		if text == "" || had && !fresh {
 			continue

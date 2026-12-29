@@ -1,0 +1,32 @@
+{
+  "type": "bots.chat",
+  "id": "ch",
+  "botId": "b1",
+  "messages": [
+    {
+      "id": "a1/9",
+      "seq": 12,
+      "from": "bot",
+      "kind": "text",
+      "text": "Both are fixed.",
+      "at": 13,
+      "pinnedAt": 15
+    },
+    {
+      "id": "m9",
+      "seq": 13,
+      "from": "user",
+      "kind": "text",
+      "at": 14,
+      "images": [
+        "/Users/me/.anywhere/attachments/a.png"
+      ],
+      "reply": {
+        "id": "a1/9",
+        "by": "b1",
+        "text": "Both are fixed."
+      }
+    }
+  ],
+  "older": false
+}

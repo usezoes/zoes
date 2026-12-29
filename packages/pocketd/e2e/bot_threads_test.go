@@ -96,12 +96,6 @@ func toolNames(h *Harness, terminal string) string {
 	return string(raw)
 }
 
-func promptError(p *Phone, agent, text string) string {
-	p.t.Helper()
-	p.say("refused?", agent, text)
-	return p.WaitFor("an answer to the prompt", func(m Message) bool { return m.ID == "refused?" && (m.Type == "ack" || m.Type == "error") }).Code
-}
-
 func TestABotsThreadsWorkInTheirOwnWorktreesAndKnowTheBot(t *testing.T) {
 	h := Start(t, launchReady(""))
 	o := h.Owner(proto.CapBots)
@@ -278,26 +272,6 @@ func TestACodexBotStartsThreadsToo(t *testing.T) {
 	}
 	if soul := botSays(o, th.ID, "soul"); th.Provider != "codex" || th.BotID != scout || worktree.MadeAt(th.Tree) == 0 || !strings.Contains(soul, "one of your threads") {
 		t.Fatalf("%+v told %q", th, soul)
-	}
-}
-
-func TestAPausedBotTakesNoMessage(t *testing.T) {
-	h := Start(t, launchReady(""))
-	o := h.Owner(proto.CapBots)
-	chat := startBot(o, map[string]any{"project": h.Repo})
-	th := startThread(h, o, chat, "Look around", "look around")
-	o.bot("pause", map[string]any{"paused": true})
-	for _, agent := range []string{chat, th.ID} {
-		if code := promptError(o, agent, "hi"); code != proto.CodeBotPaused {
-			t.Fatalf("got %q", code)
-		}
-		if _, ok := o.summary(agent); !ok {
-			t.Fatal("pausing ended it")
-		}
-	}
-	o.bot("pause", map[string]any{"paused": false})
-	if said := botSays(o, chat, "hi"); !strings.Contains(said, "hi") {
-		t.Fatalf("%q", said)
 	}
 }
 

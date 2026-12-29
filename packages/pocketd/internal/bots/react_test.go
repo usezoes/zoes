@@ -26,7 +26,7 @@ func (a *agents) reactions(t *testing.T, bot, id string) []string {
 func lastSaid(t *testing.T, b *Bots, bot string) proto.BotMessage {
 	t.Helper()
 	b.Flush()
-	page, _, err := b.Chat(bot, "", 0, 0)
+	page, _, err := b.Chat(bot, "", proto.ChatPage{})
 	if err != nil || len(page) == 0 {
 		t.Fatalf("no messages: %v", err)
 	}
@@ -35,7 +35,7 @@ func lastSaid(t *testing.T, b *Bots, bot string) proto.BotMessage {
 
 func TestAMessageHoldsOneReactionOfEachAuthor(t *testing.T) {
 	a, bot, _ := scoutAtWork(t)
-	if err := a.b.Say(bot, "", "m1", "It works!"); err != nil {
+	if err := say(a.b, bot, "", "m1", proto.Said{Text: "It works!"}); err != nil {
 		t.Fatal(err)
 	}
 	react := func(by, emoji string, want ...string) {

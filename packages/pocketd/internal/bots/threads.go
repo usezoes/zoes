@@ -220,6 +220,7 @@ func (b *Bots) RenameThread(bot, id, title string) error {
 
 // DropThread removes the thread and what was said in it. Its session has closed by then.
 func (b *Bots) DropThread(bot, id string) error {
+	defer b.waitingChanged()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	t := b.threads[id]
@@ -227,6 +228,9 @@ func (b *Bots) DropThread(bot, id string) error {
 		return ErrThread
 	}
 	if _, err := b.db.Exec(`DELETE FROM zoes_bot_messages WHERE bot_id = ? AND thread_id = ?`, bot, id); err != nil {
+		return err
+	}
+	if _, err := b.db.Exec(`DELETE FROM zoes_waiting WHERE thread_id = ?`, id); err != nil {
 		return err
 	}
 	if _, err := b.db.Exec(`DELETE FROM zoes_bot_threads WHERE id = ?`, id); err != nil {
@@ -617,6 +621,7 @@ func (b *Bots) Recover(asking []string) {
 		}
 	}
 	b.recoverGroups()
+	b.sendAllWaiting()
 }
 
 // recoverReports finds out which of the reports being told when pocketd stopped were heard: a turn that was cut short

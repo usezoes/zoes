@@ -2,8 +2,8 @@
 
 use crate::Item;
 use crate::bot_chat::{Chat, From, Gap, Message, PAUSE, Row, Says};
-use crate::bots::{Bot, BotEvent};
-use crate::ids::{BOT, BOT_OLDER, BOT_SEND, GROUP_CREATE, NEXT};
+use crate::bots::{Bot, BotEvent, Page, Sending, paged};
+use crate::ids::{BOT, BOT_SEND, GROUP_CREATE, NEXT};
 use crate::outbox::Outbox;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -98,15 +98,19 @@ pub enum GroupVerb {
     Update(GroupEdit),
     #[serde(rename = "groups.delete")]
     Delete {},
-    /// Asks for the newest page, or the one before `before`.
     #[serde(rename = "groups.chat.get")]
-    Chat {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        before: Option<i64>,
-    },
+    Chat(Page),
     /// Sent again with the same `message_id`, it is said once.
     #[serde(rename = "groups.send")]
-    Send { message_id: String, text: String },
+    Send {
+        message_id: String,
+        #[serde(flatten)]
+        said: Sending,
+    },
+    #[serde(rename = "groups.unsend")]
+    Unsend { message_id: String },
+    #[serde(rename = "groups.pin")]
+    Pin { message_id: String, pinned: bool },
     #[serde(rename = "groups.stop")]
     Stop {},
     #[serde(rename = "groups.steps.get")]
@@ -123,7 +127,7 @@ impl Outbox {
         let id = match verb {
             GroupVerb::Create(_) => format!("{GROUP_CREATE}{group}"),
             GroupVerb::Send { message_id, .. } => format!("{BOT_SEND}{message_id}"),
-            GroupVerb::Chat { before: Some(_) } => format!("{BOT_OLDER}{}", next()),
+            GroupVerb::Chat(page) => page.request(),
             _ => format!("{BOT}{}", next()),
         };
         let mut m = json!(verb);
@@ -151,7 +155,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<BotEvent> {
     let f: Frame = serde_json::from_str(raw).ok()?;
     Some(match kind {
         "groups.list" => BotEvent::Groups(f.groups),
-        "groups.chat" => BotEvent::Chat { chat: f.group_id, messages: f.messages, older: f.older, earlier: f.id.starts_with(BOT_OLDER) },
+        "groups.chat" => paged(&f.id, f.group_id, f.messages, f.older),
         "groups.message" => BotEvent::GroupSaid { group: f.group_id, message: Box::new(f.message) },
         "groups.doing" => BotEvent::GroupDoing { group: f.group_id, work: f.work },
         "groups.steps" => BotEvent::Steps { message: f.message_id, items: f.items },
@@ -356,12 +360,16 @@ mod tests {
         let ids = |ids: [&str; 2]| Some(ids.map(String::from).to_vec());
         let new = GroupEdit { name: Some("Release crew".into()), purpose: Some("Get 2.4 out".into()), bot_ids: ids(["b1", "b2"]), ..Default::default() };
         let edit = GroupEdit { name: Some(String::new()), lead: Some("b2".into()), notify: Some(false), bot_ids: ids(["b2", "b3"]), purpose: None };
+        let said = |text: &str| Sending { text: text.into(), ..Sending::default() };
         let verbs = [
             ("groups_create.json", GroupVerb::Create(new)),
             ("groups_update.json", GroupVerb::Update(edit)),
             ("groups_delete.json", GroupVerb::Delete {}),
-            ("groups_chat_get.json", GroupVerb::Chat { before: Some(40) }),
-            ("groups_send.json", GroupVerb::Send { message_id: "m1".into(), text: "@Tally how many are open?".into() }),
+            ("groups_chat_get.json", GroupVerb::Chat(Page { limit: Some(60), ..Page::older(40) })),
+            ("groups_chat_get_pinned.json", GroupVerb::Chat(Page { pinned: true, ..Page::default() })),
+            ("groups_send.json", GroupVerb::Send { message_id: "m1".into(), said: said("@Tally how many are open?") }),
+            ("groups_unsend.json", GroupVerb::Unsend { message_id: "m1".into() }),
+            ("groups_pin.json", GroupVerb::Pin { message_id: "a8/2".into(), pinned: false }),
             ("groups_stop.json", GroupVerb::Stop {}),
             ("groups_steps_get.json", GroupVerb::Steps { message_id: "a8/2".into() }),
             ("groups_react.json", GroupVerb::React { message_id: "a8/2".into(), emoji: "🎉".into() }),
@@ -370,7 +378,6 @@ mod tests {
             outbox.group("g1", &verb);
             let mut sent = rx.try_recv().unwrap();
             let mut want: Value = serde_json::from_str(&golden("client", name)).unwrap();
-            want.as_object_mut().unwrap().remove("limit");
             (sent["id"], want["id"]) = (Value::Null, Value::Null);
             assert_eq!(sent, want, "{name}");
         }
@@ -384,7 +391,7 @@ mod tests {
         assert!(!a.bots.keeps_groups(""));
         a.apply(Event::Bot(BotEvent::Groups(vec![Group { id: id.clone(), ..Default::default() }])));
         assert!(a.bots.keeps_groups("") && a.bots.wants_page(&id) && !a.bots.wants_page(&id));
-        a.bots.sending(&id, "", "m1", "hi", 1);
+        a.bots.sending(&id, "", "m1", &crate::bot_chat::Said::default(), 1);
         a.apply(Event::Bot(BotEvent::GroupSaid { group: id.clone(), message: Box::new(Message { seq: 1, ..by("", "m1", Says::Text) }) }));
         a.apply(bots());
         assert_eq!(a.bots.chat(&id).map(|c| c.messages.len()), Some(1));

@@ -52,7 +52,7 @@ func (a *agents) hears(t *testing.T, session string) string {
 
 func (a *agents) userSays(t *testing.T, bot, id, text string) {
 	t.Helper()
-	if err := a.b.Say(bot, "", id, text); err != nil {
+	if err := say(a.b, bot, "", id, proto.Said{Text: text}); err != nil {
 		t.Fatal(err)
 	}
 	x, _ := a.b.Get(bot)

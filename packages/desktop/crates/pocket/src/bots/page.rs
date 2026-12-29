@@ -39,6 +39,7 @@ impl Desktop {
             tabs: self.bot_tabs(&bot, &tabs, shows, cx),
             after: Some(self.tool_plus(Menu::NewTab, "bot-new-tab", cx)),
             body: shows.then(|| self.bot_body(&bot, tabs.at(), window, cx)),
+            find: self.find_button(cx),
             panel: self.bot_panel_toggle(cx),
         };
         crate::panels::shell([self.chat_card(chat, window, cx)], panel)
@@ -113,24 +114,9 @@ impl Desktop {
 
     fn bot_body(&mut self, bot: &Bot, tab: &Tab, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match tab {
-            Tab::Chat => self.bot_main_chat(bot, window, cx),
+            Tab::Chat => self.bot_talk(bot, "", window, cx).into_any_element(),
             Tab::Thread(id) => self.thread_view(id, bot, window, cx).into_any_element(),
         }
-    }
-
-    fn bot_main_chat(&mut self, bot: &Bot, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let note = if !self.bot_online(bot) {
-            let text = i18n::tf("{} is offline. You can write to {} when it is back.", &[&self.bot_host_name(&bot.id), &bot.name]);
-            Some(banner("laptop", text))
-        } else if bot.paused {
-            let id = bot.id.clone();
-            let resume = small("bot-resume", ui::Variant::Secondary, i18n::t("Resume"))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pause_bot(&id, cx)));
-            Some(banner("status-paused", i18n::tf("{} is paused. Its automations wait.", &[&bot.name])).child(resume))
-        } else {
-            None
-        };
-        div().flex_1().min_h_0().flex().flex_col().children(note).child(self.bot_talk(bot, "", window, cx)).into_any_element()
     }
 }
 
@@ -189,24 +175,6 @@ pub(super) fn with_caption(bar: Div) -> Div {
         Some(buttons) => bar.pr_0().child(buttons.self_stretch()),
         None => bar,
     }
-}
-
-pub(super) fn banner(glyph: &str, text: String) -> Div {
-    div()
-        .flex_none()
-        .min_h(px(40.))
-        .pl(px(16.))
-        .pr(px(10.))
-        .py(px(6.))
-        .flex()
-        .items_center()
-        .gap(px(9.))
-        .border_b(px(0.5))
-        .border_color(SEPARATOR)
-        .text_size(px(12.5))
-        .text_color(TEXT_2)
-        .child(icon(glyph, 15., TEXT_2))
-        .child(div().flex_1().child(text))
 }
 
 /// A button the size a panel's rows take.

@@ -6,7 +6,6 @@ use crate::bots::logic::{Phase, ThreadNow};
 use crate::bots::page::small;
 use crate::bots::work::{Found, find};
 use crate::git_ui::pull_requests::{PrItem, glyph};
-use agents::bots::{Bot, new_id};
 use git::FileStat;
 use git::github::{Gate, Pr, PrState, base_branch};
 use gpui_kit::component::tooltip::Tooltip;
@@ -110,8 +109,6 @@ enum Act {
 struct Can {
     /// Write to the bot.
     write: bool,
-    /// Run `gh`, not only look.
-    run: bool,
     /// Have a pull request opened: `gh` knows of none yet.
     create: bool,
 }
@@ -120,8 +117,8 @@ struct Can {
 fn acts(pr: Option<&Pr>, me: Option<&str>, can: Can) -> Vec<Act> {
     let open = pr.is_none_or(|pr| pr.state == PrState::Open);
     let offers = [
-        (Act::Approve, can.run && pr.zip(me).is_some_and(|(pr, me)| pr.approvable_by(me))),
-        (Act::Merge, can.run && pr.is_some_and(|pr| pr.gate() == Gate::Ready)),
+        (Act::Approve, can.write && pr.zip(me).is_some_and(|(pr, me)| pr.approvable_by(me))),
+        (Act::Merge, can.write && pr.is_some_and(|pr| pr.gate() == Gate::Ready)),
         (Act::Create, can.write && can.create && pr.is_none()),
         (Act::Review, true),
         (Act::Change, can.write && open),
@@ -218,7 +215,7 @@ impl Desktop {
     fn made_card(&mut self, id: &str, main: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let ThreadNow { session, phase, thread } = self.thread_now(id)?;
         let session = session.filter(|_| matches!(phase, Phase::Idle | Phase::Done | Phase::Failed))?;
-        let bot = self.agents.bots.get(&thread.bot_id).filter(|b| self.bot_online(b))?.clone();
+        self.agents.bots.get(&thread.bot_id).filter(|b| self.bot_online(b))?;
         let (tree, moved) = (self.thread_tree(session)?.to_string(), session.updated_at);
         if let Some(due) = self.bots.made.due(&tree, moved, Instant::now()) {
             self.read_made(tree.clone(), moved, due, cx);
@@ -230,11 +227,7 @@ impl Desktop {
             return None;
         }
         let place = if main { title } else { code.branch.clone() };
-        let can = Can {
-            write: self.takes_words(&bot),
-            run: !self.agents.observe_only(),
-            create: matches!(self.prs.item(&tree, &code.branch, code.base.as_deref()), Some(PrItem::Create)),
-        };
+        let can = Can { write: !self.agents.observe_only(), create: matches!(self.prs.item(&tree, &code.branch, code.base.as_deref()), Some(PrItem::Create)) };
         let me = pr.as_ref().and_then(|_| self.known_login(&tree, cx));
         let mut card = theirs(Near { over: false, under: false }).w_full().max_w(px(440.)).px(px(14.)).py(px(12.)).flex().flex_col().gap(px(10.));
         match &pr {
@@ -265,10 +258,10 @@ impl Desktop {
             }
         }
         let acts = acts(pr.as_deref(), me.as_deref(), can);
-        Some(card.child(self.made_buttons(id, &tree, &bot, &acts, cx)).into_any_element())
+        Some(card.child(self.made_buttons(id, &tree, &acts, cx)).into_any_element())
     }
 
-    fn made_buttons(&self, id: &str, tree: &str, bot: &Bot, acts: &[Act], cx: &mut Context<Self>) -> Div {
+    fn made_buttons(&self, id: &str, tree: &str, acts: &[Act], cx: &mut Context<Self>) -> Div {
         let row = div().flex().flex_wrap().items_center().gap(px(6.));
         let side = self.pr.read(cx);
         if let Some((_, busy)) = side.busy.as_ref().filter(|(t, _)| t == tree) {
@@ -288,14 +281,14 @@ impl Desktop {
                 Act::Review => ("review", ui::Variant::Secondary, "Review"),
                 Act::Change => ("change", ui::Variant::Ghost, "Ask for changes"),
             };
-            let (id, tree, bot) = (id.to_string(), tree.to_string(), bot.id.clone());
+            let (id, tree) = (id.to_string(), tree.to_string());
             let button = small(SharedString::from(format!("made-{key}-{id}")), variant, i18n::t(label));
             let button = if act == Act::Merge { button.tooltip(move |window, cx| Tooltip::new(i18n::t(method)).build(window, cx)) } else { button };
             button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match act {
                 Act::Approve | Act::Merge if this.pr.read(cx).busy.is_some() => this.tell(i18n::t("Wait for the other pull request first"), cx),
                 Act::Approve => this.approve_pr_in(tree.clone(), cx),
                 Act::Merge => this.merge_pr_in(tree.clone(), cx),
-                Act::Create => this.ask_for_pr(&bot, &id, cx),
+                Act::Create => this.ask_for_pr(&id, cx),
                 Act::Review => {
                     this.show_code(Some(&id), cx);
                 }
@@ -305,14 +298,13 @@ impl Desktop {
     }
 
     /// Has the thread open the pull request itself: it knows what the code is for, and the bot's rules for one.
-    fn ask_for_pr(&mut self, bot: &str, thread: &str, cx: &mut Context<Self>) {
+    fn ask_for_pr(&mut self, thread: &str, cx: &mut Context<Self>) {
         let now = Instant::now();
         if self.bots.made.just_asked(thread, now) {
             return;
         }
-        if self.tell_bot(bot, thread, thread, new_id(), i18n::t("Open a pull request for this.").into(), cx) {
-            self.bots.made.asked.insert(thread.to_string(), now);
-        }
+        self.say_text(thread, i18n::t("Open a pull request for this."), cx);
+        self.bots.made.asked.insert(thread.to_string(), now);
     }
 
     fn read_made(&mut self, tree: String, moved: i64, due: Due, cx: &mut Context<Self>) {
@@ -339,7 +331,7 @@ mod tests {
     use git::github::{Checks, Mergeable, Pr, PrState, Review};
     use std::time::Instant;
 
-    const ALL: Can = Can { write: true, run: true, create: true };
+    const ALL: Can = Can { write: true, create: true };
 
     fn ready() -> Pr {
         Pr { number: 7, author: "me".into(), base: "main".into(), mergeable: Mergeable::Clean, ..Pr::default() }
@@ -371,7 +363,7 @@ mod tests {
     #[test]
     fn a_merged_one_and_one_only_watched_can_just_be_looked_at() {
         assert_eq!(acts(Some(&Pr { state: PrState::Merged, ..ready() }), Some("me"), ALL), [Act::Review]);
-        assert_eq!(acts(Some(&ready()), Some("me"), Can { write: false, run: false, create: true }), [Act::Review]);
+        assert_eq!(acts(Some(&ready()), Some("me"), Can { write: false, create: true }), [Act::Review]);
     }
 
     #[test]

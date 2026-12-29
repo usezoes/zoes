@@ -79,13 +79,32 @@ extension ClientMessage {
         public var groupId: String
         public var before: Int?
         public var limit: Int?
+        /// Only the messages with these words, in any case.
+        public var words: String?
+        public var pinned: Bool?
     }
 
     public struct GroupSend: Codable, Hashable, Sendable {
         public var groupId: String
         /// Picked here, so a retry says nothing twice.
         public var messageId: String
-        public var text: String
+        /// Nil with images alone.
+        public var text: String?
+        /// Paths in pocketd's attachments folder.
+        public var images: [String]?
+        /// The message of the same chat it answers.
+        public var replyTo: String?
+    }
+
+    public struct GroupMessageRef: Codable, Hashable, Sendable {
+        public var groupId: String
+        public var messageId: String
+    }
+
+    public struct GroupPin: Codable, Hashable, Sendable {
+        public var groupId: String
+        public var messageId: String
+        public var pinned: Bool
     }
 
     public struct GroupStepsGet: Codable, Hashable, Sendable {

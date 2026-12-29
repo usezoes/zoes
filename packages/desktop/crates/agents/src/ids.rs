@@ -35,6 +35,7 @@ pub(super) const BOT_CREATE: &str = "botcreate-";
 pub(super) const BOT_TIDY: &str = "bottidy-";
 pub(super) const BOT_SEND: &str = "botsend-";
 pub(super) const BOT_OLDER: &str = "bot-older-";
+pub(super) const BOT_FIND: &str = "bot-find-";
 pub(super) const GROUP_CREATE: &str = "groupcreate-";
 
 pub(super) static NEXT: AtomicU64 = AtomicU64::new(0);

@@ -1,0 +1,37 @@
+# The box, the tray, the search and the pinned messages of a bot, a group and a thread in the dark.
+fixture sessions
+env FIXTURE_BOTS=box
+dark
+click #nav-bots
+wait 1200
+click #bot-g1
+wait 1500
+move 700 252
+wait 300
+shot group-box-dark
+click #reply-patch-says
+wait 300
+paste-image .ui-review/fixture/shots/crash.png
+wait 700
+type Does it work for this one too?
+wait 300
+shot group-reply-dark
+key enter
+wait 4000
+shot group-sent-dark
+key cmd-f
+wait 700
+shot group-find-dark
+key escape
+click #bot-b2
+wait 1200
+shot waits-dark
+click #talk-tray-fold
+wait 400
+shot waits-folded-dark
+click #bot-b1
+wait 1200
+shot box-chat-dark
+click #picture:sent-berlin:1
+wait 900
+shot box-preview-dark

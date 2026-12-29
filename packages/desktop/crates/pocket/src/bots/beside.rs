@@ -131,6 +131,7 @@ pub(super) struct ChatPane {
     pub(super) after: Option<AnyElement>,
     /// `None` while a tool has the card.
     pub(super) body: Option<AnyElement>,
+    pub(super) find: AnyElement,
     /// The button of the panel beside the card.
     pub(super) panel: Stateful<Div>,
 }
@@ -387,7 +388,7 @@ impl Desktop {
             _ => self.bots.beside.born = None,
         }
         let grown = grown.filter(|(moving, _)| *moving).map_or(1., |(_, at)| at.clamp(0., 1.));
-        let ChatPane { tabs, after, body, panel } = chat;
+        let ChatPane { tabs, after, body, find, panel } = chat;
         let tool = shape.shows(Half::Tools).then(|| self.tool_body(window, cx));
         let pane = |strip: Div, body: Option<AnyElement>| div().size_full().min_w_0().flex().flex_col().child(strip).children(body);
         let wide = match shape {
@@ -398,16 +399,16 @@ impl Desktop {
                 } else {
                     (after.into_iter().collect(), None)
                 };
-                let strip = self.pane_strip(true, [tabs].into_iter().chain(tools).collect(), button, Some(panel), cx);
+                let strip = self.pane_strip(true, [tabs].into_iter().chain(tools).collect(), (half == Half::Chat).then_some(find), button, Some(panel), cx);
                 return pane(strip, body.or(tool)).into_any_element();
             }
         };
         let whole = Some(self.whole_button(Half::Chat, cx));
-        let strip = self.pane_strip(true, [tabs].into_iter().chain(after).collect(), whole, None, cx);
+        let strip = self.pane_strip(true, [tabs].into_iter().chain(after).collect(), Some(find), whole, None, cx);
         let left = div().flex_1().h_full().min_w_0().child(pane(strip, body));
         let tabs = vec![self.tool_tabs(true, cx), self.beside_plus(cx)];
         let whole = Some(self.whole_button(Half::Tools, cx));
-        let strip = self.pane_strip(false, tabs, whole, Some(panel), cx);
+        let strip = self.pane_strip(false, tabs, None, whole, Some(panel), cx);
         // At its full width as it grows, so what is in it is laid out once.
         let inner = div().w(px(wide - 1.)).h_full().flex_none().child(pane(strip, tool));
         // The deferred handle paints above whatever lies over the card, so it would steal its clicks.
@@ -451,12 +452,20 @@ impl Desktop {
         expand_face(half as usize as _, false).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.split_card(half, cx)))
     }
 
-    /// The strip over a pane: `tabs`, then the `button` that shares out the card, and in the card's top-right corner the
+    /// The strip over a pane: `tabs`, then the chat's `find`, the `button` that shares out the card, and in the card's top-right corner the
     /// Tools menu and the button of its `panel`.
-    fn pane_strip(&self, first: bool, tabs: Vec<AnyElement>, button: Option<Stateful<Div>>, panel: Option<Stateful<Div>>, cx: &mut Context<Self>) -> Div {
+    fn pane_strip(
+        &self,
+        first: bool,
+        tabs: Vec<AnyElement>,
+        find: Option<AnyElement>,
+        button: Option<Stateful<Div>>,
+        panel: Option<Stateful<Div>>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let (pad, toggle) = if first { self.bar_start(TAB_INSET, cx) } else { (TAB_INSET, None) };
         let space = caption::drag_space(move_area(div().flex_1().min_w(px(16.)).self_stretch()));
-        let bar = top_bar(pad).children(toggle).children(tabs).child(space).children(button);
+        let bar = top_bar(pad).children(toggle).children(tabs).child(space).children(find).children(button);
         match panel {
             Some(panel) => with_caption(bar.child(self.bot_tools(cx)).child(panel)),
             None => bar,

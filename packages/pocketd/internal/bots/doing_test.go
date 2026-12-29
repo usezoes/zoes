@@ -78,7 +78,7 @@ func TestWhatABotDoesIsSentButIsNoMessage(t *testing.T) {
 			t.Fatalf("%+v, want %q", got, want)
 		}
 	}
-	if page, _, _ := a.b.Chat(bot, "", 0, 0); len(page) != 0 {
+	if page, _, _ := a.b.Chat(bot, "", proto.ChatPage{}); len(page) != 0 {
 		t.Fatalf("%+v", page)
 	}
 }

@@ -29,7 +29,8 @@ type agents struct {
 	failed error
 	open   int
 	seats  int
-	late   bool // the start of a turn isn't heard of
+	late   bool          // the start of a turn isn't heard of
+	hold   chan struct{} // what Send waits for
 	// setup holds a launch until it is closed, before its session shows up; nil for none.
 	setup chan struct{}
 }
@@ -60,6 +61,9 @@ func (a *agents) set(session, status string) {
 }
 
 func (a *agents) Send(session string, w Word) error {
+	if a.hold != nil {
+		<-a.hold
+	}
 	a.mu.Lock()
 	refuse, late := a.refuse, a.late
 	if refuse == nil {
@@ -206,7 +210,7 @@ func (a *agents) start(t *testing.T, bot, title string) proto.BotThread {
 func (a *agents) shown(t *testing.T, bot, thread string) []string {
 	t.Helper()
 	a.b.Flush()
-	page, _, err := a.b.Chat(bot, thread, 0, 0)
+	page, _, err := a.b.Chat(bot, thread, proto.ChatPage{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +339,7 @@ func TestOnlyWhatTheMainChatAskedForIsReported(t *testing.T) {
 	a.told(t, "Fixed it.")
 	a.says("main", "Fixed.", orch.TurnChange{})
 
-	if err := a.b.Say(bot, th.ID, "m1", "and why?"); err != nil {
+	if err := say(a.b, bot, th.ID, "m1", proto.Said{Text: "and why?"}); err != nil {
 		t.Fatal(err)
 	}
 	a.says("s-login", "A typo.", orch.TurnChange{})
@@ -511,7 +515,7 @@ func TestAThreadsQuestionIsAskedInTheMainChatTooAndClosedInBoth(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 	a.b.Answered(req, broker.Answer{Decision: "allow", Answers: map[string]string{"Flag?": "Yes"}})
-	page, _, _ := a.b.Chat(bot, "", 0, 0)
+	page, _, _ := a.b.Chat(bot, "", proto.ChatPage{})
 	if m := page[len(page)-1]; m.Kind != proto.SaysAsk || !m.Closed || m.Answer == nil || m.Answer.Answers["Flag?"] != "Yes" || m.ThreadID != th.ID {
 		t.Fatalf("%+v", m)
 	}
@@ -523,7 +527,7 @@ func TestAThreadsQuestionIsAskedInTheMainChatTooAndClosedInBoth(t *testing.T) {
 	b := w.open(t)
 	b.Sessions = a
 	b.Recover([]string{"r3"})
-	page, _, _ = b.Chat(bot, "", 0, 2)
+	page, _, _ = b.Chat(bot, "", proto.ChatPage{Limit: 2})
 	if !page[0].Closed || page[0].Answer != nil || page[1].Closed {
 		t.Fatalf("%+v", page)
 	}
@@ -532,20 +536,20 @@ func TestAThreadsQuestionIsAskedInTheMainChatTooAndClosedInBoth(t *testing.T) {
 func TestAMessageIsSaidOnceAndAnUnsentOneAgain(t *testing.T) {
 	a, bot, _ := scoutAtWork(t)
 	a.refuse = errors.New("still resuming")
-	if err := a.b.Say(bot, "", "m1", "hi"); err == nil {
+	if err := say(a.b, bot, "", "m1", proto.Said{Text: "hi"}); err == nil {
 		t.Fatal("a message nobody took is taken for sent")
 	}
-	page, _, _ := a.b.Chat(bot, "", 0, 0)
+	page, _, _ := a.b.Chat(bot, "", proto.ChatPage{})
 	if len(page) != 1 || !page[0].Unsent || page[0].Error != "still resuming" {
 		t.Fatalf("%+v", page)
 	}
 	a.refuse = nil
 	for range 2 {
-		if err := a.b.Say(bot, "", "m1", "hi"); err != nil {
+		if err := say(a.b, bot, "", "m1", proto.Said{Text: "hi"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if page, _, _ = a.b.Chat(bot, "", 0, 0); len(page) != 1 || page[0].Unsent || !slices.Equal(a.sent, []string{"main: hi"}) {
+	if page, _, _ = a.b.Chat(bot, "", proto.ChatPage{}); len(page) != 1 || page[0].Unsent || !slices.Equal(a.sent, []string{"main: hi"}) {
 		t.Fatalf("%+v sent %q", page, a.sent)
 	}
 }
@@ -562,7 +566,7 @@ func TestWhatAnAgentWritesGrowsOneMessageAndCountsItsSteps(t *testing.T) {
 	a.b.Heard("main", proto.Item{ID: "i1", Kind: "assistant", Text: "Looking into it"})
 	a.b.Heard("elsewhere", proto.Item{ID: "i3", Kind: "assistant", Text: "no bot's"})
 	a.b.Flush()
-	page, _, _ := a.b.Chat(bot, "", 0, 0)
+	page, _, _ := a.b.Chat(bot, "", proto.ChatPage{})
 	if len(page) != 1 || page[0].Text != "Looking into it" || page[0].Steps != 2 {
 		t.Fatalf("%+v", page)
 	}
@@ -570,11 +574,11 @@ func TestWhatAnAgentWritesGrowsOneMessageAndCountsItsSteps(t *testing.T) {
 		a.b.Heard("main", proto.Item{ID: fmt.Sprint("n", i), Kind: "assistant", Text: fmt.Sprint(i)})
 	}
 	a.b.Flush()
-	newest, older, _ := a.b.Chat(bot, "", 0, 2)
+	newest, older, _ := a.b.Chat(bot, "", proto.ChatPage{Limit: 2})
 	if !older || newest[1].Text != "4" {
 		t.Fatalf("%+v %v", newest, older)
 	}
-	if rest, older, _ := a.b.Chat(bot, "", newest[0].Seq, 10); older || len(rest) != 4 || rest[3].Text != "2" {
+	if rest, older, _ := a.b.Chat(bot, "", proto.ChatPage{Before: newest[0].Seq, Limit: 10}); older || len(rest) != 4 || rest[3].Text != "2" {
 		t.Fatalf("%+v %v", rest, older)
 	}
 }
@@ -642,7 +646,7 @@ func TestABotThatQueuesShowsWhatWaitsUntilItIsTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	say := func(id string) proto.BotMessage {
-		if err := a.b.Say(bot, "", id, "on tablets too"); err != nil {
+		if err := say(a.b, bot, "", id, proto.Said{Text: "on tablets too"}); err != nil {
 			t.Fatal(err)
 		}
 		return message(t, a, bot, id)
@@ -661,7 +665,7 @@ func TestABotThatQueuesShowsWhatWaitsUntilItIsTaken(t *testing.T) {
 
 func TestAMessageABotEndedBeforeReadingSaysSo(t *testing.T) {
 	a, bot, _ := scoutAtWork(t)
-	if err := a.b.Say(bot, "", "m1", "on tablets too"); err != nil {
+	if err := say(a.b, bot, "", "m1", proto.Said{Text: "on tablets too"}); err != nil {
 		t.Fatal(err)
 	}
 	a.b.Unread("main", []string{SendID("m1"), "not-one-of-the-chat"})

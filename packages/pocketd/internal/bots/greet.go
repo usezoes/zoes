@@ -1,6 +1,10 @@
 package bots
 
-import "strings"
+import (
+	"strings"
+
+	"pocketd/internal/proto"
+)
 
 const greeting = `From Zoes: the user has just made you, and this is the first turn of your chat with them. They don't see this message.
 
@@ -14,7 +18,7 @@ func (b *Bots) Greet(bot, language string) error {
 	if !ok {
 		return ErrUnknown
 	}
-	if said, _, err := b.Chat(bot, "", 0, 1); err != nil || len(said) > 0 {
+	if said, _, err := b.Chat(bot, "", proto.ChatPage{Limit: 1}); err != nil || len(said) > 0 {
 		return err
 	}
 	b.chats.greeting.Store(bot, true)
@@ -26,6 +30,6 @@ func (b *Bots) spokenOver(bot string) bool {
 	if _, greets := b.chats.greeting.LoadAndDelete(bot); !greets {
 		return false
 	}
-	said, _, err := b.Chat(bot, "", 0, 1)
+	said, _, err := b.Chat(bot, "", proto.ChatPage{Limit: 1})
 	return err == nil && len(said) == 0
 }

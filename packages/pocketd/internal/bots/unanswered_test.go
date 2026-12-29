@@ -53,7 +53,7 @@ func TestAQuestionThatRanOutOfTimeStillReachesTheBotOnceAsTheUsersWords(t *testi
 			defer a.mu.Unlock()
 			return slices.Contains(a.sent, want)
 		})
-		page, _, _ := a.b.Chat(bot, thread, 0, 0)
+		page, _, _ := a.b.Chat(bot, thread, proto.ChatPage{})
 		if last := page[len(page)-1]; last.From != proto.FromUser || last.ThreadID != thread {
 			t.Fatalf("%+v", last)
 		}
@@ -71,7 +71,7 @@ func TestALateQuestionIsClosedByTheUsersNextWordsInItsChatAloneAndNotByARestart(
 	if ask(t, b, bot, "r1").Closed || ask(t, b, bot, "r2").Closed {
 		t.Fatal("a restart closed one")
 	}
-	if err := b.Say(bot, "", "m1", "something else"); err != nil {
+	if err := say(b, bot, "", "m1", proto.Said{Text: "something else"}); err != nil {
 		t.Fatal(err)
 	}
 	if m := ask(t, b, bot, "r1"); !m.Closed || m.Answer != nil || ask(t, b, bot, "r2").Closed {
@@ -109,7 +109,7 @@ func TestALateAnswerSentAgainLeavesTheOtherLateQuestionsOpen(t *testing.T) {
 	if err := a.b.amend(mainOf(bot), "late_r1", func(m *proto.BotMessage) { m.Unsent = true }); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.b.Say(bot, "", "late_r1", "Yes"); err != nil {
+	if err := say(a.b, bot, "", "late_r1", proto.Said{Text: "Yes"}); err != nil {
 		t.Fatal(err)
 	}
 	if !sent(2)() || ask(t, a.b, bot, "r2").Closed {
@@ -202,15 +202,15 @@ func TestOnlyABotIsToldToGoOnWithoutWhatWasNotAllowed(t *testing.T) {
 func TestWordsAreFoundInAnyCaseInTheMainChatOrAThread(t *testing.T) {
 	a, bot, _ := scoutAtWork(t)
 	for i, text := range []string{"Đăng nhập bị lỗi", "the docs", "đăng nhập again"} {
-		if err := a.b.Say(bot, "", "m"+string(rune('1'+i)), text); err != nil {
+		if err := say(a.b, bot, "", "m"+string(rune('1'+i)), proto.Said{Text: text}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	page, older, err := a.b.Find(bot, "", "ĐĂNG nhập", 0, 1)
+	page, older, err := a.b.Chat(bot, "", proto.ChatPage{Words: "ĐĂNG nhập", Limit: 1})
 	if err != nil || !older || len(page) != 1 || page[0].Text != "đăng nhập again" {
 		t.Fatalf("%+v %v %v", page, older, err)
 	}
-	page, older, _ = a.b.Find(bot, "", "ĐĂNG nhập", page[0].Seq, 1)
+	page, older, _ = a.b.Chat(bot, "", proto.ChatPage{Words: "ĐĂNG nhập", Before: page[0].Seq, Limit: 1})
 	if older || len(page) != 1 || page[0].Text != "Đăng nhập bị lỗi" {
 		t.Fatalf("%+v %v", page, older)
 	}
@@ -222,7 +222,7 @@ func TestAQuestionIsFoundByItsWordsAndByTheAnswerItGot(t *testing.T) {
 	a.b.Asked(req)
 	a.b.Answered(req, broker.Answer{Decision: "allow", Answers: map[string]string{"Flag?": "Behind it"}})
 	for _, words := range []string{"flag?", "behind"} {
-		page, _, err := a.b.Find(bot, "", words, 0, 1)
+		page, _, err := a.b.Chat(bot, "", proto.ChatPage{Words: words, Limit: 1})
 		if err != nil || len(page) != 1 {
 			t.Fatalf("%q finds %+v %v", words, page, err)
 		}

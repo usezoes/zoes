@@ -1,4 +1,5 @@
 use super::Desktop;
+use super::bar::pin_mark;
 use super::links::Links;
 use super::look::{self, draws_diagram, has_code, look, sized, wide};
 use super::typed::typed;
@@ -9,12 +10,11 @@ use crate::chat::markdown::Open;
 use crate::chat::tool_row::{self, Arg};
 use crate::status::Status;
 use crate::util::now_ms;
-use agents::bot_chat::{From, Message, Says};
+use agents::bot_chat::{From, Message, Said, Says};
 use agents::bots::{Bot, Verb};
 use agents::groups::GroupVerb;
 use chat::Block;
 use gpui_kit::base::text::TextView;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::sync::Arc;
@@ -26,6 +26,9 @@ const NEAR_RADIUS: f32 = 7.;
 pub(super) const LINE: f32 = 21.;
 /// How much of the chat's width a bubble takes at most.
 pub(super) const SHARE: f32 = 0.8;
+
+/// How tall a sent image is drawn.
+const IMAGE: f32 = 168.;
 
 /// When what follows was said.
 pub(in crate::bots) fn time(at: i64) -> Div {
@@ -81,18 +84,20 @@ impl Desktop {
         let fold = Fold { id: format!("said-{}", m.id), text: &m.text, cols: 72, line: LINE, ink: ON_MINE };
         let said = self.folded(fold, typed(&format!("typed-{}", m.id), &m.text, &self.group_names(chat)), cx);
         let group = SharedString::from(format!("mine-{}", m.id));
-        let picking = self.is_reacting(of, m);
-        let actions = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(2.))
-            .pb(px(6.))
-            .when(!picking, |d| d.invisible().group_hover(group.clone(), |s| s.visible()))
-            .children((!m.unsent && !m.queued).then(|| self.react_button(of, m, true, cx)))
-            .child(copy(m));
-        let bubble = ours(near, said).bg(MINE).text_color(ON_MINE);
-        let line = div().group(group).w_full().pl(relative(1. - SHARE)).flex().items_end().justify_end().gap(px(6.)).child(actions).child(bubble);
+        let bar = self.bar(chat, of, m, group.clone(), self.is_reacting(of, m), None, cx);
+        let quote = m.reply.as_ref().map(|q| self.quote_block(chat, m, q, m.text.is_empty(), cx));
+        let worded = !m.text.is_empty() || quote.is_some();
+        let bubble = worded.then(|| {
+            let said = div().children(quote).children((!m.text.is_empty()).then_some(said));
+            let over = near.over || !m.images.is_empty();
+            div().relative().min_w_0().child(ours(Near { over, ..near }, said).bg(MINE).text_color(ON_MINE)).children(pin_mark(m, true))
+        });
+        let images = (!m.images.is_empty()).then(|| {
+            let images = div().relative().flex().flex_wrap().justify_end().gap(px(4.)).children(self.sent_images(m, cx));
+            images.children(pin_mark(m, true).filter(|_| !worded))
+        });
+        let held = div().relative().min_w_0().flex().flex_col().items_end().gap(px(3.)).children(images).children(bubble).child(bar);
+        let line = div().group(group).w_full().pl(relative(1. - SHARE)).flex().justify_end().child(held);
         let text = div().w_full().child(line).children(self.reacted(of, m, cx).map(|r| r.justify_end()));
         if m.queued {
             let waits = queued_until(self.chat_session(chat).and_then(Status::of));
@@ -101,12 +106,27 @@ impl Desktop {
         if !m.unsent {
             return text;
         }
-        let (chat, id, said) = (chat.to_string(), m.id.clone(), m.text.clone());
+        let (chat, id, said) = (chat.to_string(), m.id.clone(), Said::of(m));
         let again = ui::link(SharedString::from(format!("again-{}", m.id)), i18n::t("Try again")).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             this.say(&chat, id.clone(), said.clone(), cx);
         }));
         let why = div().min_w_0().truncate().child(i18n::tf("Not sent: {}", &[&m.error]));
         text.child(div().mt(px(4.)).flex().items_center().justify_end().gap(px(8.)).text_size(px(12.)).text_color(FAILED_TEXT).child(why).child(again))
+    }
+
+    fn sent_images(&self, m: &Message, cx: &App) -> Vec<Stateful<Div>> {
+        let draw = |(i, key): (usize, &String)| {
+            let image = img(self.bots.pictures.read(cx).source(key))
+                .h(px(IMAGE))
+                .min_w(px(IMAGE / 2.))
+                .max_w(px(IMAGE * 2.))
+                .rounded(px(16.))
+                .bg(FILL_2)
+                .border(px(0.5))
+                .border_color(SEPARATOR_STRONG);
+            self.picture(&format!("sent-{}", m.id), &m.images, i, image.object_fit(ObjectFit::Cover), cx)
+        };
+        m.images.iter().enumerate().map(draw).collect()
     }
 
     /// What a bot run by `provider` said in `chat`, which is of the bot or group `of`.
@@ -116,26 +136,11 @@ impl Desktop {
         let bubble = words(sized(theirs(near), &m.text)).text_color(TEXT).child(text);
         let group = SharedString::from(format!("said-{}", m.id));
         let open = self.bots.talks.get(chat).is_some_and(|t| t.steps.contains(&m.id));
-        let picking = self.is_reacting(of, m);
-        // What answers another bot shows in the panel beside the chat, too narrow for the actions to have room of their own.
-        let aside = !m.under.is_empty();
-        let actions = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(2.))
-            .map(|d| match aside {
-                true => d.absolute().top(px(-14.)).right_0().p(px(2.)).rounded(px(9.)).bg(POPOVER).border(px(0.5)).border_color(SEPARATOR_STRONG),
-                false => d.pb(px(6.)),
-            })
-            .when(!open && !picking, |d| d.invisible().group_hover(group.clone(), |s| s.visible()))
-            .child(self.react_button(of, m, false, cx))
-            .child(copy(m))
-            .children((m.steps > 0).then(|| self.steps_button(chat, of, m, cx)));
+        let steps = (m.steps > 0).then(|| self.steps_button(chat, of, m, cx));
+        let bar = self.bar(chat, of, m, group.clone(), open || self.is_reacting(of, m), steps, cx);
         let fills = wide(&m.text);
-        let held = div().flex().min_w_0().max_w(relative(SHARE)).when(fills, |d| d.flex_1()).child(bubble);
-        // No wider than the bubble's widest, so that what is beside it stays there.
-        let line = div().relative().w_full().when(fills, |d| d.max_w(px(look::WIDE / SHARE))).flex().items_end().gap(px(6.)).child(held).child(actions);
+        let held = div().relative().flex().min_w_0().max_w(relative(SHARE)).when(fills, |d| d.flex_1()).child(bubble).children(pin_mark(m, false)).child(bar);
+        let line = div().w_full().when(fills, |d| d.max_w(px(look::WIDE / SHARE))).flex().child(held);
         let told = (m.told && !thread.is_empty()).then(|| {
             div().mt(px(8.)).child(
                 act("arrow-up", TEXT_3).child(
@@ -240,13 +245,6 @@ fn queued_until(status: Option<Status>) -> &'static str {
         Some(Status::Working | Status::NeedsYou) => "Waits until it is done",
         _ => "Waits for your next message",
     }
-}
-
-fn copy(m: &Message) -> Stateful<Div> {
-    let text = m.text.clone();
-    ui::icon_button_sized(SharedString::from(format!("copy-{}", m.id)), "copy", 24., TEXT_3)
-        .tooltip(|window, cx| Tooltip::new(i18n::t("Copy")).build(window, cx))
-        .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
 }
 
 #[cfg(test)]

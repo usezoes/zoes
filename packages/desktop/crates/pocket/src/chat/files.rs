@@ -103,7 +103,7 @@ fn latest(key: &str, copies: &Path) -> Result<Option<PathBuf>, Unreachable> {
     }
 }
 
-fn unreachable(kind: ErrorKind) -> bool {
+pub(crate) fn unreachable(kind: ErrorKind) -> bool {
     use ErrorKind::*;
     matches!(kind, NotConnected | TimedOut | ConnectionAborted | ConnectionRefused | ConnectionReset | BrokenPipe)
 }

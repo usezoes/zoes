@@ -1,0 +1,24 @@
+{
+  "type": "bots.waiting",
+  "messages": [
+    {
+      "id": "m1",
+      "chatId": "b1",
+      "text": "hello?",
+      "at": 5
+    },
+    {
+      "id": "m2",
+      "chatId": "g1",
+      "images": [
+        "/Users/me/.anywhere/attachments/a.png"
+      ],
+      "reply": {
+        "id": "m8",
+        "by": "user",
+        "image": "/Users/me/.anywhere/attachments/b.png"
+      },
+      "at": 6
+    }
+  ]
+}

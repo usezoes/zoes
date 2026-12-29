@@ -1,7 +1,7 @@
 //! What is said in a bot's main chat and in its threads, and how that reads as a chat.
 
 use crate::{Permission, Question};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Who wrote a message.
@@ -86,6 +86,61 @@ pub struct Message {
     pub answer: Option<Answer>,
     /// At most one of each author.
     pub reactions: Vec<Reaction>,
+    /// The images the user sent with it, by the desktop's keys for them.
+    pub images: Vec<String>,
+    /// The message the user answers with it.
+    pub reply: Option<Quote>,
+    /// When the user pinned it, in unix ms; 0 for one that isn't pinned.
+    pub pinned_at: i64,
+}
+
+/// `text` with its line breaks and runs of spaces as one space each.
+pub fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What a message was when it was answered.
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Quote {
+    pub id: String,
+    /// "user", or a bot's id.
+    pub by: String,
+    /// Its start.
+    pub text: String,
+    /// Its first image.
+    pub image: String,
+}
+
+/// What the user writes to a bot or a group.
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Said {
+    pub text: String,
+    /// By the desktop's keys for them.
+    pub images: Vec<String>,
+    pub reply: Option<Quote>,
+}
+
+impl Said {
+    pub fn of(m: &Message) -> Self {
+        Self { text: m.text.clone(), images: m.images.clone(), reply: m.reply.clone() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty() && self.images.is_empty()
+    }
+}
+
+/// A message of the user's that its pocketd sends once the bot or the group it is for is resumed.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Waiting {
+    pub id: String,
+    /// The bot whose main chat it is for, or the thread or the group.
+    pub chat_id: String,
+    #[serde(flatten)]
+    pub said: Said,
 }
 
 /// The emoji a message can be given, as pocketd takes them.
@@ -131,6 +186,12 @@ pub enum Side {
 }
 
 impl Message {
+    /// What it says in a line, or asks; empty for images alone.
+    pub fn gist(&self) -> String {
+        let asked = self.ask.as_ref().filter(|_| self.text.is_empty()).and_then(|a| a.questions().into_iter().next());
+        one_line(&asked.map_or_else(|| self.text.clone(), |q| q.question))
+    }
+
     /// Its reactions with the same emoji as one, in the order each emoji came.
     pub fn reacted(&self) -> Vec<Reacted> {
         let mut out: Vec<Reacted> = Vec::new();
@@ -236,6 +297,13 @@ impl Chat {
         (self.older, self.loaded, self.revision) = (older, true, self.revision + 1);
     }
 
+    /// Drops the messages shown before pocketd had them whose id `is_it` says so of.
+    pub(crate) fn take_back(&mut self, is_it: impl Fn(&str) -> bool) {
+        let held = self.messages.len();
+        self.messages.retain(|m| m.seq != i64::MAX || !is_it(&m.id));
+        self.revision += u64::from(held != self.messages.len());
+    }
+
     pub(crate) fn before(&mut self, page: Vec<Message>, older: bool) {
         self.asked_older = false;
         (self.older, self.revision) = (older, self.revision + 1);
@@ -267,6 +335,16 @@ impl Chat {
         }
         let asked = [last].into_iter().chain(own).find(|m| matches!(m.from, From::User | From::Automation | From::Teammate) || m.told);
         asked.is_some_and(|m| m.from == From::Teammate && m.kind == Says::Text)
+    }
+
+    /// The row of `rows` that shows the message `id`.
+    pub fn row_of(&self, rows: &[Row], id: &str) -> Option<usize> {
+        let at = self.messages.iter().position(|m| m.id == id)?;
+        rows.iter().position(|r| match r {
+            Row::Said { ix, .. } => *ix == at,
+            Row::Answers { first, last, .. } => (*first..=*last).contains(&at),
+            Row::Time(_) | Row::Answered(_) => false,
+        })
     }
 
     /// The ask of the thread `thread`, or of the main chat for "", that waits for the user.

@@ -5,7 +5,7 @@ use super::{Desktop, EDGE, Side, WIDE, joined};
 use crate::bots::chat::bubble::{Near, act, ours, theirs, time, words};
 use crate::bots::chat::look::WORDS;
 use crate::bots::chat::react::HANGS;
-use crate::bots::chat::room;
+use crate::bots::chat::{lit_row, room};
 use crate::bots::face::{Looks, face};
 use agents::bot_chat::{From, Gap, Message, Row, Says};
 use agents::groups::{Group, answered};
@@ -90,12 +90,14 @@ impl Desktop {
             }
         };
         let over = row.map_or(12., |row| over(row, ix));
+        let lit = self.bots.talks.get(&g.id).is_some_and(|t| t.is_lit(ix));
         div()
             .w_full()
             .relative()
             .top(px(rise))
             .px(px(EDGE))
             .pt(px(if ix == 0 { 8. } else { over }))
+            .children(lit.then(|| lit_row(over)))
             .child(div().w_full().max_w(px(WIDE)).mx_auto().child(body))
             .into_any_element()
     }

@@ -10,7 +10,7 @@ public struct Bot: Codable, Hashable, Sendable, Identifiable {
     public var access: String
     /// Its main chat; nil until that has started.
     public var agentId: String?
-    /// A paused bot takes no message and skips its automations.
+    /// What is written to a paused bot waits, and its automations are skipped.
     public var paused: Bool?
     public var notifyNeeds: Bool?
     public var notifyDone: Bool?
@@ -89,6 +89,38 @@ public struct BotMessage: Codable, Hashable, Sendable, Identifiable {
     public var under: String?
     /// At most one of each author.
     public var reactions: [BotReaction]?
+    /// The paths of the images the user sent with it.
+    public var images: [String]?
+    /// The message the user answers with it.
+    public var reply: BotQuote?
+    /// Unix milliseconds; nil is not pinned.
+    public var pinnedAt: Int?
+}
+
+/// What a message was when it was answered: its start, and its first image.
+public struct BotQuote: Codable, Hashable, Sendable {
+    public var id: String
+    /// "user", or a bot's id.
+    public var by: String
+    public var text: String?
+    public var image: String?
+}
+
+/// A message of the user's that its bot or group gets once it is resumed. It is in no chat until then.
+public struct BotWaiting: Codable, Hashable, Sendable {
+    public var id: String
+    /// The bot whose main chat it is for, or the thread or the group.
+    public var chatId: String
+    public var text: String?
+    public var images: [String]?
+    public var reply: BotQuote?
+    /// Unix milliseconds.
+    public var at: Int
+}
+
+/// Every message that waits, in the order written.
+public struct BotWaitings: Codable, Hashable, Sendable {
+    public var messages: [BotWaiting]
 }
 
 public struct BotReaction: Codable, Hashable, Sendable {
@@ -296,6 +328,9 @@ extension ClientMessage {
         public var threadId: String?
         public var before: Int?
         public var limit: Int?
+        /// Only the messages with these words, in any case.
+        public var words: String?
+        public var pinned: Bool?
     }
 
     public struct BotSend: Codable, Hashable, Sendable {
@@ -303,7 +338,23 @@ extension ClientMessage {
         public var threadId: String?
         /// Picked here, so a retry says nothing twice.
         public var messageId: String
-        public var text: String
+        /// Nil with images alone.
+        public var text: String?
+        /// Paths in pocketd's attachments folder.
+        public var images: [String]?
+        /// The message of the same chat it answers.
+        public var replyTo: String?
+    }
+
+    public struct BotMessageRef: Codable, Hashable, Sendable {
+        public var botId: String
+        public var messageId: String
+    }
+
+    public struct BotPin: Codable, Hashable, Sendable {
+        public var botId: String
+        public var messageId: String
+        public var pinned: Bool
     }
 
     public struct BotStop: Codable, Hashable, Sendable {

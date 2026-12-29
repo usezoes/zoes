@@ -1,6 +1,9 @@
 package proto
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // CapBots gates the bots.* messages, and every session and automation of a bot. An earlier bot feature had v1 and v2.
 const CapBots = "bots.v3"
@@ -45,7 +48,7 @@ type Bot struct {
 	Access   string `json:"access"`
 	// AgentID is its main chat; "" until that has started.
 	AgentID string `json:"agentId,omitempty"`
-	// Paused bots take no message and skip their automations.
+	// What is written to a paused bot waits, and its automations are skipped.
 	Paused bool `json:"paused,omitempty"`
 	// NotifyNeeds and NotifyDone are when the user is told about its threads: one needs them, one is done.
 	NotifyNeeds bool `json:"notifyNeeds,omitempty"`
@@ -99,10 +102,11 @@ type BotVerb struct {
 	Done            bool
 	// MessageID is chosen by the client in bots.send, so that a retry says nothing twice.
 	MessageID string
+	Said      Said
 	// Emoji is the user's reaction to MessageID, one of BotReactions; "" is none.
 	Emoji  string
-	Before int64
-	Limit  int
+	Pinned bool
+	Page   ChatPage
 	// TidyID is the night bots.tidy.undo takes back.
 	TidyID string
 	// FollowUpID is the follow-up that State is for, until Until, unix ms, for an open one.
@@ -153,16 +157,51 @@ var botVerbs = map[string]verbDecoder{
 	}),
 	"bots.thread.delete": botVerb(func(f fields, b *BotVerb) bool { return f.text("threadId", &b.ThreadID) }),
 	"bots.chat.get": botVerb(func(f fields, b *BotVerb) bool {
-		return f.optionalString("threadId", &b.ThreadID) && (!f.has("before") || f.get("before", &b.Before)) && f.optionalInt("limit", &b.Limit, 1, 200)
+		return f.optionalString("threadId", &b.ThreadID) && b.Page.decode(f)
 	}),
 	"bots.send": botVerb(func(f fields, b *BotVerb) bool {
-		return f.optionalString("threadId", &b.ThreadID) && f.get("messageId", &b.MessageID) && ValidLocalID(b.MessageID) && f.text("text", &b.Text)
+		return f.optionalString("threadId", &b.ThreadID) && f.get("messageId", &b.MessageID) && ValidLocalID(b.MessageID) && b.Said.decode(f)
+	}),
+	"bots.unsend": botVerb(func(f fields, b *BotVerb) bool { return f.text("messageId", &b.MessageID) }),
+	"bots.pin": botVerb(func(f fields, b *BotVerb) bool {
+		return f.text("messageId", &b.MessageID) && f.get("pinned", &b.Pinned)
 	}),
 	"bots.stop":      botVerb(func(f fields, b *BotVerb) bool { return f.optionalString("threadId", &b.ThreadID) }),
 	"bots.steps.get": botVerb(func(f fields, b *BotVerb) bool { return f.text("messageId", &b.MessageID) }),
 	"bots.react": botVerb(func(f fields, b *BotVerb) bool {
 		return f.text("messageId", &b.MessageID) && f.get("emoji", &b.Emoji) && validReaction(b.Emoji)
 	}),
+}
+
+// MaxSaidImages is the most images a message to a bot has.
+const MaxSaidImages = 10
+
+// Said is what the user writes to a bot or a group.
+type Said struct {
+	Text string
+	// Images are paths in pocketd's attachments folder.
+	Images []string
+	// ReplyTo is the message of the same chat it answers.
+	ReplyTo string
+}
+
+func (s *Said) decode(f fields) bool {
+	return f.optionalString("text", &s.Text) && (!f.has("images") || f.get("images", &s.Images)) && len(s.Images) <= MaxSaidImages &&
+		f.optionalString("replyTo", &s.ReplyTo) && (strings.TrimSpace(s.Text) != "" || len(s.Images) > 0)
+}
+
+// ChatPage is which messages of a chat are asked for: the last Limit before the message Before, 0 for the newest.
+type ChatPage struct {
+	// Words leaves out the messages without them, in any case, and Pinned those the user hasn't pinned.
+	Words  string
+	Pinned bool
+	Before int64
+	Limit  int
+}
+
+func (p *ChatPage) decode(f fields) bool {
+	return f.optionalString("words", &p.Words) && (!f.has("pinned") || f.get("pinned", &p.Pinned)) &&
+		(!f.has("before") || f.get("before", &p.Before)) && f.optionalInt("limit", &p.Limit, 1, 200)
 }
 
 func botVerb(decode func(fields, *BotVerb) bool) verbDecoder {
@@ -281,6 +320,47 @@ type BotMessage struct {
 	Under string `json:"under,omitempty"`
 	// Reactions are at most one of each author.
 	Reactions []BotReaction `json:"reactions,omitempty"`
+	// Images are the paths of those the user sent with it.
+	Images []string `json:"images,omitempty"`
+	// Reply is the message the user answers with it.
+	Reply *BotQuote `json:"reply,omitempty"`
+	// PinnedAt is when the user pinned it, unix ms; 0 is not pinned.
+	PinnedAt int64 `json:"pinnedAt,omitempty"`
+}
+
+// BotQuote is what a message was when it was answered.
+type BotQuote struct {
+	ID string `json:"id"`
+	// By is FromUser, or a bot's id.
+	By string `json:"by"`
+	// Text is its start.
+	Text string `json:"text,omitempty"`
+	// Image is the path of its first image.
+	Image string `json:"image,omitempty"`
+}
+
+// BotWaiting is a message of the user's that its bot or group gets once it is resumed. It is in no chat until then.
+type BotWaiting struct {
+	ID string `json:"id"`
+	// ChatID is the bot whose main chat it is for, or the thread or the group.
+	ChatID string    `json:"chatId"`
+	Text   string    `json:"text,omitempty"`
+	Images []string  `json:"images,omitempty"`
+	Reply  *BotQuote `json:"reply,omitempty"`
+	At     int64     `json:"at"` // unix ms
+}
+
+// BotWaitings is every message that waits, in the order written, sent whole on hello and on each change.
+type BotWaitings struct {
+	Type     string       `json:"type"`
+	Messages []BotWaiting `json:"messages"`
+}
+
+func NewBotWaitings(messages []BotWaiting) BotWaitings {
+	if messages == nil {
+		messages = []BotWaiting{}
+	}
+	return BotWaitings{"bots.waiting", messages}
 }
 
 // BotReactions are the emoji a message can be given.

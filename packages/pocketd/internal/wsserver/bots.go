@@ -65,6 +65,7 @@ func (c *conn) helloBots() {
 	for _, d := range c.s.Bots.GroupsDoing() {
 		c.send(d)
 	}
+	c.send(proto.NewBotWaitings(c.s.Bots.Waiting()))
 	go c.forward(msgs)
 }
 
@@ -119,6 +120,10 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 		err = bots.SetFollowUp(v.ID, v.FollowUpID, v.State, v.Until, now())
 	case "bots.react":
 		err = bots.React(v.ID, v.MessageID, proto.FromUser, v.Emoji)
+	case "bots.pin":
+		err = bots.Pin(v.ID, v.MessageID, v.Pinned)
+	case "bots.unsend":
+		err = bots.Unsend(v.ID, v.MessageID)
 	case "bots.pause":
 		err = bots.Pause(v.ID, v.Paused)
 	case "bots.soul.set":
@@ -132,7 +137,7 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 	case "bots.thread.rename":
 		err = bots.RenameThread(v.ID, v.ThreadID, v.Title)
 	case "bots.chat.get":
-		messages, older, err := bots.Chat(v.ID, v.ThreadID, v.Before, v.Limit)
+		messages, older, err := bots.Chat(v.ID, v.ThreadID, v.Page)
 		if err == nil {
 			c.send(proto.NewBotChat(m.ID, v.ID, v.ThreadID, messages, older))
 		}
@@ -144,7 +149,10 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 		}
 		return err
 	case "bots.send":
-		return later(func() error { return bots.Say(v.ID, v.ThreadID, v.MessageID, v.Text) })
+		var send func() error
+		if send, err = bots.Say(v.ID, v.ThreadID, v.MessageID, v.Said); send != nil {
+			return later(send)
+		}
 	case "bots.stop":
 		return later(func() error { return bots.StopTurn(v.ID, v.ThreadID) })
 	}
@@ -181,7 +189,7 @@ func (c *conn) groupVerb(m proto.ClientMessage) error {
 	case "groups.delete":
 		return c.later(m.ID, func() error { return bots.DeleteGroup(v.ID) })
 	case "groups.chat.get":
-		messages, older, err := bots.GroupChat(v.ID, "", v.Before, v.Limit)
+		messages, older, err := bots.GroupChat(v.ID, v.Page)
 		if err == nil {
 			c.send(proto.NewGroupChat(m.ID, v.ID, messages, older))
 		}
@@ -193,9 +201,13 @@ func (c *conn) groupVerb(m proto.ClientMessage) error {
 		}
 		return err
 	case "groups.send":
-		err = bots.SayGroup(v.ID, v.MessageID, v.Text)
+		err = bots.SayGroup(v.ID, v.MessageID, v.Said)
 	case "groups.react":
 		err = bots.ReactIn(v.ID, v.MessageID, v.Emoji)
+	case "groups.pin":
+		err = bots.PinIn(v.ID, v.MessageID, v.Pinned)
+	case "groups.unsend":
+		err = bots.UnsendIn(v.ID, v.MessageID)
 	case "groups.stop":
 		return c.later(m.ID, func() error { return bots.StopGroup(v.ID) })
 	}

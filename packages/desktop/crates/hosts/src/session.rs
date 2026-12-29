@@ -176,12 +176,28 @@ fn tag_bot(host: &str, ev: &mut agents::bots::BotEvent) {
             t(bot);
             memory.lines.iter_mut().for_each(|l| t(&mut l.agent_id));
         }
-        Unsent { .. } | Steps { .. } | Failed(_) => {}
+        Waiting(messages) => {
+            for w in messages {
+                t(&mut w.chat_id);
+                tag_said(host, &mut w.said.images, &mut w.said.reply);
+            }
+        }
+        Found { messages, .. } => messages.iter_mut().for_each(|m| tag_message(host, m)),
+        Sent(_) | Unsent { .. } | Steps { .. } | Failed(_) => {}
     }
+}
+
+fn tag_said(host: &str, images: &mut [String], reply: &mut Option<agents::bot_chat::Quote>) {
+    if let Some(q) = reply.as_mut().filter(|q| q.by != "user") {
+        q.by = tag(host, &q.by);
+    }
+    let quoted = reply.as_mut().map(|q| &mut q.image).filter(|path| !path.is_empty());
+    images.iter_mut().chain(quoted).for_each(|path| *path = crate::place(host, path));
 }
 
 /// A message's own id stays: it is only sent back with its bot's or its group's.
 fn tag_message(host: &str, m: &mut agents::bot_chat::Message) {
+    tag_said(host, &mut m.images, &mut m.reply);
     m.reactions.iter_mut().filter(|r| r.by != "user").for_each(|r| r.by = tag(host, &r.by));
     let ask = m.ask.iter_mut().flat_map(|p| [&mut p.request_id, &mut p.agent_id]);
     for id in m.thread_ids.iter_mut().chain(&mut m.to).chain([&mut m.thread_id, &mut m.peer_id, &mut m.author]).chain(ask).filter(|id| !id.is_empty()) {
@@ -403,12 +419,13 @@ impl Outboxes {
         match &mut verb {
             Create(b) => project(&mut b.project),
             Update(e) => e.project.iter_mut().for_each(project),
-            Chat { thread_id, .. }
-            | Send { thread_id, .. }
-            | Stop { thread_id }
-            | ThreadRename { thread_id, .. }
-            | ThreadDone { thread_id, .. }
-            | ThreadDelete { thread_id } => *thread_id = untag(thread_id).1.to_string(),
+            Send { thread_id, said, .. } => {
+                *thread_id = untag(thread_id).1.to_string();
+                said.images.iter_mut().for_each(project);
+            }
+            Chat { thread_id, .. } | Stop { thread_id } | ThreadRename { thread_id, .. } | ThreadDone { thread_id, .. } | ThreadDelete { thread_id } => {
+                *thread_id = untag(thread_id).1.to_string()
+            }
             _ => {}
         }
         let (host, id) = untag(bot);
@@ -417,9 +434,11 @@ impl Outboxes {
 
     /// Asks the pocketd holding `group` for `verb`, whose bot ids are this desktop's; false while its host isn't linked.
     pub fn group(&self, group: &str, mut verb: agents::groups::GroupVerb) -> bool {
-        use agents::groups::GroupVerb::{Create, Update};
-        if let Create(e) | Update(e) = &mut verb {
-            e.lead.iter_mut().chain(e.bot_ids.iter_mut().flatten()).for_each(|id| *id = untag(id).1.to_string());
+        use agents::groups::GroupVerb::{Create, Send, Update};
+        match &mut verb {
+            Create(e) | Update(e) => e.lead.iter_mut().chain(e.bot_ids.iter_mut().flatten()).for_each(|id| *id = untag(id).1.to_string()),
+            Send { said, .. } => said.images.iter_mut().for_each(|p| *p = crate::split(p).1.to_string()),
+            _ => {}
         }
         let (host, id) = untag(group);
         self.to(host).map(|out| out.group(id, &verb)).is_some()
@@ -1143,8 +1162,8 @@ mod tests {
 
     #[test]
     fn a_hosts_bot_threads_and_messages_are_tagged_and_a_reply_goes_there_untagged() {
-        use agents::bot_chat::Message;
-        use agents::bots::{BotEvent, Thread, Verb};
+        use agents::bot_chat::{Message, Quote, Said, Waiting};
+        use agents::bots::{BotEvent, Sending, Thread, Verb};
         let thread = Thread { id: "t1".into(), bot_id: "b1".into(), agent_id: "a1".into(), ..Default::default() };
         let mut list = Event::Bot(BotEvent::List { bots: Vec::new(), threads: vec![thread] });
         assert!(tag_event("devbox", &mut list));
@@ -1163,9 +1182,19 @@ mod tests {
         assert!(tag_event("devbox", &mut main));
         assert!(matches!(main, Event::Bot(BotEvent::Said { message, .. }) if message.thread_id.is_empty()), "the main chat has no thread");
 
+        let quoted = Quote { by: "b1".into(), image: "/h/attachments/a.png".into(), ..Quote::default() };
+        let waits = Waiting { chat_id: "g1".into(), said: Said { reply: Some(quoted), ..Said::default() }, ..Waiting::default() };
+        let mut waiting = Event::Bot(BotEvent::Waiting(vec![waits]));
+        assert!(tag_event("devbox", &mut waiting));
+        let Event::Bot(BotEvent::Waiting(waiting)) = waiting else { unreachable!() };
+        let quoted = waiting[0].said.reply.as_ref().unwrap();
+        assert_eq!((waiting[0].chat_id.as_str(), quoted.by.as_str(), quoted.image.as_str()), ("devbox/g1", "devbox/b1", "//devbox/h/attachments/a.png"));
+
         let (out, here, there) = outboxes();
-        assert!(out.bot("devbox/b1", Verb::Send { thread_id: "devbox/t1".into(), message_id: "m2".into(), text: "hi".into() }));
+        let said = Sending { images: vec![quoted.image.clone()], ..Sending::default() };
+        assert!(out.bot("devbox/b1", Verb::Send { thread_id: "devbox/t1".into(), message_id: "m2".into(), said }));
         let sent = there.try_recv().unwrap();
+        assert_eq!(sent["images"], json!(["/h/attachments/a.png"]), "as the host names it");
         assert_eq!((&sent["botId"], &sent["threadId"], &sent["messageId"]), (&json!("b1"), &json!("t1"), &json!("m2")));
         assert!(here.try_recv().is_err());
     }

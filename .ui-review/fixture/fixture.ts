@@ -127,8 +127,10 @@ import { createConnection, createServer, type Socket } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { PDFS } from "./pdfs";
 import { QUIET } from "./quiet";
+import { HOST_AGENT, hostHello, hostVerb as hostBotVerb } from "./bots-box.ts";
 import { BOT_AGENTS, BOT_ASKS, botPr, botVerbs } from "./bots.ts";
 
+// FIXTURE_BOTS=box is in bots-box.ts, and devbox has a bot then too with FIXTURE_HOST_FILES and FIXTURE_HOST_AGENTS.
 // FIXTURE_BOTS=1 has three bots, with Scout's five threads on worktrees of their own, a memory, an automation and `gh` knowing their pull requests; 2 has none yet; rich has messages with links, quotes, code, tables and diagrams (bots-rich.ts), worst the longest and oddest values (bots-worst.ts; FIXTURE_PRS=n gives it n merged pull requests more), ship what threads made at every step to a merge (bots-ship.ts), groups a group chat (bots-groups.ts), and FIXTURE_THREADS=n finished threads more.
 
 let recording = { at: 0, given: 0 };
@@ -282,6 +284,7 @@ if (!scenario || !arg) throw new Error(`usage: bun fixture.ts <${Object.keys(SCE
 for (let i = 0; i < Number(process.env.FIXTURE_SESSIONS ?? 0); i++)
   scenario.agents.push({ id: `load${i}`, title: `Load session ${i}`, provider: i % 2 ? "claude" : "codex", repo: scenario.repos[i % scenario.repos.length], branch: `load/s${i}`, status: i % 3 ? "idle" : "running", ago: i * Number(process.env.FIXTURE_SESSION_GAP ?? 1) });
 const BOTS = process.env.FIXTURE_BOTS;
+const BOX = BOTS === "box";
 if (BOTS && BOTS !== "2") scenario.agents.push(...(BOT_AGENTS as Agent[]).map((a) => (a.repo ? a : { ...a, cwd: join(arg, "pocket", "bots", a.botId!) })));
 rmSync(arg, { recursive: true, force: true });
 mkdirSync(join(arg, "pocket"), { recursive: true });
@@ -1700,7 +1703,7 @@ if (process.env.FIXTURE_HOST_FILES) {
         else if (op.op === "stats") reply({ ev: "stats", stats: statsReading("devbox", !!op.procs) });
         else if (op.op === "fs.list" && Array.isArray(body)) reply({ entries: body.map((n) => hostEntryOf(op.path, n)) });
         else if (["fs.read", "fs.stat"].includes(op.op) && file) reply(fileReply(file, op, !process.env.FIXTURE_HOST_OUTDATED));
-        else if (op.op === "fs.read" && typeof body === "string") reply({ data: Buffer.from(body).toString("base64") });
+        else if (op.op === "fs.read" && typeof body === "string") reply({ data: Buffer.from(body, op.path.includes("/attachments/") ? "latin1" : "utf8").toString("base64") });
         else if (op.op === "fs.stat") reply({ exists: body !== undefined, dir: Array.isArray(body), size: typeof body === "string" ? body.length : 0 });
         else if (op.op === "fs.mkdir") (HOST_FILES[op.path] ??= []), reply({});
         else if (op.op === "fs.write" && process.env.FIXTURE_HOST_WRITE_FAILS && op.path.includes("/attachments/")) reply({ ev: "error", error: "no space left on device" });
@@ -1808,6 +1811,8 @@ if (hostPreview) {
 if (process.env.FIXTURE_HOST_AGENTS) {
   const log = process.env.FIXTURE_LOG?.replace(/\.jsonl$/, "-devbox-ws.jsonl");
   const agents: typeof summaries = ONE_SIDEBAR ? [{ ...summaries[0], id: "search", terminalId: "search", cwd: "/home/dev/code/app-android-search", title: process.env.FIXTURE_MOVE === "moved" ? summaries[0].title : "Search sessions on every machine", status: "idle", chatOnly: true }] : [];
+  if (BOX) agents.push({ ...summaries[0], ...HOST_AGENT, terminalId: "nova", cwd: "/home/dev", pinned: false } as any);
+  let hostLost = false;
   let locals: { id: string; project: string; name: string }[] = [];
   const HOST_AUTOMATIONS = !!process.env.FIXTURE_HOST_AUTOMATIONS;
   let hostAutomations: Record<string, unknown>[] = [
@@ -1834,8 +1839,9 @@ if (process.env.FIXTURE_HOST_AGENTS) {
         if (f.type === "hello") {
           if (process.env.FIXTURE_HOST_BROWSER && f.caps?.includes("browser.v1")) setTimeout(() => driveFromHost(ws as unknown as Ws), 500);
           devboxSockets.add(ws as unknown as Ws);
-          ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "devbox", hostname: "devbox", protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "access.v1", "workspace.v1", ...(ONE_SIDEBAR ? ["project-setup.v1"] : []), ...(process.env.FIXTURE_HOST_BROWSER && f.caps?.includes("browser.v1") ? ["browser.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_HOST_LOCALS ? ["locals.v1"] : []), ...(HOST_AUTOMATIONS ? ["automations.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+          ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "devbox", hostname: "devbox", protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "access.v1", "workspace.v1", ...(BOX ? ["bots.v3"] : []), ...(ONE_SIDEBAR ? ["project-setup.v1"] : []), ...(process.env.FIXTURE_HOST_BROWSER && f.caps?.includes("browser.v1") ? ["browser.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_HOST_LOCALS ? ["locals.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
           ws.send(JSON.stringify({ type: "agent.list", agents }));
+          if (BOX) hostHello().forEach((m) => ws.send(JSON.stringify(m)));
           if (ONE_SIDEBAR) ws.send(JSON.stringify({ type: "agent.providers", providers: ["claude", "codex", "pi"].map(id => ({ id, available: true })) }));
           if (process.env.FIXTURE_HOST_LOCALS) ws.send(JSON.stringify({ type: "local.list", locals }));
           if (HOST_AUTOMATIONS) ws.send(automationSnapshot());
@@ -1867,6 +1873,14 @@ if (process.env.FIXTURE_HOST_AGENTS) {
               ws.send(JSON.stringify({ type: "project.list", projects: hostProjects.filter(p => p.startsWith("//devbox/")).map(p => ({ path: p.slice("//devbox".length), worktrees: [{ path: p.slice("//devbox".length), branch: "main", isMain: true }] })) }));
             }, 700);
           }, 150);
+        }
+        if (BOX && f.type.startsWith("bots.")) {
+          if (f.type === "bots.send" && /lose the link/i.test(f.text) && !hostLost) {
+            hostLost = true;
+            setLink(hostsWs!, "devbox", { state: "retrying", failure: "dropped" });
+            devboxSockets.forEach((d) => (d as any).close());
+            setTimeout(() => setLink(hostsWs!, "devbox", ONLINE), 12_000);
+          } else hostBotVerb(f, (m) => ws.send(JSON.stringify(m)));
         }
         if (f.type === "project.remove") backThreads = backThreads.filter((p) => p !== f.path);
         if (f.type.startsWith("project.")) ws.send(JSON.stringify({ type: "ack", id: f.id }));
@@ -2588,14 +2602,17 @@ const create = (id: string, botId: string, title: string) => {
   summaries.push({ ...summaries[0], id, terminalId: id, title, cwd: at, provider: "claude", status: "idle", pinned: false, botId, createdAt: Date.now(), updatedAt: Date.now() });
   return { type: "agent.list", agents: summaries.map(withRemote) };
 };
+let lostUntil = 0;
 Bun.serve({
   port,
-  fetch: (req, server) => (server.upgrade(req) ? undefined : demoPage(new URL(req.url).pathname)),
+  // Unanswered while the link is lost, as a pocketd that stopped.
+  fetch: (req, server) => (Date.now() < lostUntil ? new Response("", { status: 503 }) : server.upgrade(req) ? undefined : demoPage(new URL(req.url).pathname)),
   websocket: {
     message(ws, raw) {
       const f = JSON.parse(raw.toString());
       // What the desktop sent, for checks that a click or key reached pocketd.
       if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, raw + "\n");
+      if (/^(bots|groups)\.send$/.test(f.type) && /lose the link/i.test(f.text) && !lostUntil) return (lostUntil = Date.now() + 14_000), ws.close();
       if (f.type === "browser.result") {
         browserWaits.get(f.id)?.(f.result);
         return;
@@ -2624,7 +2641,7 @@ Bun.serve({
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";
         const [botAutomations, botRuns] = BOTS && f.caps?.includes("bots.v3") ? bots.automations() : [[], []];
         ws.send(JSON.stringify({ type: "automations", automations: none ? [] : [...AUTOMATIONS, ...botAutomations], runs: none ? [] : [...RUNS, ...botRuns] }));
-        if (BOTS) [bots.list(), bots.groups(), ...bots.doing(), ...bots.kept()].forEach((m) => ws.send(JSON.stringify(m)));
+        if (BOTS) [bots.list(), bots.groups(), bots.waits(), ...bots.doing(), ...bots.kept()].forEach((m) => ws.send(JSON.stringify(m)));
         if (boardMode === "loading") setTimeout(() => ws.send(boardSnapshot()), 8000);
         else ws.send(boardSnapshot());
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));

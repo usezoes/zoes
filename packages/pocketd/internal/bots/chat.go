@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"slices"
 	"strings"
@@ -299,14 +300,8 @@ func (b *Bots) messages(at chat, where string, args ...any) ([]proto.BotMessage,
 
 const defaultPage = 60
 
-// Chat is the last limit messages of the bot's thread, or of its main chat for "", before the message before, 0 for
-// the newest. They are oldest first; older says there are more.
-func (b *Bots) Chat(bot, thread string, before int64, limit int) (page []proto.BotMessage, older bool, err error) {
-	return b.Find(bot, thread, "", before, limit)
-}
-
-// Find is Chat over the messages that hold words, in any case.
-func (b *Bots) Find(bot, thread, words string, before int64, limit int) (page []proto.BotMessage, older bool, err error) {
+// Chat is the page p of the bot's thread, or of its main chat for "", oldest message first. older says there are more.
+func (b *Bots) Chat(bot, thread string, p proto.ChatPage) (page []proto.BotMessage, older bool, err error) {
 	if _, ok := b.Get(bot); !ok {
 		return nil, false, ErrUnknown
 	}
@@ -315,28 +310,32 @@ func (b *Bots) Find(bot, thread, words string, before int64, limit int) (page []
 			return nil, false, err
 		}
 	}
-	if limit == 0 {
-		limit = defaultPage
-	}
-	most := limit + 1
-	if words != "" {
-		most = -1
-	}
-	page, err = b.messages(mainOf(bot), `(thread_id = ?2 OR ?2 = '' AND main) AND (?3 = 0 OR seq < ?3) ORDER BY seq DESC LIMIT ?4`, thread, before, most)
-	page, older = pageOf(page, words, limit)
-	return page, older, err
+	return b.page(mainOf(bot), p, `(thread_id = ?2 OR ?2 = '' AND main)`, thread)
 }
 
-// pageOf is the last limit of list, which is newest first, that hold words, oldest first, and whether there are more.
-func pageOf(page []proto.BotMessage, words string, limit int) (_ []proto.BotMessage, older bool) {
-	if words = strings.ToLower(words); words != "" {
+// page is p of the messages of at that where picks, whose arguments start at ?2.
+func (b *Bots) page(at chat, p proto.ChatPage, where string, args ...any) (page []proto.BotMessage, older bool, err error) {
+	limit := cmp.Or(p.Limit, defaultPage)
+	if p.Before > 0 {
+		where += fmt.Sprintf(` AND seq < %d`, p.Before)
+	}
+	if p.Pinned {
+		where += ` AND json_extract(message, '$.pinnedAt') IS NOT NULL`
+	}
+	where += ` ORDER BY seq DESC`
+	words := strings.ToLower(p.Words)
+	if words == "" {
+		where += fmt.Sprintf(` LIMIT %d`, limit+1)
+	}
+	page, err = b.messages(at, where, args...)
+	if words != "" {
 		page = slices.DeleteFunc(page, func(m proto.BotMessage) bool { return !strings.Contains(strings.ToLower(Words(m)), words) })
 	}
 	if older = len(page) > limit; older {
 		page = page[:limit]
 	}
 	slices.Reverse(page)
-	return page, older
+	return page, older, err
 }
 
 // Words are m's text, or what it asks with the user's answers.
@@ -363,19 +362,37 @@ func Words(m proto.BotMessage) string {
 	return strings.Join(lines, "\n")
 }
 
-// Say has the user write text in the bot's thread, or in its main chat for "". id names the message: one said before
-// is sent again only when the bot didn't get it.
-func (b *Bots) Say(bot, thread, id, text string) error {
-	send, err := b.store(bot, thread, id, text, func() { b.closeLate(bot, thread) })
-	if err != nil || send == nil {
-		return err
+// Say has the user write in the bot's thread, or in its main chat for "". id names the message: one said before is sent
+// again only when the bot didn't get it. A paused bot gets it once it is resumed. send gives it to the bot; nil when
+// there is nothing left to do.
+func (b *Bots) Say(bot, thread, id string, said proto.Said) (send func() error, err error) {
+	at := member{mainOf(bot), thread}
+	if thread != "" {
+		if _, err := b.Thread(bot, thread); err != nil {
+			return nil, err
+		}
 	}
-	return send()
+	m, err := b.written(at, id, said)
+	if err != nil {
+		return nil, err
+	}
+	if waits, err := b.wait(at, m); waits || err != nil {
+		return nil, err
+	}
+	send, err = b.store(m, bot, false, func() { b.closeLate(bot, thread) })
+	if errors.Is(err, ErrPaused) {
+		// It was paused just now.
+		if waits, err := b.wait(at, m); waits || err != nil {
+			return nil, err
+		}
+	}
+	return send, err
 }
 
-// store keeps what Say has the user write, and closes the questions it answers or passes over with closes, which has
-// the chats' mu, once it is first kept. send gives it to the bot; nil when the bot has it.
-func (b *Bots) store(bot, thread, id, text string, closes func()) (send func() error, err error) {
+// store keeps m, which the user wrote to the bot, and closes the questions it answers or passes over with closes, which
+// has the chats' mu, once it is first kept. send gives it to the bot; nil when the bot has it, unless it is sent again.
+func (b *Bots) store(m proto.BotMessage, bot string, again bool, closes func()) (send func() error, err error) {
+	id, thread := m.ID, m.ThreadID
 	x, ok := b.Get(bot)
 	if !ok {
 		return nil, ErrUnknown
@@ -399,12 +416,12 @@ func (b *Bots) store(bot, thread, id, text string, closes func()) (send func() e
 	spokenOver := thread == "" && b.spokenOver(bot)
 	b.chats.mu.Lock()
 	defer b.chats.mu.Unlock()
-	m, had := b.message(mainOf(bot), id)
-	if had && !m.Unsent {
+	kept, had := b.message(mainOf(bot), id)
+	if had && !kept.Unsent && !again {
 		return nil, nil
 	}
-	if !had {
-		m = proto.BotMessage{ID: id, ThreadID: thread, From: proto.FromUser, Kind: proto.SaysText, Text: text}
+	if had {
+		m = kept
 	}
 	m.Unsent, m.Error, m.Queued = false, "", x.Queue && busy(b.Sessions.Status(session))
 	if err := b.keep(mainOf(bot), m); err != nil {
@@ -428,7 +445,7 @@ func (b *Bots) store(bot, thread, id, text string, closes func()) (send func() e
 		if session == "" {
 			err = &orch.Failure{Code: proto.CodeBotUnsent, Message: why}
 		} else {
-			err = b.Sessions.Send(session, Word{ID: id, Text: m.Text, User: true, Queue: x.Queue})
+			err = b.Sessions.Send(session, Word{ID: id, Text: worded(m, nil), User: true, Queue: x.Queue})
 		}
 		if err != nil {
 			b.amend(mainOf(bot), id, func(m *proto.BotMessage) { m.Unsent, m.Error, m.Queued = true, err.Error(), false })

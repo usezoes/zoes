@@ -68,6 +68,8 @@ type Bots struct {
 
 	chats chats
 
+	waitings waitings
+
 	upkeep upkeep
 }
 
@@ -115,7 +117,7 @@ func (m member) role() Role {
 
 // Open reads the bots from db. Their folders are under home, pocketd's own.
 func Open(db *sql.DB, home string, files func() registry.File) (*Bots, error) {
-	b := &Bots{db: db, home: home, files: files, hub: hub.New(), threads: map[string]*thread{}, turns: map[chat][]turn{}, voice: map[chat]string{}, starting: map[string]member{}, ending: map[string]bool{}, chats: newChats()}
+	b := &Bots{db: db, home: home, files: files, hub: hub.New(), threads: map[string]*thread{}, turns: map[chat][]turn{}, voice: map[chat]string{}, starting: map[string]member{}, ending: map[string]bool{}, chats: newChats(), waitings: waitings{sending: map[member]bool{}}}
 	var err error
 	if b.bots, err = load(db); err == nil {
 		err = b.loadThreads()
@@ -433,8 +435,13 @@ func (b *Bots) HandedOff(agent, provider, model string) error {
 
 func (b *Bots) Pause(id string, paused bool) error {
 	err := b.change(`UPDATE zoes_bots SET paused = ? WHERE id = ?`, paused, id)
+	b.waitingChanged()
 	if err == nil && paused {
 		b.refuse(func(c chat) bool { return c.bot == id }, "The user paused it", false)
+	}
+	if err == nil && !paused {
+		b.sendAllWaiting()
+		b.routeAll()
 	}
 	return err
 }
@@ -518,6 +525,7 @@ func (b *Bots) End(id string) []string {
 // Delete removes the bot, its folder and what the database keeps of it. Its sessions have closed by then.
 func (b *Bots) Delete(id string) error {
 	b.refuse(func(c chat) bool { return c.bot == id }, "The user deleted it", true)
+	defer b.waitingChanged()
 	b.writing.Lock()
 	defer b.writing.Unlock()
 	b.mu.Lock()

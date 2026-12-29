@@ -18,23 +18,35 @@ import (
 // chooseLimit is how long whom a message is for may take to work out.
 const chooseLimit = 10 * time.Second
 
-// SayGroup has the user write text to the group. id names the message, so that a retry says nothing twice.
-func (b *Bots) SayGroup(group, id, text string) error {
+// SayGroup has the user write to the group. id names the message, so that a retry says nothing twice. A group of paused
+// bots gets it once one of them is resumed.
+func (b *Bots) SayGroup(group, id string, said proto.Said) error {
 	if err := b.takesWords(group); err != nil {
 		return err
 	}
-	b.Flush()
-	b.chats.mu.Lock()
-	_, had := b.message(groupOf(group), id)
-	var err error
-	if !had {
-		err = b.keep(groupOf(group), proto.BotMessage{ID: id, From: proto.FromUser, Kind: proto.SaysText, Text: text})
+	at := member{chat: groupOf(group)}
+	m, err := b.written(at, id, said)
+	if err != nil {
+		return err
 	}
-	b.chats.mu.Unlock()
-	if err == nil {
+	if waits, err := b.wait(at, m); waits || err != nil {
+		return err
+	}
+	if err = b.keepInGroup(group, m); err == nil {
 		go b.route(group)
 	}
 	return err
+}
+
+// keepInGroup adds m, which the user wrote, to the group's chat, which route gives out from there.
+func (b *Bots) keepInGroup(group string, m proto.BotMessage) error {
+	b.Flush()
+	b.chats.mu.Lock()
+	defer b.chats.mu.Unlock()
+	if _, had := b.message(groupOf(group), m.ID); had {
+		return nil
+	}
+	return b.keep(groupOf(group), m)
 }
 
 func (b *Bots) takesWords(id string) error {
@@ -46,8 +58,6 @@ func (b *Bots) takesWords(id string) error {
 		return ErrGroup
 	case len(g.members()) == 0:
 		return ErrNobody
-	case len(b.present(g)) == 0:
-		return ErrGroupPaused
 	}
 	return nil
 }
@@ -98,9 +108,22 @@ func (b *Bots) route(id string) {
 			break
 		}
 		all, present := b.membersOf(g), b.present(g)
+		if len(all) > 0 && len(present) == 0 {
+			// Resuming one of them goes on with it.
+			g.routing = false
+			b.mu.Unlock()
+			b.publishDoing(id)
+			return
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), chooseLimit)
 		m := next[0]
 		to, named := mentioned(m.Text, all, present)
+		if !named && m.Reply != nil {
+			i := slices.IndexFunc(present, func(x proto.Bot) bool { return x.ID == m.Reply.By })
+			if named = i >= 0; named {
+				to = present[i : i+1]
+			}
+		}
 		reads := slices.IndexFunc(present, func(x proto.Bot) bool { return x.Provider == providers.Claude.ID })
 		// Codex takes too long to choose, so where no member runs Claude Code the lead answers, and can hand on.
 		chooses := !named && len(present) > 1 && reads >= 0
@@ -227,7 +250,7 @@ func (b *Bots) assign(id string, m proto.BotMessage, to []proto.Bot) error {
 		if b.joins(c, m) {
 			continue
 		}
-		e := &exchange{ID: "ex_" + id + "_" + m.ID + "_" + x.ID, Asked: x.ID, Name: x.Name, Group: id, Line: m.ID, Root: root, Text: m.Text, Reply: true, State: exWaiting, CreatedAt: time.Now().UnixMilli()}
+		e := &exchange{ID: "ex_" + id + "_" + m.ID + "_" + x.ID, Asked: x.ID, Name: x.Name, Group: id, Line: m.ID, Root: root, Text: worded(m, b.namesIn(id)), Reply: true, State: exWaiting, CreatedAt: time.Now().UnixMilli()}
 		b.mu.Lock()
 		if b.exchange(e.ID) == nil {
 			if err := b.addExchange(e); err != nil {
@@ -254,14 +277,15 @@ func (b *Bots) joins(c chat, m proto.BotMessage) bool {
 	if !fits || !busy(b.Sessions.Status(session)) {
 		return false
 	}
-	if err := b.Sessions.Send(session, Word{ID: m.ID, Text: m.Text, User: true}); err != nil {
+	words := worded(m, b.namesIn(c.group))
+	if err := b.Sessions.Send(session, Word{ID: m.ID, Text: words, User: true}); err != nil {
 		log.Printf("bot %s: taking %s into its turn in group %s: %v", c.bot, m.ID, c.group, err)
 		return false
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	// A turn cut short is asked for again, with this.
-	e.Text += "\n\n" + m.Text
+	e.Text += "\n\n" + words
 	if err := b.saveExchange(e); err != nil {
 		log.Printf("bot %s: exchange %s: %v", c.bot, e.ID, err)
 	}
@@ -272,6 +296,13 @@ func (b *Bots) joins(c chat, m proto.BotMessage) bool {
 func (b *Bots) recoverGroups() {
 	for _, g := range b.Groups() {
 		b.tell(groupOf(g.ID))
+		go b.route(g.ID)
+	}
+}
+
+// routeAll goes on with what the groups were at when their bots were paused.
+func (b *Bots) routeAll() {
+	for _, g := range b.Groups() {
 		go b.route(g.ID)
 	}
 }
@@ -304,11 +335,11 @@ func (b *Bots) choose(ctx context.Context, id string, m proto.BotMessage, reads 
 	who := b.namesIn(id)
 	var lines []string
 	for _, x := range slices.Backward(said) {
-		if text := saidIn(x); text != "" {
+		if text := saidIn(x, who); text != "" {
 			lines = append(lines, speaks(x, who)+": "+short(oneLine(text), maxChoose))
 		}
 	}
-	out, err := b.Aside(ctx, reads, Aside{Prompt: choosePrompt(b.cards(present), lines, m.Text), Small: true, Limit: chooseLimit})
+	out, err := b.Aside(ctx, reads, Aside{Prompt: choosePrompt(b.cards(present), lines, worded(m, who)), Small: true, Limit: chooseLimit})
 	if err != nil {
 		return nil, err
 	}

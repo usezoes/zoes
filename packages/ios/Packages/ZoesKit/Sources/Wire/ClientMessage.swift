@@ -90,6 +90,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case botStop(ClientMessage.BotStop)
     case botStepsGet(ClientMessage.BotStepsGet)
     case botReact(ClientMessage.BotReact)
+    case botUnsend(ClientMessage.BotMessageRef)
+    case botPin(ClientMessage.BotPin)
     case groupCreate(ClientMessage.GroupEdit)
     case groupUpdate(ClientMessage.GroupEdit)
     case groupDelete(GroupRef)
@@ -98,6 +100,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case groupStop(GroupRef)
     case groupStepsGet(ClientMessage.GroupStepsGet)
     case groupReact(ClientMessage.GroupReact)
+    case groupUnsend(ClientMessage.GroupMessageRef)
+    case groupPin(ClientMessage.GroupPin)
     case simOpen
     case worktreeCreate(ClientMessage.WorktreeCreate)
     case projectAdd(ClientMessage.ProjectAdd)
@@ -279,6 +283,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "bots.stop": self = .botStop(try ClientMessage.BotStop(from: decoder))
         case "bots.steps.get": self = .botStepsGet(try ClientMessage.BotStepsGet(from: decoder))
         case "bots.react": self = .botReact(try ClientMessage.BotReact(from: decoder))
+        case "bots.unsend": self = .botUnsend(try ClientMessage.BotMessageRef(from: decoder))
+        case "bots.pin": self = .botPin(try ClientMessage.BotPin(from: decoder))
         case "groups.create": self = .groupCreate(try ClientMessage.GroupEdit(from: decoder))
         case "groups.update": self = .groupUpdate(try ClientMessage.GroupEdit(from: decoder))
         case "groups.delete": self = .groupDelete(try GroupRef(from: decoder))
@@ -287,6 +293,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "groups.stop": self = .groupStop(try GroupRef(from: decoder))
         case "groups.steps.get": self = .groupStepsGet(try ClientMessage.GroupStepsGet(from: decoder))
         case "groups.react": self = .groupReact(try ClientMessage.GroupReact(from: decoder))
+        case "groups.unsend": self = .groupUnsend(try ClientMessage.GroupMessageRef(from: decoder))
+        case "groups.pin": self = .groupPin(try ClientMessage.GroupPin(from: decoder))
         case "sim.open": self = .simOpen
         case "worktree.create": self = .worktreeCreate(try ClientMessage.WorktreeCreate(from: decoder))
         case "project.add": self = .projectAdd(try ClientMessage.ProjectAdd(from: decoder))
@@ -466,6 +474,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botStop(let m): try m.encode(to: encoder)
         case .botStepsGet(let m): try m.encode(to: encoder)
         case .botReact(let m): try m.encode(to: encoder)
+        case .botUnsend(let m): try m.encode(to: encoder)
+        case .botPin(let m): try m.encode(to: encoder)
         case .groupCreate(let m): try m.encode(to: encoder)
         case .groupUpdate(let m): try m.encode(to: encoder)
         case .groupDelete(let m): try m.encode(to: encoder)
@@ -474,6 +484,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .groupStop(let m): try m.encode(to: encoder)
         case .groupStepsGet(let m): try m.encode(to: encoder)
         case .groupReact(let m): try m.encode(to: encoder)
+        case .groupUnsend(let m): try m.encode(to: encoder)
+        case .groupPin(let m): try m.encode(to: encoder)
         case .terminalAttach(let m): try m.encode(to: encoder)
         case .terminalDetach(let m): try m.encode(to: encoder)
         case .terminalInput(let m): try m.encode(to: encoder)
@@ -649,6 +661,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botStop: "bots.stop"
         case .botStepsGet: "bots.steps.get"
         case .botReact: "bots.react"
+        case .botUnsend: "bots.unsend"
+        case .botPin: "bots.pin"
         case .groupCreate: "groups.create"
         case .groupUpdate: "groups.update"
         case .groupDelete: "groups.delete"
@@ -657,6 +671,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .groupStop: "groups.stop"
         case .groupStepsGet: "groups.steps.get"
         case .groupReact: "groups.react"
+        case .groupUnsend: "groups.unsend"
+        case .groupPin: "groups.pin"
         case .simOpen: "sim.open"
         case .worktreeCreate: "worktree.create"
         case .projectAdd: "project.add"

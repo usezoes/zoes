@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { BotEmoji, BotMessage } from "./bots.js";
+import { BotEmoji, BotMessage, chatPage, said } from "./bots.js";
 import { LocalId } from "./locals.js";
 import { TimelineItem } from "./timeline.js";
 
@@ -53,10 +53,12 @@ export const GroupsClient = [
     botIds: Schema.optional(Schema.Array(Schema.String).pipe(Schema.minItems(1), Schema.maxItems(MAX_BOTS))),
   }),
   verb("groups.delete", {}),
-  /** The newest messages; `before` is the seq of the oldest one held. */
-  verb("groups.chat.get", { before: Schema.optional(Schema.Number), limit: Schema.optional(Schema.Int.pipe(Schema.between(1, 200))) }),
-  /** The client picks messageId, so a retry says nothing twice. `@name` and `@all` in the text say who answers. */
-  verb("groups.send", { messageId: LocalId, text: Schema.NonEmptyString }),
+  verb("groups.chat.get", chatPage),
+  /** `@name` and `@all` in the text say who answers, else the bot that said what it replies to does. */
+  verb("groups.send", said),
+  /** Takes back a message that still waits. */
+  verb("groups.unsend", { messageId: Schema.NonEmptyString }),
+  verb("groups.pin", { messageId: Schema.NonEmptyString, pinned: Schema.Boolean }),
   /** Stops every bot of the group, with the threads they started for it. */
   verb("groups.stop", {}),
   verb("groups.steps.get", { messageId: Schema.NonEmptyString }),

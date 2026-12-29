@@ -247,6 +247,15 @@ var serverGolden = map[string]any{
 		{ID: "exq_3", Seq: 17, From: FromTeammate, Kind: SaysText, Text: "Who reported it?", PeerID: "b2", Title: "Tally", At: 20},
 		{ID: "a1/12", Seq: 18, From: FromBot, Kind: SaysText, Text: "Maya did.", Told: true, PeerID: "b2", Title: "Tally", At: 21},
 	}, false),
+	"bots_chat_replies": NewBotChat("ch", "b1", "", []BotMessage{
+		{ID: "a1/9", Seq: 12, From: FromBot, Kind: SaysText, Text: "Both are fixed.", At: 13, PinnedAt: 15},
+		{ID: "m9", Seq: 13, From: FromUser, Kind: SaysText, Images: []string{"/Users/me/.anywhere/attachments/a.png"}, Reply: &BotQuote{ID: "a1/9", By: "b1", Text: "Both are fixed."}, At: 14},
+	}, false),
+	"bots_waiting": NewBotWaitings([]BotWaiting{
+		{ID: "m1", ChatID: "b1", Text: "hello?", At: 5},
+		{ID: "m2", ChatID: "g1", Images: []string{"/Users/me/.anywhere/attachments/a.png"}, Reply: &BotQuote{ID: "m8", By: FromUser, Image: "/Users/me/.anywhere/attachments/b.png"}, At: 6},
+	}),
+	"bots_waiting_none": NewBotWaitings(nil),
 	"groups_list": NewGroupList([]BotGroup{
 		{ID: "g1", Name: "Release crew", Purpose: "Get 2.4 out", Lead: "b1", Notify: true, CreatedAt: 5, Members: []GroupMember{{BotID: "b1", AgentID: "a7"}, {BotID: "b2"}, {BotID: "b3", Left: true, Name: "Wren", Shape: "cloud", Color: "green"}}},
 	}),
@@ -470,6 +479,12 @@ func TestDecodeClientRejects(t *testing.T) {
 		`{"type":"bots.thread.done","id":"1","botId":"b1","threadId":"bt1"}`,
 		`{"type":"bots.send","id":"1","botId":"b1","messageId":"m1","text":""}`,
 		`{"type":"bots.send","id":"1","botId":"b1","text":"hi"}`,
+		`{"type":"bots.send","id":"1","botId":"b1","messageId":"m1"}`,
+		`{"type":"bots.send","id":"1","botId":"b1","messageId":"m1","text":" ","images":[]}`,
+		`{"type":"bots.send","id":"1","botId":"b1","messageId":"m1","images":["1","2","3","4","5","6","7","8","9","10","11"]}`,
+		`{"type":"bots.pin","id":"1","botId":"b1","messageId":"m1"}`,
+		`{"type":"bots.unsend","id":"1","botId":"b1"}`,
+		`{"type":"groups.pin","id":"1","groupId":"g1","messageId":"m1"}`,
 		`{"type":"bots.chat.get","id":"1","botId":"b1","limit":1000}`,
 		`{"type":"bots.thread.delete","id":"1","botId":"b1"}`,
 		`{"type":"groups.create","id":"1","groupId":"g1","botIds":["b1"]}`,

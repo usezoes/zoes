@@ -62,7 +62,7 @@ func (b *Bots) AnswerLate(request string, a broker.Answer) (bool, error) {
 		return true, b.amendAsk(b.threadsMember(bot, m.ThreadID), id, func(m *proto.BotMessage) { m.Closed = true })
 	}
 	m.Closed, m.Answer = true, answerOf(a)
-	send, err := b.store(bot, m.ThreadID, "late_"+request, said, func() {
+	send, err := b.store(proto.BotMessage{ID: "late_" + request, ThreadID: m.ThreadID, From: proto.FromUser, Kind: proto.SaysText, Text: said}, bot, false, func() {
 		if err := b.keep(mainOf(bot), m); err != nil {
 			log.Printf("bot %s: late question %s stays open: %v", bot, id, err)
 		}

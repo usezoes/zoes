@@ -229,7 +229,7 @@ func botThreadRead(_ context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	said, older, err := chats.Find(c.Caller.BotID, p.Thread, strings.TrimSpace(p.Query), p.Before, min(max(p.Limit, 0), 100))
+	said, older, err := chats.Chat(c.Caller.BotID, p.Thread, proto.ChatPage{Words: strings.TrimSpace(p.Query), Before: p.Before, Limit: min(max(p.Limit, 0), 100)})
 	if err != nil {
 		return nil, err
 	}
@@ -334,7 +334,7 @@ func groupRead(_ context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	said, older, err := chats.GroupRead(c.Caller.ID, strings.TrimSpace(p.Query), p.Before, min(max(p.Limit, 0), 100))
+	said, older, err := chats.GroupRead(c.Caller.ID, proto.ChatPage{Words: strings.TrimSpace(p.Query), Before: p.Before, Limit: min(max(p.Limit, 0), 100)})
 	if err != nil {
 		return nil, err
 	}

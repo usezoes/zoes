@@ -1,0 +1,21 @@
+# What waits for a bot or a group: edited, removed, sent as it resumes; and one lost with this Mac's pocketd, sent once it is back.
+fixture sessions
+env FIXTURE_BOTS=box
+click #nav-bots
+wait 1200
+click #bot-b2
+wait 1200
+shot waits-paused
+click #waiting-edit-w1
+wait 600
+shot waits-edited
+click #talk-resume
+wait 2500
+shot waits-resumed
+click #bot-b1
+wait 800
+click #talk-b1 #input-state
+type lose the link
+key enter
+wait 16000
+shot waits-relinked

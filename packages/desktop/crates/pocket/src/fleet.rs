@@ -582,7 +582,10 @@ impl Desktop {
         };
         for turn in turns {
             match turn {
-                Turn::Online(id) => self.host_online(&id, window, cx),
+                Turn::Online(id) => {
+                    self.host_online(&id, window, cx);
+                    self.flush_held(cx);
+                }
                 Turn::Offline(id) => {
                     hosts::remote::forget(&id);
                     self.forget_removals(Some(&id), cx);
