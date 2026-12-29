@@ -143,15 +143,10 @@ pub(crate) fn model_or_agent(a: &Summary) -> String {
     }
 }
 
-/// "Opus 5.5 · high": the model, else the provider, then the effort it was started with.
 fn model(a: &Summary) -> String {
-    let name = match a.model.as_deref() {
+    match a.model.as_deref() {
         Some(m) if !m.is_empty() => agents::model_label(a),
         _ => theme::provider_name(&a.provider).to_string(),
-    };
-    match a.effort.as_deref() {
-        Some(e) if !e.is_empty() => format!("{name} · {e}"),
-        _ => name,
     }
 }
 
@@ -408,13 +403,13 @@ mod tests {
     }
 
     #[test]
-    fn a_card_names_its_model_and_effort_else_its_provider() {
+    fn a_card_shows_its_model_or_provider_without_effort() {
         let named = |model: Option<&str>, effort: Option<&str>| {
             card(&Summary { provider: "claude".into(), model: model.map(Into::into), effort: effort.map(Into::into), ..agent("t1", "idle") }, "/w").model
         };
-        assert_eq!(named(Some("claude-opus-5-5"), Some("high")), "Opus 5.5 · high");
+        assert_eq!(named(Some("claude-opus-5-5"), Some("high")), "Opus 5.5");
         assert_eq!(named(Some("claude-opus-5-5"), None), "Opus 5.5");
-        assert_eq!(named(None, Some("high")), "Claude Code · high");
+        assert_eq!(named(None, Some("high")), "Claude Code");
         assert_eq!(named(Some(""), Some("")), "Claude Code");
     }
 
