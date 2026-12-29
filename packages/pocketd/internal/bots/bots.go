@@ -525,6 +525,8 @@ func (b *Bots) End(id string) []string {
 // Delete removes the bot, its folder and what the database keeps of it. Its sessions have closed by then.
 func (b *Bots) Delete(id string) error {
 	b.refuse(func(c chat) bool { return c.bot == id }, "The user deleted it", true)
+	// A group it was the last bot of has nobody left to wait for.
+	defer b.sendAllWaiting()
 	defer b.waitingChanged()
 	b.writing.Lock()
 	defer b.writing.Unlock()

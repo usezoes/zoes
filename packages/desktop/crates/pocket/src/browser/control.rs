@@ -239,7 +239,11 @@ impl Desktop {
             b.private = true;
             b.reach = host.filter(|_| web::AGENTS_REACH_HOSTS).map(|host| web::Reach { host });
             b.controlled.set(true);
+            let keys = window.focused(cx).filter(|_| matches!(holder, Holder::Chat(_)) && self.busy_in_chat(cx));
             self.browse(id, "about:blank".into(), window, cx);
+            if let Some(keys) = keys {
+                window.focus(&keys, cx);
+            }
             let Some(b) = self.browsers.tabs.get_mut(&id) else { return reply.refuse("Cannot open the browser") };
             let Some(page) = b.page.clone() else {
                 self.browsers.tabs.remove(&id);

@@ -44,7 +44,7 @@ pub(crate) enum Menu {
         of: String,
         message: String,
     },
-    /// The search of the chat on screen, which `find` draws.
+    /// The search of the chat on screen, which ⌘F opens.
     Find,
     /// The dialog's own pickers.
     Pick(Field),
@@ -218,7 +218,7 @@ impl Desktop {
             Menu::Folder(id) => folder_rows(*id, cx),
             Menu::Thread(id) => self.thread_rows(id, cx),
             Menu::NewTab | Menu::Beside => tool_rows(cx),
-            // Drawn by `bot_tools_view` and `find_button`.
+            // Drawn by `bot_tools_view` and `find_over`.
             Menu::Tools | Menu::Find => Vec::new(),
             Menu::Agent => self.bot_agent_rows(cx),
             Menu::Access => self.bot_access_rows(cx),

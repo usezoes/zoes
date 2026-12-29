@@ -171,6 +171,28 @@ func TestAPauseWhileAMessageIsOnItsWayHasItWaitOn(t *testing.T) {
 	a.hearsInOrder(t, "main: one")
 }
 
+func TestAPauseThatTurnsAMessageAwayHasItWaitBeforeTheNext(t *testing.T) {
+	a, bot, _ := scoutAtWork(t)
+	a.b.Recover(nil)
+	send, err := a.b.Say(bot, "", "m1", proto.Said{Text: "one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.pause(t, bot, true)
+	a.mu.Lock()
+	a.refuse = ErrPaused
+	a.mu.Unlock()
+	if err := send(); err != nil {
+		t.Fatal(err)
+	}
+	a.wrote(t, bot, "", "m2", "two")
+	a.mu.Lock()
+	a.refuse = nil
+	a.mu.Unlock()
+	a.pause(t, bot, false)
+	a.hearsInOrder(t, "main: one", "main: two")
+}
+
 func TestAnImageThatIsGoneByTheTimeItsMessageIsSentLosesNoMessage(t *testing.T) {
 	a, bot, w := scoutAtWork(t)
 	a.b.Recover(nil)
@@ -246,6 +268,22 @@ func TestAGroupOfPausedBotsGetsItsMessagesOnceOneIsResumed(t *testing.T) {
 	}
 	r.says(patch, "Me.", orch.TurnChange{})
 	r.shows("user text anyone?", "Patch text Me.")
+}
+
+func TestWhatWaitsForAGroupShowsInItOnceItsLastBotIsDeleted(t *testing.T) {
+	r := grouped(t)
+	bots := []string{r.scout, r.patch, r.tally}
+	for _, bot := range bots {
+		r.pause(t, bot, true)
+	}
+	r.user("m1", "anyone?")
+	for _, bot := range bots {
+		r.b.End(bot)
+		if err := r.b.Delete(bot); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.shows("user text anyone?")
 }
 
 func TestAGroupsMessageOutlivesAPauseOfEveryBot(t *testing.T) {

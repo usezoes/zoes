@@ -1,14 +1,14 @@
-//! The popover that searches the chat on screen, and lists its pinned messages until something is searched for.
+//! The search over the chat on screen, which lists its pinned messages until something is searched for.
 
 use super::Desktop;
 use super::face::{Looks, face};
 use super::menu::Menu;
 use super::outbox::Away;
+use super::page::BAR_H;
 use crate::util::{ago, now_ms};
 use agents::bot_chat::{From, Message, one_line};
 use agents::bots::Page;
 use gpui_kit::component::input::{Enter, Escape, Input, InputEvent, InputState, MoveDown, MoveUp};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::ops::Range;
@@ -108,14 +108,10 @@ fn matched(text: &str, words: &str) -> Option<Range<usize>> {
 }
 
 impl Desktop {
-    /// The button of the popover over the chat on screen, with the popover while it is open.
-    pub(super) fn find_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let open = self.bots.menu == Some(Menu::Find);
-        let button = ui::icon_button_sized("bot-find", "search", 24., TEXT_2)
-            .when(open, |d| d.bg(FILL_3))
-            .when(!open, |d| d.tooltip(|window, cx| Tooltip::new(ui::os_keys(i18n::t("Search and pinned messages (⌘F)"))).build(window, cx)));
-        let trigger = ui::popover_trigger(button, open, cx.listener(|this, _: &MouseDownEvent, window, cx| _ = this.open_find(window, cx)));
-        div().relative().flex_none().child(trigger).children(open.then(|| ui::dropdown_right(30., self.find_view(cx)))).into_any_element()
+    /// The search over the chat on screen while it is open, in the corner under its bar.
+    pub(super) fn find_over(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let over = || div().absolute().top(px(BAR_H + 12.)).bottom(px(12.)).left(px(16.)).right(px(16.)).flex().items_start().justify_end();
+        (self.bots.menu == Some(Menu::Find)).then(|| over().child(self.find_view(cx)))
     }
 
     /// Opens the search of the chat on screen; false when none is.
@@ -183,12 +179,13 @@ impl Desktop {
                 let more = find.list.more.then(|| {
                     div().px(px(10.)).py(px(8.)).text_size(px(12.)).text_color(TEXT_4).child(i18n::tf("Only the newest {} are listed.", &[&MOST.to_string()]))
                 });
-                let list = div().id("bot-found").max_h(px(420.)).overflow_y_scroll().p(px(5.)).flex().flex_col();
+                let list = div().id("bot-found").max_h(px(420.)).min_h_0().overflow_y_scroll().p(px(5.)).flex().flex_col();
                 list.children(title).children(rows).children(more).into_any_element()
             }
         };
         let field = div()
             .h(px(42.))
+            .flex_none()
             .px(px(13.))
             .flex()
             .items_center()
@@ -202,6 +199,8 @@ impl Desktop {
             .bg(POPOVER)
             .id("bot-find-view")
             .w(px(WIDE))
+            .max_w_full()
+            .max_h_full()
             .occlude()
             .flex()
             .flex_col()

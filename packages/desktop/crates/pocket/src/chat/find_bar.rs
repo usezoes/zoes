@@ -36,7 +36,7 @@ impl FindBar {
 }
 
 impl Desktop {
-    /// Opens the find bar over the shown chat, or selects what it holds when it's open there already.
+    /// Opens the find bar over the shown chat, or selects what it holds when it's open there already. A bot's chat has a search of its own.
     pub(crate) fn chat_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.screen == crate::desktop::chrome::Screen::Bots {
             if !self.open_find(window, cx) {

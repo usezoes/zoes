@@ -334,6 +334,10 @@ impl Desktop {
 
     /// Brings the tab on screen into its row, and gives its chat the keys.
     fn focus_bot_body(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // What it found is of the chat that was here.
+        if self.bots.menu == Some(menu::Menu::Find) {
+            self.bots.menu = None;
+        }
         if let Some(bot) = self.bot_shown() {
             self.bots.strip.scroll_to_item(tabs_of(&self.bots, &self.agents, &bot.id).index());
         }
@@ -416,6 +420,9 @@ impl Desktop {
     pub(crate) fn step_bot_tab(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(bot) = self.bot_shown().filter(|_| self.screen == Screen::Bots && !self.bots.all).map(|b| b.id.clone()) else { return false };
         self.bots.tabs.entry(bot).or_default().step(by);
+        if let Some(thread) = self.bot_body_chat().filter(|chat| self.agents.bots.thread(chat).is_some()) {
+            self.show_changes_of(&thread, cx);
+        }
         self.turn_to_chat();
         self.focus_bot_body(window, cx);
         true
@@ -477,7 +484,10 @@ impl Desktop {
         self.pick_bot(group.as_ref().unwrap_or(&bot.id));
         match thread {
             Some(thread) => self.open_thread(&thread, window, cx),
-            None if group.is_some() => self.focus_bot_body(window, cx),
+            None if group.is_some() => {
+                self.turn_to_chat();
+                self.focus_bot_body(window, cx);
+            }
             None => self.open_bot_tab(Tab::Chat, window, cx),
         }
         self.save_soon(cx);

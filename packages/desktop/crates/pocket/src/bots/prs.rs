@@ -16,29 +16,29 @@ use std::sync::Arc;
 use theme::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Group {
+enum Section {
     Open,
     Past,
 }
 
-impl Group {
-    const ALL: [Group; 2] = [Group::Open, Group::Past];
+impl Section {
+    const ALL: [Section; 2] = [Section::Open, Section::Past];
 
     fn of(pr: &Pr) -> Self {
-        if pr.state == PrState::Open { Group::Open } else { Group::Past }
+        if pr.state == PrState::Open { Section::Open } else { Section::Past }
     }
 
     fn id(self) -> &'static str {
         match self {
-            Group::Open => "prs-open",
-            Group::Past => "prs-past",
+            Section::Open => "prs-open",
+            Section::Past => "prs-past",
         }
     }
 
     fn name(self) -> &'static str {
         match self {
-            Group::Open => "Open",
-            Group::Past => "Merged and closed",
+            Section::Open => "Open",
+            Section::Past => "Merged and closed",
         }
     }
 }
@@ -51,9 +51,9 @@ struct Listed {
 }
 
 pub(super) struct Prs {
-    folded: HashSet<Group>,
+    folded: HashSet<Section>,
     listed: Vec<Listed>,
-    rows: Vec<Row<Group>>,
+    rows: Vec<Row<Section>>,
     list: ListState,
 }
 
@@ -66,8 +66,8 @@ impl Default for Prs {
 impl Prs {
     fn show(&mut self, listed: Vec<Listed>) {
         self.listed = listed;
-        let groups: Vec<Group> = self.listed.iter().map(|l| Group::of(&l.pr)).collect();
-        let rows = sectioned(&Group::ALL, &groups, &self.folded);
+        let groups: Vec<Section> = self.listed.iter().map(|l| Section::of(&l.pr)).collect();
+        let rows = sectioned(&Section::ALL, &groups, &self.folded);
         if rows != self.rows {
             relist(&self.list, &self.rows, &rows);
             self.rows = rows;
@@ -129,7 +129,7 @@ impl Desktop {
         div().w_full().px(px(10.)).child(row.w_full().max_w(px(700.)).mx_auto()).into_any_element()
     }
 
-    fn pr_section(&self, group: Group, held: usize, cx: &mut Context<Self>) -> Div {
+    fn pr_section(&self, group: Section, held: usize, cx: &mut Context<Self>) -> Div {
         let head =
             section_head(group.id(), group.name(), !self.bots.prs.folded.contains(&group), held).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 let folded = &mut this.bots.prs.folded;

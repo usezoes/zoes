@@ -49,8 +49,17 @@ impl Desktop {
         self.pick_path(false, window, cx, move |this, paths, window, cx| this.add_files(&chat, paths, window, cx));
     }
 
+    /// Why nothing can be attached in `chat`; `None` when it can.
+    fn unattachable(&self, chat: &str) -> Option<String> {
+        let host = hosts::session::untag(chat).0?;
+        self.fleet.cloud.plan.direct(host).is_some().then(|| self.attachment_error(host))
+    }
+
     /// Attaches the images among `paths` to what is typed in `chat`, and writes where the other files are.
     pub(super) fn add_files(&mut self, chat: &str, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(why) = self.unattachable(chat) {
+            return self.fail(why, cx);
+        }
         let (images, files): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| is_image(p));
         self.add_images(chat, images.into_iter().map(NewImage::File).collect(), cx);
         let input = self.talk(chat, window, cx).input.clone();
@@ -73,7 +82,10 @@ impl Desktop {
             return true;
         }
         let Some(image) = pasted_image(item) else { return false };
-        self.add_images(chat, vec![NewImage::Pasted(image)], cx);
+        match self.unattachable(chat) {
+            Some(why) => self.fail(why, cx),
+            None => self.add_images(chat, vec![NewImage::Pasted(image)], cx),
+        }
         true
     }
 
@@ -95,7 +107,7 @@ impl Desktop {
                 }
                 let Some(talk) = this.bots.talks.get_mut(&chat) else { return };
                 if !talk.attached.add(keys) {
-                    this.tell(i18n::tf("A message takes {} images at most", &[&MOST.to_string()]), cx);
+                    this.tell_most(cx);
                 }
                 cx.notify();
             })
@@ -104,13 +116,20 @@ impl Desktop {
         .detach();
     }
 
+    fn tell_most(&mut self, cx: &mut Context<Self>) {
+        self.tell(i18n::tf("A message takes {} images at most", &[&MOST.to_string()]), cx);
+    }
+
     /// Puts `said`, a message that was waiting, in the box of `chat` with what is typed there.
     pub(super) fn bring_back(&mut self, chat: &str, said: Said, window: &mut Window, cx: &mut Context<Self>) {
         let talk = self.talk(chat, window, cx);
-        talk.attached.add(said.images);
+        let fit = talk.attached.add(said.images);
         talk.attached.reply = said.reply.or(talk.attached.reply.take());
         let text = joined_words(&talk.typed(cx), &said.text);
         self.write_in_talk(chat, &text, window, cx);
+        if !fit {
+            self.tell_most(cx);
+        }
     }
 
     /// What goes with the text of `chat`, over it in the box.

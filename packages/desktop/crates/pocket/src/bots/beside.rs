@@ -83,6 +83,11 @@ impl Views {
         self.open.get(self.at).copied()
     }
 
+    /// The page a browser's key goes to: the one at hand, else the first opened.
+    fn page(&self) -> Option<u64> {
+        self.at().into_iter().chain(self.open.iter().copied()).find_map(|v| if let View::Web(id) = v { Some(id) } else { None })
+    }
+
     /// Shows `view`, opened last if it wasn't.
     fn show(&mut self, view: View) {
         self.at = self.open.iter().position(|v| *v == view).unwrap_or_else(|| {
@@ -131,7 +136,6 @@ pub(super) struct ChatPane {
     pub(super) after: Option<AnyElement>,
     /// `None` while a tool has the card.
     pub(super) body: Option<AnyElement>,
-    pub(super) find: AnyElement,
     /// The button of the panel beside the card.
     pub(super) panel: Stateful<Div>,
 }
@@ -253,24 +257,40 @@ impl Desktop {
     }
 
     fn show_view(&mut self, home: String, view: View, cx: &mut Context<Self>) {
+        self.open_view(home, view, Half::Tools, cx);
+    }
+
+    /// Opens `view` with the chat of `home`, all of the card going to `front` unless it is split.
+    fn open_view(&mut self, home: String, view: View, front: Half, cx: &mut Context<Self>) {
         let views = self.bots.beside.views.entry(home).or_default();
         views.show(view);
+        views.front = front;
         self.bots.beside.strip.scroll_to_item(views.at);
+        self.uncover_card(cx);
+    }
+
+    /// Shuts what lay over the card before it was shared out anew: a panel, and the search of a chat no longer on screen.
+    fn uncover_card(&mut self, cx: &mut Context<Self>) {
         self.bots.over = false;
         if self.panel_floats() {
             self.bots.groups.shut_side();
         }
+        if !self.chat_shows() && self.bots.menu == Some(Menu::Find) {
+            self.bots.menu = None;
+        }
         cx.notify();
     }
 
-    /// Opens browser tab `id` with the chat of `home`: in its place, unless an agent opened it while the user writes there.
+    /// Whether the user is writing in the chat on screen, or searching it.
+    pub(crate) fn busy_in_chat(&self, cx: &App) -> bool {
+        self.chat_shows() && (self.bots.menu == Some(Menu::Find) || self.bot_body_chat().is_some_and(|chat| self.bots.writes_in(&chat, cx)))
+    }
+
+    /// Opens browser tab `id` with the chat of `home`: in its place, unless an agent opened it while the user is busy there.
     pub(crate) fn hold_page(&mut self, home: String, id: u64, cx: &mut Context<Self>) {
         let agents = self.browsers.tabs.get(&id).is_some_and(|b| b.controlled.get());
-        let writes = agents && self.chat_shows() && self.bot_body_chat().is_some_and(|chat| self.bots.writes_in(&chat, cx));
-        self.show_view(home, View::Web(id), cx);
-        if writes {
-            self.turn_to_chat();
-        }
+        let front = if agents && self.busy_in_chat(cx) { Half::Chat } else { Half::Tools };
+        self.open_view(home, View::Web(id), front, cx);
     }
 
     /// Shows the code of `thread`, of the chat on screen, or for `None` that of the thread last shown there.
@@ -302,11 +322,7 @@ impl Desktop {
         if self.overlay.is_some() {
             return true;
         }
-        let page = self.views().and_then(|v| {
-            let mut pages = v.at().into_iter().chain(v.open.iter().copied());
-            pages.find_map(|v| if let View::Web(id) = v { Some(id) } else { None })
-        });
-        match (View::of(panel), page) {
+        match (View::of(panel), self.views().and_then(Views::page)) {
             (Some(view), _) if self.view_shown() == Some(view) => self.close_view(view, window, cx),
             (Some(_), _) => self.open_bot_tool(panel, window, cx),
             (None, Some(id)) if panel == Panel::Browser => {
@@ -325,7 +341,12 @@ impl Desktop {
             return false;
         }
         let page = self.page_beside(cx).is_some() && self.browsers.focus.contains_focused(window, cx);
-        let front = self.views().map_or(Half::Chat, |v| if page { Half::Tools } else { v.front });
+        let box_has_keys = self.bot_body_chat().and_then(|c| self.bots.talks.get(&c)).is_some_and(|t| t.input.read(cx).focus_handle(cx).is_focused(window));
+        let front = match self.views() {
+            Some(_) if page => Half::Tools,
+            Some(v) if !(box_has_keys && v.split) => v.front,
+            _ => Half::Chat,
+        };
         self.split_card(front, cx);
         true
     }
@@ -336,28 +357,26 @@ impl Desktop {
         let at = v.at;
         self.bots.beside.strip.scroll_to_item(at);
         self.bots.beside.born = self.views().is_some_and(|v| v.split).then(|| Glide::from(0.).response(RESPONSE));
-        self.bots.over = false;
-        if self.panel_floats() {
-            self.bots.groups.shut_side();
+        self.uncover_card(cx);
+    }
+
+    fn close_view(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(v) = self.views_mut() else { return };
+        v.close(view);
+        let keys = !self.chat_shows() || self.browsers.focus.contains_focused(window, cx);
+        match self.page_beside(cx).filter(|_| keys) {
+            Some(next) => self.focus_web_tab(next, window, cx),
+            None => self.focus_bot_body(window, cx),
         }
         cx.notify();
     }
 
-    fn close_view(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(home) = self.chat_home() else { return };
-        if let Some(v) = self.bots.beside.views.get_mut(&home) {
-            v.close(view);
-        }
-        self.focus_bot_body(window, cx);
-    }
-
-    /// Closes the page beside the chat while it has the keys; false when none does.
-    pub(crate) fn close_page_beside(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let page = self.page_beside(cx).filter(|_| self.browsers.focus.contains_focused(window, cx));
-        if let Some(id) = page {
-            self.close_view(View::Web(id), window, cx);
-        }
-        page.is_some()
+    /// Closes the tool that has the whole card, or the page beside the chat while it has the keys; false when there is neither.
+    pub(crate) fn close_shown_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let keys = self.browsers.focus.contains_focused(window, cx);
+        let Some(view) = self.view_shown().filter(|v| !self.chat_shows() || keys && matches!(v, View::Web(_))) else { return false };
+        self.close_view(view, window, cx);
+        true
     }
 
     /// The Tools menu, in the card's top-right corner.
@@ -388,9 +407,10 @@ impl Desktop {
             _ => self.bots.beside.born = None,
         }
         let grown = grown.filter(|(moving, _)| *moving).map_or(1., |(_, at)| at.clamp(0., 1.));
-        let ChatPane { tabs, after, body, find, panel } = chat;
+        let ChatPane { tabs, after, body, panel } = chat;
+        let find = body.is_some().then(|| self.find_over(cx)).flatten();
         let tool = shape.shows(Half::Tools).then(|| self.tool_body(window, cx));
-        let pane = |strip: Div, body: Option<AnyElement>| div().size_full().min_w_0().flex().flex_col().child(strip).children(body);
+        let pane = |strip: Div, body: Option<AnyElement>| div().relative().size_full().min_w_0().flex().flex_col().child(strip).children(body);
         let wide = match shape {
             Shape::Split(wide) => wide,
             Shape::Whole(half) => {
@@ -399,16 +419,16 @@ impl Desktop {
                 } else {
                     (after.into_iter().collect(), None)
                 };
-                let strip = self.pane_strip(true, [tabs].into_iter().chain(tools).collect(), (half == Half::Chat).then_some(find), button, Some(panel), cx);
-                return pane(strip, body.or(tool)).into_any_element();
+                let strip = self.pane_strip(true, [tabs].into_iter().chain(tools).collect(), button, Some(panel), cx);
+                return pane(strip, body.or(tool)).children(find).into_any_element();
             }
         };
         let whole = Some(self.whole_button(Half::Chat, cx));
-        let strip = self.pane_strip(true, [tabs].into_iter().chain(after).collect(), Some(find), whole, None, cx);
-        let left = div().flex_1().h_full().min_w_0().child(pane(strip, body));
+        let strip = self.pane_strip(true, [tabs].into_iter().chain(after).collect(), whole, None, cx);
+        let left = div().flex_1().h_full().min_w_0().child(pane(strip, body).children(find));
         let tabs = vec![self.tool_tabs(true, cx), self.beside_plus(cx)];
         let whole = Some(self.whole_button(Half::Tools, cx));
-        let strip = self.pane_strip(false, tabs, None, whole, Some(panel), cx);
+        let strip = self.pane_strip(false, tabs, whole, Some(panel), cx);
         // At its full width as it grows, so what is in it is laid out once.
         let inner = div().w(px(wide - 1.)).h_full().flex_none().child(pane(strip, tool));
         // The deferred handle paints above whatever lies over the card, so it would steal its clicks.
@@ -452,20 +472,12 @@ impl Desktop {
         expand_face(half as usize as _, false).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.split_card(half, cx)))
     }
 
-    /// The strip over a pane: `tabs`, then the chat's `find`, the `button` that shares out the card, and in the card's top-right corner the
-    /// Tools menu and the button of its `panel`.
-    fn pane_strip(
-        &self,
-        first: bool,
-        tabs: Vec<AnyElement>,
-        find: Option<AnyElement>,
-        button: Option<Stateful<Div>>,
-        panel: Option<Stateful<Div>>,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    /// The strip over a pane: `tabs`, then the `button` that shares out the card, and in the card's top-right corner the Tools menu and the
+    /// button of its `panel`.
+    fn pane_strip(&self, first: bool, tabs: Vec<AnyElement>, button: Option<Stateful<Div>>, panel: Option<Stateful<Div>>, cx: &mut Context<Self>) -> Div {
         let (pad, toggle) = if first { self.bar_start(TAB_INSET, cx) } else { (TAB_INSET, None) };
         let space = caption::drag_space(move_area(div().flex_1().min_w(px(16.)).self_stretch()));
-        let bar = top_bar(pad).children(toggle).children(tabs).child(space).children(find).children(button);
+        let bar = top_bar(pad).children(toggle).children(tabs).child(space).children(button);
         match panel {
             Some(panel) => with_caption(bar.child(self.bot_tools(cx)).child(panel)),
             None => bar,
@@ -489,7 +501,7 @@ impl Desktop {
             let on = at == Some(view);
             let (glyph, label, state) = match view {
                 View::Changes => {
-                    let totals = self.bots.work.totals().filter(|(added, removed)| added + removed > 0);
+                    let totals = self.chat_home().and_then(|home| self.bots.work.totals(&home)).filter(|(added, removed)| added + removed > 0);
                     ("branch", i18n::t("Changes").to_string(), totals.map(|(added, removed)| ui::diffstat(added, removed).into_any_element()))
                 }
                 View::Prs => ("pull-request", i18n::t("Pull requests").to_string(), None),
@@ -505,9 +517,11 @@ impl Desktop {
             let lead = icon(glyph, 14., if on { TEXT } else { TEXT_2 }).into_any_element();
             tab_face(("beside-tab", i), on, lead, label, state, Some(shut))
                 .flex_none()
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    if let Some(home) = this.chat_home() {
-                        this.show_view(home, view, cx);
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    let Some(home) = this.chat_home() else { return };
+                    this.show_view(home, view, cx);
+                    if let View::Web(id) = view {
+                        this.focus_web_tab(id, window, cx);
                     }
                 }))
                 .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _: &MouseDownEvent, window, cx| this.close_view(view, window, cx)))
@@ -556,6 +570,14 @@ mod tests {
         v.split(Half::Tools);
         v.close(View::Web(1));
         assert_eq!((v.at(), v.shape(1200., None)), (None, Shape::Whole(Half::Chat)));
+    }
+
+    #[test]
+    fn the_browsers_key_goes_to_the_page_at_hand_before_the_first_one() {
+        let mut v = with(&[View::Web(1), View::Web(2)]);
+        assert_eq!(v.page(), Some(2));
+        v.show(View::Changes);
+        assert_eq!((v.page(), with(&[View::Prs]).page()), (Some(1), None));
     }
 
     #[test]

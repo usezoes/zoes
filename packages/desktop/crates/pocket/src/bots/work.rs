@@ -52,8 +52,10 @@ impl Found {
     /// Each file it changed once, with all of its lines, committed or not.
     pub(super) fn whole(&self) -> Vec<FileStat> {
         let mut files: Vec<FileStat> = Vec::new();
+        let mut at = HashMap::new();
         for Changed { file, .. } in &self.files {
-            match files.iter_mut().find(|f| f.path == file.path) {
+            let i = *at.entry(&file.path).or_insert(files.len());
+            match files.get_mut(i) {
                 Some(f) => (f.added, f.removed) = (f.added + file.added, f.removed + file.removed),
                 None => files.push(file.clone()),
             }
@@ -123,6 +125,8 @@ pub(super) fn relist<R: PartialEq>(list: &ListState, old: &[R], new: &[R]) {
 
 /// The changes beside a chat.
 pub(super) struct Work {
+    /// The bot or the group it was last shown beside.
+    home: String,
     /// The thread picked, over the latest with code.
     thread: Option<String>,
     /// The path of a file to scroll to, until its head is at the top or nothing under it is left to read.
@@ -136,6 +140,8 @@ pub(super) struct Work {
     base: Option<String>,
     /// `None` until git has answered for `tree`.
     files: Option<Vec<Changed>>,
+    /// How many files that is, each once, and the lines added and removed in them.
+    sums: (usize, usize, usize),
     asked: Option<Instant>,
     diffs: HashMap<String, Diff>,
     reading: HashSet<String>,
@@ -147,6 +153,7 @@ pub(super) struct Work {
 impl Default for Work {
     fn default() -> Self {
         Self {
+            home: String::new(),
             thread: None,
             seek: None,
             tree: String::new(),
@@ -154,6 +161,7 @@ impl Default for Work {
             themes: 0,
             base: None,
             files: None,
+            sums: (0, 0, 0),
             asked: None,
             diffs: HashMap::new(),
             reading: HashSet::new(),
@@ -192,7 +200,7 @@ impl Work {
     /// Unfolds the file sought and scrolls to its head.
     fn reach(&mut self) {
         let (Some(files), Some(path)) = (&self.files, &self.seek) else { return };
-        let Some(i) = files.iter().position(|f| f.file.path == *path) else { return self.seek = None };
+        let Some(i) = files.iter().position(|f| f.file.path == *path) else { return };
         self.shut.remove(&files[i].key());
         self.lay_out();
         let Some(item_ix) = self.rows.iter().position(|r| *r == Row::Head(i)) else { return };
@@ -201,6 +209,19 @@ impl Work {
             self.seek = None;
         }
         self.list.scroll_to(ListOffset { item_ix, offset_in_item: px(0.) });
+    }
+
+    /// Goes to the file at `path` once it is listed, which takes asking git again when it changed just now.
+    fn go_to(&mut self, path: &str) {
+        (self.seek, self.asked) = (Some(path.to_string()), None);
+    }
+
+    /// Gives up on the file sought once the answer to the last ask, made at `asked`, doesn't list it.
+    fn give_up(&mut self, asked: Option<Instant>) {
+        let listed = |path: &String| self.files.iter().flatten().any(|f| f.file.path == *path);
+        if self.asked == asked && !self.seek.as_ref().is_some_and(listed) {
+            self.seek = None;
+        }
     }
 
     fn found(&mut self, tree: &str, moved: i64, found: Option<Found>) {
@@ -213,6 +234,8 @@ impl Work {
         };
         let keys: HashSet<String> = files.iter().map(Changed::key).collect();
         self.diffs.retain(|k, _| keys.contains(k));
+        let paths: HashSet<&str> = files.iter().map(|f| f.file.path.as_str()).collect();
+        self.sums = files.iter().fold((paths.len(), 0, 0), |(n, x, y), f| (n, x + f.file.added, y + f.file.removed));
         (self.moved, self.base, self.files) = (moved, base, Some(files));
         self.lay_out();
     }
@@ -221,9 +244,9 @@ impl Work {
         (f.file.added, f.file.removed, self.moved, self.themes)
     }
 
-    /// The lines added and removed in the worktree shown.
-    pub(super) fn totals(&self) -> Option<(usize, usize)> {
-        self.files.as_ref().map(|files| files.iter().fold((0, 0), |(x, y), f| (x + f.file.added, y + f.file.removed)))
+    /// The lines added and removed in the worktree shown beside `home`; `None` when that was another chat.
+    pub(super) fn totals(&self, home: &str) -> Option<(usize, usize)> {
+        (self.home == home).then_some((self.sums.1, self.sums.2))
     }
 
     /// Has each diff read again as its row is next drawn, its old colours up until then.
@@ -301,12 +324,15 @@ impl Desktop {
 
     /// Shows `path` among what `thread` changed, beside the chat.
     pub(super) fn show_changed_file(&mut self, thread: &str, path: &str, cx: &mut Context<Self>) {
-        self.bots.work.seek = Some(path.to_string());
+        self.bots.work.go_to(path);
         self.show_code(Some(thread), cx);
     }
 
     /// Shows the file at `path` beside the chat on screen when one of its threads changed it; false when none did.
     pub(crate) fn show_if_changed(&mut self, path: &str, cx: &mut Context<Self>) -> bool {
+        if self.chat_home().is_none() {
+            return false;
+        }
         let found = self.threads_beside().into_iter().find_map(|t| {
             let tree = self.thread_tree(t.session?)?;
             let file = path.strip_prefix(tree)?.strip_prefix('/')?;
@@ -363,6 +389,7 @@ impl Desktop {
             return empty("branch", "No changes yet", "Code a thread changes shows up here.").flex_1().into_any_element();
         };
         self.bots.work.show(&tree);
+        self.bots.work.home = self.chat_home().unwrap_or_default();
         self.bots.work.reach();
         let bar = self.changed_thread().map(|t| self.changes_bar(t, &tree, cx));
         if self.bots.work.due(Instant::now()) {
@@ -387,8 +414,8 @@ impl Desktop {
             .child(mark("bot-changes-mark", thread.phase, 14.))
             .child(div().min_w_0().truncate().child(thread.title()))
             .child(icon("chevron-down", 12., TEXT_3));
-        let files = self.bots.work.files.as_deref().unwrap_or_default();
-        let count = if files.len() == 1 { i18n::t("1 file").to_string() } else { i18n::tf("{} files", &[&files.len().to_string()]) };
+        let files = self.bots.work.sums.0;
+        let count = if files == 1 { i18n::t("1 file").to_string() } else { i18n::tf("{} files", &[&files.to_string()]) };
         let id = thread.thread.id.clone();
         let open = (self.bot_body_chat().as_ref() != Some(&id)).then(|| {
             super::page::small("bot-changes-open", ui::Variant::Secondary, i18n::t("Open thread"))
@@ -409,19 +436,20 @@ impl Desktop {
             .border_b(px(0.5))
             .border_color(SEPARATOR)
             .child(self.hang_bot_menu(Menu::Changes, pick, 32., false, cx))
-            .when(!files.is_empty(), |d| d.child(div().flex_none().text_size(px(12.)).text_color(TEXT_3).child(count)))
+            .when(files > 0, |d| d.child(div().flex_none().text_size(px(12.)).text_color(TEXT_3).child(count)))
             .child(div().flex_1())
             .children(pr)
             .children(open)
     }
 
     fn read_changes(&self, tree: String, moved: i64, cx: &mut Context<Self>) {
-        let cwd = tree.clone();
+        let (cwd, asked) = (tree.clone(), self.bots.work.asked);
         let read = cx.background_executor().spawn(async move { find(&cwd) });
         cx.spawn(async move |this, cx| {
             let found = read.await;
             this.update(cx, |this, cx| {
                 this.bots.work.found(&tree, moved, found);
+                this.bots.work.give_up(asked);
                 cx.notify();
             })
             .ok();
@@ -528,10 +556,11 @@ fn change_head(i: usize, f: &Changed, open: bool, cx: &mut Context<Desktop>) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::{Changed, Diff, Found, Row, Work, own_tree, rows};
+    use super::{Changed, Diff, Found, Row, STALE, Work, own_tree, rows};
     use agents::Summary;
     use git::{FileStat, Kind, Line};
     use std::collections::HashSet;
+    use std::time::Instant;
 
     fn changed(path: &str, open: bool, added: usize) -> Changed {
         Changed { file: FileStat { path: path.into(), added, removed: 0, staged: false, unstaged: open, status: 'M', old_path: None }, open }
@@ -600,6 +629,37 @@ mod tests {
         work.diffs.insert("+a.rs".into(), Diff { read: (1, 0, 7, 0), lines: vec![line(), line(), line()], colors: vec![] });
         work.lay_out();
         assert_eq!(top(&work), Row::Head(1));
+    }
+
+    #[test]
+    fn a_file_changed_just_now_is_sought_until_git_was_asked_since_and_lists_none_such() {
+        let found = |paths: &[&str]| Some(Found { branch: String::new(), base: None, files: paths.iter().map(|p| changed(p, true, 1)).collect() });
+        let mut work = Work::default();
+        work.show("/w/a");
+        let now = Instant::now();
+        assert!(work.due(now));
+        let first = work.asked;
+        work.go_to("new.rs");
+        work.found("/w/a", 7, found(&["a.rs"]));
+        work.give_up(first);
+        work.reach();
+        assert!(work.seek.is_some() && work.due(now + STALE / 4), "it is asked again at once");
+        work.found("/w/a", 8, found(&["a.rs", "new.rs"]));
+        work.give_up(work.asked);
+        work.reach();
+        assert_eq!(work.rows[work.list.logical_scroll_top().item_ix], Row::Head(1));
+        work.go_to("gone.rs");
+        assert!(work.due(now));
+        work.give_up(work.asked);
+        assert_eq!(work.seek, None);
+    }
+
+    #[test]
+    fn a_file_both_committed_and_still_open_counts_once_and_only_beside_its_own_chat() {
+        let files = vec![changed("a.rs", true, 1), changed("a.rs", false, 4), changed("b.rs", true, 2)];
+        let mut work = Work { home: "scout".into(), ..Work::default() };
+        work.found("", 7, Some(Found { branch: String::new(), base: None, files }));
+        assert_eq!((work.sums.0, work.totals("scout"), work.totals("tally")), (2, Some((7, 0)), None));
     }
 
     #[test]

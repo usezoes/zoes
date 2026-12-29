@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 
 	"pocketd/internal/agent"
@@ -16,6 +17,36 @@ import (
 type idle struct{}
 
 func (idle) Run(context.Context, orch.Effect) (map[string]any, error) { return nil, nil }
+
+// resuming refuses the first two prompts, as a session does until it is back.
+type resuming struct{ asked atomic.Int32 }
+
+func (r *resuming) Run(context.Context, orch.Effect) (map[string]any, error) {
+	if r.asked.Add(1) <= 2 {
+		return nil, agent.ErrResuming
+	}
+	return nil, nil
+}
+
+func TestOnlyAMessageThatWaitedForItsBotWaitsForItsSessionToResume(t *testing.T) {
+	for _, waited := range []bool{false, true} {
+		store, err := orch.OpenPath(filepath.Join(t.TempDir(), "orchestrator.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer store.Close()
+		sink := orch.NewSink(store)
+		defer sink.Close()
+		h, session := &Host{Registry: agent.NewRegistry(hub.New())}, &resuming{}
+		h.SetEngine(orch.NewEngine(store, session))
+		sink.Summary(proto.AgentSummary{ID: "a", Provider: "claude", Status: "idle"})
+		sink.Flush()
+		err = BotSessions{Host: h}.Send("a", bots.Word{ID: "m1", Text: "hi", User: true, Waited: waited})
+		if waited && err != nil || !waited && (err == nil || err.Error() != agent.ErrResuming.Error()) {
+			t.Fatalf("waited %v: %v after %d", waited, err, session.asked.Load())
+		}
+	}
+}
 
 func TestStopTakesBackWhatABotsSessionHadYetToTakeButNotTheUsersOwnWords(t *testing.T) {
 	store, err := orch.OpenPath(filepath.Join(t.TempDir(), "orchestrator.db"))

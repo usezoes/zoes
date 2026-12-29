@@ -50,7 +50,7 @@ pub(crate) fn show(cx: &App) {
 
 impl Desktop {
     pub fn close_active_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
-        if self.overlay.is_none() && self.close_page_beside(window, cx) {
+        if self.overlay.is_none() && self.close_shown_view(window, cx) {
             return;
         }
         let tab = self.session_tree(cx).and_then(|tree| {

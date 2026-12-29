@@ -405,7 +405,7 @@ pub struct WindowGeometry {
 pub struct ColumnWidths {
     pub projects: Option<f32>,
     pub sessions: Option<f32>,
-    /// The card beside a bot's chat.
+    /// The tools split off beside a bot's chat.
     pub beside: Option<f32>,
 }
 

@@ -12,6 +12,7 @@ use gpui_kit::*;
 use theme::*;
 
 const TAB_MAX: f32 = 240.;
+pub(super) const BAR_H: f32 = 40.;
 /// A thread's tab narrows down to this before the row scrolls.
 const TAB_MIN: f32 = 128.;
 
@@ -39,7 +40,6 @@ impl Desktop {
             tabs: self.bot_tabs(&bot, &tabs, shows, cx),
             after: Some(self.tool_plus(Menu::NewTab, "bot-new-tab", cx)),
             body: shows.then(|| self.bot_body(&bot, tabs.at(), window, cx)),
-            find: self.find_button(cx),
             panel: self.bot_panel_toggle(cx),
         };
         crate::panels::shell([self.chat_card(chat, window, cx)], panel)
@@ -166,7 +166,7 @@ pub(super) fn tab_face(
 
 /// The bar over a chat, `pad` from the left.
 pub(super) fn top_bar(pad: f32) -> Div {
-    drag_area(div()).h(px(40.)).flex_none().pl(px(pad)).pr(px(6.)).flex().items_center().gap(px(2.)).border_b_1().border_color(SEPARATOR)
+    drag_area(div()).h(px(BAR_H)).flex_none().pl(px(pad)).pr(px(6.)).flex().items_center().gap(px(2.)).border_b_1().border_color(SEPARATOR)
 }
 
 /// `bar` ending in the caption buttons where it holds them.

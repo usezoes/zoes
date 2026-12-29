@@ -60,6 +60,8 @@ type Word struct {
 	ID, Text string
 	// User is what the user wrote; other words are another session's of the bot.
 	User, Queue bool
+	// Waited is one that waited for its bot, and goes on waiting for a session that still resumes.
+	Waited bool
 }
 
 // feedEvery is how often text an agent is writing is stored and sent.
@@ -379,14 +381,26 @@ func (b *Bots) Say(bot, thread, id string, said proto.Said) (send func() error, 
 	if waits, err := b.wait(at, m); waits || err != nil {
 		return nil, err
 	}
-	send, err = b.store(m, bot, false, func() { b.closeLate(bot, thread) })
+	give, err := b.store(m, bot, false, func() { b.closeLate(bot, thread) })
 	if errors.Is(err, ErrPaused) {
 		// It was paused just now.
 		if waits, err := b.wait(at, m); waits || err != nil {
 			return nil, err
 		}
 	}
-	return send, err
+	if give == nil {
+		return nil, err
+	}
+	return func() error {
+		err := give()
+		if errors.Is(err, ErrPaused) {
+			// It was paused with this on its way.
+			if waits, err := b.wait(at, m); waits || err != nil {
+				return err
+			}
+		}
+		return err
+	}, nil
 }
 
 // store keeps m, which the user wrote to the bot, and closes the questions it answers or passes over with closes, which
@@ -445,7 +459,7 @@ func (b *Bots) store(m proto.BotMessage, bot string, again bool, closes func()) 
 		if session == "" {
 			err = &orch.Failure{Code: proto.CodeBotUnsent, Message: why}
 		} else {
-			err = b.Sessions.Send(session, Word{ID: id, Text: worded(m, nil), User: true, Queue: x.Queue})
+			err = b.Sessions.Send(session, Word{ID: id, Text: worded(m, nil), User: true, Queue: x.Queue, Waited: again})
 		}
 		if err != nil {
 			b.amend(mainOf(bot), id, func(m *proto.BotMessage) { m.Unsent, m.Error, m.Queued = true, err.Error(), false })

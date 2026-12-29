@@ -227,12 +227,19 @@ func (h BotSessions) Send(session string, w bots.Word) error {
 	if w.Queue {
 		p.Mode = "auto"
 	}
-	r, err := h.engine.Dispatch(orch.NewCommand(bots.SendID(w.ID), orch.CmdMessageSend, session, p))
-	if err != nil {
-		return err
+	for {
+		r, err := h.engine.Dispatch(orch.NewCommand(bots.SendID(w.ID), orch.CmdMessageSend, session, p))
+		if err != nil {
+			return err
+		}
+		// Giving up would call a message unsent that still arrives.
+		err = h.engine.WaitContext(context.Background(), r.Effects)
+		// An effect that is over has only its error's words.
+		if !w.Waited || err == nil || err.Error() != agent.ErrResuming.Error() {
+			return err
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
-	// Giving up would call a message unsent that still arrives.
-	return h.engine.WaitContext(context.Background(), r.Effects)
 }
 
 func (h BotSessions) Wake(session, id, text string) error {

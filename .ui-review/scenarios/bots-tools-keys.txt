@@ -1,0 +1,37 @@
+# The keys over a bot's tools: a search shut by the tool that covers its chat, cmd-W closing what has the card one after the other, and a page the bot opens while the user writes left behind the chat, the keys still in its box.
+fixture sessions
+env FIXTURE_BOTS=ship
+click #nav-bots
+wait 24000
+click #talk-b1 #input-state
+key cmd-f
+wait 500
+type crash
+wait 700
+key cmd-alt-3
+wait 1500
+shot tools-over-search
+key cmd-alt-4
+wait 900
+key cmd-w
+wait 900
+shot tools-closed-one
+key cmd-w
+wait 900
+shot tools-closed-both
+click #talk-b1 #input-state
+type Open the release checklist
+key enter
+wait 300
+type Half a
+wait 8000
+type  thought
+wait 500
+shot tools-page-behind
+key cmd-f
+wait 500
+type crash
+wait 700
+key cmd-}
+wait 700
+shot tools-search-left

@@ -194,7 +194,6 @@ impl Desktop {
             tabs: self.group_tab(g, shows, cx),
             after: names,
             body: shows.then(|| self.group_talk(g, window, cx).into_any_element()),
-            find: self.find_button(cx),
             panel: panel_toggle("group-panel-toggle", self.group_side_open()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 if !this.bots.groups.shut_side() {
                     this.bots.groups.show(Side::About);

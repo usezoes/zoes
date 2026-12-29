@@ -3,7 +3,6 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("1 message waits", "1 条消息等待发送"),
     ("{} messages wait", "{} 条消息等待发送"),
     ("Search this chat", "搜索此聊天"),
-    ("Search and pinned messages (⌘F)", "搜索和置顶消息（⌘F）"),
     ("{} is offline, so this chat can't be searched.", "{} 已离线，无法搜索此聊天。"),
     ("Search what was said here. Messages you pin show up in this list.", "搜索这里说过的内容。你置顶的消息会显示在此列表中。"),
     ("Nothing here says “{}”.", "这里没有提到“{}”。"),
