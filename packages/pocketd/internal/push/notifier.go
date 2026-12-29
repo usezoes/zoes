@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -64,8 +65,11 @@ type Notifier struct {
 	Events       *events.Log
 	// Foreground says whether the phone has the app in front on a connection now; it shows alerts itself then.
 	Foreground func(device string) bool
-	Timing     Timing
-	Now        func() time.Time
+	// Bots says where a bot's session has something for the user, of kind or the ask request, and whether they want to
+	// be told. Without it no alert is about a bot.
+	Bots   func(session, kind, request string) (Chat, bool)
+	Timing Timing
+	Now    func() time.Time
 
 	once sync.Once
 	in   chan func(*loop)
@@ -179,7 +183,7 @@ func (n *Notifier) Test(ctx context.Context, device string) error {
 	if r.Alert == nil {
 		return errors.New("The relay no longer knows this phone; open Zoes to register again")
 	}
-	notice := Notice{Mac: n.Mac, Kind: Test, Title: "Zoes", Place: n.MacName, Line: "Notifications from " + n.MacName + " work.", Badge: Badge(n.Agents.List())}
+	notice := Notice{Mac: n.Mac, Kind: Test, Title: "Zoes", Place: n.MacName, Line: "Notifications from " + n.MacName + " work.", Badge: Badge(n.listed())}
 	payload, err := AlertPayload(r.Key, notice, "", Level(Test, false))
 	if err != nil {
 		return err
@@ -293,7 +297,7 @@ func (l *loop) fire(id string, gen int) {
 		return
 	}
 	s := a.Summary()
-	if s.Status != p.status || !s.Attached || s.BotID != "" || a.Seen() {
+	if s.Status != p.status || !s.Attached || a.Seen() {
 		return
 	}
 	// A delegated session's parent takes its result; only its Needs you is the user's.
@@ -317,7 +321,26 @@ func (l *loop) fire(id string, gen int) {
 	if kind == Done {
 		reply = lastReply(a)
 	}
-	notice := Notice{Mac: l.n.Mac, Agent: id, Kind: kind, Title: Title(s), Place: Place(s), Line: Line(kind, ask, reply)}
+	notice := Notice{Mac: l.n.Mac, Agent: id, Kind: kind, Title: Title(s), Place: Place(s)}
+	if s.BotID != "" {
+		request := ""
+		if ask != nil {
+			request = ask.RequestID
+		}
+		chat, tell := l.n.chat(id, kind, request)
+		if !tell {
+			return
+		}
+		// What a bot says of its own accord is news once: a turn without a word has none.
+		if kind == Done {
+			if reply = turnReply(a); reply == "" {
+				return
+			}
+		}
+		notice.Chat = chat
+		notice.Title, notice.Place = chat.Title, chat.Place
+	}
+	notice.Line = Line(kind, ask, reply)
 	key := fmt.Sprintf("%s|%s|%d", id, s.Status, s.UpdatedAt)
 	if ask != nil {
 		notice.Request = ask.RequestID
@@ -331,6 +354,23 @@ func lastReply(a *agent.Agent) string {
 	items, _ := a.Timeline.Before(1<<53, 64, false)
 	for i := len(items) - 1; i >= 0; i-- {
 		if it := items[i]; it.Kind == "assistant" && it.Text != "" {
+			return it.Text
+		}
+	}
+	return ""
+}
+
+// turnReply is lastReply of the turn that ended.
+func turnReply(a *agent.Agent) string {
+	items, _ := a.Timeline.Before(1<<53, 64, false)
+	for _, it := range slices.Backward(items) {
+		if it.ParentToolUseID != "" {
+			continue
+		}
+		if it.Kind == "user" {
+			return ""
+		}
+		if it.Kind == "assistant" && it.Text != "" {
 			return it.Text
 		}
 	}
@@ -377,7 +417,7 @@ func wants(p proto.PushPrefs, kind string) bool {
 // alert seals notice for each phone that wants kind, isn't in front and hasn't had key.
 func (l *loop) alert(kind, key string, notice Notice, category, level string) {
 	now := l.n.now()
-	notice.Badge = Badge(l.n.Agents.List())
+	notice.Badge = Badge(l.n.listed())
 	priority := 10
 	if level == "passive" {
 		priority = 5
@@ -427,7 +467,28 @@ type inputs struct {
 }
 
 func (l *loop) inputs() inputs {
-	return inputs{l.n.Agents.List(), l.n.Broker.Open()}
+	return inputs{l.n.listed(), l.n.Broker.Open()}
+}
+
+// listed are the sessions a phone counts: of the bots' only those that wait for a user who wants to be told.
+func (n *Notifier) listed() []proto.AgentSummary {
+	return slices.DeleteFunc(n.Agents.List(), func(a proto.AgentSummary) bool {
+		if a.BotID == "" {
+			return false
+		}
+		if a.Status != NeedsYou {
+			return true
+		}
+		_, tell := n.chat(a.ID, NeedsYou, "")
+		return !tell
+	})
+}
+
+func (n *Notifier) chat(session, kind, request string) (Chat, bool) {
+	if n.Bots == nil {
+		return Chat{}, false
+	}
+	return n.Bots(session, kind, request)
 }
 
 func (l *loop) activities() {

@@ -365,7 +365,7 @@ func serve(sock, handed string) error {
 	botSessions := orchhost.BotSessions{Host: o.host}
 	botStore.Peers, botStore.Sessions, botStore.Aside = o.host.Peers, botSessions, botSessions.Aside
 	o.sink.OnItem = botStore.Heard
-	l.Bots, o.host.Bots = botStore, botStore
+	l.Bots, o.host.Bots, notifier.Bots = botStore, botStore, botStore.Alert
 	d.Agents.Bot, d.Agents.OnForgot, d.Agents.OnThought = botStore.ID, botStore.Forgot, o.sink.Thought
 	ofBot := func(session string) bool { return botStore.ID(session) != "" }
 	h.OfBot = ofBot

@@ -552,16 +552,42 @@ func TestADelegatedSessionsDoneGetsNoAlertButItsNeedsYouDoes(t *testing.T) {
 	}
 }
 
-func TestABotsSessionGetsNoAlert(t *testing.T) {
+func TestABotsAlertNamesItsChatAndGoesOutOnlyWhenItSaysSo(t *testing.T) {
 	r := newRig(t, fast)
 	r.agents.Bot = func(string) string { return "bot-scout" }
+	tell := map[string]bool{NeedsYou: true, Done: true}
+	r.n.Bots = func(session, kind, request string) (Chat, bool) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return Chat{Bot: "bot-scout", Thread: "t1", Message: "m" + kind, Title: "Scout", Place: "Crash"}, tell[kind]
+	}
 	r.register("d1", false)
 	a := r.add("a1")
 	a.Working()
-	a.TurnEnded(false)
-	r.relay.await("alert-", 0, 3*quiet)
-	a.Working()
 	a.NeedsYou()
 	r.ask("a1")
-	r.relay.await("alert-", 0, 3*quiet)
+	n, _ := r.notice(r.relay.await("alert-", 1, 2*quiet)[0])
+	if n.Bot != "bot-scout" || n.Thread != "t1" || n.Message != "mneedsYou" || n.Title != "Scout" || n.Place != "Crash" || n.Line != "Wants to run npm test" || n.Request == "" || n.Badge != 1 {
+		t.Fatalf("%+v", n)
+	}
+	turn := func(text string) {
+		a.Timeline.Apply(timeline.Event{Kind: "user", Text: "go on"}, 0)
+		a.Working()
+		if text != "" {
+			a.Timeline.Apply(timeline.Event{Kind: "assistant_text", Text: text}, 0)
+		}
+		a.TurnEnded(false)
+	}
+	turn("Your meeting is at three.")
+	n, _ = r.notice(r.relay.await("alert-", 2, 2*quiet)[1])
+	if n.Kind != Done || n.Line != "Your meeting is at three." || n.Badge != 0 {
+		t.Fatalf("%+v", n)
+	}
+	turn("")
+	r.relay.await("alert-", 2, 3*quiet)
+	r.mu.Lock()
+	tell[Done] = false
+	r.mu.Unlock()
+	turn("For another bot.")
+	r.relay.await("alert-", 2, 3*quiet)
 }

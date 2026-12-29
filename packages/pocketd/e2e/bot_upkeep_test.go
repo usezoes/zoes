@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"pocketd/internal/proto"
+	"pocketd/internal/push"
 )
 
 // memory is what scout remembers, and what tidying it changed.
@@ -120,6 +121,10 @@ func TestARealBotBringsUpAPromiseNobodyAskedItToKeep(t *testing.T) {
 func TestARealBotKeepsAPromiseAndRemindsOnTime(t *testing.T) {
 	realBots(t, func(t *testing.T, h *Harness, provider string) {
 		o := botOwner(h)
+		relay := h.relay()
+		phone := h.Paired(proto.CapPush, proto.CapBots)
+		phone.registerPush()
+		phone.putAway()
 		chat := startBot(o, map[string]any{"provider": provider, "project": h.Repo})
 		at := time.Now().Add(100 * time.Second).Truncate(time.Minute).Add(time.Minute)
 		botSays(o, chat, "Remind me at "+at.Format("15:04")+" today to turn the oven off. Also, I'll send Maya the quote on Friday, that one is mine to do.")
@@ -161,6 +166,17 @@ func TestARealBotKeepsAPromiseAndRemindsOnTime(t *testing.T) {
 		}
 		if got := said(); !strings.Contains(strings.ToLower(got), "oven") {
 			t.Fatal(got)
+		}
+		about := func(word string) bool {
+			return slices.ContainsFunc(relay.alerts(t), func(n push.Notice) bool {
+				return n.Bot == scout && n.Message != "" && strings.Contains(strings.ToLower(n.Line), word)
+			})
+		}
+		h.eventually("the reminder on the phone", func() bool { return about("oven") })
+		botSays(phone, chat, "It is off, thanks. Answer with the one word Splendid.")
+		h.eventually("the answer to the phone", func() bool { return about("splendid") })
+		if last := o.chat(""); !strings.Contains(last[len(last)-1].Text, "Splendid") {
+			t.Fatalf("the desktop shows %+v", last[len(last)-1])
 		}
 	})
 }

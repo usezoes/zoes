@@ -448,7 +448,8 @@ func (c *conn) handle(raw []byte) {
 		if !local || c.direct != nil || !browserOwner(who, c.ctx) || m.ClientID != proto.ClientDesktop || c.s.Browser == nil {
 			caps = slices.DeleteFunc(caps, func(cap string) bool { return cap == proto.CapBrowser })
 		}
-		if c.s.Bots == nil || !who.Has(peer.Own) {
+		// An agent in a terminal sees the sessions, but no bot's chats.
+		if c.s.Bots == nil || !who.Has(peer.Own) && who.Kind != peer.Device {
 			caps = slices.DeleteFunc(caps, func(cap string) bool { return cap == proto.CapBots })
 		}
 		c.caps = caps

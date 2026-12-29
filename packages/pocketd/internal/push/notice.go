@@ -29,6 +29,18 @@ type Notice struct {
 	Request string `json:"request,omitempty"`
 	// Badge counts this Mac's sessions wanting a look; the phone sums every Mac's.
 	Badge int `json:"badge"`
+	Chat
+}
+
+// Chat is where a notice of a bot is found: in its main chat, its Thread or the Group, at Message.
+type Chat struct {
+	Bot     string `json:"bot,omitempty"`
+	Group   string `json:"group,omitempty"`
+	Thread  string `json:"thread,omitempty"`
+	Message string `json:"message,omitempty"`
+	// Title is the bot's name, and Place its group's or the thread's: the notice's own.
+	Title string `json:"-"`
+	Place string `json:"-"`
 }
 
 // lineMax cuts a banner's line as the desktop's alerts.rs does.
