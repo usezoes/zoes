@@ -394,7 +394,7 @@ impl Page {
         self.shared.downloads.set(on);
     }
 
-    /// While on, a web link the page follows is posted as [`Event::Open`] and the page stays: a file's page has no way back.
+    /// While on, a web link the page follows is posted as [`Event::Open`] and a link to another file does nothing: a file's page has no way back.
     pub fn set_links_out(&self, on: bool) {
         self.shared.links_out.set(on);
     }

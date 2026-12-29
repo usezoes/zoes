@@ -59,6 +59,8 @@ impl Preview {
     fn read_at(&self, stamp: Option<Stamp>) -> Option<Stamp> {
         match self {
             Preview::Unreadable => None,
+            // An older host refuses it only until it is updated.
+            Preview::TooLarge(len) if *len <= MAX_BYTES => None,
             Preview::Pdf(_, drawn) => *drawn,
             _ => stamp,
         }
@@ -129,14 +131,19 @@ fn pdf(path: &str, stamp: Option<Stamp>, copies: &Path) -> Preview {
     }
     let fs = fs_for(path);
     let last = || files::pdf_copy(path, copies).map_or(Preview::Unreadable, |(copy, at)| Preview::Pdf(copy, Some(at)));
-    let Some(at @ (len, _)) = stamp else {
-        // An away host's file counts as existing; one the host says is gone does not.
-        return if fs.exists(Path::new(path)) { last() } else { Preview::Unreadable };
+    let at @ (len, _) = match stamp {
+        Some(at) => at,
+        // The host is away, or knows the file but not when it changed.
+        None => match fs.size(Path::new(path)) {
+            Ok(Some(len)) => (len, SystemTime::UNIX_EPOCH),
+            Ok(None) => return Preview::Unreadable,
+            Err(_) => return last(),
+        },
     };
     if len > MAX_BYTES.min(fs.copies_up_to()) {
         return Preview::TooLarge(len);
     }
-    files::copy_pdf(path, at, copies).map_or_else(|_| last(), |copy| Preview::Pdf(copy, stamp))
+    files::copy_pdf(path, at, copies).map_or_else(|_| last(), |copy| Preview::Pdf(copy, Some(at)))
 }
 
 /// What Explore can show for the file at `path`, last changed at `stamp`; a host's PDF is copied into `copies` for a page to draw.
@@ -862,6 +869,8 @@ impl Desktop {
                 }
             }
             PreviewEvent::Offer { pane, at } => self.offer_chat(*pane, *at, cx),
+            // A PDF may come from anyone, so its links open only the web.
+            PreviewEvent::Page(web::Event::Open(url)) if !web::leads_out(url) => {}
             PreviewEvent::Page(web::Event::Open(url)) if self.store.terminal.system_browser => cx.open_url(url),
             PreviewEvent::Page(web::Event::Open(url)) => self.open_browser(Some(url.clone()), window, cx),
             PreviewEvent::Page(web::Event::External(url)) => self.ask_external(url.clone(), window, cx),
@@ -1074,6 +1083,11 @@ mod tests {
         let newer = Some((4, SystemTime::now()));
         assert_eq!(pdf(key, newer, &copies), last, "a newer one that doesn't come leaves the last");
         assert_eq!((last.read_at(newer), Preview::Unreadable.read_at(newer)), (Some(stamp), None), "and is asked for again");
+        assert_eq!(
+            (Preview::TooLarge(MAX_BYTES).read_at(newer), Preview::TooLarge(MAX_BYTES + 1).read_at(newer)),
+            (None, newer),
+            "an updated host may send it"
+        );
         std::fs::remove_dir_all(copies).unwrap();
     }
 

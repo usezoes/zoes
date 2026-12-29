@@ -23,7 +23,7 @@ pub use link::link_at;
 pub use offscreen::{Button, Cursor, Frame, Input, Mods};
 #[cfg(any(chromium, webview))]
 pub use page::HIDDEN;
-pub use page::{Edit, Event, Page, Parent, Rect};
+pub use page::{Edit, Event, Page, Parent, Rect, leads_out};
 #[cfg(chromium)]
 pub use page::{Gpu, Texture, pump, set_draw_limit, set_gpu, set_profile, set_reach, set_waker, subprocess};
 pub use pick::Element;

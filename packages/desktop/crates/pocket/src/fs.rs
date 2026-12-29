@@ -57,6 +57,15 @@ impl Fs {
         }
     }
 
+    /// The file's size; `None` where there is no such file, an error where the host can't be asked.
+    pub fn size(&self, path: &Path) -> io::Result<Option<u64>> {
+        match self {
+            Fs::Local => std::fs::metadata(path).map(|m| Some(m.len())),
+            Fs::NotConnected => Err(not_connected()),
+            Fs::Remote(c) => Ok(c.stat(&text(path))?.map(|s| s.size)),
+        }
+    }
+
     /// The file's size, then its bytes once `take` says they're wanted.
     pub fn read(&self, path: &Path, take: impl FnOnce(u64) -> bool) -> io::Result<Option<Vec<u8>>> {
         match self {

@@ -190,7 +190,7 @@ impl Page {
         let downloads = Rc::new(Cell::new(true));
         let saves = downloads.clone();
         let links_out = Rc::new(Cell::new(false));
-        let leaves = links_out.clone();
+        let (leaves, file) = (links_out.clone(), RefCell::new(String::new()));
         let control = Rc::new(native_control::Control::new(private && reach.is_none() && url == "about:blank"));
         let nav_control = control.clone();
         let [load_control, move_control, open_control] = [(); 3].map(|_| control.clone());
@@ -252,6 +252,12 @@ impl Page {
                     return false;
                 }
                 let here = opens_here(&url);
+                if here && leaves.get() && replaces(&file.borrow(), &url) {
+                    return false;
+                }
+                if file.borrow().is_empty() && url.starts_with("file:") {
+                    *file.borrow_mut() = url.clone();
+                }
                 if !here {
                     links(Event::External(url));
                 }
@@ -489,7 +495,7 @@ impl Page {
         self.downloads.set(on);
     }
 
-    /// While on, a web link the page follows is posted as [`Event::Open`] and the page stays: a file's page has no way back.
+    /// While on, a web link the page follows is posted as [`Event::Open`] and a link to another file does nothing: a file's page has no way back.
     pub fn set_links_out(&self, on: bool) {
         self.links_out.set(on);
     }
@@ -561,9 +567,16 @@ fn opens_here(url: &str) -> bool {
     SCHEMES.iter().any(|s| url.starts_with(s))
 }
 
-#[cfg(any(test, not(target_os = "linux"), feature = "cef"))]
-fn leads_out(url: &str) -> bool {
+/// Whether `url` is on the web rather than a file or script.
+pub fn leads_out(url: &str) -> bool {
     url.starts_with("http:") || url.starts_with("https:")
+}
+
+/// Whether going from the file `at` to `url` puts another file in its place.
+#[cfg(any(test, not(target_os = "linux"), feature = "cef"))]
+fn replaces(at: &str, url: &str) -> bool {
+    let file = |u: &str| u.split('#').next().map(str::to_string);
+    at.starts_with("file:") && file(at) != file(url)
 }
 
 /// Chromium's own PDF viewer, which draws a PDF from a frame inside the PDF's page.
@@ -587,7 +600,7 @@ fn bounds(rect: Rect) -> wry::Rect {
 
 #[cfg(test)]
 mod tests {
-    use super::{leads_out, loads_here, opens_here};
+    use super::{leads_out, loads_here, opens_here, replaces};
 
     #[test]
     fn web_pages_open_in_the_tab_and_other_schemes_go_to_their_apps() {
@@ -600,9 +613,12 @@ mod tests {
     }
 
     #[test]
-    fn a_files_links_lead_out_and_the_file_itself_does_not() {
+    fn a_files_web_links_lead_out_and_no_link_puts_another_file_in_its_place() {
         assert!(leads_out("https://example.com") && leads_out("http://127.0.0.1:3000"));
-        assert!(!leads_out("file:///r/report.pdf") && !leads_out("mailto:a@example.com"));
+        assert!(!leads_out("file:///r/report.pdf") && !leads_out("mailto:a@example.com") && !leads_out("javascript:alert(1)"));
+        assert!(replaces("file:///r/report.pdf", "file:///r/other.pdf") && replaces("file:///r/report.pdf#page=2", "data:text/html,a"));
+        assert!(!replaces("file:///r/report.pdf#page=2", "file:///r/report.pdf#page=3"), "a jump within the file stays");
+        assert!(!replaces("", "file:///r/report.pdf"), "nothing is open yet");
     }
 
     #[test]

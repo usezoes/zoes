@@ -2,7 +2,7 @@
 //! messages its script posts, and what it asks the app (dialogs, files, downloads, its right-click menu, the camera
 //! and microphone). All run on the main thread, inside [`super::pump`]; so do the replies, from the app's loop.
 
-use super::super::{control::origin, leads_out, loads_here, opens_here};
+use super::super::{control::origin, leads_out, loads_here, opens_here, replaces};
 use super::Shared;
 use super::engine::{COPIED, IPC};
 use std::time::Duration;
@@ -363,7 +363,7 @@ wrap_request_handler! {
 
     impl RequestHandler {
         /// A link to a scheme another app handles goes to the app to confirm, rather than Chromium launching it.
-        fn on_before_browse(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut Request>, _user_gesture: c_int, _is_redirect: c_int) -> c_int {
+        fn on_before_browse(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut Request>, _user_gesture: c_int, _is_redirect: c_int) -> c_int {
             let url = request.map(|r| CefString::from(&r.url()).to_string()).unwrap_or_default();
             let main = _frame.is_some_and(|f| f.is_main() != 0);
             if main {
@@ -373,6 +373,9 @@ wrap_request_handler! {
                 }
                 if self.shared.links_out.get() && leads_out(&url) {
                     (self.shared.sink)(Event::Open(url));
+                    return 1;
+                }
+                if self.shared.links_out.get() && opens_here(&url) && replaces(&url_of(browser), &url) {
                     return 1;
                 }
             }
