@@ -25,15 +25,10 @@ const statusFig = figure({
 
 				<h2 id="sidebar">Organize the sidebar</h2>
 				<p>Open the sort menu beside <strong>Sessions</strong> and choose <strong>Group by</strong>. Select <strong>Project</strong> for a list of checkouts, <strong>Status</strong> to see requests across projects or <strong>None</strong> for a single list.</p>
-				<p>In <strong>Settings › Sidebar &amp; Inbox</strong>, set <strong>Sidebar style</strong> to <strong>Bottom bar</strong> (the default) or <strong>Side rail</strong>. <strong>Sort sessions by</strong> orders rows within a project. Choose <strong>Manual</strong> to drag them into place. Under <strong>Details on each row</strong>, toggle the model, time, branch and diff stats.</p>
+				<p>Use <a href="/docs/sidebar">Settings › Sidebar &amp; Inbox</a> to choose the layout, sort rows within each project, show model and branch names or <a href="/docs/sidebar#jump-hints">jump between sessions by number</a>.</p>
 
 				<h3 id="active-only">Show active sessions only</h3>
-				<p>Set <strong>Show sessions</strong> to <strong>Active only</strong> in <strong>Settings › Sidebar &amp; Inbox</strong>, or press <kbd>⌘⇧H</kbd> to switch between <strong>All</strong> and <strong>Active only</strong>. This hides sidebar counts and folds quiet rows without closing sessions.</p>
-				<ul>
-					<li>An idle row goes quiet after a day without activity, or as soon as its pull request merges. In the sidebar sort menu, set <strong>Quiet after</strong> to 4 hours, 1 day, 3 days or 1 week.</li>
-					<li>Open and pinned rows, requests and unseen results stay visible. Choose <strong>Keep active</strong> in a row's menu to keep it visible until you choose <strong>Let it go quiet</strong>.</li>
-					<li>Expand <strong>Quiet</strong> or <strong>Quiet projects</strong> to find a folded row. When grouped by project, several running sessions can fold under <strong>Working</strong>. Sidebar search includes folded sessions.</li>
-				</ul>
+				<p>Press <kbd>⌘⇧H</kbd> on macOS or <kbd>Ctrl+Shift+H</kbd> on Linux and Windows to fold quiet rows without closing sessions. Press it again to show all sessions. Learn how to <a href="/docs/sidebar#show-sessions">find a folded row or keep it active</a>.</p>
 
 				<h2 id="chat-and-terminal-sessions">Chat and terminal sessions</h2>
 				<p>A session runs as a chat or in a terminal.</p>
@@ -130,7 +125,7 @@ const statusFig = figure({
 				</div>
 
 				<h3>Inbox</h3>
-				<p>Click the inbox button in the sidebar. <strong>Needs you</strong> lists requests and unseen failures. <strong>Updates</strong> lists unseen results and has a <strong>Mark all seen</strong> button. To change the order, open <strong>Settings › Sidebar &amp; Inbox › Sort inbox by</strong>.</p>
+				<p>Click the inbox button in the sidebar. <strong>Needs you</strong> lists requests and unseen failures. <strong>Updates</strong> lists unseen results and has a <strong>Mark all seen</strong> button. You can <a href="/docs/sidebar#inbox">sort the Inbox</a> by urgency or time.</p>
 
 				<h3>Dock badge</h3>
 				<p>The number on the app icon. Set it in Settings › <strong>Notifications &amp; Sounds</strong> › <strong>Dock badge</strong>:</p>
