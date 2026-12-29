@@ -21,6 +21,8 @@ type Root struct {
 	Skills bool
 	// Prefix leads each name, as a plugin's "<plugin>:".
 	Prefix string
+	// PluginLinks gives a linked skill the prefix of the plugin it belongs to.
+	PluginLinks bool
 }
 
 // Harness is an agent CLI whose slash commands can be read off disk.
@@ -43,7 +45,7 @@ var codex = Harness{Roots: func(config, home, cwd string) []Root {
 	}
 	roots = append(roots, Root{Dir: filepath.Join(home, ".agents", "skills"), Skills: true})
 	if config != "" {
-		roots = append(roots, Root{Dir: filepath.Join(config, "skills"), Skills: true})
+		roots = append(roots, Root{Dir: filepath.Join(config, "skills"), Skills: true, PluginLinks: true})
 	}
 	return append(roots, Root{Dir: "/etc/codex/skills", Skills: true})
 }}
@@ -75,7 +77,8 @@ func read(r Root, byDir bool) []proto.Command {
 	entries, _ := os.ReadDir(r.Dir)
 	var out []proto.Command
 	for _, e := range entries {
-		raw, err := os.ReadFile(filepath.Join(r.Dir, e.Name(), "SKILL.md"))
+		dir := filepath.Join(r.Dir, e.Name())
+		raw, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
 		if err != nil {
 			continue
 		}
@@ -84,11 +87,31 @@ func read(r Root, byDir bool) []proto.Command {
 		if byDir || name == "" {
 			name = e.Name()
 		}
+		if r.PluginLinks && e.Type()&fs.ModeSymlink != 0 {
+			name = pluginPrefix(dir) + name
+		}
 		if fm["user-invocable"] != "false" {
 			out = append(out, proto.Command{Name: r.Prefix + name, Description: fm["description"], ArgumentHint: fm["argument-hint"]})
 		}
 	}
 	return out
+}
+
+func pluginPrefix(link string) string {
+	target, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		return ""
+	}
+	for dir := filepath.Dir(target); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		for _, manifest := range []string{".codex-plugin", ".claude-plugin", ".cursor-plugin"} {
+			var p struct{ Name string }
+			readJSON(filepath.Join(dir, manifest, "plugin.json"), &p)
+			if p.Name != "" {
+				return p.Name + ":"
+			}
+		}
+	}
+	return ""
 }
 
 func commands(r Root) []proto.Command {

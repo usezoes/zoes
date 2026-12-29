@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"pocketd/internal/proto"
@@ -86,6 +87,22 @@ func TestCodexListsProjectHomeAndAccountSkillsInOrder(t *testing.T) {
 	want := []proto.Command{{Name: "near-skill"}, {Name: "root"}, {Name: "mine"}, {Name: "brainless"}}
 	if got := Scan("codex", config, home, cwd); !reflect.DeepEqual(got, want) {
 		t.Fatalf("skills = %+v", got)
+	}
+}
+
+func TestCodexNamesALinkedSkillAfterItsPlugin(t *testing.T) {
+	config, plugin := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(plugin, ".claude-plugin", "plugin.json"), `{"name":"tools"}`)
+	write(t, filepath.Join(plugin, "skills", "test", "SKILL.md"), "---\nname: check\n---\n")
+	write(t, filepath.Join(config, "skills", "check", "SKILL.md"), "---\nname: check\n---\n")
+	if err := os.Symlink(filepath.Join(plugin, "skills", "test"), filepath.Join(config, "skills", "linked")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skip(err)
+		}
+		t.Fatal(err)
+	}
+	if got := names(Scan("codex", config, t.TempDir(), "")); !reflect.DeepEqual(got, []string{"check", "tools:check"}) {
+		t.Fatalf("names = %v", got)
 	}
 }
 
