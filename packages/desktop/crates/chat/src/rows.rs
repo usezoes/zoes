@@ -435,8 +435,12 @@ pub fn reply(t: &Transcript, turn: usize) -> Option<Range<usize>> {
     if turn + 1 < t.turns.len() && steered(t, turn + 1) {
         return None;
     }
-    let start = (0..=turn).rev().find(|&ix| ix == 0 || !steered(t, ix))?;
-    Some(start..turn + 1)
+    Some(reply_start(t, turn)..turn + 1)
+}
+
+/// The turn that begins the reply `turn` is part of, which no later steer changes.
+pub fn reply_start(t: &Transcript, turn: usize) -> usize {
+    (0..=turn).rev().find(|&ix| !steered(t, ix)).unwrap_or(0)
 }
 
 /// What a reply that ended well took, summed over its turns; None when its last turn failed or is still open.
@@ -784,6 +788,7 @@ mod tests {
         assert_eq!(folds, [0, 1, 3], "a compaction gets none");
         assert_eq!((fold_of(&t, 1), folded(&t, 0)), (Some(1), 0..1));
         assert_eq!((fold_of(&t, 3), folded(&t, 3)), (Some(3), 3..4));
+        assert_eq!((0..4).map(|ix| reply_start(&t, ix)).collect::<Vec<_>>(), [0, 1, 2, 3], "a compaction is in no other turn's reply");
     }
 
     #[test]
@@ -1216,6 +1221,7 @@ mod tests {
         assert_eq!(ids_of(&t), ["u1", "u1#fold", "u1#p0", "u2", "u2#p0", "u2#1.0", "u2#end"], "the steer stands between the work it divides");
         assert_eq!((fold_of(&t, 1), folded(&t, 0)), (Some(0), 0..2));
         assert_eq!((reply(&t, 0), reply(&t, 1)), (None, Some(0..2)), "one footer for the whole reply");
+        assert_eq!((reply_start(&t, 0), reply_start(&t, 1)), (0, 0));
         assert_eq!(worked(&t, 0..2), Some((1, None)), "the agent times the turn once");
     }
 

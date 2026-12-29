@@ -248,6 +248,8 @@ impl Fold {
     }
 }
 
+pub(super) const PROMPT_GROUP: &str = "prompt";
+
 /// Under a prompt: copy it, and when it was sent.
 pub(super) fn actions(
     id: &str,
@@ -262,6 +264,8 @@ pub(super) fn actions(
         .gap(px(2.))
         .pr(px(4.))
         .text_color(TEXT_4)
+        .opacity(0.)
+        .group_hover(PROMPT_GROUP, |s| s.opacity(1.))
         .child(super::meta::action(format!("copy-{id}"), if copied { "check" } else { "copy" }, 28., 15., "Copy message", copy))
         .children(edit)
         .children(at.map(|at| div().pl(px(6.)).text_size(px(12.)).child(super::meta::format_timestamp(at, &chrono::Local))))
