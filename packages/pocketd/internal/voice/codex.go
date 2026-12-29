@@ -142,9 +142,11 @@ func (c *Codex) Check(ctx context.Context) error {
 	if !c.checkedAt.IsZero() && time.Since(c.checkedAt) < checkKeep {
 		return c.checked
 	}
-	_, err := c.signIn(ctx, To{})
+	within, cancel := context.WithTimeout(ctx, c.t.signIn)
+	defer cancel()
+	_, err := c.signIn(within, To{})
 	if err != nil && !errors.Is(err, ErrCodexNotInstalled) && slices.ContainsFunc(c.cfg.Accounts(), func(id string) bool {
-		_, err := c.signIn(ctx, To{Agent: providers.Codex.ID, Account: id})
+		_, err := c.signIn(within, To{Agent: providers.Codex.ID, Account: id})
 		return err == nil
 	}) {
 		err = nil
@@ -354,9 +356,9 @@ func (c *Codex) Stop(ctx context.Context) (string, error) {
 	defer c.drop(t)
 	defer context.AfterFunc(ctx, t.cancel)()
 
+	t.stop()
 	t.stopHearing()
 	<-t.heard
-	t.stop()
 	select {
 	case <-t.recorded:
 	case <-time.After(c.t.flush):

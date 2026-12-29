@@ -326,6 +326,16 @@ func TestAChatDictatesOnItsAccountWhenTheDefaultOneIsSignedOut(t *testing.T) {
 	}
 }
 
+func TestACheckOfManyAccountsTakesNoLongerThanOne(t *testing.T) {
+	codex, _ := newCodex(t, "speech", "")
+	codex.t.signIn = 200 * time.Millisecond
+	codex.cfg.Accounts = func() []string { return make([]string, 20) }
+	began := time.Now()
+	if err := codex.Check(t.Context()); err == nil || time.Since(began) > 2*time.Second {
+		t.Fatalf("%v after %v", err, time.Since(began))
+	}
+}
+
 func TestNothingIsSentForACallerThatStoppedListening(t *testing.T) {
 	c, g := newCodex(t, "speech", signedIn)
 	c.t.watched = 50 * time.Millisecond
