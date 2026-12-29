@@ -22,12 +22,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: cache-proof-${{ github.ref }}
+  group: cache-mac-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   warm:
-    if: github.ref == 'refs/heads/main'
     runs-on: macos-15
     timeout-minutes: 120
     env:
@@ -135,7 +134,7 @@ jobs:
 
       # Keep in sync with release-desktop.yml.
       - name: Libraries
-        if: github.event_name != 'schedule' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'schedule'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang libclang-dev cmake pkg-config \
@@ -145,10 +144,10 @@ jobs:
             libdbus-1-dev libgbm-dev libegl-dev libdrm-dev ninja-build
 
       - uses: ./.github/actions/setup-mbx
-        if: github.event_name != 'schedule' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'schedule'
 
       - name: Build
-        if: github.event_name != 'schedule' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'schedule'
         working-directory: packages/desktop
         run: |
           mbx build --workspace
@@ -158,7 +157,6 @@ jobs:
           mbx test -p web --features cef --no-run
 
   ci-windows:
-    if: github.ref == 'refs/heads/main'
     runs-on: windows-2025
     timeout-minutes: 120
     steps:
@@ -196,33 +194,3 @@ jobs:
             gh cache list --ref refs/heads/main --key "$os-mbx-" --limit 100 --sort created_at --order desc --json id,key \
               --jq 'map(select(.key | contains("-incremental-"))) | .[1:][].id' | xargs -r -n1 gh cache delete
           done
-
-  # Temporary PR benchmark. Use the exact reader on the ref that owns the test cache.
-  windows-proof:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/perf/ci-time'
-    strategy:
-      fail-fast: false
-      max-parallel: 3
-      matrix:
-        sample: [1, 2, 3, 4, 5]
-    runs-on: windows-2025
-    timeout-minutes: 120
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: ./.github/actions/setup-windows
-
-      - name: Build
-        working-directory: packages/desktop
-        run: cargo zigbuild --workspace --target x86_64-pc-windows-gnu
-
-      - name: Clippy
-        working-directory: packages/desktop
-        run: cargo-zigbuild clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings
-
-      - name: Test
-        working-directory: packages/desktop
-        run: cargo-zigbuild test --workspace --target x86_64-pc-windows-gnu
