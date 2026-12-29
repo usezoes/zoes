@@ -1,5 +1,5 @@
 use super::fold::{self, Fold};
-use super::more::{More, ShelfFrame};
+use super::more::{QuietRows, ShelfFrame};
 use super::rail::{Rail, bottom_bar};
 use super::reorder::{DragRow, List, Size};
 use super::row_details::Under;
@@ -44,7 +44,7 @@ pub(crate) struct ProjectFrame {
     pub(crate) section: Section,
     pub(crate) manual: bool,
     pub(crate) rows: Vec<TreeFrame>,
-    pub(crate) more: More,
+    pub(crate) quiet: Option<QuietRows>,
 }
 
 #[derive(PartialEq)]
@@ -1029,7 +1029,7 @@ impl ProjectFrame {
     }
 
     fn open_height(&self) -> f32 {
-        rows_height(&self.rows) + self.more.height()
+        rows_height(&self.rows) + self.quiet.as_ref().map_or(0., QuietRows::height)
     }
 }
 
