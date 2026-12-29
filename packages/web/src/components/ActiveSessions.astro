@@ -1,0 +1,97 @@
+---
+import { icon, machinePill, repoTile, statusGlyph } from "../lib/ui.js";
+
+const listed = [
+	{ title: "Fix session restore", state: "working" },
+	{ title: "Update sidebar", state: "done" },
+];
+const quiet = ["Polish onboarding", "Rename settings"];
+const filters = ["All", "Active only"];
+---
+<div class="active-sessions active z-ui" role="group" aria-label="Try showing only active sessions">
+	<div class="z-window">
+		<span class="z-lights"><i></i><i></i><i></i></span>
+		<div class="z-side-top"><Fragment set:html={machinePill()} /><Fragment set:html={icon("inbox", 17, "text-2")} /></div>
+		<div class="z-section-head"><span class="when-active">Active sessions</span><span class="when-all">Sessions</span></div>
+		<div class="z-row"><Fragment set:html={repoTile("Zoes")} />Zoes</div>
+		{listed.map(({ title, state }) => (
+			<div class="z-row z-wt"><span class="z-slot" set:html={statusGlyph(state)} /><span class="z-truncate">{title}</span></div>
+		))}
+		<button type="button" class="fold line when-active" aria-expanded="false">Quiet</button>
+		<div class="folded">
+			{quiet.map(title => (
+				<div class="z-row z-wt"><span class="z-slot" set:html={icon("worktree", 13, "text-4")} /><span class="z-truncate">{title}</span></div>
+			))}
+		</div>
+		<button type="button" class="fold shelf when-active" aria-expanded="false">Quiet projects <Fragment set:html={icon("chevron-down", 11)} /></button>
+		<div class="folded">
+			<div class="z-row"><Fragment set:html={repoTile("Website")} />Website</div>
+			<div class="z-row z-wt"><span class="z-slot" set:html={icon("worktree", 13, "text-4")} /><span class="z-truncate">Update the docs</span></div>
+		</div>
+	</div>
+	<div class="z-menu z-pop" role="group" aria-label="Show sessions">
+		<div class="z-menu-label">Show sessions</div>
+		{filters.map((label, i) => (
+			<button type="button" class="z-menu-row" aria-pressed={i === 1}>
+				<span class="z-grow">{label}</span><Fragment set:html={icon("check")} />
+			</button>
+		))}
+	</div>
+</div>
+
+<script>
+	const demo = document.querySelector(".active-sessions")!;
+	const filters = demo.querySelectorAll(".z-menu button");
+	filters.forEach((filter, index) => filter.addEventListener("click", () => {
+		filters.forEach((button, i) => button.setAttribute("aria-pressed", String(i === index)));
+		demo.classList.toggle("active", index === 1);
+	}));
+	demo.querySelectorAll(".fold").forEach(fold => fold.addEventListener("click", () => {
+		fold.setAttribute("aria-expanded", String(fold.getAttribute("aria-expanded") !== "true"));
+	}));
+</script>
+
+<style>
+	.active-sessions {
+		container-type: inline-size;
+		margin-top: 24px;
+		overflow: hidden;
+		display: flex;
+		justify-content: center;
+		align-items: center;
+	}
+	.z-window {
+		flex-direction: column;
+		padding: 0 12px 16px;
+		margin: 30px 0 -6px;
+		width: min(48%, 302px);
+		height: 396px;
+		border-radius: 16px;
+		background: #19171ff5;
+	}
+	.z-side-top { justify-content: space-between; padding: 0 14px 0 86px; }
+	.z-section-head { text-transform: uppercase; letter-spacing: .05em; }
+	.active-sessions:not(.active) .when-active, .active .when-all { display: none; }
+	.active .fold[aria-expanded="false"] + .folded { display: none; }
+	.active .folded { opacity: .6; }
+	button { border: 0; background: none; text-align: left; font-family: inherit; cursor: pointer; }
+	.fold { flex: none; display: flex; align-items: center; gap: 6px; color: var(--z-text-3); }
+	.fold:hover, .line[aria-expanded="true"] { color: var(--z-text); }
+	.line { height: 28px; padding: 0 6px 0 43px; font-size: 12px; }
+	.shelf { height: 32px; margin-top: 6px; padding: 0 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+	.shelf[aria-expanded="false"] :global(.z-icon) { rotate: -90deg; }
+	.z-menu { width: min(30%, 176px); margin-left: -18px; background: #231f2afa; box-shadow: 0 10px 24px #230e4299, inset 0 0 0 1px #ffffff30; }
+	.z-menu-row { height: 38px; }
+	.z-menu-row:hover { background: var(--z-fill-2); }
+	.z-menu-row[aria-pressed="true"] { background: var(--z-fill-4); }
+	.z-menu-row[aria-pressed="false"] :global(.z-icon) { visibility: hidden; }
+	@container (width < 500px) {
+		.z-window { width: 66%; padding-inline: 7px; margin-top: 20px; }
+		.z-menu { width: 38%; margin-left: -26px; }
+		.z-menu-row { gap: 2px; padding-inline: 6px; }
+		.z-side-top { padding-right: 38px; }
+		.z-side-top :global(.z-icon:last-child) { display: none; }
+		.z-wt { padding-left: 6px; }
+		.line { padding-left: 33px; }
+	}
+</style>

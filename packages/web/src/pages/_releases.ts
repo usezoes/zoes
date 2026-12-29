@@ -1,3 +1,4 @@
+import ActiveSessions from "../components/ActiveSessions.astro";
 import CloudMachines from "../components/CloudMachines.astro";
 import ExpandComposer from "../components/ExpandComposer.astro";
 import SessionGroups from "../components/SessionGroups.astro";
@@ -5,6 +6,12 @@ import SidebarStyle from "../components/SidebarStyle.astro";
 import TurnDetails from "../components/TurnDetails.astro";
 
 export const releases = [
+	{
+		version: "0.1.109", date: "2026-12-29",
+		title: "See only your active sessions",
+		summary: "Pick Active only under Settings › Sidebar & Inbox › Show sessions to fold away sessions that have been quiet for a day or whose pull request merged. They stay one click away, and you can change how long a session waits before it folds. You can also pick a new app icon on desktop and iPhone.",
+		Demo: ActiveSessions,
+	},
 	{
 		version: "0.1.108", date: "2026-12-28",
 		title: "Run sessions on cloud machines",
