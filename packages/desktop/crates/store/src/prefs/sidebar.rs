@@ -49,9 +49,9 @@ pub enum InboxSort {
 #[serde(rename_all = "lowercase")]
 pub enum Pages {
     /// A rail of their own at the window's left.
-    #[default]
     Rail,
     /// A bar under the list.
+    #[default]
     Bottom,
 }
 
@@ -119,9 +119,10 @@ mod tests {
     }
 
     #[test]
-    fn the_page_buttons_place_is_kept_and_an_unknown_one_falls_back_to_the_rail() {
+    fn the_sidebar_defaults_to_the_bottom_bar_and_keeps_a_saved_style() {
         let pages = |json: &str| serde_json::from_str::<Sidebar>(json).unwrap().pages;
-        assert_eq!([r#"{"pages":"bottom"}"#, r#"{"pages":"top"}"#, "{}"].map(pages), [Pages::Bottom, Pages::Rail, Pages::Rail]);
+        assert_eq!([r#"{"pages":"rail"}"#, r#"{"pages":"bottom"}"#].map(pages), [Pages::Rail, Pages::Bottom]);
+        assert_eq!(["{}", r#"{"pages":"top"}"#].map(pages), [Pages::Bottom; 2]);
     }
 
     #[test]
