@@ -1,0 +1,99 @@
+---
+import Feature from "../../layouts/Feature.astro";
+import { fileIcon, icon, metaDiff } from "../../lib/ui.js";
+---
+<Feature headline={["Go back.", "Try again."]} guide="/docs/checkpoints"
+	title="Rewind agent chats and code with checkpoints – Zoes"
+	artAlt="A Zoes agent sits on the rewind key of a pink paper cassette player."
+	description="Review the diff for a single prompt in Zoes. Rewind the agent’s conversation and choose whether to restore the files it changed."
+	demo={["Keep the edit or undo it?", "The agent raised the retry limit from three to five. Try each rewind option and see what stays in upload.ts."]}
+	questions={[
+		["When does Zoes save a checkpoint?", "Zoes records the worktree when you send a chat message and again when the turn ends. Checkpoints are available in chat sessions."],
+		["Can I rewind the chat and keep the code?", "Yes. Select Edit from here and rewind only the chat. The agent forgets the later messages, and the files keep their current contents."],
+		["What if I edited a file after the agent did?", "Zoes lists files with later edits before you decide. Restoring one overwrites your edits to it. Rewind just the chat to keep them. Files this chat never changed stay untouched."],
+		["Does rewinding remove commits?", "Your commits stay on the branch. Restoring the files can leave uncommitted changes that reverse those edits. Checkpoints themselves never get pushed."],
+		["What can’t a checkpoint restore?", "Git-ignored files, untracked files over 20 MB, submodule contents and files outside the worktree are excluded. Rewinding also can’t undo a database update or stop a running server."],
+	]}
+	steps={[
+		["Inspect one turn", "Open the file count beneath an answer to see the diff for that turn. You can also look through recent prompts in Changes → Turns."],
+		["Pick a checkpoint", "Choose Edit from here on an earlier message. Zoes lists files you or another tool have edited since, so you can check before restoring."],
+		["Change the prompt", "Rewind just the chat or restore its files too. The original message returns to the composer, ready for a different approach."],
+	]}>
+	<div class="stack">
+		<img src="/orbit/paper/write-208.webp" width="108" height="108" alt="">
+		<div class="print z-ui" role="group" aria-label="Try rewinding a sample chat">
+			<strong><Fragment set:html={icon("undo", 20)} />Edit from here</strong>
+			<p>Set the upload retry limit to 5.</p>
+			<div class="file">
+				<b><Fragment set:html={fileIcon("upload.ts", 17)} />upload.ts <Fragment set:html={metaDiff(1, 1, 12)} /></b>
+				<code class="before">const retries = 3</code>
+				<code class="after">const retries = 5</code>
+			</div>
+			<div class="choices">
+				<button type="button" class="z-button z-button-primary">Rewind chat and files</button>
+				<button type="button" class="z-button z-button-secondary">Rewind chat only</button>
+			</div>
+			<div class="result" hidden>
+				<span role="status"></span>
+				<button type="button" class="z-button z-button-primary">Try again</button>
+			</div>
+		</div>
+	</div>
+</Feature>
+
+<script>
+	const demo = document.querySelector(".stack")!;
+	const choices = demo.querySelector<HTMLElement>(".choices")!;
+	const result = demo.querySelector<HTMLElement>(".result")!;
+	const reset = result.querySelector("button")!;
+	const buttons = choices.querySelectorAll("button");
+	buttons.forEach((button, i) => button.addEventListener("click", () => {
+		demo.setAttribute("data-kept", i ? "after" : "before");
+		choices.hidden = true;
+		result.hidden = false;
+		result.querySelector("span")!.textContent = i ? "Chat rewound. The limit stays at 5." : "Chat rewound. The limit is back to 3.";
+		reset.focus();
+	}));
+	reset.addEventListener("click", () => {
+		const i = demo.getAttribute("data-kept") === "after" ? 1 : 0;
+		demo.removeAttribute("data-kept");
+		result.hidden = true;
+		choices.hidden = false;
+		buttons[i].focus();
+	});
+</script>
+
+<style>
+	.stack { position: relative; width: min(90%, 406px); margin: 48px auto 0; isolation: isolate; }
+	.stack::before, .stack::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		border-radius: 16px;
+		background: var(--paper) #ca94c1;
+		background-blend-mode: overlay;
+		box-shadow: 1px 3px 8px #290a2026;
+		transform: rotate(-10deg) translateY(-6%);
+	}
+	.stack::after { transform: rotate(7deg) translateY(-4%); background-color: #ebc5da; }
+	img { position: absolute; top: -76px; right: 2%; rotate: 9deg; filter: var(--shadow); }
+	.print { position: relative; padding: clamp(14px, 3vw, 24px); }
+	strong, b { display: flex; align-items: center; gap: 9px; }
+	strong { font-size: 17px; }
+	p { margin: 16px 0; font-size: 15px; }
+	.file { border-radius: 10px; border: 1px solid var(--z-separator-strong); overflow: hidden; margin-bottom: 20px; min-height: 104px; }
+	b { padding: 12px; }
+	code { display: block; padding-inline: 12px; font: 13px/28px var(--site-mono); }
+	.before { color: #ffaaa6; background: var(--z-diff-del-bg); }
+	.after { color: #83eeb4; background: var(--z-diff-add-bg); }
+	.before::before { content: "− "; }
+	.after::before { content: "+ "; }
+	[data-kept="before"] .after, [data-kept="after"] .before, [data-kept] :global(.z-diffstat) { display: none; }
+	[data-kept] code { color: var(--z-text); background: var(--z-fill-1); }
+	[data-kept] code::before { content: none; }
+	.choices:not([hidden]), .result:not([hidden]) { display: grid; gap: 8px; text-align: center; align-items: center; grid-auto-rows: 42px; }
+	button { cursor: pointer; border: none; font-family: inherit; height: 42px; justify-content: center; border-radius: 22px; font-size: 14px; }
+	button:hover { opacity: .9; }
+	button:active { transform: scale(.98); }
+</style>

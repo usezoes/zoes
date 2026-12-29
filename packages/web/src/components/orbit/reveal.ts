@@ -53,7 +53,7 @@ if (motion.matches && "IntersectionObserver" in window) {
 	}, { rootMargin: "0px 0px -88px" });
 
 	const sections = document.querySelectorAll(`
-		#features > h2, #features > p, #features > a, .tasks, .desktop,
+		#features > h2, #features > p, #features > .links, .tasks, .desktop,
 		.tools .copy, .flow, .cloud-machines .form, .tools article > h3, .tools article > p, .visual .window,
 		#mobile .copy, .mobile-art, #download > img, #download > div, .s-footer-grid
 	`);

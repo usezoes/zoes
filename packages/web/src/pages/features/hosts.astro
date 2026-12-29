@@ -1,0 +1,76 @@
+---
+import Feature from "../../layouts/Feature.astro";
+import { icon, metaDiff } from "../../lib/ui.js";
+---
+<Feature headline={["Your machines.", "One sidebar."]} guide="/docs/hosts"
+	title="Run coding agents on remote machines over SSH – Zoes"
+	artAlt="A paper airplane carries a message from a mountain cabin to a remote server."
+	description="Connect a Mac, Linux server or Windows PC over SSH. Start a build on that machine or move a Claude Code or Codex chat there with your edits."
+	demo={["Take a chat to another machine.", "Move this sample session from a Mac to a Linux server. Watch the branch, conversation and uncommitted edits move together."]}
+	questions={[
+		["Which computers can I connect?", "Zoes supports Macs, Linux machines and Windows PCs on arm64 or amd64. The destination needs a working SSH login and access to GitHub to install the background service."],
+		["Can I use my existing SSH keys?", "Yes. Zoes reads your SSH configuration and can use your usual keys. You can also choose a specific key file when adding the machine."],
+		["What travels with a chat?", "A Claude Code or Codex chat brings its conversation, Git branch, uncommitted changes and untracked files. You can choose which ignored files to copy before you confirm."],
+		["Will the original folder disappear?", "The old folder stays on the source machine until you delete it. Edits in one copy won’t automatically appear in the other after the move."],
+		["Can agents on other machines start work without asking?", "You decide in Settings → Machines. Choose Ask me first, Run tasks or Nothing for the destination. You can also limit permissions and the number of simultaneous tasks."],
+	]}
+	steps={[
+		["Add a machine", "Open Settings → Machines and enter the SSH address, port and username. Zoes can use the keys and SSH configuration you already have."],
+		["Open a remote project", "Choose Open folder on a host from the command palette. The project appears in your sidebar, and the agent uses the tools installed there."],
+		["Move an existing chat", "Sign in to the same agent on the destination. In the composer, click the machine name and choose Move to. For Git projects, check out a branch before moving."],
+	]}>
+	<div class="postcard">
+		<img src="/assets/handoff/remote-transfer.webp" srcset="/assets/handoff/remote-transfer-720.webp 720w, /assets/handoff/remote-transfer.webp 1730w"
+			sizes="(max-width: 600px) 88vw, 540px" width="1730" height="909" alt="Zoes carrying a conversation from a laptop to a remote server on a paper plane.">
+		<div class="transfer z-ui">
+			<div><Fragment set:html={icon("laptop", 19)} />This Mac <i></i> <Fragment set:html={icon("server", 18)} />devbox</div>
+			<div role="status">Fix session restore · This Mac</div>
+			<div><Fragment set:html={icon("branch", 16)} />fix/restore <Fragment set:html={metaDiff(9, 1, 13)} /></div>
+		</div>
+	</div>
+	<button class="s-btn s-btn-ghost" type="button">Move to devbox</button>
+</Feature>
+
+<script>
+	const transfer = document.querySelector(".transfer")!;
+	const move = document.querySelector(".postcard + button")!;
+	move.addEventListener("click", () => {
+		const remote = transfer.toggleAttribute("data-remote");
+		transfer.querySelector('[role="status"]')!.textContent = `Fix session restore · ${remote ? "devbox" : "This Mac"}`;
+		move.textContent = remote ? "Move back to This Mac" : "Move to devbox";
+	});
+</script>
+
+<style>
+	.postcard { position: relative; rotate: 3deg; padding: 9px 9px 86px; background: var(--paper) #fff9eb; background-blend-mode: overlay; border-radius: 5px; filter: var(--shadow); margin-bottom: 60px; }
+	.postcard::before {
+		content: "";
+		position: absolute;
+		inset: -6% auto auto 35%;
+		width: 30%;
+		aspect-ratio: 284 / 101;
+		background: url("/orbit/paper/tape.webp") center / contain no-repeat;
+		rotate: -9deg;
+	}
+	img { width: 100%; height: auto; }
+	.transfer {
+		position: absolute;
+		bottom: -28px;
+		left: 50%;
+		translate: -50%;
+		rotate: -6deg;
+		background: #201c28;
+		width: min(340px, 94%);
+		padding: 16px 20px;
+		border-radius: 15px;
+		box-shadow: 1px 4px 10px #180a2033;
+	}
+	.transfer div { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 550; }
+	.transfer [role="status"] { padding-top: 14px; margin-block: 14px 8px; border-top: 1px solid var(--z-separator); }
+	.transfer div:last-child { font: 13px var(--site-mono); color: var(--z-text-2); }
+	.transfer :global(.z-diffstat) { margin-left: auto; }
+	button { display: flex; margin-inline: auto; height: 44px; min-width: 202px; border-radius: 22px; }
+	i { flex: 1; border-top: 2px dotted #91caff; position: relative; margin-inline: 4px; container-type: inline-size; }
+	i::before { content: ""; position: absolute; top: -5px; width: 8px; height: 8px; background: #93e7c3; border-radius: 50%; transition: transform .45s var(--site-ease); }
+	[data-remote] i::before { transform: translateX(calc(100cqw - 8px)); }
+</style>

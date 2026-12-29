@@ -1,5 +1,6 @@
 ---
 import Head from "../components/Head.astro";
+import FeatureMenu from "../components/FeatureMenu.astro";
 import GitHubLink from "../components/GitHubLink.astro";
 import SiteFooter from "../components/SiteFooter.astro";
 import World from "../components/orbit/World.astro";
@@ -28,7 +29,7 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4";
 			<header>
 				<a class="logo" href="/"><img src="/assets/icon-144.webp" width="39" height="39" alt="">Zoes</a>
 				<nav aria-label="Main">
-					<a href="#features">Features</a>
+					<FeatureMenu />
 					<a href="#download">Download</a>
 					<a href="/docs/">Docs</a>
 					<a href="/blog/">Blog</a>
@@ -162,7 +163,7 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4";
 	header, nav, .logo, .actions, .pill { display: flex; align-items: center; }
 	header {
 		position: relative;
-		z-index: 1;
+		z-index: 2;
 		justify-content: space-between;
 		width: min(89%, 1360px);
 		height: clamp(80px, 10svh, 106px);
@@ -362,7 +363,7 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4";
 		header { height: 78px; }
 		.logo { font-size: 25px; gap: 6px; }
 		.logo img { width: 33px; height: 33px; }
-		nav { margin-left: auto; margin-right: 20px; }
+		nav { margin-left: auto; margin-right: 20px; gap: 18px; }
 		nav a:not([href="/docs/"]) { display: none; }
 		.github { height: 38px; padding-inline: 13px; }
 		h1 { font-size: 12vw; }
@@ -378,6 +379,9 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4";
 		.intro .pill { height: 49px; padding-inline: 18px; font-size: 15px; gap: 6px; }
 	}
 	@media (max-width: 480px) {
+		.github { width: 39px; padding: 0; }
+		.github :global(span), .github :global(b) { display: none; }
+		nav { gap: 12px; margin-right: 14px; }
 		.intro .actions { flex-direction: column; }
 		.intro .pill { min-width: 218px; font-size: 16px; }
 	}

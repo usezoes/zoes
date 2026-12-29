@@ -9,7 +9,7 @@ import { avatarSrcset } from "./launch.js";
 		<div class="copy">
 			<h2>Zoes <span>Orchestrator</span></h2>
 			<p>Ask Claude Code to coordinate the fix. Codex can patch the bug while Cursor writes a test. Both report back to the same chat.</p>
-			<a href="/docs/delegation">How delegation works <Fragment set:html={icon("arrow-right")} /></a>
+			<a href="/features/orchestrator">See how agents delegate <Fragment set:html={icon("arrow-right")} /></a>
 		</div>
 		<div class="flow" aria-hidden="true">
 			<svg viewBox="0 0 248 300" fill="none">
@@ -30,13 +30,13 @@ import { avatarSrcset } from "./launch.js";
 		<div class="copy">
 			<h2>Cloud <span>Sandboxes</span></h2>
 			<p>Run Claude Code or Codex on Instabox while your laptop sleeps. Let Zoes pick a Linux machine, or choose Linux with a GPU, macOS, or Windows.</p>
-			<a href="/docs/sandboxes">Set up a sandbox <Fragment set:html={icon("arrow-right")} /></a>
+			<a href="/features/sandboxes">Explore cloud sandboxes <Fragment set:html={icon("arrow-right")} /></a>
 		</div>
 		<CloudMachines />
 	</div>
 	<div class="grid">
 		<article id="hosts" style="--corner:0 auto auto 0">
-			<h3 id="machines"><a href="/docs/hosts">Machines over SSH <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
+			<h3 id="machines"><a href="/features/hosts">Machines over SSH <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
 			<p>Connect a Mac, Linux server, or Windows PC. Run builds there or <a href="/docs/move">move a session</a> with its chat, branch, and uncommitted changes.</p>
 			<div class="visual" aria-hidden="true">
 				<img class="scene" src="/orbit/paper/landscapes.webp" loading="lazy" width="1586" height="992" alt="">
@@ -44,7 +44,7 @@ import { avatarSrcset } from "./launch.js";
 			</div>
 		</article>
 		<article id="accounts" style="--corner:0 0 auto auto">
-			<h3><a href="/docs/agents#install-and-sign-in">Auto-switch accounts <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
+			<h3><a href="/features/accounts">Auto-switch accounts <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
 			<p>When Claude Code or Codex hits a usage limit, Zoes can continue the turn on another account for that agent.</p>
 			<div class="visual" aria-hidden="true">
 				<img class="scene" src="/orbit/paper/landscapes.webp" loading="lazy" width="1586" height="992" alt="">
@@ -62,7 +62,7 @@ import { avatarSrcset } from "./launch.js";
 			</div>
 		</article>
 		<article id="checkpoints" style="--corner:auto auto 0 0">
-			<h3><a href="/docs/checkpoints">Checkpoints <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
+			<h3><a href="/features/checkpoints">Checkpoints <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
 			<p>Inspect what changed after a prompt. Go back to that point in the chat and choose whether to restore the files too.</p>
 			<div class="visual" aria-hidden="true">
 				<img class="scene" src="/orbit/paper/landscapes.webp" loading="lazy" width="1586" height="992" alt="">
@@ -75,7 +75,7 @@ import { avatarSrcset } from "./launch.js";
 			</div>
 		</article>
 		<article id="automations" style="--corner:auto 0 0 auto">
-			<h3><a href="/docs/automations">Automations <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
+			<h3><a href="/features/automations">Automations <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
 			<p>Run the session restore tests every morning. Each run gets its own session, even with the app closed.</p>
 			<div class="visual" aria-hidden="true">
 				<img class="scene" src="/orbit/paper/landscapes.webp" loading="lazy" width="1586" height="992" alt="">

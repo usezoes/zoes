@@ -1,11 +1,12 @@
 ---
 import GitHubLink from "./GitHubLink.astro";
+import FeatureMenu from "./FeatureMenu.astro";
 
 /**
  * The site's top bar, on every page that loads /site.css. `current` marks the section the page is in.
  * Frozen after phase 1 (docs/plans/2026-12-15-web-redesign.md).
  */
-type Props = { current?: "home" | "phone" | "docs" | "blog" | "changelog" | "sponsor" };
+type Props = { current?: "home" | "features" | "phone" | "docs" | "blog" | "changelog" | "sponsor" };
 const { current } = Astro.props;
 const at = (section: Props["current"]): "page" | undefined => section === current ? "page" : undefined;
 ---
@@ -15,11 +16,12 @@ const at = (section: Props["current"]): "page" | undefined => section === curren
 	<div class="s-container s-nav-inner">
 		<a class="s-brand" href="/" aria-current={at("home")}><img src="/assets/icon-144.webp" alt="" width="24" height="24">Zoes</a>
 		<nav aria-label="Primary">
-			<ul class="s-nav-links" id="s-nav-links">
-				{current === "phone" ? <>
+			<ul class:list={["s-nav-links", { phone: current === "phone" }]} id="s-nav-links">
+				<li><FeatureMenu /></li>
+				{current === "phone" && <>
 					<li><a href="/">Desktop</a></li>
 					<li><a href="/phone" aria-current="page">iPhone</a></li>
-				</> : <li><a href="/#features">Features</a></li>}
+				</>}
 				<li><a href="/docs/" aria-current={at("docs")}>Docs</a></li>
 				<li><a href="/blog/" aria-current={at("blog")}>Blog</a></li>
 				<li><a href="/changelog" aria-current={at("changelog")}>Changelog</a></li>
@@ -50,7 +52,7 @@ const at = (section: Props["current"]): "page" | undefined => section === curren
 		button.setAttribute("aria-expanded", String(open));
 		links.inert = isMobile && !open;
 		if (!moveFocus) return;
-		if (open) links.querySelector("a").focus();
+		if (open) links.querySelector("summary").focus();
 		// Fragment navigation moves focus after the click handler returns.
 		else requestAnimationFrame(() => button.focus({ preventScroll: true }));
 	}
@@ -59,7 +61,7 @@ const at = (section: Props["current"]): "page" | undefined => section === curren
 		isMobile = mobile.matches;
 		setOpen(false, false);
 		if (isMobile && links.contains(focused)) button.focus({ preventScroll: true });
-		if (!isMobile && focused === button) links.querySelector("a").focus({ preventScroll: true });
+		if (!isMobile && focused === button) links.querySelector("summary").focus({ preventScroll: true });
 	}
 	syncLayout(document.activeElement);
 	mobile.addEventListener("change", () => syncLayout(document.activeElement));
@@ -70,13 +72,20 @@ const at = (section: Props["current"]): "page" | undefined => section === curren
 		if (nav.hasAttribute("data-open") && event.target.closest("a")) setOpen(false);
 	});
 	document.addEventListener("keydown", (event) => {
-		if (event.key === "Escape" && nav.hasAttribute("data-open")) setOpen(false);
+		if (event.key === "Escape" && !event.defaultPrevented && nav.hasAttribute("data-open")) setOpen(false);
 	});
 })();
 </script>
 
 <style>
 	.s-btn-primary svg { display: none; }
+	@media (min-width: 761px) and (max-width: 1040px) {
+		.s-nav-links.phone { gap: 0; }
+		.phone a { padding-inline: 5px; }
+	}
+	@media (max-width: 760px) {
+		.s-nav-links { max-height: calc(100dvh - var(--site-nav-h)); overflow-y: auto; }
+	}
 	@media (max-width: 460px) {
 		.s-nav-inner { padding-inline: 12px; gap: 4px; }
 		.s-nav-end { gap: 4px; }

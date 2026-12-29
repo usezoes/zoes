@@ -12,7 +12,10 @@ import { avatarSrcset, desktop, sessions } from "./launch.js";
 		))}
 	</div>
 	<div class="desktop" aria-live="polite" set:html={desktop} />
-	<a href="/docs/agents">See all 14 supported agents →</a>
+	<div class="links">
+		<a href="/features/parallel-agents">Explore parallel agents →</a>
+		<a href="/docs/agents">See all 14 supported agents →</a>
+	</div>
 </section>
 
 <script>
@@ -86,7 +89,8 @@ import { avatarSrcset, desktop, sessions } from "./launch.js";
 	button img { filter: drop-shadow(1px 2px 1px #63341638); }
 	button:focus-visible, a:focus-visible { outline-color: var(--ink); }
 	button[aria-pressed="true"] { background-color: var(--ink); color: #fffaef; }
-	a { display: inline-block; margin-top: 44px; text-decoration: none; font-weight: 600; }
+	.links { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 32px; margin-top: 44px; }
+	a { text-decoration: none; font-weight: 600; }
 	.desktop { position: relative; max-width: 1032px; margin: 48px auto 0; }
 	.desktop::before, .desktop::after {
 		content: "";
