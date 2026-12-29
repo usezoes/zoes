@@ -566,20 +566,22 @@ impl Previews {
         fresh
     }
 
-    /// Parks the pages under a cover, `picture`-ing each as the cover begins. Returns the pictures to free.
-    fn show_videos(&mut self, shown: &[(PaneId, String)], covered: bool, mut picture: impl FnMut(PaneId, &crate::browser::Surface)) -> Vec<Arc<RenderImage>> {
+    pub(crate) fn has_native_video(&self) -> bool {
+        self.videos.paned().any(|(_, page)| page.embedded())
+    }
+
+    /// The caller must free the returned pictures from the window's atlas.
+    fn show_pages(&mut self, shown: &[(PaneId, String)], covered: bool, mut picture: impl FnMut(PaneId, &crate::browser::Surface)) -> Vec<Arc<RenderImage>> {
         // A pane flipped to source drops its page, which would otherwise stay drawn over the editor.
         let shown: Vec<_> = shown.iter().filter(|(pane, _)| matches!(self.body(*pane), Body::Video | Body::Pdf(_) | Body::Page)).cloned().collect();
-        let began = covered && !self.videos.parked;
+        let began = covered && !self.videos.covered;
         let freed = self.videos.show(&shown, covered);
-        if covered {
-            for (pane, page) in self.videos.paned() {
-                // Before it parks: a parked page has nothing on screen to picture.
-                if began {
-                    picture(pane, page);
-                }
-                page.park();
+        for (pane, page) in self.videos.to_park(|page| page.embedded()) {
+            // Before it parks: a parked page has nothing on screen to picture.
+            if began {
+                picture(pane, page);
             }
+            page.park();
         }
         freed
     }
@@ -692,10 +694,9 @@ impl FileView {
         }))
     }
 
-    /// The pane's web page for `path`, opened on the file `at`: playing its video or drawing its HTML or PDF, parked under menus and sheets.
     fn page(&self, model: &Entity<Previews>, path: &str, at: &str, failed: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let pane = self.pane;
-        let (wants, parked, shot) = model.update(cx, |m, _| (m.videos.wants(pane, path), m.videos.parked, m.videos.shot(pane).cloned()));
+        let (wants, covered, shot) = model.update(cx, |m, _| (m.videos.wants(pane, path), m.videos.covered, m.videos.shot(pane).cloned()));
         if wants {
             let (weak, path, at, parent) = (model.downgrade(), path.to_string(), at.to_string(), web::Parent::of(&*window));
             // Opening a page runs the platform's message loop, which polls the app's queued tasks, so it must not happen while render holds the app.
@@ -738,6 +739,12 @@ impl FileView {
         let page = match model.read(cx).videos.page(pane, path) {
             None => return frame().bg(crate::panels::pane_fill()).into_any_element(),
             Some(Err(e)) => return empty(format!("{failed}: {e}")).into_any_element(),
+            #[cfg(all(target_os = "macos", not(feature = "cef")))]
+            Some(Ok(page)) if is_video(path) => {
+                let player = page.clone().native_view(window, cx);
+                player.set_background(crate::panels::pane_fill(), cx);
+                return frame().relative().child(player).children(covered.then(|| div().absolute().inset_0().occlude())).into_any_element();
+            }
             Some(Ok(page)) => Rc::downgrade(page),
         };
         if web::OFFSCREEN {
@@ -749,7 +756,7 @@ impl FileView {
                 let bounds = window.unzoomed(bounds);
                 let rect =
                     web::Rect { x: bounds.origin.x.into(), y: bounds.origin.y.into(), width: bounds.size.width.into(), height: bounds.size.height.into() };
-                if let Some(page) = page.upgrade().filter(|_| !parked) {
+                if let Some(page) = page.upgrade().filter(|_| !covered) {
                     page.place(rect);
                 }
             },
@@ -954,8 +961,7 @@ impl Desktop {
         .detach();
     }
 
-    /// Parks video pages under overlays, and drops those no longer shown.
-    pub(crate) fn sync_videos(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn sync_preview_pages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let covered = self.covers_pages(cx);
         let shown: Vec<(PaneId, String)> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
             Some(w) if !self.preview.read(cx).videos.is_empty() => w
@@ -971,7 +977,7 @@ impl Desktop {
         };
         let mut asked = Vec::new();
         let freed = self.preview.update(cx, |p, _| {
-            p.show_videos(&shown, covered, |pane, page| {
+            p.show_pages(&shown, covered, |pane, page| {
                 let (tx, rx) = futures::channel::oneshot::channel();
                 page.snapshot(move |tiff| _ = tx.send(tiff));
                 asked.push((pane, rx));

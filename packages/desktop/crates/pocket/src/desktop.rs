@@ -853,7 +853,8 @@ impl Render for Desktop {
         self.updates.uncover(!self.capturing && self.opening(gate, cx).ready(), window);
         self.sync_view(window, cx);
         self.sync_browser(window, cx);
-        self.sync_videos(window, cx);
+        self.sync_preview_pages(window, cx);
+        theme::set_native_view_behind(self.preview.read(cx).has_native_video());
         self.sync_chat_pages(cx);
         let welcome = self.welcome_view(now, reduce_motion, window, cx);
         // The app isn't built while the welcome or the sign-in covers it, so what animates in it asks for no frames.

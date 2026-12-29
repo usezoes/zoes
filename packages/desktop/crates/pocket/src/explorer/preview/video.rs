@@ -7,15 +7,14 @@ use workspace::tree::PaneId;
 /// rules test without a window.
 pub struct Videos<P = Rc<crate::browser::Surface>, I = Arc<gpui_kit::RenderImage>> {
     players: HashMap<PaneId, (String, Option<Result<P, String>>)>,
-    /// A page draws over GPUI, so it parks under any menu or sheet.
-    pub(crate) parked: bool,
+    pub(crate) covered: bool,
     /// What each parked page showed as it parked, drawn in its place.
     shots: HashMap<PaneId, I>,
 }
 
 impl<P, I> Default for Videos<P, I> {
     fn default() -> Self {
-        Self { players: HashMap::new(), parked: false, shots: HashMap::new() }
+        Self { players: HashMap::new(), covered: false, shots: HashMap::new() }
     }
 }
 
@@ -24,7 +23,7 @@ impl<P, I> Videos<P, I> {
     /// window to free.
     pub fn show(&mut self, shown: &[(PaneId, String)], covered: bool) -> Vec<I> {
         self.players.retain(|pane, (path, _)| shown.iter().any(|(p, f)| p == pane && f == path));
-        self.parked = covered;
+        self.covered = covered;
         let players = &self.players;
         let (kept, freed): (HashMap<_, _>, HashMap<_, _>) =
             std::mem::take(&mut self.shots).into_iter().partition(|(pane, _)| covered && players.contains_key(pane));
@@ -35,14 +34,14 @@ impl<P, I> Videos<P, I> {
     /// Keeps the picture of `pane`'s page while it is parked. Returns the picture it replaces, or this one when the
     /// cover lifted before it came, for the window to free.
     pub fn pictured(&mut self, pane: PaneId, shot: I) -> Option<I> {
-        if !self.parked || !self.players.contains_key(&pane) {
+        if !self.covered || !self.players.contains_key(&pane) {
             return Some(shot);
         }
         self.shots.insert(pane, shot)
     }
 
     pub fn shot(&self, pane: PaneId) -> Option<&I> {
-        self.shots.get(&pane).filter(|_| self.parked)
+        self.shots.get(&pane).filter(|_| self.covered)
     }
 
     /// Whether `pane` needs a new page for `path`; it waits for [`Self::opened`].
@@ -78,6 +77,10 @@ impl<P, I> Videos<P, I> {
 
     pub fn paned(&self) -> impl Iterator<Item = (PaneId, &P)> {
         self.players.iter().filter_map(|(pane, (_, page))| Some((*pane, page.as_ref()?.as_ref().ok()?)))
+    }
+
+    pub fn to_park(&self, embedded: impl Fn(&P) -> bool) -> impl Iterator<Item = (PaneId, &P)> {
+        self.paned().filter(move |(_, page)| self.covered && !embedded(page))
     }
 }
 
@@ -135,13 +138,24 @@ mod tests {
     }
 
     #[test]
-    fn a_menu_over_the_panes_parks_the_pages_but_keeps_them() {
+    fn a_menu_covers_the_pages_without_dropping_them() {
         let mut videos = playing(&[(0, "/r/a.mp4", 1)]);
         videos.show(&shown(&[(0, "/r/a.mp4")]), true);
-        assert!(videos.parked);
+        assert!(videos.covered);
         assert_eq!(videos.paned().count(), 1);
         videos.show(&shown(&[(0, "/r/a.mp4")]), false);
-        assert!(!videos.parked);
+        assert!(!videos.covered);
+    }
+
+    #[test]
+    fn a_menu_keeps_the_embedded_player_live_and_parks_the_other_page() {
+        let mut videos = playing(&[(0, "/r/a.mp4", 1), (1, "/r/b.html", 2)]);
+        let panes = shown(&[(0, "/r/a.mp4"), (1, "/r/b.html")]);
+        let embedded = |page: &u32| *page == 1;
+        videos.show(&panes, true);
+        assert_eq!(videos.to_park(embedded).collect::<Vec<_>>(), [(1, &2)]);
+        videos.show(&panes, false);
+        assert_eq!(videos.to_park(embedded).count(), 0);
     }
 
     #[test]

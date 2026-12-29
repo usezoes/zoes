@@ -52,6 +52,16 @@ impl Frame {
         page.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     }
 
+    pub(super) fn embed(&self) -> Retained<NSView> {
+        let host = NSView::initWithFrame(NSView::alloc(self.0.mtm()), self.0.bounds());
+        self.0.removeFromSuperview();
+        self.0.setFrame(host.bounds());
+        self.0.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+        host.addSubview(&self.0);
+        self.0.setHidden(false);
+        host
+    }
+
     pub(super) fn place(&self, rect: Rect) {
         // SAFETY: called on the main thread.
         let Some(host) = (unsafe { self.0.superview() }) else { return };

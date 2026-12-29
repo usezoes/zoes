@@ -102,8 +102,9 @@ fn dark_glass<E: Styled>(e: E, least: f32) -> E {
 
 /// A popup's fill: `over_image` on the background image, dark glass tinted at least `least`, or solid.
 fn fill<E: Styled>(e: E, over_image: Hsla, least: f32) -> E {
-    // Only the Metal renderer blurs; elsewhere the glass tint would leave the popup see-through.
-    match (cfg!(target_os = "macos"), image_behind(), is_dark()) {
+    // Only Metal blurs, and it cannot sample native views beneath GPUI.
+    let can_blur = cfg!(target_os = "macos") && !native_view_behind();
+    match (can_blur, image_behind(), is_dark()) {
         (true, true, _) => frosted(e, over_image),
         (true, false, true) => dark_glass(e, least),
         _ => e.bg(POPOVER),

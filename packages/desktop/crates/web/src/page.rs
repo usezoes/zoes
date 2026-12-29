@@ -310,6 +310,12 @@ impl Page {
         }
     }
 
+    /// Moves the page into a detached view that its host can size and show in place of `place` and `park`.
+    #[cfg(wkwebview)]
+    pub fn embed(&self) -> objc2::rc::Retained<objc2_app_kit::NSView> {
+        self.glue.frame.embed()
+    }
+
     /// Shows the page over `rect`. True if it was parked, and so doesn't hold the keys.
     pub fn place(&self, rect: Rect) -> bool {
         let was = self.placed.replace(Some(rect));

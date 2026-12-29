@@ -36,6 +36,7 @@ static THEMED: [AtomicU64; KEYS.len()] = [const { AtomicU64::new(0) }; KEYS.len(
 static GLASS_ALPHA: AtomicU32 = AtomicU32::new(WINDOW.pick(true) & 0xff);
 /// Whether the user's background image is behind the page on screen, which menus veil themselves against.
 static IMAGE_BEHIND: AtomicBool = AtomicBool::new(false);
+static NATIVE_VIEW_BEHIND: AtomicBool = AtomicBool::new(false);
 /// The interface and code fonts the user picked; `None` is `SANS` and `MONO`.
 static CHOSEN_FONTS: RwLock<(Option<SharedString>, Option<SharedString>)> = RwLock::new((None, None));
 
@@ -1171,6 +1172,14 @@ pub fn set_image_behind(on: bool) {
 
 pub fn image_behind() -> bool {
     IMAGE_BEHIND.load(Ordering::Relaxed)
+}
+
+pub fn set_native_view_behind(on: bool) {
+    NATIVE_VIEW_BEHIND.store(on, Ordering::Relaxed);
+}
+
+pub fn native_view_behind() -> bool {
+    NATIVE_VIEW_BEHIND.load(Ordering::Relaxed)
 }
 
 fn scale_alpha(rgba: u32, opacity: u32) -> u32 {
