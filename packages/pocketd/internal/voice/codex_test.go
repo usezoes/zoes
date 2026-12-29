@@ -126,7 +126,7 @@ func newCodex(t *testing.T, mic, auth string) (*Codex, *chatGPT) {
 	g := newChatGPT(t)
 	c := NewCodex(CodexConfig{Recorder: []string{exe, "record-mic"}, Find: func(To) (string, []string, error) {
 		return exe, append(os.Environ(), "ZOES_FAKE_CODEX="+auth), nil
-	}})
+	}, Accounts: func() []string { return nil }})
 	c.url = g.URL
 	c.t.hear, c.t.retry = 10*time.Millisecond, 10*time.Millisecond
 	t.Cleanup(c.Close)
@@ -299,6 +299,30 @@ func TestCodexSignsInAsTheSessionItIsFor(t *testing.T) {
 	}
 	if want := []To{{}, {"codex", "work", "/src/app"}, {"claude", "", "/src/app"}}; !slices.Equal(asked, want) {
 		t.Fatalf("%v", asked)
+	}
+}
+
+func TestAChatDictatesOnItsAccountWhenTheDefaultOneIsSignedOut(t *testing.T) {
+	codex, _ := newCodex(t, "speech", `"result":{"authMethod":null,"authToken":null}`)
+	signedOut := codex.cfg.Find
+	codex.cfg.Find = func(to To) (string, []string, error) {
+		exe, env, err := signedOut(to)
+		if to.Account == "work" {
+			env = append(env, "ZOES_FAKE_CODEX="+signedIn)
+		}
+		return exe, env, err
+	}
+	codex.cfg.Accounts = func() []string { return []string{"builtin", "work"} }
+	d := NewDictation(newVoice(t, "ZOES_FAKE_AUTH="+`{"loggedIn":false}`), codex)
+	if err := d.Check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Start(t.Context(), To{Agent: "codex", Account: "work"}); err != nil {
+		t.Fatal(err)
+	}
+	d.Cancel(t.Context())
+	if err := d.Start(t.Context(), To{Agent: "codex", Account: "builtin"}); err != errCodexSignIn {
+		t.Fatal(err)
 	}
 }
 

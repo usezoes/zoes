@@ -694,6 +694,13 @@ func serve(sock, handed string) error {
 			return "", nil, voice.ErrCodexNotInstalled
 		}
 		return codex, d.Accounts.SignIn(env, providers.Codex.ID, l.SessionAccount(providers.Codex.ID, to.Account, to.Project)), nil
+	}, Accounts: func() (ids []string) {
+		for _, a := range d.Accounts.List(func(string, string) int { return 0 }) {
+			if a.Provider == providers.Codex.ID && a.SignedIn {
+				ids = append(ids, a.ID)
+			}
+		}
+		return ids
 	}})
 	dictation := voice.NewDictation(claudeVoice, codexVoice)
 	srv := &ops.Server{

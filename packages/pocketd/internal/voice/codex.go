@@ -21,6 +21,7 @@ import (
 
 	"pocketd/internal/accounts"
 	"pocketd/internal/mic"
+	"pocketd/internal/providers"
 )
 
 // transcribeURL is where Codex's own apps send a dictated clip. It takes only a ChatGPT sign-in.
@@ -40,6 +41,8 @@ var (
 type CodexConfig struct {
 	// Find is the codex to run and the env that signs it in as to's session is; ErrCodexNotInstalled when there is none.
 	Find func(to To) (exe string, env []string, err error)
+	// Accounts is every codex account here.
+	Accounts func() []string
 	// Recorder is a command that writes the microphone to stdout as mic.Record does, until its stdin closes.
 	Recorder []string
 }
@@ -130,7 +133,8 @@ func (c *Codex) drop(t *take) {
 	c.mu.Unlock()
 }
 
-// Check is nil when Codex is installed and signed in with ChatGPT, the only login the transcription takes.
+// Check is nil when Codex is installed and one of its accounts is signed in with ChatGPT, the only login the
+// transcription takes.
 // The answer is kept for 30 seconds.
 func (c *Codex) Check(ctx context.Context) error {
 	c.checkMu.Lock()
@@ -139,6 +143,12 @@ func (c *Codex) Check(ctx context.Context) error {
 		return c.checked
 	}
 	_, err := c.signIn(ctx, To{})
+	if err != nil && !errors.Is(err, ErrCodexNotInstalled) && slices.ContainsFunc(c.cfg.Accounts(), func(id string) bool {
+		_, err := c.signIn(ctx, To{Agent: providers.Codex.ID, Account: id})
+		return err == nil
+	}) {
+		err = nil
+	}
 	if ctx.Err() == nil {
 		c.checked, c.checkedAt = err, time.Now()
 	}
