@@ -86,13 +86,6 @@ const schema = {
 </head>
 <body>
 	<SiteNav current="docs" />
-	<div class="d-bar">
-		<button class="d-menu" type="button" aria-controls="docs-nav" aria-expanded="false">
-			<Fragment set:html={icon("sidebar", 16)} />
-			<span>Docs menu</span>
-		</button>
-		<p class="d-crumb">{current.group} <span aria-hidden="true">/</span> <b>{current.title}</b></p>
-	</div>
 	<div class="d-scrim" hidden></div>
 	<div class="d-shell">
 		<aside class="d-side" id="docs-nav" aria-label="Documentation">
@@ -117,13 +110,22 @@ const schema = {
 		</aside>
 		<main class="d-main" id="main">
 			<div class="d-tools">
+				<button class="d-menu" type="button" aria-controls="docs-nav" aria-expanded="false" aria-label={`Docs menu, ${current.group}, ${current.title}`} title="Docs menu">
+					<Fragment set:html={icon("sidebar", 18, "var(--d-accent)")} />
+					<span class="d-section">{current.group} <Fragment set:html={icon("chevron-right", 13)} /></span>
+					<span class="d-title">{current.title}</span>
+				</button>
 				<div class="d-path">
 					<a href="/docs/">Docs</a>
 					<Fragment set:html={icon("chevron-right", 13)} />
 					{current.group}
 				</div>
 				<details class="d-jump" name="docs-tools">
-					<summary>On this page <Fragment set:html={icon("chevron-down", 14)} /></summary>
+					<summary aria-label="On this page" title="On this page">
+						<Fragment set:html={icon("list", 18, "currentColor", "d-list-icon")} />
+						<span>On this page</span>
+						<Fragment set:html={icon("chevron-down", 14)} />
+					</summary>
 					<nav class="d-dropdown" aria-label="On this page">
 						{toc.map((h) => <a href={`#${h.id}`} class={h.level === 3 ? "sub" : undefined}>{h.text}</a>)}
 					</nav>
