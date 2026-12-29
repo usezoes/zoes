@@ -34,14 +34,18 @@ type Harness struct {
 
 var harnesses = map[string]Harness{providers.Claude.ID: claude, providers.Codex.ID: codex}
 
-var codex = Harness{Roots: func(_, home, cwd string) []Root {
+var codex = Harness{Roots: func(config, home, cwd string) []Root {
 	var roots []Root
 	if cwd != "" {
 		for _, dir := range upToRepo(cwd) {
 			roots = append(roots, Root{Dir: filepath.Join(dir, ".agents", "skills"), Skills: true})
 		}
 	}
-	return append(roots, Root{Dir: filepath.Join(home, ".agents", "skills"), Skills: true}, Root{Dir: "/etc/codex/skills", Skills: true})
+	roots = append(roots, Root{Dir: filepath.Join(home, ".agents", "skills"), Skills: true})
+	if config != "" {
+		roots = append(roots, Root{Dir: filepath.Join(config, "skills"), Skills: true})
+	}
+	return append(roots, Root{Dir: "/etc/codex/skills", Skills: true})
 }}
 
 // Scan is the slash commands provider offers in cwd on the account whose config dir is config; none for a provider
