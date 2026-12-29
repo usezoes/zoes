@@ -81,7 +81,6 @@ public final class ChatStore: HostStore {
     @ObservationIgnored public var opensOnPrompt = false
     /// That screen's composer had the keyboard, which the chat's takes over.
     @ObservationIgnored public var opensTyping = false
-    public private(set) var mcpOffered = false
     /// Sub-agents and commands at work after their turn ended, and the sub-agents the map shows: worked out once per
     /// refold, so the composer doesn't walk the transcript on each keystroke.
     public private(set) var background: [Call] = []
