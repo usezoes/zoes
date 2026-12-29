@@ -158,8 +158,7 @@ impl Checkpoints {
 
     /// A pocketd that said hello again is asked anew for the turns of its chats, `source` being a host's id, `None` this Mac's.
     pub fn reconnected(&mut self, source: Option<&str>) {
-        let mine = |id: &str| id.split_once('/').map(|(h, _)| h) == source;
-        self.asked.retain(|a| !mine(a));
+        self.asked.retain(|id| crate::host_of_id(id) != source);
     }
 
     /// The turns of the chats in the work tree `top`, by chat, for the Changes panel's scope menu.

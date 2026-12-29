@@ -91,16 +91,13 @@ pub struct Agents {
     pub providers: Vec<ProviderInfo>,
     /// What each host's pocketd says of its agents, by the host's id, read while the Add a machine sheet lists them.
     pub host_providers: HashMap<String, Vec<ProviderInfo>>,
-    pub caps: Vec<String>,
-    pub setup_hosts: HashSet<String>,
-    /// Each pocketd's caps, by host id, this Mac's under "".
-    pub machine_caps: HashMap<String, Vec<String>>,
+    /// Capabilities from each pocketd's latest hello, by host id ("" for this Mac).
+    /// An absent entry means we haven't heard from the machine yet.
+    pub machine_caps: HashMap<String, HashSet<String>>,
     /// Worktree display names by path, from `worktree.names`.
     pub names: HashMap<String, String>,
     /// The Locals the user added, in the order they were made, from each pocketd's `local.list`; a host's carry its tagged ids.
     pub locals: Vec<Local>,
-    /// The hosts whose pocketd keeps Locals and takes this client's changes to them.
-    pub local_hosts: HashSet<String>,
     /// pocketd's build from `hello.ok`: the release tag, or a VCS stamp in dev.
     pub version: String,
     pub automations: Arc<Automations>,
@@ -112,18 +109,6 @@ pub struct Agents {
     /// Chats asked to go back to before the prompt at this item seq: the reset the rewind brings cuts their items there
     /// rather than dropping them all, so the transcript doesn't blank and refill.
     pub rewinding: HashMap<String, i64>,
-    /// The pocketds that keep checkpoints and rewind their chats: this Mac's as "", a host's by its id.
-    pub rewinders: HashSet<String>,
-    /// The pocketds that hold sessions' queues: this Mac's as "", a host's by its id.
-    pub holders: HashSet<String>,
-    /// The pocketds that publish Remote Control state, keyed like `holders`.
-    pub remote_control_reporters: HashSet<String>,
-    /// Whether each pocketd that said hello, this Mac's as "" and a host's by its id, takes registry changes.
-    pub registries: HashMap<String, bool>,
-    /// Whether each pocketd that said hello, keyed as `registries`, deletes its worktrees for this client.
-    pub deletes: HashMap<String, bool>,
-    /// Whether each pocketd that said hello, keyed as `registries`, guesses a session's next message.
-    pub suggests: HashMap<String, bool>,
     /// The worktrees each project lists on the sidebar, by the project's key, from its pocketd's `project.list`.
     pub projects: HashMap<String, Vec<worktrees::Tree>>,
     /// What listens under each pocketd's terminals, this Mac's as "" and a host's by its id, from its `ports.list`.
@@ -133,7 +118,19 @@ pub struct Agents {
 impl Agents {
     /// Whether the pocketd on `machine` ("" for this Mac) answers `cap`.
     pub fn machine_can(&self, machine: &str, cap: &str) -> bool {
-        self.machine_caps.get(machine).is_some_and(|caps| caps.iter().any(|c| c == cap))
+        self.machine_caps.get(machine).is_some_and(|caps| caps.contains(cap))
+    }
+
+    fn local_can(&self, cap: &str) -> bool {
+        self.machine_can("", cap)
+    }
+
+    fn agent_can(&self, agent: &str, cap: &str) -> bool {
+        self.machine_can(host_of_id(agent).unwrap_or_default(), cap)
+    }
+
+    fn missing_cap(&self, host: Option<&str>, cap: &str) -> bool {
+        self.machine_caps.get(host.unwrap_or_default()).is_some_and(|caps| !caps.contains(cap))
     }
 
     pub fn get(&self, id: &str) -> Option<&Summary> {
@@ -146,21 +143,6 @@ impl Agents {
 
     pub fn in_terminal(&self, terminal: &str) -> Option<&Summary> {
         self.list.iter().find(|a| a.terminal_id == terminal)
-    }
-
-    /// The sessions `roots` delegated to, and theirs in turn, all the way down; forks are the user's own and stay out.
-    pub fn subagents_of(&self, roots: &[String]) -> Vec<&Summary> {
-        let mut found: Vec<&Summary> = Vec::new();
-        let mut parents: Vec<&str> = roots.iter().map(String::as_str).collect();
-        while let Some(parent) = parents.pop() {
-            for a in self.list.iter().filter(|a| a.parent == parent && a.relationship == "subagent") {
-                if !roots.contains(&a.id) && !found.iter().any(|f| f.id == a.id) {
-                    found.push(a);
-                    parents.push(&a.id);
-                }
-            }
-        }
-        found
     }
 
     /// pocketd's word on provider `id`, else what this build knows.
@@ -180,37 +162,29 @@ impl Agents {
     /// Drops all that host `source` sent, once it's taken off this Mac.
     pub fn forget(&mut self, source: &str) {
         self.apply_from(Some(source), Event::Agents(Vec::new()));
-        self.apply_from(Some(source), Event::Connected { scopes: Vec::new(), caps: Vec::new(), version: String::new() });
+        self.clear_connection(Some(source));
+        self.machine_caps.remove(source);
         self.apply_from(Some(source), Event::Projects(Vec::new()));
         self.host_providers.remove(source);
-        self.timeline_prefixes.retain(|id, _| id.split_once('/').map(|(h, _)| h) != Some(source));
-        self.timelines.retain(|id, _| id.split_once('/').map(|(h, _)| h) != Some(source));
-        self.loaded.retain(|id| id.split_once('/').map(|(h, _)| h) != Some(source));
+        self.timeline_prefixes.retain(|id, _| host_of_id(id) != Some(source));
+        self.timelines.retain(|id, _| host_of_id(id) != Some(source));
+        self.loaded.retain(|id| host_of_id(id) != Some(source));
         self.delegations.forget(source);
         self.queues.forget(source);
-        self.registries.remove(source);
-        self.deletes.remove(source);
+    }
+
+    fn clear_connection(&mut self, source: Option<&str>) {
+        self.pending.retain(|p| host_of_id(&p.request_id) != source);
+        self.names.retain(|path, _| host_of_path(path) != source);
+        self.locals.retain(|l| host_of_id(&l.id) != source);
+        self.checkpoints.reconnected(source);
     }
 
     /// Applies an event, already tagged, from this Mac's pocketd (`None`) or host `source`'s:
     /// what one pocketd sends whole replaces only its own share.
     pub fn apply_from(&mut self, source: Option<&str>, ev: Event) {
-        let mine = |id: &str| id.split_once('/').map(|(h, _)| h) == source;
+        let mine = |id: &str| host_of_id(id) == source;
         let my_name = |path: &str| host_of_path(path) == source;
-        if let Event::Connected { caps, .. } = &ev {
-            let host = source.unwrap_or_default();
-            self.machine_caps.insert(host.into(), caps.clone());
-            if caps.iter().any(|c| c == setup::SETUP_CAP) {
-                self.setup_hosts.insert(host.into());
-            } else {
-                self.setup_hosts.remove(host);
-            }
-            if caps.iter().any(|c| c == REMOTE_CONTROL_STATE_CAP) {
-                self.remote_control_reporters.insert(host.into());
-            } else {
-                self.remote_control_reporters.remove(host);
-            }
-        }
         let lineage = matches!(ev, Event::Agents(_) | Event::Agent(_) | Event::Delegations { .. } | Event::Delegated { .. });
         match ev {
             Event::Moves(moves) => {
@@ -242,16 +216,6 @@ impl Agents {
                 list.iter().for_each(|a| self.drop_if_reset(a));
                 self.list.retain(|a| !mine(&a.id));
                 self.list.extend(list);
-            }
-            Event::Connected { caps, .. } if source.is_some() => {
-                self.pending.retain(|p| !mine(&p.request_id));
-                self.names.retain(|path, _| !my_name(path));
-                self.holds_queues(source, &caps);
-                self.says_registry(source, &caps);
-                self.says_deletes(source, &caps);
-                self.says_suggest(source, &caps);
-                self.locals.retain(|l| !mine(&l.id));
-                self.says_locals(source, &caps);
             }
             Event::Agent(a) if a.status == "closed" => self.list.retain(|x| x.id != a.id),
             Event::Agent(a) => {
@@ -292,19 +256,16 @@ impl Agents {
             }
             Event::Resolved(id) => self.pending.retain(|p| p.request_id != id),
             Event::Connected { scopes, caps, version } => {
-                self.host_links = None;
-                self.pending.retain(|p| !mine(&p.request_id));
-                self.host = None;
-                self.scopes = scopes;
-                self.holds_queues(source, &caps);
-                self.says_registry(source, &caps);
-                self.says_deletes(source, &caps);
-                self.says_suggest(source, &caps);
-                self.caps = caps;
-                self.version = version;
-                self.names.retain(|path, _| !my_name(path));
-                self.locals.retain(|l| !mine(&l.id));
-                self.ports.remove(source.unwrap_or_default());
+                self.clear_connection(source);
+                self.queues.reconnected(source);
+                self.machine_caps.insert(source.unwrap_or_default().into(), caps.into_iter().collect());
+                if source.is_none() {
+                    self.host_links = None;
+                    self.host = None;
+                    self.scopes = scopes;
+                    self.version = version;
+                    self.ports.remove("");
+                }
             }
             Event::Host(h) => self.host = Some(h),
             Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_) => {}
@@ -448,47 +409,54 @@ impl Agents {
     }
 
     pub fn pairing(&self) -> bool {
-        self.caps.iter().any(|c| c == PAIR_CAP)
+        self.local_can(PAIR_CAP)
     }
 
     /// pocketd can open an existing branch as a worktree.
     pub fn opens(&self) -> bool {
-        self.caps.iter().any(|c| c == OPEN_CAP)
+        self.local_can(OPEN_CAP)
     }
 
     /// pocketd names worktrees from their prompt and takes this client's renames.
     pub fn names_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == NAMES_CAP) && !self.observe_only()
+        self.local_can(NAMES_CAP) && !self.observe_only()
     }
 
     /// pocketd names a session and its Worktree or Local again from its latest conversation.
     pub fn retitle_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == RETITLE_CAP) && !self.observe_only()
+        self.local_can(RETITLE_CAP) && !self.observe_only()
     }
 
     /// pocketd streams this machine's devices and simulators to a page.
     pub fn sim_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == SIM_CAP) && !self.observe_only()
+        self.local_can(SIM_CAP) && !self.observe_only()
     }
 
     /// pocketd keeps Locals and takes this client's changes to them.
     pub fn locals_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == LOCALS_CAP) && !self.observe_only()
+        self.local_can(LOCALS_CAP) && !self.observe_only()
     }
 
     /// Whether the pocketd on `host`, this Mac's for `None`, keeps Locals and takes this client's changes to them.
     pub fn locals_offered_on(&self, host: Option<&str>) -> bool {
-        host.map_or_else(|| self.locals_offered(), |h| self.local_hosts.contains(h))
+        match host {
+            None => self.locals_offered(),
+            Some(host) => !host.is_empty() && self.machine_can(host, LOCALS_CAP),
+        }
     }
 
     /// The pocketds that keep Locals and take this client's changes to them: this Mac's as "", a host's by its id.
     pub fn locals_offered_by(&self) -> HashSet<String> {
-        self.local_hosts.iter().cloned().chain(self.locals_offered().then(String::new)).collect()
+        self.machine_caps
+            .iter()
+            .filter(|(host, caps)| caps.contains(LOCALS_CAP) && (!host.is_empty() || !self.observe_only()))
+            .map(|(host, _)| host.clone())
+            .collect()
     }
 
     /// Whether pocketd can rename the tree `key`, a Local's id or a worktree's path.
     pub fn renames_offered(&self, key: &str) -> bool {
-        if locals::is_local(key) { self.locals_offered_on(locals::host(key)) } else { self.names_offered() }
+        if locals::is_local(key) { self.locals_offered_on(host_of_id(key)) } else { self.names_offered() }
     }
 
     pub fn local(&self, id: &str) -> Option<&Local> {
@@ -527,89 +495,47 @@ impl Agents {
 
     /// pocketd keeps the Board and takes its messages.
     pub fn board_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == BOARD_CAP)
+        self.local_can(BOARD_CAP)
     }
 
     pub fn board_run_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == crate::caps::BOARD_RUN_CAP)
+        self.local_can(crate::caps::BOARD_RUN_CAP)
     }
 
     pub fn board_comments_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == crate::caps::BOARD_COMMENTS_CAP)
+        self.local_can(crate::caps::BOARD_COMMENTS_CAP)
     }
 
     pub fn board_comment_files_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == crate::caps::BOARD_COMMENT_FILES_CAP)
-    }
-
-    pub fn board_labels_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == crate::caps::BOARD_LABELS_CAP)
+        self.local_can(crate::caps::BOARD_COMMENT_FILES_CAP)
     }
 
     pub fn board_pick_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == crate::caps::BOARD_PICK_CAP)
+        self.local_can(crate::caps::BOARD_PICK_CAP)
     }
 
     pub fn board_comment_storage_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == crate::caps::BOARD_COMMENT_STORAGE_CAP)
+        self.local_can(crate::caps::BOARD_COMMENT_STORAGE_CAP)
     }
 
-    /// Notes whether the pocketd that connected as `source` (this Mac's for `None`) keeps its sessions' queues; its queues are asked for again.
     /// Whether the pocketd that runs `agent` keeps checkpoints and rewinds its chats.
     pub fn rewinds(&self, agent: &str) -> bool {
-        self.rewinders.contains(agent.split_once('/').map_or("", |(host, _)| host))
-    }
-
-    fn holds_queues(&mut self, source: Option<&str>, caps: &[String]) {
-        let key = source.unwrap_or_default();
-        if caps.iter().any(|c| c == checkpoints::CHECKPOINT_CAP) {
-            self.rewinders.insert(key.to_string());
-        } else {
-            self.rewinders.remove(key);
-        }
-        self.checkpoints.reconnected(source);
-        if caps.iter().any(|c| c == ORCHESTRATOR_CAP) {
-            self.holders.insert(key.to_string());
-        } else {
-            self.holders.remove(key);
-        }
-        self.queues.reconnected(source);
-    }
-
-    fn says_registry(&mut self, source: Option<&str>, caps: &[String]) {
-        self.registries.insert(source.unwrap_or_default().to_string(), caps.iter().any(|c| c == REGISTRY_CAP));
+        self.agent_can(agent, checkpoints::CHECKPOINT_CAP)
     }
 
     /// Whether `host`'s pocketd (this Mac's for `None`) said hello without taking registry changes: it needs updating.
     pub fn registry_outdated(&self, host: Option<&str>) -> bool {
-        self.registries.get(host.unwrap_or_default()) == Some(&false)
-    }
-
-    fn says_locals(&mut self, source: Option<&str>, caps: &[String]) {
-        let Some(host) = source else { return };
-        if caps.iter().any(|c| c == LOCALS_CAP) {
-            self.local_hosts.insert(host.to_string());
-        } else {
-            self.local_hosts.remove(host);
-        }
-    }
-
-    fn says_deletes(&mut self, source: Option<&str>, caps: &[String]) {
-        self.deletes.insert(source.unwrap_or_default().to_string(), caps.iter().any(|c| c == WORKTREES_CAP));
-    }
-
-    fn says_suggest(&mut self, source: Option<&str>, caps: &[String]) {
-        self.suggests.insert(source.unwrap_or_default().to_string(), caps.iter().any(|c| c == SUGGEST_CAP));
+        self.missing_cap(host, REGISTRY_CAP)
     }
 
     /// Whether `host`'s pocketd (this Mac's for `None`) guesses a session's next message for this client.
     pub fn suggest_offered(&self, host: Option<&str>) -> bool {
-        self.suggests.get(host.unwrap_or_default()) == Some(&true) && !self.observe_only()
+        self.machine_can(host.unwrap_or_default(), SUGGEST_CAP) && !self.observe_only()
     }
 
     /// Whether `host`'s pocketd (this Mac's for `None`) said hello without deleting worktrees for this client: it needs updating.
     pub fn deletes_outdated(&self, host: Option<&str>) -> bool {
-        self.deletes.get(host.unwrap_or_default()) == Some(&false)
+        self.missing_cap(host, WORKTREES_CAP)
     }
 
     /// Takes a deleted worktree off its project's list before its pocketd lists them again.
@@ -619,51 +545,49 @@ impl Agents {
 
     /// The pocketd holding `agent_id`'s session keeps its queue: a send while the agent works goes there, not held here.
     pub fn holds_queue(&self, agent_id: &str) -> bool {
-        let host = agent_id.split_once('/').map_or("", |(h, _)| h);
-        self.holders.contains(host) && !self.observe_only()
+        self.agent_can(agent_id, ORCHESTRATOR_CAP) && !self.observe_only()
     }
 
     /// The pocketd for `agent_id` publishes state even when its summaries omit the off URL.
     pub fn reports_remote_control(&self, agent_id: &str) -> bool {
-        let host = agent_id.split_once('/').map_or("", |(h, _)| h);
-        self.remote_control_reporters.contains(host)
+        self.agent_can(agent_id, REMOTE_CONTROL_STATE_CAP)
     }
 
     /// pocketd links the SSH hosts and takes their messages.
     pub fn hosts_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == HOSTS_CAP)
+        self.local_can(HOSTS_CAP)
     }
 
     pub fn said_hello(&self) -> bool {
-        !self.caps.is_empty()
+        self.machine_caps.get("").is_some_and(|caps| !caps.is_empty())
     }
 
     pub fn sandboxes_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == SANDBOX_CAP)
+        self.local_can(SANDBOX_CAP)
     }
 
     pub fn cloud_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == CLOUD_CAP)
+        self.local_can(CLOUD_CAP)
     }
 
     /// pocketd runs automations and takes their messages.
     pub fn automations_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == AUTOMATIONS_CAP)
+        self.local_can(AUTOMATIONS_CAP)
     }
 
     /// pocketd starts a session as a copy of a provider session.
     pub fn fork_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == FORK_CAP)
+        self.local_can(FORK_CAP)
     }
 
     /// pocketd switches a running agent's model or effort.
     pub fn settings_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == SETTINGS_CAP) && !self.observe_only()
+        self.local_can(SETTINGS_CAP) && !self.observe_only()
     }
 
     /// pocketd switches a chat agent's access.
     pub fn access_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == ACCESS_CAP) && !self.observe_only()
+        self.local_can(ACCESS_CAP) && !self.observe_only()
     }
 
     /// Shows a rename before pocketd echoes it; a blank title clears the name.
@@ -721,6 +645,11 @@ impl Agents {
     }
 }
 
+/// The host tag of a session, request or Local id. This Mac's ids have no tag.
+pub fn host_of_id(id: &str) -> Option<&str> {
+    id.split_once('/').map(|(host, _)| host)
+}
+
 /// The host in a `//host/path` key; `None` for this Mac's paths.
 fn host_of_path(path: &str) -> Option<&str> {
     path.strip_prefix("//").and_then(|p| p.split_once('/')).map(|(h, _)| h)
@@ -731,6 +660,10 @@ mod tests {
     use super::*;
     use crate::delegations::Delegation;
     use crate::event::{delegation_event, names_event};
+
+    fn hello(caps: &[&str]) -> Event {
+        Event::Connected { scopes: vec!["owner".into()], caps: caps.iter().map(|c| c.to_string()).collect(), version: String::new() }
+    }
 
     #[test]
     fn a_hosts_agents_are_kept_apart_from_this_macs_and_go_when_the_host_does() {
@@ -748,15 +681,33 @@ mod tests {
     }
 
     #[test]
+    fn reconnecting_one_machine_replaces_only_its_capabilities_and_asks() {
+        let mut a = Agents::default();
+        let caps = [LOCALS_CAP, SUGGEST_CAP, REMOTE_CONTROL_STATE_CAP, setup::SETUP_CAP];
+        a.apply(hello(&caps));
+        a.apply_from(Some("box"), hello(&caps));
+        assert_eq!(a.locals_offered_by(), HashSet::from([String::new(), "box".into()]));
+        assert!(a.suggest_offered(Some("box")) && a.reports_remote_control("box/a") && a.machine_can("box", setup::SETUP_CAP));
+        for id in ["a", "box/a"] {
+            assert!(a.queues.ask(id) && a.checkpoints.ask(id));
+        }
+
+        a.apply_from(Some("box"), hello(&[]));
+        assert_eq!(a.locals_offered_by(), HashSet::from([String::new()]));
+        assert!(!a.suggest_offered(Some("box")) && !a.reports_remote_control("box/a") && !a.machine_can("box", setup::SETUP_CAP));
+        assert!(a.suggest_offered(None) && a.reports_remote_control("a") && a.machine_can("", setup::SETUP_CAP));
+        assert!(a.queues.ask("box/a") && a.checkpoints.ask("box/a"));
+        assert!(!a.queues.ask("a") && !a.checkpoints.ask("a"));
+    }
+
+    #[test]
     fn only_a_pocketd_with_the_orchestrator_holds_its_sessions_queues() {
-        let connected =
-            |caps: &[&str]| Event::Connected { scopes: vec!["owner".into()], caps: caps.iter().map(|c| c.to_string()).collect(), version: String::new() };
         let mut a = Agents::default();
         assert!(!a.holds_queue("a1"));
-        a.apply_from(Some("new"), connected(&[ORCHESTRATOR_CAP]));
-        a.apply_from(Some("old"), connected(&["pair.v1"]));
+        a.apply_from(Some("new"), hello(&[ORCHESTRATOR_CAP]));
+        a.apply_from(Some("old"), hello(&["pair.v1"]));
         assert_eq!([a.holds_queue("a1"), a.holds_queue("new/a1"), a.holds_queue("old/a1")], [false, true, false]);
-        a.apply(connected(&[ORCHESTRATOR_CAP]));
+        a.apply(hello(&[ORCHESTRATOR_CAP]));
         assert!(a.holds_queue("a1"));
         a.forget("new");
         assert_eq!([a.holds_queue("a1"), a.holds_queue("new/a1")], [true, false]);
@@ -765,13 +716,11 @@ mod tests {
     #[test]
     fn only_a_pocketd_that_agreed_to_checkpoints_rewinds_its_chats_and_this_client_asks_for_them() {
         assert!(crate::caps::CAPS.contains(&checkpoints::CHECKPOINT_CAP), "pocketd answers only the caps the hello lists");
-        let connected =
-            |caps: &[&str]| Event::Connected { scopes: vec!["owner".into()], caps: caps.iter().map(|c| c.to_string()).collect(), version: String::new() };
         let mut a = Agents::default();
-        a.apply_from(Some("new"), connected(&[checkpoints::CHECKPOINT_CAP]));
-        a.apply_from(Some("old"), connected(&["pair.v1"]));
+        a.apply_from(Some("new"), hello(&[checkpoints::CHECKPOINT_CAP]));
+        a.apply_from(Some("old"), hello(&["pair.v1"]));
         assert_eq!([a.rewinds("a1"), a.rewinds("new/a1"), a.rewinds("old/a1")], [false, true, false]);
-        a.apply(connected(&[checkpoints::CHECKPOINT_CAP]));
+        a.apply(hello(&[checkpoints::CHECKPOINT_CAP]));
         assert!(a.rewinds("a1"));
     }
 
@@ -819,23 +768,6 @@ mod tests {
         a.apply(Event::Agent(Box::new(agent("a", "closed"))));
         a.apply(Event::Agent(Box::new(agent("c", "closed"))));
         assert_eq!(a.list, vec![agent("b", "working")]);
-    }
-
-    #[test]
-    fn a_sessions_subagents_reach_down_every_generation_but_leave_forks_out() {
-        let agent = |id: &str, parent: &str, relationship: &str| Summary {
-            id: id.into(),
-            parent: parent.into(),
-            relationship: relationship.into(),
-            ..Default::default()
-        };
-        let list = vec![agent("p", "", ""), agent("c", "p", "subagent"), agent("g", "c", "subagent"), agent("f", "p", "fork"), agent("o", "", "")];
-        let a = Agents { list, ..Default::default() };
-        let ids =
-            |roots: &[&str]| a.subagents_of(&roots.iter().map(|r| r.to_string()).collect::<Vec<_>>()).into_iter().map(|s| s.id.as_str()).collect::<Vec<_>>();
-        assert_eq!(ids(&["p"]), ["c", "g"]);
-        assert_eq!(ids(&["p", "c"]), ["g"]);
-        assert!(ids(&["o"]).is_empty());
     }
 
     #[test]
@@ -1115,8 +1047,6 @@ mod tests {
 
     #[test]
     fn only_a_pocketd_that_said_hello_without_registry_v2_needs_updating() {
-        let hello =
-            |caps: &[&str]| Event::Connected { scopes: vec!["owner".into()], caps: caps.iter().map(|c| c.to_string()).collect(), version: String::new() };
         let mut a = Agents::default();
         assert!(!a.registry_outdated(Some("devbox")), "a host not yet heard from isn't known to be old");
         a.apply_from(Some("devbox"), hello(&["hosts.v1"]));
@@ -1131,8 +1061,6 @@ mod tests {
 
     #[test]
     fn only_a_pocketd_that_said_hello_without_worktrees_v1_cant_delete_its_worktrees() {
-        let hello =
-            |caps: &[&str]| Event::Connected { scopes: vec!["owner".into()], caps: caps.iter().map(|c| c.to_string()).collect(), version: String::new() };
         let mut a = Agents::default();
         assert!(!a.deletes_outdated(Some("devbox")), "a host not yet heard from isn't known to be old");
         a.apply_from(Some("devbox"), hello(&["workspace.v1"]));

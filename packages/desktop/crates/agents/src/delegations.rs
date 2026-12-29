@@ -211,7 +211,7 @@ impl Delegations {
 
     /// Drops what host `source` held, whose chat ids start with `source/`.
     pub fn forget(&mut self, source: &str) {
-        self.by_parent.retain(|id, _| id.split_once('/').map(|(h, _)| h) != Some(source));
+        self.by_parent.retain(|id, _| crate::host_of_id(id) != Some(source));
     }
 }
 
