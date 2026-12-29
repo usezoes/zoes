@@ -142,6 +142,9 @@ struct BotsStoreTests {
         #expect(s.waiting(tally).map(\.text) == ["And how many came from the new banner?", "Send me the list when you have it", "One more thing"])
         s.edit(s.waiting(tally)[2], in: chat)
         #expect(chat.draft.text == "One more thing" && s.waiting(tally).count == 2)
+        chat.draft.text = "Half a thought "
+        s.edit(s.waiting(tally)[1], in: chat)
+        #expect(chat.draft.text == "Half a thought\n\nSend me the list when you have it")
     }
 
     @Test("what is typed in a group answers its open question unless it names a bot")
@@ -240,6 +243,23 @@ struct BotsStoreTests {
             #expect(chat.talk.messages.map(\.seq) == Array(1...100) && !chat.talk.older && chat.target == "m3")
             s.show("gone", in: chat)
             try await until { chat.target == nil }
+        }
+    }
+
+    @Test("a message to show that only the newest page holds is waited for")
+    func showsWhatComes() async throws {
+        try await linked({ peer, frame in
+            guard case .botChatGet(let get) = frame.message, get.botId == SampleBots.scout else { return }
+            Task {
+                try await Task.sleep(for: .milliseconds(200))
+                peer.send(ServerFrame(id: frame.id, .botChat(BotChat(botId: get.botId, messages: [said("m1", seq: 1), said("m2", seq: 2)], older: false))))
+            }
+        }) { s, _ in
+            let chat = s.chat(scout)
+            chat.talk.newest([said("m1", seq: 1)], older: false)
+            s.show("m2", in: chat)
+            try await until { chat.talk.message("m2") != nil }
+            #expect(chat.target == "m2")
         }
     }
 

@@ -208,7 +208,7 @@ public final class BotsStore: HostStore {
         canWrite = !Composer.observeOnly(hello.scopes ?? [])
         canApprove = Composer.canApprove(hello.scopes ?? [])
         outbox.relinked()
-        for chat in chats.values { (chat.asked, chat.asksOlder, chat.answering, chat.stopping) = (false, false, [], false) }
+        for chat in chats.values { (chat.asked, chat.landed, chat.asksOlder, chat.answering, chat.stopping) = (false, false, false, [], false) }
         guard !served else { return }
         (bots, threads, groups, waitings, chats, listed) = ([], [], [], [], [:], false)
     }
@@ -321,6 +321,7 @@ public final class BotsStore: HostStore {
         Task {
             do {
                 if let page = Self.page(try await request(get(place))) { chat.talk.newest(page.messages, older: page.older) }
+                chat.landed = true
                 if chat.target != nil { await seek(chat) }
             } catch {
                 chat.asked = false
@@ -352,10 +353,10 @@ public final class BotsStore: HostStore {
         return !page.messages.isEmpty
     }
 
-    /// Brings the message `id` into view, with the pages it takes to reach it.
+    /// Brings the message `id` into view, with the pages it takes to reach it. The newest page seeks it when it comes.
     public func show(_ id: String, in chat: BotChatModel) {
         chat.target = id
-        if chat.talk.loaded { Task { await seek(chat) } }
+        if chat.landed { Task { await seek(chat) } }
     }
 
     private func seek(_ chat: BotChatModel) async {
@@ -484,12 +485,12 @@ public final class BotsStore: HostStore {
         return w
     }
 
-    /// Puts what waits back in the box, to change it.
+    /// Puts what waits back in the box, after what is written there, to change it.
     public func edit(_ w: BotWaiting, in chat: BotChatModel) {
         takeBack(w, in: chat)
-        chat.draft.text = w.text ?? ""
-        chat.draft.reply = w.reply
-        chat.draft.images = (w.images ?? []).map { .init(id: UUID().uuidString, name: FileText.baseName($0), path: $0, thumbnail: thumbnails[$0]) }
+        chat.draft.text = [chat.draft.text.trimmingCharacters(in: .whitespacesAndNewlines), w.text ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        chat.draft.reply = w.reply ?? chat.draft.reply
+        chat.draft.images += (w.images ?? []).map { .init(id: UUID().uuidString, name: FileText.baseName($0), path: $0, thumbnail: thumbnails[$0]) }
     }
 
     /// Takes back a message the bot has yet to read.

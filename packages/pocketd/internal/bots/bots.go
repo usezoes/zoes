@@ -121,7 +121,7 @@ func (m member) role() Role {
 
 // Open reads the bots from db. Their folders are under home, pocketd's own.
 func Open(db *sql.DB, home string, files func() registry.File) (*Bots, error) {
-	b := &Bots{db: db, home: home, files: files, hub: hub.New(), threads: map[string]*thread{}, turns: map[chat][]turn{}, voice: map[chat]string{}, starting: map[string]member{}, ending: map[string]bool{}, chats: newChats(), waitings: waitings{sending: map[member]bool{}}, happening: happening{asked: map[string]time.Time{}, found: map[string]time.Time{}}}
+	b := &Bots{db: db, home: home, files: files, hub: hub.New(), threads: map[string]*thread{}, turns: map[chat][]turn{}, voice: map[chat]string{}, starting: map[string]member{}, ending: map[string]bool{}, chats: newChats(), waitings: waitings{sending: map[member]bool{}}, happening: happening{asked: map[string]time.Time{}, found: map[string]time.Time{}, down: map[string]time.Time{}}}
 	var err error
 	if b.bots, err = load(db); err == nil {
 		err = b.loadThreads()

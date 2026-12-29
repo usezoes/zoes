@@ -483,7 +483,7 @@ func TestARealBotHandsWorkToAThread(t *testing.T) {
 }
 
 // realBots runs do with each agent on this machine a bot can be.
-func realBots(t *testing.T, do func(t *testing.T, h *Harness, provider string)) {
+func realBots(t *testing.T, do func(t *testing.T, h *Harness, provider string), opts ...func(*Harness)) {
 	if os.Getenv("ZOES_REAL_AGENTS") == "" {
 		t.Skip("set ZOES_REAL_AGENTS=1, or to a list of providers, to run the real agents")
 	}
@@ -495,7 +495,7 @@ func realBots(t *testing.T, do func(t *testing.T, h *Harness, provider string)) 
 			if _, err := exec.LookPath(provider); err != nil {
 				t.Skip(err)
 			}
-			do(t, Start(t, launchReady(""), realAgents), provider)
+			do(t, Start(t, append([]func(*Harness){launchReady(""), realAgents}, opts...)...), provider)
 		})
 	}
 }

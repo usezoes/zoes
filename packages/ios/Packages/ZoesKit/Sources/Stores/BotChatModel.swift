@@ -43,6 +43,8 @@ public final class BotChatModel {
 
     /// Its newest page was asked for on this link.
     @ObservationIgnored var asked = false
+    /// That page came.
+    @ObservationIgnored var landed = false
     public internal(set) var asksOlder = false
     @ObservationIgnored var uploads: [String: Data] = [:]
     @ObservationIgnored var viewers = 0

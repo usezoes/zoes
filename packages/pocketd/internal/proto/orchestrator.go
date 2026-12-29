@@ -180,7 +180,7 @@ type PRPerson struct {
 
 // PRSaid is a comment, or a submitted review with a Verdict.
 type PRSaid struct {
-	ID, Verdict, Text string
-	By                PRPerson
-	At                int64
+	ID, URL, Verdict, Text string
+	By                     PRPerson
+	At                     int64
 }

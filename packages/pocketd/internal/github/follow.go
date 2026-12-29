@@ -15,8 +15,8 @@ import (
 const followTogether = 10
 
 const followFragment = `fragment pr on PullRequest{number title url state createdAt headRefOid isCrossRepository headRepositoryOwner{login} mergedAt mergedBy{login} ` +
-	`comments(last:20){nodes{id author{login} body createdAt}} ` +
-	`reviews(last:20){nodes{id author{login} state body submittedAt comments(first:10){nodes{path body}}}} ` +
+	`comments(last:20){nodes{id url author{login} body createdAt}} ` +
+	`reviews(last:20){nodes{id url author{login} state body submittedAt comments(first:10){nodes{path body}}}} ` +
 	`commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename ` +
 	`...on CheckRun{name status conclusion startedAt detailsUrl checkSuite{workflowRun{workflow{name}}}} ...on StatusContext{context state targetUrl startedAt:createdAt}}}}}}}}`
 
@@ -69,15 +69,15 @@ func followed(raw string, branches []string) ([]proto.PRNews, error) {
 					HeadRepositoryOwner, MergedBy                      *login
 					Comments                                           struct {
 						Nodes []struct {
-							ID, Body, CreatedAt string
-							Author              *login
+							ID, URL, Body, CreatedAt string
+							Author                   *login
 						}
 					}
 					Reviews struct {
 						Nodes []struct {
-							ID, State, Body, SubmittedAt string
-							Author                       *login
-							Comments                     struct{ Nodes []struct{ Path, Body string } }
+							ID, URL, State, Body, SubmittedAt string
+							Author                            *login
+							Comments                          struct{ Nodes []struct{ Path, Body string } }
 						}
 					}
 					Commits struct {
@@ -108,14 +108,14 @@ func followed(raw string, branches []string) ([]proto.PRNews, error) {
 		n := nodes[0]
 		f := proto.PRNews{Branch: branch, Number: n.Number, Title: n.Title, URL: n.URL, State: n.State, Head: n.HeadRefOid, Created: millis(n.CreatedAt), Merged: millis(n.MergedAt), MergedBy: person(n.MergedBy)}
 		for _, c := range n.Comments.Nodes {
-			f.Said = append(f.Said, proto.PRSaid{ID: c.ID, Text: c.Body, By: person(c.Author), At: millis(c.CreatedAt)})
+			f.Said = append(f.Said, proto.PRSaid{ID: c.ID, URL: c.URL, Text: c.Body, By: person(c.Author), At: millis(c.CreatedAt)})
 		}
 		for _, r := range n.Reviews.Nodes {
 			text := []string{r.Body}
 			for _, c := range r.Comments.Nodes {
 				text = append(text, c.Path+": "+c.Body)
 			}
-			said := proto.PRSaid{ID: r.ID, Verdict: r.State, Text: strings.TrimSpace(strings.Join(text, "\n")), By: person(r.Author), At: millis(r.SubmittedAt)}
+			said := proto.PRSaid{ID: r.ID, URL: r.URL, Verdict: r.State, Text: strings.TrimSpace(strings.Join(text, "\n")), By: person(r.Author), At: millis(r.SubmittedAt)}
 			// One not submitted yet is the user's draft.
 			if r.State == "PENDING" || r.State == "COMMENTED" && said.Text == "" {
 				continue

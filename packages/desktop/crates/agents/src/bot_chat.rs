@@ -302,7 +302,6 @@ impl Digest {
 }
 
 impl Chat {
-    /// Notes that the messages changed.
     fn changed(&mut self) {
         self.revision += 1;
         self.digest = Digest::of(&self.messages);

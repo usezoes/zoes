@@ -358,8 +358,9 @@ impl When {
 
 /// When a bot's automation runs, for its row: "Weekdays at 09:00", "Pull request · Checks fail, Merged".
 pub(crate) fn when_text(schedule: &Schedule) -> String {
-    let label = i18n::t(&crate::automations::logic::when_label(schedule)).to_string();
+    let label = i18n::t(&When::of(schedule).0.label()).to_string();
     match schedule {
+        Schedule::Days { time, .. } => i18n::tf("{} at {}", &[&label, time]),
         Schedule::Pr { on } if on.len() < PULL_EVENTS.len() => {
             let some: Vec<&str> = PULL_EVENTS.iter().filter(|(e, _)| on.contains(e)).map(|(_, text)| i18n::t(text)).collect();
             format!("{label} · {}", some.join(", "))
@@ -381,6 +382,7 @@ mod tests {
         assert!(when.same_row(&When::Pulls([true; 3])) && !when.same_row(&When::Webhook) && !when.takes_time());
         assert_eq!(when_text(&some), "Pull request · Checks fail, Merged");
         assert_eq!(when_text(&When::Pulls([true; 3]).schedule("")), "Pull request");
+        assert_eq!(when_text(&Schedule::Days { days: vec![1, 3], time: "09:30".into() }), "Mon, Wed at 09:30");
         assert_eq!((When::of(&Schedule::Webhook).0, When::Webhook.schedule("09:00")), (When::Webhook, Schedule::Webhook));
     }
 

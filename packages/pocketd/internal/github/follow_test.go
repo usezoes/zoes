@@ -11,7 +11,7 @@ import (
 
 const followAnswer = `{"data":{"viewer":{"login":"me"},"repository":{
 "b0":{"nodes":[{"number":7,"title":"Fix it","url":"https://github.com/acme/app/pull/7","state":"MERGED","createdAt":"2026-12-29T10:00:00Z","headRefOid":"abc","isCrossRepository":false,"headRepositoryOwner":{"login":"acme"},"mergedAt":"2026-12-29T12:00:00Z","mergedBy":{"login":"me"},
- "comments":{"nodes":[{"id":"c1","author":{"login":"ana"},"body":"Why?","createdAt":"2026-12-29T11:00:00Z"},{"id":"c2","author":null,"body":"gone","createdAt":"2026-12-29T11:00:01Z"}]},
+ "comments":{"nodes":[{"id":"c1","url":"u7#c1","author":{"login":"ana"},"body":"Why?","createdAt":"2026-12-29T11:00:00Z"},{"id":"c2","author":null,"body":"gone","createdAt":"2026-12-29T11:00:01Z"}]},
  "reviews":{"nodes":[
   {"id":"r1","author":{"login":"ana"},"state":"CHANGES_REQUESTED","body":"Close","submittedAt":"2026-12-29T11:30:00Z","comments":{"nodes":[{"path":"a.go","body":"nit"}]}},
   {"id":"r2","author":{"login":"me"},"state":"PENDING","body":"draft","submittedAt":null,"comments":{"nodes":[]}},
@@ -51,7 +51,7 @@ func TestFollowingBranchesTellsWhatWasSaidWhatFailedAndWhoMerged(t *testing.T) {
 		pr.Said[i].At = 0
 	}
 	if len(pr.Said) != 3 || pr.Said[1].By.Mine || !reflect.DeepEqual([]proto.PRSaid{pr.Said[0], pr.Said[2]}, []proto.PRSaid{
-		{ID: "c1", Text: "Why?", By: ana}, {ID: "r1", Verdict: "CHANGES_REQUESTED", Text: "Close\na.go: nit", By: ana},
+		{ID: "c1", URL: "u7#c1", Text: "Why?", By: ana}, {ID: "r1", Verdict: "CHANGES_REQUESTED", Text: "Close\na.go: nit", By: ana},
 	}) {
 		t.Errorf("said = %+v", pr.Said)
 	}

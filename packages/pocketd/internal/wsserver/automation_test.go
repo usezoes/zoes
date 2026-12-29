@@ -203,4 +203,11 @@ func TestANewWebhookAutomationGetsItsAddressAndAnEditKeepsIt(t *testing.T) {
 	if edited, _ := autos.Automation(later.ID); !edited.Webhook || edited.WebhookToken == "" {
 		t.Fatalf("it has no address: %+v", edited)
 	}
+	p.send(`{"type":"automation.save","id":"w5","automation":{"id":` + q(later.ID) + `,` + timed + `}}`)
+	if m := p.answer("w5"); m["type"] != "ack" {
+		t.Fatalf("back to a time: %v", m)
+	}
+	if edited, _ := autos.Automation(later.ID); edited.Webhook || edited.WebhookToken != "" {
+		t.Fatalf("its old address still starts it: %+v", edited)
+	}
 }

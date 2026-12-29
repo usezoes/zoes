@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -34,11 +36,11 @@ const (
 // Happenings is what bots start on, and how they are started on it. Set it before Run.
 type Happenings struct {
 	Automations func() []proto.Automation
-	// Code are the branches the sessions that run have to themselves.
-	Code   func(sessions []string) []Code
+	// Code are the branches the sessions that run have to themselves, by session.
+	Code   func(sessions []string) map[string]Code
 	Follow func(ctx context.Context, project string, branches []string) ([]proto.PRNews, error)
-	// Acted is whether one of sessions worked on GitHub at at.
-	Acted func(sessions []string, at time.Time) bool
+	// Acted is whether one of sessions did d.
+	Acted func(sessions []string, d Deed) bool
 	// Start runs the automation on what happened; ok is false when it runs already.
 	Start func(automation string, h Happened) (ok bool, err error)
 	// Every is openEvery, foundEvery, gathers and upkeepTick in one, for tests; 0 leaves them.
@@ -49,6 +51,16 @@ func (h Happenings) every(d time.Duration) time.Duration { return cmp.Or(h.Every
 
 type Code struct{ Project, Branch string }
 
+// Deed is what the user's own account did on a pull request, which its bots work with too.
+type Deed struct {
+	// URL is the comment's or review's; "" for a merge.
+	URL    string
+	Merged bool
+	Number int
+	Branch string
+	At     time.Time
+}
+
 // Happened is what a bot is started on: told to it and shown to the user, with a name for it.
 type Happened struct{ Name, Told, Shown string }
 
@@ -57,77 +69,99 @@ type happening struct {
 	working atomic.Bool
 	// asked and found are when GitHub was last asked about a bot's open pull requests, and about all its branches.
 	asked, found map[string]time.Time
+	// down is when a project GitHub couldn't be asked about is asked about again: gh may be missing or signed out.
+	down map[string]time.Time
 }
 
 // followed is what an automation knows of a pull request.
 type followed struct {
 	Project string `json:"project"`
 	Branch  string `json:"branch"`
-	URL     string `json:"url"`
-	Number  int    `json:"number"`
-	Title   string `json:"title"`
-	Open    bool   `json:"open"`
+	// Thread is the bot's thread that has the branch.
+	Thread string `json:"thread"`
+	URL    string `json:"url"`
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	Open   bool   `json:"open"`
 	// Since is the EnabledAt of its automation that it was read for: what is older isn't news.
 	Since int64 `json:"since"`
-	// Seen are the keys of what was taken in.
-	Seen    []string `json:"seen,omitempty"`
+	// Seen are the keys of what was taken in, those of GitHub's last answer at the end.
+	Seen []string `json:"seen,omitempty"`
+	// Failed are the checks of Head whose failure the bot knows of.
+	Head    string   `json:"head"`
+	Failed  []string `json:"failed,omitempty"`
 	Pending []event  `json:"pending,omitempty"`
 }
 
 type event struct {
-	Key  string `json:"key"`
+	// Kind is one of proto.PREvents.
+	Kind string `json:"kind"`
 	Text string `json:"text"`
 	// At is when it was taken in.
 	At int64 `json:"at"`
+	// Failed are the checks it tells of.
+	Failed []string `json:"failed,omitempty"`
 }
 
-const failedKey = "failed:"
+// keep drops what a no longer starts on, and what waited while a was off.
+func (f *followed) keep(a proto.Automation) {
+	f.Pending = slices.DeleteFunc(f.Pending, func(e event) bool { return f.Since != a.EnabledAt || !slices.Contains(a.Schedule.On, e.Kind) })
+}
 
 // take adds what p tells that f hasn't seen, happened since the automation was last turned on or changed, and isn't the
 // bot's own doing.
-func (f *followed) take(p proto.PRNews, a proto.Automation, acted func(time.Time) bool, now time.Time) {
+func (f *followed) take(p proto.PRNews, a proto.Automation, acted func(Deed) bool, now time.Time) {
+	f.keep(a)
 	fresh := f.Since != a.EnabledAt
 	f.Branch, f.URL, f.Number, f.Title, f.Open, f.Since = p.Branch, p.URL, p.Number, p.Title, p.State == "OPEN", a.EnabledAt
-	take := func(kind, key, text string, at int64, by proto.PRPerson) {
-		if slices.Contains(f.Seen, key) {
-			return
+	take := func(kind, key, text string, by proto.PRPerson, d Deed) {
+		i := slices.Index(f.Seen, key)
+		if i >= 0 {
+			f.Seen = slices.Delete(f.Seen, i, i+1)
 		}
 		f.Seen = append(f.Seen, key)
+		d.Number, d.Branch = p.Number, p.Branch
 		// GitHub's times are whole seconds.
-		if !slices.Contains(a.Schedule.On, kind) || at+999 < a.EnabledAt || by.Mine && acted(time.UnixMilli(at)) {
+		if i >= 0 || !slices.Contains(a.Schedule.On, kind) || d.At.UnixMilli()+999 < a.EnabledAt || by.Mine && acted(d) {
 			return
 		}
-		f.Pending = append(f.Pending, event{key, short(text, maxHappenedLen), now.UnixMilli()})
+		f.Pending = append(f.Pending, event{Kind: kind, Text: short(text, maxHappenedLen), At: now.UnixMilli()})
 	}
 	for _, s := range p.Said {
 		if text := saying(s); text != "" {
-			take(proto.PRReview, s.ID, text, s.At, s.By)
+			take(proto.PRReview, s.ID, text, s.By, Deed{URL: s.URL, At: time.UnixMilli(s.At)})
 		}
 	}
-	// What failed on an earlier push, or passes by now, is nothing to look into.
-	failed := failedKey + p.Head
-	f.Pending = slices.DeleteFunc(f.Pending, func(e event) bool {
-		gone := strings.HasPrefix(e.Key, failedKey) && (e.Key != failed || len(p.Failed) == 0)
-		if gone {
-			f.Seen = slices.DeleteFunc(f.Seen, func(k string) bool { return k == e.Key })
-		}
-		return gone
-	})
-	if len(p.Failed) > 0 && f.Open {
-		text := "Checks failed: " + strings.Join(p.Failed, ", ")
-		at := now.UnixMilli()
-		if fresh && p.Created < a.EnabledAt {
-			at = 0
-		}
-		take(proto.PRChecks, failed, text, at, proto.PRPerson{})
-		if i := slices.IndexFunc(f.Pending, func(e event) bool { return e.Key == failed }); i >= 0 {
-			f.Pending[i].Text = short(text, maxHappenedLen)
-		}
-	}
+	f.takeChecks(p, a, fresh, now)
 	if p.State == "MERGED" {
-		take(proto.PRMerged, "merged", "Merged by "+named(p.MergedBy), p.Merged, p.MergedBy)
+		take(proto.PRMerged, "merged", "Merged by "+named(p.MergedBy), p.MergedBy, Deed{Merged: true, At: time.UnixMilli(p.Merged)})
 	}
 	f.Seen = f.Seen[max(0, len(f.Seen)-maxSeen):]
+}
+
+// takeChecks keeps one event for the checks that fail and the bot doesn't know of. What failed on an earlier push, or
+// passes by now, is nothing to look into.
+func (f *followed) takeChecks(p proto.PRNews, a proto.Automation, fresh bool, now time.Time) {
+	if f.Head != p.Head {
+		f.Head, f.Failed = p.Head, nil
+	}
+	f.Failed = slices.DeleteFunc(f.Failed, func(c string) bool { return !slices.Contains(p.Failed, c) })
+	if !slices.Contains(a.Schedule.On, proto.PRChecks) || fresh && p.Created < a.EnabledAt {
+		f.Failed = slices.Clone(p.Failed)
+	}
+	news := slices.DeleteFunc(slices.Clone(p.Failed), func(c string) bool { return slices.Contains(f.Failed, c) })
+	i := slices.IndexFunc(f.Pending, func(e event) bool { return e.Kind == proto.PRChecks })
+	switch {
+	case len(news) == 0 || !f.Open:
+		if i >= 0 {
+			f.Pending = slices.Delete(f.Pending, i, i+1)
+		}
+		return
+	case i < 0:
+		i = len(f.Pending)
+		f.Pending = append(f.Pending, event{Kind: proto.PRChecks, At: now.UnixMilli()})
+	}
+	f.Pending[i].Failed, f.Pending[i].Text = news, short("Checks failed: "+strings.Join(news, ", "), maxHappenedLen)
 }
 
 func named(p proto.PRPerson) string {
@@ -209,7 +243,7 @@ func (b *Bots) Events(ctx context.Context, now time.Time) {
 // lookInto asks GitHub what is new, when it is time to.
 func (b *Bots) lookInto(ctx context.Context, x proto.Bot, autos []proto.Automation, now time.Time) error {
 	known := map[string]map[string]*followed{}
-	ask := map[Code]bool{}
+	ask := map[Code]string{}
 	for _, a := range autos {
 		all, err := b.followed(a.ID)
 		if err != nil {
@@ -217,16 +251,17 @@ func (b *Bots) lookInto(ctx context.Context, x proto.Bot, autos []proto.Automati
 		}
 		known[a.ID] = all
 		for _, f := range all {
-			if f.Open {
-				ask[Code{f.Project, f.Branch}] = true
+			if f.Open && b.has(x.ID, f.Thread) {
+				ask[Code{f.Project, f.Branch}] = f.Thread
 			}
 		}
 	}
 	h := &b.happening
 	if now.Sub(h.found[x.ID]) >= b.Happenings.every(foundEvery) {
 		h.found[x.ID] = now
-		for _, c := range b.Happenings.Code(b.working(x.ID)) {
-			ask[c] = true
+		threads := b.followable(x.ID)
+		for session, c := range b.Happenings.Code(slices.Collect(maps.Keys(threads))) {
+			ask[c] = threads[session]
 		}
 	} else if now.Sub(h.asked[x.ID]) < b.Happenings.every(openEvery) {
 		return nil
@@ -234,17 +269,20 @@ func (b *Bots) lookInto(ctx context.Context, x proto.Bot, autos []proto.Automati
 	h.asked[x.ID] = now
 	branches := map[string][]string{}
 	for c := range ask {
-		branches[c.Project] = append(branches[c.Project], c.Branch)
+		if !now.Before(h.down[c.Project]) {
+			branches[c.Project] = append(branches[c.Project], c.Branch)
+		}
 	}
 	sessions := b.sessionsOf(x.ID)
-	acted := func(at time.Time) bool { return b.Happenings.Acted(sessions, at) }
+	acted := func(d Deed) bool { return b.Happenings.Acted(sessions, d) }
+	var failed error
 	for project, names := range branches {
 		slices.Sort(names)
 		found, err := b.Happenings.Follow(ctx, project, names)
 		if err != nil {
-			// Not asked again at every turn: gh may be missing or signed out.
-			h.asked[x.ID] = now.Add(foundEvery - openEvery)
-			return fmt.Errorf("%s: %w", project, err)
+			h.down[project] = now.Add(b.Happenings.every(foundEvery))
+			failed = errors.Join(failed, fmt.Errorf("%s: %w", project, err))
+			continue
 		}
 		for _, p := range found {
 			for _, a := range autos {
@@ -253,6 +291,7 @@ func (b *Bots) lookInto(ctx context.Context, x proto.Bot, autos []proto.Automati
 					f = &followed{Project: project}
 				}
 				before, _ := json.Marshal(f)
+				f.Thread = ask[Code{project, p.Branch}]
 				f.take(p, a, acted, now)
 				if after, _ := json.Marshal(f); string(after) == string(before) {
 					continue
@@ -263,16 +302,21 @@ func (b *Bots) lookInto(ctx context.Context, x proto.Bot, autos []proto.Automati
 			}
 		}
 	}
-	return nil
+	return failed
 }
 
-// working are the sessions of the bot's threads that aren't done, the newest first.
-func (b *Bots) working(bot string) []string {
+func (b *Bots) has(bot, thread string) bool {
+	_, err := b.Thread(bot, thread)
+	return err == nil
+}
+
+// followable are the newest threads of the bot that aren't done, by session.
+func (b *Bots) followable(bot string) map[string]string {
 	threads := slices.DeleteFunc(b.Threads(bot), func(t proto.BotThread) bool { return t.Done || t.AgentID == "" })
 	slices.SortStableFunc(threads, func(x, y proto.BotThread) int { return int(y.CreatedAt - x.CreatedAt) })
-	var out []string
+	out := map[string]string{}
 	for _, t := range threads[:min(len(threads), maxFollowed)] {
-		out = append(out, t.AgentID)
+		out[t.AgentID] = t.ID
 	}
 	return out
 }
@@ -310,25 +354,26 @@ func (b *Bots) startOn(x proto.Bot, autos []proto.Automation, now time.Time) err
 			return err
 		}
 		for _, f := range all {
-			if len(f.Pending) == 0 || now.Sub(time.UnixMilli(f.Pending[0].At)) < b.Happenings.every(gathers) {
+			f.keep(a)
+			if !b.has(x.ID, f.Thread) || len(f.Pending) == 0 || now.Sub(time.UnixMilli(f.Pending[0].At)) < b.Happenings.every(gathers) {
 				continue
 			}
 			if may, err := b.MayStart(x.ID, now); err != nil || !may {
 				return err
 			}
-			h, was := f.happened(), f.Pending
+			h, was, knew := f.happened(), f.Pending, f.Failed
 			// First, so that a restart in between doesn't tell it twice.
 			f.Pending = nil
+			for _, e := range was {
+				f.Failed = slices.Concat(f.Failed, e.Failed)
+			}
 			if err := b.follow(a.ID, f); err != nil {
 				return err
 			}
 			ok, err := b.Happenings.Start(a.ID, h)
-			if err != nil {
-				return err
-			}
 			if !ok {
-				f.Pending = was
-				if err := b.follow(a.ID, f); err != nil {
+				f.Pending, f.Failed = was, knew
+				if err := errors.Join(err, b.follow(a.ID, f)); err != nil {
 					return err
 				}
 				break

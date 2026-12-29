@@ -6,9 +6,7 @@ import (
 	"errors"
 	"log"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"pocketd/internal/agent"
@@ -129,8 +127,8 @@ func (h *Host) editing(s proto.AgentSummary) []string {
 }
 
 // Code is bots.Happenings.Code: the branches of the running sessions among ids that have a worktree to themselves.
-func (h *Host) Code(ids []string) []bots.Code {
-	var out []bots.Code
+func (h *Host) Code(ids []string) map[string]bots.Code {
+	out := map[string]bots.Code{}
 	projects := h.Projects.Load()
 	for _, id := range ids {
 		a, err := h.Registry.Get(id)
@@ -139,38 +137,10 @@ func (h *Host) Code(ids []string) []bots.Code {
 		}
 		s := a.Summary()
 		if project, ok := worktree.Project(projects, s.Tree); ok && s.Branch != "" && s.Tree != project {
-			out = append(out, bots.Code{Project: project, Branch: s.Branch})
+			out[id] = bots.Code{Project: project, Branch: s.Branch}
 		}
 	}
 	return out
-}
-
-// gitHubSlack is how far GitHub's clock and answer may be from a command's.
-const gitHubSlack = 30 * time.Second
-
-// ActedOnGitHub is bots.Happenings.Acted: whether a tool that reaches GitHub ran in one of ids at at.
-func (h *Host) ActedOnGitHub(ids []string, at time.Time) bool {
-	return slices.ContainsFunc(ids, func(id string) bool {
-		return slices.ContainsFunc(h.Items(id), func(it proto.Item) bool { return it.Call != nil && reachesGitHub(*it.Call) && ranAt(it, at) })
-	})
-}
-
-var gitHubCommand = regexp.MustCompile(`\bgh\b|api\.github\.com`)
-
-func reachesGitHub(c proto.ToolCall) bool {
-	return gitHubCommand.MatchString(c.Detail.Command) || strings.Contains(strings.ToLower(c.Name+" "+c.Detail.Name), "github")
-}
-
-func ranAt(it proto.Item, at time.Time) bool {
-	from := time.UnixMilli(it.Ts)
-	to := from
-	switch {
-	case it.Call.DurationMs != nil:
-		to = from.Add(time.Duration(*it.Call.DurationMs) * time.Millisecond)
-	case it.Call.Status == "running":
-		to = time.Now()
-	}
-	return !at.Before(from.Add(-gitHubSlack)) && !at.After(to.Add(gitHubSlack))
 }
 
 // BotOf is mcp's: the bot session works for, and what it is to the bot.
