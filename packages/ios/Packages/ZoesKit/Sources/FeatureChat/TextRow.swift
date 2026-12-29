@@ -9,6 +9,7 @@ struct TextRow: View {
     let text: TextContent
     let reveal: (_ message: String) -> Reveal?
     let onLink: (MarkdownLink) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let _ = BodyCount.hit("TextRow")
@@ -16,7 +17,7 @@ struct TextRow: View {
             if text.planHeader {
                 Label("Plan", systemImage: "checklist").font(ChatFont.small.weight(.medium)).foregroundStyle(Palette.text2.color)
             }
-            if text.revealing {
+            if text.revealing && !reduceMotion {
                 RevealText(text: text, reveal: reveal, onLink: onLink)
             } else if let files = SentFile.all(in: text.text) {
                 ForEach(files.indices, id: \.self) { i in FileCard(file: files[i]) { onLink(files[i].link) } }
@@ -33,14 +34,21 @@ private struct RevealText: View {
     let text: TextContent
     let reveal: (_ message: String) -> Reveal?
     let onLink: (MarkdownLink) -> Void
+    @State private var finished: Reveal?
 
     var body: some View {
         if let reveal = reveal(text.message) {
-            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !reveal.moving(Date.timeIntervalSinceReferenceDate))) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: finished == reveal)) { context in
                 let now = context.date.timeIntervalSinceReferenceDate
                 let cut = reveal.cut(text.text, from: text.offset, now)
-                MarkdownView(String(decoding: text.text.utf8.prefix(cut), as: UTF8.self), style: .chat, onLink: onLink)
-                    .environment(\.streamFade, reveal.pace(now).map { StreamFade(rate: $0.rate, since: $0.since, duration: Reveal.fade) })
+                let full = cut == text.text.utf8.count
+                let pace = reveal.pace(now, through: text.offset + text.text.utf8.count)
+                let shown = full ? text.text : String(decoding: text.text.utf8.prefix(cut), as: UTF8.self)
+                MarkdownView(shown, style: .chat, onLink: onLink)
+                    .environment(\.streamFade, pace.map { StreamFade(rate: $0.rate, since: $0.since, duration: Reveal.fade) })
+                    .onChange(of: full && pace == nil, initial: true) { _, done in
+                        if done { finished = reveal }
+                    }
             }
         } else {
             MarkdownView(text.text, style: .chat, onLink: onLink)

@@ -493,6 +493,7 @@ public func streamIn(_ reveals: inout [String: Reveal], before: [String: Int], _
     for m in latestTexts(t) {
         let was = before[m.id] ?? 0
         let len = m.text.utf8.count
+        if len < was { reveals[m.id] = nil }
         if len > was { reveals[m.id, default: .shown(was, now)].arrive(len, now) }
     }
 }

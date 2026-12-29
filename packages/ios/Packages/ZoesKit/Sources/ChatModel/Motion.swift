@@ -46,22 +46,27 @@ public struct Reveal: Hashable, Sendable {
     /// How many bytes of `text` show at `now`, in whole words: a word shows once the reveal reaches it.
     /// `text` may be a block of the message starting `from` bytes in; the cut is then into the block.
     public func cut(_ text: String, from offset: Int = 0, _ now: Seconds) -> Int {
-        let utf8 = Array(text.utf8)
-        var at = min(max(self.at(now) - offset, 0), utf8.count)
+        let utf8 = text.utf8
+        let at = min(max(self.at(now) - offset, 0), utf8.count)
         if at == 0 || at == utf8.count { return at }
-        while at > 0 && utf8[at] & 0xC0 == 0x80 { at -= 1 }
-        var offset = at
-        for u in String(decoding: utf8[at...], as: UTF8.self).unicodeScalars {
-            if u.properties.isWhitespace { return offset }
-            offset += UTF8.width(u)
+        var i = utf8.index(utf8.startIndex, offsetBy: at)
+        while utf8[i] & 0xC0 == 0x80 { utf8.formIndex(before: &i) }
+        let scalars = text.unicodeScalars
+        while i < scalars.endIndex, !scalars[i].properties.isWhitespace {
+            scalars.formIndex(after: &i)
         }
-        return utf8.count
+        return utf8.distance(from: utf8.startIndex, to: i)
     }
 
-    /// How fast it lets text out, in bytes a second, and how long since the last of it showed; nil once shown whole.
-    public func pace(_ now: Seconds) -> (rate: Double, since: Seconds)? {
-        guard took > 0, to > from else { return nil }
-        return (Double(to - from) / took, max(now - start - took, 0))
+    /// Bytes per second and time since this reveal passed byte `end`. Each paragraph in a batch finishes
+    /// its own fade, after which the renderer needs no timing information.
+    public func pace(_ now: Seconds, through end: Int? = nil) -> (rate: Double, since: Seconds)? {
+        let end = min(end ?? to, to)
+        guard took > 0, end > from else { return nil }
+        let rate = Double(to - from) / took
+        let finish = start + Double(end - from) / rate
+        guard now < finish + Self.fade else { return nil }
+        return (rate, max(now - finish, 0))
     }
 
     /// Whether it's still letting text out, or fading in the last of it.
