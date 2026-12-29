@@ -27,17 +27,18 @@ const path = Astro.routePattern;
 <script>
 	const menu = document.querySelector<HTMLDetailsElement>("#feature-menu")!;
 	const trigger = menu.querySelector("summary")!;
+	const compact = matchMedia("(max-width: 760px)");
 	let timer: number;
 	let hovering = false;
 
 	menu.addEventListener("pointerenter", event => {
 		clearTimeout(timer);
-		if (event.pointerType !== "mouse" || menu.open || menu.closest(".s-nav[data-open]")) return;
+		if (event.pointerType !== "mouse" || compact.matches || menu.open) return;
 		hovering = true;
 		menu.open = true;
 	});
 	menu.addEventListener("pointerleave", event => {
-		if (event.pointerType !== "mouse") return;
+		if (event.pointerType !== "mouse" || compact.matches) return;
 		timer = window.setTimeout(() => {
 			if (!menu.querySelector("a:focus")) menu.open = false;
 		}, 140);
@@ -46,12 +47,11 @@ const path = Astro.routePattern;
 		if (hovering && menu.open && event.detail) event.preventDefault();
 		hovering = false;
 	});
-	menu.addEventListener("focusout", event => {
-		if (!menu.contains(event.relatedTarget as Node | null)) menu.open = false;
-	});
-	document.addEventListener("pointerdown", event => {
+	function closeOutside(event: Event) {
 		if (!menu.contains(event.target as Node)) menu.open = false;
-	});
+	}
+	document.addEventListener("focusin", closeOutside);
+	document.addEventListener("pointerdown", closeOutside);
 	document.addEventListener("keydown", event => {
 		if (event.key !== "Escape" || !menu.open) return;
 		event.preventDefault();
