@@ -9,19 +9,30 @@ const statusFig = figure({
 	html: ui.sidebar({ inbox: 3, projects: [app] }),
 });
 ---
-<Docs title="Sessions and status – Zoes, coding agent workspace" description="What a session is in Zoes, chat and terminal sessions, access modes, and where each status shows." path="/docs/sessions">
+<Docs title="Sessions and status – Zoes docs" description="Start a chat or terminal session, set access, organize the sidebar and find agents that need your attention." path="/docs/sessions">
 			<article>
 				<h1>Sessions and status</h1>
 				<p class="lede">A session runs one agent from launch to exit. Its status tells you when to answer a question, review a result or check an error.</p>
 
-				<h2 id="sessions">Sessions</h2>
+				<h2 id="sessions">Choose where to work</h2>
+				<p>Press <kbd>⌘N</kbd> on macOS or <kbd>Ctrl+N</kbd> on Linux and Windows. Choose the <a href="/docs/agents">agent</a> and where it should work. The session stays listed there even if the agent changes directory.</p>
 				<ul>
-					<li>A session runs one agent: one of the <a href="/docs/agents">supported agents</a>.</li>
-					<li>A session belongs to a project and to one of its worktrees or Locals. It stays there wherever the agent changes directory.</li>
-					<li>A session with no project lives in a folder Zoes makes under <code>~/.zoes/sessions</code>. The sidebar lists these under <strong>Chats</strong>. To start one, pick <strong>No project</strong> on the new session page.</li>
-					<li>pocketd runs every session, so agents keep running after the window closes.</li>
-					<li>A session ends, and leaves the list, when its agent exits. Closing a session closes its terminal. You can't close the only session of a worktree, of Local, or of a chat with no project. You can in a project's main worktree.</li>
-					<li><code>/clear</code> keeps the same session.</li>
+					<li><strong>Local</strong> shares your checkout and branch. Use it when the agent needs to see your uncommitted changes.</li>
+					<li><a href="/docs/worktrees">Worktree</a> gives the session its own branch and files. Use it for independent changes in the same project.</li>
+					<li><strong>No project</strong> starts a chat in a new folder under <code>~/.zoes/sessions</code>. Find it under <strong>Chats</strong> in the sidebar.</li>
+				</ul>
+				<p>Closing the window leaves the agent running in <a href="/docs/architecture#pocketd-runs-the-sessions">pocketd</a>. If you just want a fresh conversation, <code>/clear</code> keeps the same session.</p>
+
+				<h2 id="sidebar">Organize the sidebar</h2>
+				<p>Open the sort menu beside <strong>Sessions</strong> and choose <strong>Group by</strong>. Select <strong>Project</strong> for a list of checkouts, <strong>Status</strong> to see requests across projects or <strong>None</strong> for a single list.</p>
+				<p>In <strong>Settings › Sidebar &amp; Inbox</strong>, set <strong>Sidebar style</strong> to <strong>Bottom bar</strong> (the default) or <strong>Side rail</strong>. <strong>Sort sessions by</strong> orders rows within a project. Choose <strong>Manual</strong> to drag them into place. Under <strong>Details on each row</strong>, toggle the model, time, branch and diff stats.</p>
+
+				<h3 id="active-only">Show active sessions only</h3>
+				<p>Set <strong>Show sessions</strong> to <strong>Active only</strong> in <strong>Settings › Sidebar &amp; Inbox</strong>, or press <kbd>⌘⇧H</kbd> to switch between <strong>All</strong> and <strong>Active only</strong>. This hides sidebar counts and folds quiet rows without closing sessions.</p>
+				<ul>
+					<li>An idle row goes quiet after a day without activity, or as soon as its pull request merges. In the sidebar sort menu, set <strong>Quiet after</strong> to 4 hours, 1 day, 3 days or 1 week.</li>
+					<li>Open and pinned rows, requests and unseen results stay visible. Choose <strong>Keep active</strong> in a row's menu to keep it visible until you choose <strong>Let it go quiet</strong>.</li>
+					<li>Expand <strong>Quiet</strong> or <strong>Quiet projects</strong> to find a folded row. When grouped by project, several running sessions can fold under <strong>Working</strong>. Sidebar search includes folded sessions.</li>
 				</ul>
 
 				<h2 id="chat-and-terminal-sessions">Chat and terminal sessions</h2>
@@ -41,8 +52,10 @@ const statusFig = figure({
 				<p><strong>Start as a chat</strong> is in Settings › <strong>Agents</strong> › <strong>New sessions</strong> and is on by default. Agents other than Claude Code and Codex always start as a chat from the new session page.</p>
 
 				<h2 id="composer">Work with the chat composer</h2>
+				<p>Hover over a message to see when it was sent and reveal its copy button. To share a document the agent wrote, open the <a href="/docs/files#file-links">file card</a> in the reply.</p>
 				<h3>Dictate a prompt</h3>
-				<p>Voice uses Claude Code or Codex on this machine. Sign in to Claude Code with a Claude.ai account, or to Codex with ChatGPT. An API key alone won't enable voice. With both, a Codex session uses Codex and any other uses Claude Code. With Codex, Zoes sends the recording to ChatGPT while you speak. Click the microphone marked <strong>Dictate</strong> and speak. The words appear in the prompt as you speak. Press <kbd>Return</kbd> to stop and edit, then review the prompt before sending.</p>
+				<p>On this computer, sign in to Claude Code with a Claude.ai account or to Codex with ChatGPT. An API key alone won't enable voice. When both are available, Codex sessions use Codex and other sessions use Claude Code. Codex sends audio to ChatGPT while you speak.</p>
+				<p>Click the <strong>Dictate</strong> microphone and speak. Press <kbd>Return</kbd> to stop dictating, then review the text before sending.</p>
 
 				<h3>Steer or queue a message</h3>
 				<p>While an agent works, type a correction. If the send button offers <strong>Send now</strong>, press <kbd>Return</kbd> to steer the current turn or <kbd>⌘↩</kbd> to queue a follow-up. If the button says <strong>Queue</strong>, <kbd>Return</kbd> queues it.</p>
@@ -50,6 +63,7 @@ const statusFig = figure({
 
 				<h3>Ask in a sidechat</h3>
 				<p>Select text in a chat and press <kbd>⇧⌘L</kbd>. Zoes puts the selection in a chat beside the original. Type your question there to keep it out of the main conversation. To start a sidechat without a selection, press <kbd>⌥⌘8</kbd>.</p>
+				<p>To ask about specific lines of code, <a href="/docs/files#quote-code">add a selection from a file or diff</a> to the chat.</p>
 
 				<h2 id="attached-agents">Attached agents</h2>
 				<p>An agent is attached when Zoes hears its status from the agent itself. An agent that isn't attached is still listed, but it shows only terminal activity and never Needs you or Done. Zoes labels it <strong>Not attached</strong>.</p>
@@ -116,7 +130,7 @@ const statusFig = figure({
 				</div>
 
 				<h3>Inbox</h3>
-				<p>To open the Inbox, click the inbox button in the sidebar. The button shows a count. The Inbox has two tabs. <strong>Needs you</strong> lists sessions that need you, and Failed sessions you haven't seen. <strong>Updates</strong> lists Done sessions you haven't seen, and has a <strong>Mark all seen</strong> button.</p>
+				<p>Click the inbox button in the sidebar. <strong>Needs you</strong> lists requests and unseen failures. <strong>Updates</strong> lists unseen results and has a <strong>Mark all seen</strong> button. To change the order, open <strong>Settings › Sidebar &amp; Inbox › Sort inbox by</strong>.</p>
 
 				<h3>Dock badge</h3>
 				<p>The number on the app icon. Set it in Settings › <strong>Notifications &amp; Sounds</strong> › <strong>Dock badge</strong>:</p>
@@ -152,8 +166,12 @@ const statusFig = figure({
 				<h3>Up next</h3>
 				<p>Up next is the sessions that want a look, in the order to handle them: Needs you, then Failed, then Done, each oldest first. <kbd>⌘⇧J</kbd> goes to the first one. <kbd>⌘J</kbd> goes to the next session that needs you.</p>
 
-				<h3>iPhone</h3>
-				<p>The <a href="/phone">iPhone app</a> shows the same statuses and can send push notifications for Needs you, Failed, and Done. See <a href="/docs/iphone">Pair an iPhone</a>.</p>
+				<h3 id="iphone">On your phone</h3>
+				<p>Check statuses and answer requests on <a href="/docs/iphone">iPhone</a> or <a href="/docs/android">Android</a>. For <a href="/docs/iphone#get-push-notifications">push notifications</a>, pair your iPhone by QR code.</p>
+
+				<h2 id="close-a-session">Close a session</h2>
+				<p>Choose <strong>Close session…</strong> in the session menu to end the agent and its terminal. On desktop, Zoes keeps the last session of a worktree, Local or standalone chat open. You can close the last session in the project's main checkout.</p>
+				<p>To remove a workspace, use its sidebar menu. <strong>Delete Local…</strong> keeps the project's files. <a href="/docs/worktrees#delete-a-worktree">Delete worktree…</a> and <strong>Delete session…</strong> for a standalone chat remove their folders. Save any files you need first. See also <a href="/docs/iphone#sessions">closing a session on iPhone</a>.</p>
 
 				<h2 id="fork-a-session">Fork a session</h2>
 				<p>To start a new session from another session's conversation, open the session row's menu and click <strong>Fork session</strong>. The fork starts in the same folder with the same model. The item shows only for agents that can fork.</p>
@@ -215,7 +233,7 @@ const statusFig = figure({
 				<p>For a worked example, read <a href="/blog/switch-claude-code-to-codex-same-chat">Switch a chat from Claude Code to Codex</a>.</p>
 
 				<h2 id="keyboard-shortcuts">Keyboard shortcuts</h2>
-				<p>These are the defaults on macOS. On Linux and Windows, <kbd>Ctrl</kbd> replaces <kbd>⌘</kbd>. Change them in Settings › <strong>Keyboard</strong>.</p>
+				<p>These are the macOS defaults. On Linux and Windows, use <kbd>Ctrl</kbd> for <kbd>⌘</kbd> and <kbd>Alt</kbd> with a number to jump to a session. Change shortcuts in <strong>Settings › Keyboard</strong>.</p>
 				<div class="table-wrap">
 				<table>
 					<thead>
@@ -233,7 +251,11 @@ const statusFig = figure({
 						<tr><td><kbd>⌘D</kbd></td><td>Split right</td></tr>
 						<tr><td><kbd>⌘⇧D</kbd></td><td>Split down</td></tr>
 						<tr><td><kbd>⌘P</kbd></td><td>Go to file</td></tr>
+						<tr><td><kbd>⌘⇧F</kbd></td><td>Search in files</td></tr>
+						<tr><td><kbd>⌘L</kbd></td><td>Add selected text to chat</td></tr>
+						<tr><td><kbd>⌘F</kbd></td><td>Find in chat</td></tr>
 						<tr><td><kbd>⌘B</kbd></td><td>Toggle sidebar</td></tr>
+						<tr><td><kbd>⌘⇧H</kbd></td><td>Toggle active sessions only</td></tr>
 						<tr><td><kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>9</kbd></td><td>Jump to session</td></tr>
 					</tbody>
 				</table>

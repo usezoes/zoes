@@ -1,38 +1,47 @@
 ---
 import Docs from "../../layouts/Docs.astro";
 ---
-<Docs title="How Zoes runs on your machines – Zoes, coding agent workspace" description="What runs where in Zoes: pocketd, the desktop app, the iPhone app, the protocol, and the push relay." path="/docs/architecture">
+<Docs title="How Zoes runs on your machines – Zoes docs" description="Where sessions run, which ports pocketd uses, how devices connect and what a phone can do on a linked machine." path="/docs/architecture">
 			<article>
 				<h1>How Zoes runs</h1>
 				<p class="lede">The background service <code>pocketd</code> runs agents on the machine that holds your project. The desktop and phone apps connect to that service, so you can close a window without stopping a task.</p>
-				<p>All of it is in one public repository, <a href="https://github.com/usezoes/zoes">usezoes/zoes</a>. There is no license check in the code. You can inspect how the desktop app, background service and phone communicate in the source.</p>
+				<p>You can inspect the clients, services and protocol in <a href="https://github.com/usezoes/zoes">usezoes/zoes</a>.</p>
 
 				<h2 id="pocketd-runs-the-sessions">pocketd runs the sessions</h2>
-				<p>pocketd is a Go program, in <code>packages/pocketd</code>. It owns the terminals, the sessions, the Board, the automations, and the connection to the phone. The desktop app shows what pocketd runs. It doesn't run agents itself.</p>
-				<p>That split is why agents keep running after you close the window, and why automations fire while the app is closed. pocketd starts at login as a background service, and it outlives the app:</p>
+				<p>The Go service in <code>packages/pocketd</code> manages terminals, sessions, the Board and automations. It stores state in <code>~/.zoes/state/pocketd.db</code>. Automations can run while the desktop app is closed, as long as the machine is awake and the service is running.</p>
+				<p>When you install Zoes, the operating system starts pocketd at login.</p>
 				<ul>
 					<li>On macOS it ships inside the app as <code>Contents/Library/Helpers/AnywhereDaemon.app</code>, registered as a login item. A moved or deleted app takes its service along.</li>
 					<li>On Linux it is a systemd user service.</li>
 					<li>On Windows it is a scheduled task.</li>
 				</ul>
-				<p>pocketd keeps its data in <code>~/.zoes</code>. The old <code>~/.anywhere</code> is a symlink to it. It listens in three places, all on your machine or your tailnet:</p>
-				<ul>
-					<li>A Unix socket, <code>~/.zoes/pocketd.sock</code>, for the desktop app and the <code>zoes</code> command. On Windows, also <code>127.0.0.1</code> port 4519.</li>
-					<li>Port 4517 on <code>127.0.0.1</code> and on the machine's Tailscale addresses, for phones. Set <code>listen</code> to <code>loopback</code> to keep it off the tailnet.</li>
-					<li>A port on <code>127.0.0.1</code> for the orchestrator's MCP server, which chat agents use to <a href="/docs/delegation">delegate work</a>.</li>
-				</ul>
-				<p>When an update replaces pocketd, it hands its live terminals and agents to the new program inside the same process instead of restarting. Clients see a reconnect, and no terminal or agent stops. The cost is that a bug in that handover path would kill the terminals, so it is dry-run first. Windows can't do this, so updating pocketd on a Windows host closes its terminals.</p>
+				<p>On macOS and Linux, pocketd can hand running terminals and agents to the updated service. Clients reconnect during the update. On Windows, save your work first. Restarting the service closes its terminals.</p>
+
+				<h3 id="ports">Local connections and default ports</h3>
+				<div class="table-wrap">
+					<table>
+						<thead><tr><th>Client</th><th>Where pocketd listens</th></tr></thead>
+						<tbody>
+							<tr><td>Desktop and <a href="/docs/cli">CLI</a></td><td>Local socket <code>~/.zoes/pocketd.sock</code>. Windows also uses <code>127.0.0.1:4519</code> for local access.</td></tr>
+							<tr><td><a href="/docs/tools">Agent tools</a></td><td>The MCP server uses a port on <code>127.0.0.1</code>.</td></tr>
+							<tr><td>QR pairing and paired phones</td><td>Port <code>4517</code> on loopback and Tailscale. Paired devices can also connect over TLS on private IPv4 addresses on the local network.</td></tr>
+							<tr><td><a href="/docs/cloud">Zoes Cloud</a> devices</td><td>While signed in, port <code>4521</code> accepts direct TLS connections on the machine's advertised addresses. Devices authenticate with the same account.</td></tr>
+						</tbody>
+					</table>
+				</div>
+				<p>These are the defaults with <code>listen</code> set to <code>auto</code>. Set it to <code>loopback</code> to keep new phone and Cloud connections local to this computer. See <a href="/docs/cli#pocketd-settings">pocketd settings</a> for the individual ports.</p>
 
 				<h2 id="the-desktop-app-is-a-client">The desktop app is a client</h2>
-				<p>The desktop app, <code>pocket-desktop</code>, is written in Rust with <a href="https://www.gpui.rs">GPUI</a>, in <code>packages/desktop</code>. It talks to pocketd over the Unix socket. It reads git itself, and it calls the <code>gh</code> command for pull requests.</p>
-				<p>A host you add over SSH runs its own pocketd. pocketd on your machine reaches it through an <code>ssh</code> tunnel to the host's pocketd, and the host's projects show in the same sidebar.</p>
+				<p>The Rust desktop app in <code>packages/desktop</code> uses <a href="https://www.gpui.rs">GPUI</a> and keeps its window settings in <code>desktop.json</code>. For local projects, it reads Git directly and uses <code>gh</code> for pull requests.</p>
+				<p>An <a href="/docs/hosts">SSH host</a> runs its own pocketd. The local service connects to it through an SSH tunnel, so projects from both machines appear in the same sidebar.</p>
 
-				<h2 id="the-phone-connects-straight-to-the-mac">The phone connects straight to the Mac</h2>
-				<p>The <a href="/phone">iPhone app</a> uses SwiftUI and lives in <code>packages/ios</code>. It connects to pocketd on your Mac over Tailscale, with no Zoes server in between. pocketd refuses to pair a phone until Tailscale is running.</p>
-				<p>A phone gets less than the desktop app. It never gets to run arbitrary commands or read arbitrary files. Every git, GitHub, and file request names a registered project, worktree, or Local, and pocketd runs a fixed command for it.</p>
+				<h2 id="the-phone-connects-straight-to-the-mac">How phones connect and what they can do</h2>
+				<p>The <a href="/docs/iphone">iPhone app</a> (SwiftUI, <code>packages/ios</code>) and <a href="/docs/android">Android source build</a> (Kotlin and Compose, <code>packages/android</code>) connect directly to pocketd. QR pairing requires Tailscale. After pairing, an iPhone can use the local network when both devices are on the same subnet. It can also sign in through Zoes Cloud.</p>
+				<p>A connected phone can start sessions, send prompts, approve requests and review files. File browsing starts in a registered checkout. A <a href="/docs/files#file-links">file linked from a reply</a> can also be readable outside that folder.</p>
+				<p>By default, the iPhone app can run shell commands in a terminal. Run <code>pocketd config set phone.terminals off</code> on the computer to prevent opening, typing into, resizing or closing terminals from a phone. The phone can still view terminal output and direct agents. To revoke access, <a href="/docs/iphone#remove-a-phone">remove the pairing and sign out the phone</a>.</p>
 
 				<h2 id="one-protocol">One protocol</h2>
-				<p>The desktop app, the phone, and the <code>zoes</code> command all speak the same WebSocket protocol to pocketd. <code>packages/protocol</code> is its TypeScript schema, kept in step with pocketd's Go types and the iPhone app's Swift types. It is a specification, not a running service. Each release still speaks the protocol of the release before it, so a phone and a Mac don't have to update at the same moment.</p>
+				<p>Desktop, mobile and the CLI use the same WebSocket protocol. The TypeScript schema lives in <code>packages/protocol</code>. The client and pocketd agree on a protocol version and the features both support. If their supported versions no longer overlap, update both ends of the connection.</p>
 
 				<h2 id="the-push-relay">The push relay</h2>
 				<p>A push notification to an iPhone has to go through Apple, signed with the app's Apple push key. Putting that key in every copy of pocketd would hand it to every user, so pocketd never holds it. A small relay, <code>packages/pushrelay</code>, holds the key instead. The project runs it as a Cloudflare Worker at <code>https://push.zoes.app</code>.</p>
@@ -44,7 +53,7 @@ import Docs from "../../layouts/Docs.astro";
 					<li>Live Activity updates are the exception to the encryption. They pass through Apple unencrypted.</li>
 				</ul>
 				<p>The relay's source and its Worker config are in <code>packages/pushrelay</code>. <code>pocketd config set push.relay https://&lt;host&gt;</code> sends pocketd's pushes to another relay. The iPhone app registers with <code>https://push.zoes.app</code> and has no setting for another relay.</p>
-				<p>pocketd sends a push only to a handle that a paired phone registered. Without a paired phone, it has nothing to send.</p>
+				<p>Push alerts require a handle from a QR-paired iPhone. If you signed in through Zoes Cloud, <a href="/docs/iphone#get-push-notifications">pair the phone and test alerts</a> for each machine.</p>
 
 				<h2 id="every-network-connection">Network connections</h2>
 				<p>These are the main connections Zoes makes. Your agents connect separately to their providers. Sites opened in the browser and integrations you enable can make additional connections.</p>
@@ -61,9 +70,11 @@ import Docs from "../../layouts/Docs.astro";
 						<tr><td>The desktop app</td><td>Release feed</td><td>To check for updates. See Settings › <strong>General</strong> › <strong>Software update</strong>.</td></tr>
 						<tr><td>Signed-in devices</td><td>Zoes Cloud</td><td>To find the machines and phones on your account. Your projects, sessions and code stay on your machines.</td></tr>
 						<tr><td>pocketd, through <code>ssh</code></td><td>Hosts you add</td><td>To reach their pocketd, and to install it.</td></tr>
-						<tr><td>A host you add</td><td>GitHub Releases</td><td>To download pocketd during install or update.</td></tr>
+						<tr><td>An SSH host</td><td><code>dl.zoes.dev</code></td><td>To download pocketd during installation and updates.</td></tr>
+						<tr><td>Zoes on your computer</td><td>Instabox and your sandbox</td><td>To provision the machine and <a href="/docs/sandboxes#where-sign-ins-are-kept">provide the credentials</a> it needs.</td></tr>
 						<tr><td>pocketd and the desktop app</td><td>The agent command line tools you installed</td><td>To list each agent's models, to name a new branch from the prompt, and to write commit messages when you turn that on. The agents then reach their own providers.</td></tr>
-						<tr><td>The iPhone app</td><td>Your Mac, over Tailscale</td><td>Everything the app shows and does.</td></tr>
+						<tr><td>Desktop dictation</td><td>The selected voice provider</td><td>To <a href="/docs/sessions#composer">transcribe speech</a>. Codex sends audio to ChatGPT while you dictate.</td></tr>
+						<tr><td>Phone or linked computer</td><td>The computer running the agent</td><td>To send prompts and stream session updates directly.</td></tr>
 						<tr><td>The iPhone app</td><td>The push relay</td><td>To register for notifications.</td></tr>
 					</tbody>
 				</table>

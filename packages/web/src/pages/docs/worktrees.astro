@@ -1,7 +1,7 @@
 ---
 import Docs from "../../layouts/Docs.astro";
 ---
-<Docs title="Start an agent in a new worktree – Zoes, coding agent workspace" description="Start agents in their own git worktrees, run setup commands in new worktrees, and choose where worktrees go." path="/docs/worktrees">
+<Docs title="Start an agent in a new worktree – Zoes docs" description="Start agents in their own git worktrees, run setup commands in new worktrees, and choose where worktrees go." path="/docs/worktrees">
 			<article>
 				<h1>Start an agent in a new worktree</h1>
 				<p class="lede">Run several agents on one repository at once. Each Git worktree has its own branch and files, so edits stay separate.</p>
@@ -73,13 +73,13 @@ import Docs from "../../layouts/Docs.astro";
 				<ol>
 					<li>Right-click the worktree in the sidebar, or open its <strong>···</strong> menu.</li>
 					<li>Click <strong>Delete worktree…</strong>.</li>
-					<li>To delete its branch too, select <strong>Also delete branch</strong>.</li>
-					<li>Click <strong>Delete</strong>.</li>
+					<li>To keep the branch, clear <strong>Also delete branch</strong> if it appears. Zoes always keeps <code>main</code> and <code>master</code>.</li>
+					<li>Review the affected terminals, worktrees and files. Click <strong>Delete</strong>. If the button says <strong>Delete anyway</strong>, check the warning for uncommitted changes or commits you would lose.</li>
 				</ol>
 				<div class="callout warning">
-					<p><span class="callout-title">Warning</span>Deleting a worktree closes its terminals, stops the dev servers they left running in it and removes its folder. Uncommitted files and commits that are on no other branch are lost. The branch stays unless you select <strong>Also delete branch</strong>.</p>
+					<p><span class="callout-title">Save your work first</span>Deleting a worktree closes its terminals, stops its dev servers and removes its folder, including uncommitted files. Keeping the branch preserves its commits. Deleting the branch can lose commits that only it holds.</p>
 				</div>
-				<p>You can't delete a project's main worktree.</p>
+				<p>You can't delete a project's main worktree. For a merged pull request, you can also <a href="/docs/review#after-merge">remove the worktree from the Status row</a>.</p>
 
 				<h2 id="add-worktrees-you-made-outside-anywhere">Add worktrees you made outside Zoes</h2>
 				<p>If git has worktrees of the project that the sidebar doesn't list, the project's menu shows <strong>Import 1 worktree</strong> or <strong>Import <var>n</var> worktrees</strong>. Click it to add them to the sidebar.</p>

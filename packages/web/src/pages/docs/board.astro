@@ -9,7 +9,7 @@ const boardFig = figure({
 	html: ui.board({ columns: [f.BOARD[0], f.BOARD[1], f.BOARD[2]], working: 2, limit: 3 }),
 });
 ---
-<Docs title="Plan work on the Board – Zoes, coding agent workspace" description="Write tickets on the Board, start them in their own worktrees, and limit how many run at once." path="/docs/board">
+<Docs title="Plan work on the Board – Zoes docs" description="Write tickets on the Board, start them in their own worktrees, and limit how many run at once." path="/docs/board">
 			<article>
 				<h1>Plan work on the Board</h1>
 				<p class="lede">Collect tasks from all your projects on the Board. When you start a ticket, Zoes gives the agent a worktree and a session of its own.</p>
@@ -18,25 +18,30 @@ const boardFig = figure({
 
 				<h2 id="write-a-ticket">Write a ticket</h2>
 				<ol>
-					<li>Click the Board's composer, or press <kbd>N</kbd>.</li>
-					<li>Type the work. The first line becomes the title, and the whole text becomes the prompt.</li>
-					<li>Set the chips: the project, the agent, the base branch, and optionally a priority and a label.</li>
-					<li>Click <strong>Add to To do</strong>, or press <kbd>Return</kbd>.</li>
+					<li>Press <kbd>N</kbd> and enter a short <strong>Ticket title</strong>, such as “Fix the flaky login test”.</li>
+					<li>Press <kbd>Tab</kbd> to add a description. Write the full instructions here, including what to verify. The description becomes the agent's prompt. If you leave it blank, the agent gets the title.</li>
+					<li>Choose a Git project, agent and base branch. Add a priority or labels if useful.</li>
+					<li>Click <strong>Add to To do</strong>. From the keyboard, press <kbd>Enter</kbd> in the title or <kbd>Option+Enter</kbd> (<kbd>Alt+Enter</kbd> on Linux and Windows) in the description.</li>
 				</ol>
 				<p>The ticket goes into <strong>To do</strong>. Open it to change its title, prompt, agent, project, or base branch.</p>
-				<p>Only git repositories can hold tickets.</p>
+
+				<h2 id="organize">Find and organize tickets</h2>
+				<ul>
+					<li>Press <kbd>/</kbd> to search or <kbd>F</kbd> to filter by status, project, agent, priority, label or base branch. Choose <strong>Save view</strong> to reuse your filters. Search text stays separate.</li>
+					<li>Open <strong>Display</strong> to switch between <strong>List</strong> and <strong>Board</strong>, group tickets and change their order. For a triage view, group by project and order by priority.</li>
+					<li>Move between tickets with <kbd>J</kbd> and <kbd>K</kbd>. Press <kbd>Space</kbd> to open a ticket beside the Board or <kbd>Enter</kbd> for the full page.</li>
+					<li>Press <kbd>X</kbd> to select a ticket or Shift-click to select a range. Use <kbd>P</kbd> for priority or <kbd>L</kbd> for labels. Press <kbd>?</kbd> to see all shortcuts.</li>
+				</ul>
 
 				<h2 id="start-a-ticket">Start a ticket</h2>
-				<p>Do one of these:</p>
 				<ul>
-					<li>Click <strong>Start…</strong> on the ticket's card. It opens the new session page with the ticket, where you check the agent, model and access before you send.</li>
-					<li>In the composer, press <kbd>⌘↩</kbd> to add the ticket and open the new session page for it, or <kbd>⇧⌘↩</kbd> to start it at once.</li>
-					<li>Drag the ticket to <strong>Working</strong> to open the new session page for it, or to <strong>Queued</strong> to start it at once.</li>
+					<li><strong>Review settings first.</strong> Click <strong>Start…</strong>, drag the card to <strong>Working</strong> or press <kbd>⌘↩</kbd> in the composer. Check the agent, model and access on the new session page before sending.</li>
+					<li><strong>Use the agent's permission settings.</strong> Drag the card to <strong>Queued</strong> or press <kbd>⇧⌘↩</kbd> in the composer. This skips the new session page.</li>
 				</ul>
-				<p>A started ticket goes to <strong>Queued</strong> first. When a slot is free, pocketd creates the ticket's worktree from its base branch and starts its session there. From then on, the card sits in the column that its session's status says. A ticket started at once runs with the agent's own permission settings.</p>
+				<p>Both paths use the same queue. When a slot is free, pocketd creates a worktree from the ticket's base branch and starts the session there. The card then follows the session's status.</p>
 
 				<h3>Limit how many tickets run at once</h3>
-				<p>pocketd starts the next queued ticket while fewer tickets than the limit are starting, working, or need you. The limit is 4 by default and can be from 1 to 12.</p>
+				<p>Each ticket that is starting, working or waiting for you occupies a slot. The default is 4 slots. You can set the limit from 1 to 12.</p>
 				<ol>
 					<li>Open the Board's <strong>Display</strong> menu.</li>
 					<li>Change <strong>Work on at once</strong> with the minus and plus buttons.</li>

@@ -17,15 +17,28 @@ List their access limits. Don't start a session or change anything.</code></pre>
 				<thead><tr><th>Goal</th><th>Tools and behavior</th></tr></thead>
 				<tbody>
 					<tr><td>Find an earlier chat</td><td><code>zoes_thread_list</code> lists sessions. <code>zoes_thread_search</code> matches conversation text, titles, branches and pull requests. Use <code>zoes_thread_read</code> for messages or tool activity.</td></tr>
-					<tr><td>Continue a session</td><td><code>zoes_thread_send</code> sends a prompt. By default, a prompt sent to a busy session joins the running turn of a Claude Code or Codex session, and waits for the turn to end in any other. <code>zoes_thread_wait</code> waits up to 45 seconds. A timeout means the wait ended, and the task may still be running.</td></tr>
-					<tr><td>Start independent work</td><td><code>zoes_thread_launch</code> starts a session in a project or worktree. <code>create_threads</code> starts independent sessions in the same checkout. They don't wake the caller.</td></tr>
-					<tr><td>Get a result back</td><td>Call <code>orchestrator_capabilities</code> before <code>delegate_task</code>. Use <code>task_status</code> to read the result or follow up. See <a href="/docs/delegation">Delegation</a>.</td></tr>
-					<tr><td>Move work</td><td><code>zoes_environment_links</code> lists machines available to agents. <code>zoes_thread_move</code> moves a session and its code. See <a href="/docs/move">Move a session</a>.</td></tr>
-					<tr><td>Repeat a job</td><td>Use <code>list_scheduled_tasks</code> to check existing jobs before creating one with <code>schedule_task</code>. See <a href="/docs/automations">Automations</a>.</td></tr>
+					<tr><td>Continue a session</td><td><code>zoes_thread_send</code> starts a turn in an idle session. In a busy session, the default <code>auto</code> mode steers the current turn when supported or queues the message. <code>zoes_queue</code> lists, edits, reorders, cancels or sends queued messages.</td></tr>
+					<tr><td>Wait or stop</td><td><code>zoes_thread_wait</code> waits up to 45 seconds for the turn to finish or need input. If it returns <code>waitTimedOut</code>, the turn may still be running. <code>zoes_thread_interrupt</code> stops the current turn.</td></tr>
+					<tr><td>Organize sessions</td><td><code>zoes_thread_update</code> changes the title. <code>zoes_thread_organize</code> can pin, unpin, mark unread or archive a session.</td></tr>
+					<tr><td>Change model or agent</td><td><code>zoes_thread_configure</code> changes model, effort or options. To switch agents, use <code>zoes_thread_transfer</code> with <code>fork</code>. Its <code>merge_back</code> action sends a summary to a related chat and leaves Git untouched.</td></tr>
+					<tr><td>Start independent work</td><td><code>zoes_thread_launch</code> starts one session in a project or worktree. <code>create_threads</code> starts 1 to 20 independent sessions in the same checkout. They can edit the same files and don't wake the caller.</td></tr>
+					<tr><td>Get a result back</td><td>Call <code>orchestrator_capabilities</code> before <code>delegate_task</code>. Read the result with <code>task_status</code>. <code>task_cancel</code> cancels a task and its descendants. See <a href="/docs/delegation">Delegation</a>.</td></tr>
+					<tr><td>Answer a worker</td><td><code>zoes_pending_request</code> lists or answers questions from a delegated session. Permission requests always go to you.</td></tr>
+					<tr><td>Move work</td><td><code>zoes_environment_links</code> lists machines available to agents. Adding or removing one with <code>zoes_environment_link</code> or <code>zoes_environment_unlink</code> requires your approval. <code>zoes_thread_move</code> <a href="/docs/move">moves a session and its code</a>.</td></tr>
+					<tr><td>Repeat a job</td><td>Check <code>list_scheduled_tasks</code> before using <code>schedule_task</code> to create or update an <a href="/docs/automations">automation</a>. <code>run_scheduled_task_now</code> returns once the run starts. <code>delete_scheduled_task</code> removes the automation.</td></tr>
 					<tr><td>Test an app</td><td>Start with <code>browser_open</code> for a <a href="/docs/browser">web app</a> or <code>device_list</code> for a <a href="/docs/simulator">mobile device</a>.</td></tr>
+					<tr><td>Show a report</td><td><code>html_render</code> adds a page card to the chat. Supply a title and either a path to an existing HTML file or a self-contained HTML document up to 512 KB. For a PDF or Markdown report, use a <a href="/docs/files#file-links">file link</a>.</td></tr>
 				</tbody>
 			</table>
 		</div>
+
+		<h2 id="private-input">Provide a password, token or code</h2>
+		<p>Keep credentials out of prompts and tool arguments. When an agent calls <code>request_secret</code>, review the reason and destination before entering the value in Zoes's private input.</p>
+		<ul>
+			<li><strong>Browser.</strong> Check the site and the password or one-time-code field identified by <code>fieldRef</code>. After filling it, Zoes <a href="/docs/browser#take-over">returns the tab to you</a>.</li>
+			<li><strong>Local program.</strong> A local chat with <strong>Full</strong> access can specify a trusted executable by absolute path and literal arguments. Check the entire command. The program receives one line on standard input. Zoes skips shell expansion and discards program output.</li>
+		</ul>
+		<p>The agent receives a one-use <code>secretRef</code> for that destination and passes it immediately to <code>use_secret</code>. The reference expires after 60 seconds. The tool reports only the delivery status.</p>
 
 		<h2 id="share-docs">Give an agent the docs</h2>
 		<p><strong>Copy page</strong> copies the current article as Markdown, including code, tables and source links. Use the arrow beside it to open the Markdown file directly.</p>

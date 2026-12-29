@@ -9,7 +9,7 @@ import Docs from "../../layouts/Docs.astro";
 		<h2 id="open-a-preview">Open a project preview</h2>
 		<ol>
 			<li>Start your project's dev server. Copy the URL it prints, including the port.</li>
-			<li>Open the command palette with <kbd>⌘K</kbd> and choose <strong>Open browser</strong>. Paste the URL into the address bar.</li>
+			<li>Choose <strong>Open browser</strong> in the command palette or press <kbd>⌘⇧B</kbd> on macOS. Paste the URL into the address bar.</li>
 			<li>To open it by default, go to <strong>Settings › Browser › Dev servers</strong>. Enter the URL for your project and set <strong>Home page</strong> to <strong>Dev server</strong>.</li>
 		</ol>
 		<p>The saved URL points the browser at the server. Start the server again if it stops. <strong>Open links in</strong> controls where links from chats and terminals open.</p>
@@ -27,7 +27,7 @@ Show me a screenshot and any console errors.</code></pre>
 		<div class="callout">
 			<p><span class="callout-title">Private input</span>Enter passwords and one-time codes yourself or use the private request in Zoes. Check the site and field before approving. Keep credentials out of the chat.</p>
 		</div>
-		<p>For a private request, the agent calls <code>request_secret</code> with the password or one-time-code field from the snapshot. It passes the single-use reference to <code>use_secret</code>. After filling the field, Zoes returns control of the tab to you.</p>
+		<p>For a <a href="/docs/tools#private-input">private request</a>, the agent selects a password or one-time-code field from the current page. After filling the field, Zoes returns control of the tab to you.</p>
 
 		<h2 id="browser-tools">Browser tools for agents</h2>
 		<div class="table-wrap">

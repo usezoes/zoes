@@ -1,7 +1,7 @@
 ---
 import Docs from "../../layouts/Docs.astro";
 ---
-<Docs title="Delegate work to other sessions – Zoes, coding agent workspace" description="How a chat session hands work to other sessions through Zoes's orchestrator over MCP." path="/docs/delegation">
+<Docs title="Delegate work to other sessions – Zoes docs" description="How a chat session hands work to other sessions through Zoes's orchestrator over MCP." path="/docs/delegation">
 			<article>
 				<h1>Delegate work from a chat</h1>
 				<p class="lede">Ask an agent to split a task across sessions and report back in the original chat. Each worker can use a different agent, worktree or machine.</p>
@@ -17,30 +17,34 @@ import Docs from "../../layouts/Docs.astro";
 				<p>Claude Code chats are allowed to call the tools without asking. Codex chats approve them by default.</p>
 
 				<h2 id="ask-for-delegated-work">Ask for delegated work</h2>
-				<p>Ask the agent in plain words. For example:</p>
-				<pre><code>Split this into three parts and delegate each one to its own session. Use Codex for the tests.</code></pre>
+				<p>Give each worker a specific question and tell the parent how to combine the results.</p>
+				<pre><code>Review the latest commit in two separate sessions.
+Ask Codex to find missing tests. Ask Claude Code to check error handling.
+Leave the files unchanged. Summarize both reports here with file paths.</code></pre>
 				<p>The agent calls the <code>zoes</code> MCP server's tools. It starts with <code>orchestrator_capabilities</code>, then uses <code>delegate_task</code> to start each delegated session and <code>task_status</code> to read results. <code>tool_search</code> loads the server's other tools.</p>
-				<p>Each delegated session:</p>
+				<h3 id="isolation">Choose what the worker sees</h3>
 				<ul>
-					<li>Is an ordinary session of the agent it names, which can differ from the parent's agent.</li>
-					<li>On this machine, runs in a new worktree from the parent's latest commit unless the agent asks to share the parent's checkout. Uncommitted changes in the parent's checkout aren't in the new worktree. Without a git repository, the session shares the parent's folder.</li>
-					<li>Runs with the parent's access. If the target agent doesn't offer that access, it gets the closest narrower one.</li>
-					<li>Starts in plan mode if the parent is in plan mode.</li>
+					<li><strong>New worktree.</strong> On this computer, the default <code>worktree</code> isolation starts at the parent's <code>HEAD</code> commit. Uncommitted edits stay in the parent's checkout.</li>
+					<li><strong>Shared checkout.</strong> Ask for <code>shared</code> isolation to review uncommitted edits locally. Both agents can change the same files. Outside a Git repository, workers share the parent's folder.</li>
+					<li><strong>Remote or automatic placement.</strong> Zoes includes your uncommitted code in the worker's own worktree.</li>
 				</ul>
+				<p>A worker inherits the parent's plan mode and access. If the agent doesn't support that access, Zoes chooses a narrower mode.</p>
 
 				<h2 id="run-on-another-machine">Run a task on another machine</h2>
 				<p>Check <a href="/docs/hosts#agent-access">machine access</a> before delegating. Ask the agent to list available machines and specify the platform or machine the task needs.</p>
 				<pre><code>Delegate the Swift tests to an available Mac.
 Include my uncommitted changes. Report the failing tests and the machine used.</code></pre>
-				<p>The agent can use <code>target.environmentId</code> to choose a machine. With <code>auto</code>, it can restrict the choice to <code>macos</code> or <code>linux</code> with <code>requires.os</code>. Remote and automatically placed tasks receive the uncommitted code in their own worktree.</p>
+				<p>The agent can use <code>target.environmentId</code> to choose a machine. With <code>auto</code>, it can restrict the choice to <code>macos</code> or <code>linux</code> with <code>requires.os</code>.</p>
+				<p>The worker's access is limited by both the parent and <strong>Highest access for their tasks</strong> on the destination machine. If a task needs approval or has to wait for a slot, check <strong>Settings › Machines</strong> on the sending computer.</p>
 
 				<h2 id="follow-delegated-sessions">Follow delegated sessions</h2>
 				<p>The parent chat shows a <strong>Delegated</strong> panel with a row for each delegated session and its status. Open a row to read that session's chat, which says <strong>Delegated by</strong> and the parent agent. The sidebar, Activity, and the command palette don't list a delegated session while its parent is listed.</p>
-				<p>When a delegated session settles, pocketd queues a message for the parent. The message names each task and carries its report. <code>task_status</code> reads a report again, or in full when the message cut it short. If the parent is in a turn, a Claude Code or Codex parent gets the message while it works, and any other parent gets it when the turn ends. Sessions that settle before the message is sent share one message.</p>
+				<p>By default, <code>delegate_task</code> runs asynchronously and the parent receives a report when the task finishes. In <code>wait</code> mode the call waits up to 45 seconds. A timeout leaves the task running. Use <code>task_status</code> to check progress or read the full report.</p>
+				<p>Sending a follow-up to a finished worker with <code>zoes_thread_send</code> starts a new task with its own ID and result. To stop a task and all the tasks it delegated, use <code>task_cancel</code>.</p>
 				<p>A delegated session's Done doesn't alert you or join Up next, because the parent reads the result. Its Needs you and Failed alert you like any session's. If a delegated session asks a question, the parent is told. Permission requests always come to you.</p>
 
 				<h2 id="change-the-limits">Change the limits</h2>
-				<p>pocketd limits how deep delegation goes and how many delegated sessions run at once. Tasks over a limit wait in a queue and start when a running one settles.</p>
+				<p>pocketd limits how deep delegation goes and how many delegated sessions run at once. When all slots are busy, additional tasks queue until a slot opens.</p>
 				<div class="table-wrap">
 				<table>
 					<thead>

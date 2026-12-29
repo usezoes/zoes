@@ -1,11 +1,12 @@
 ---
 import Docs from "../../layouts/Docs.astro";
 ---
-<Docs title="Install Zoes – Zoes, coding agent workspace" description="Install Zoes on macOS, Linux, or Windows, and install the zoes command line tool." path="/docs/install">
+<Docs title="Install Zoes – Zoes docs" description="Install Zoes on macOS, Linux, or Windows, and install the zoes command line tool." path="/docs/install">
 			<article>
 				<h1>Install Zoes</h1>
 				<p class="lede">Choose your operating system, then install an agent. To run sessions from scripts, set up the <a href="#install-the-anywhere-command">Zoes CLI</a> too.</p>
-				<p>The <a href="https://github.com/usezoes/zoes/blob/main/LICENSE">Sustainable Use License 1.0</a> allows personal, noncommercial and internal business use. Every download is on the <a href="https://github.com/usezoes/zoes/releases">GitHub releases page</a>.</p>
+				<p>Get the latest desktop build below or find an earlier version on <a href="https://github.com/usezoes/zoes/releases">GitHub Releases</a>. To follow sessions from a phone, install the <a href="/docs/iphone">iPhone app</a> or <a href="/docs/android">build the Android app</a>.</p>
+				<p>The <a href="https://github.com/usezoes/zoes/blob/main/LICENSE">Sustainable Use License 1.0</a> allows personal, noncommercial and internal business use.</p>
 
 				<h2 id="install-on-macos">Install on macOS</h2>
 				<p>Zoes needs macOS 13 or later. The app is a universal binary for Apple silicon and Intel Macs, signed and notarized.</p>
@@ -21,7 +22,7 @@ brew install --cask usezoes/tap/zoes</code></pre>
 				<p>Homebrew installs from other taps only once you tap and trust them.</p>
 				<p>Zoes still updates itself through Sparkle, so <code>brew upgrade</code> skips it unless you pass <code>--greedy</code>. To remove it, run <code>brew uninstall --cask zoes</code>. Add <code>--zap</code> to also delete <code>~/.zoes</code>, which holds your projects, settings and worktrees.</p>
 				<p>If Zoes is already in Applications, add <code>--force</code> to replace it. Your projects and settings in <code>~/.zoes</code> stay.</p>
-				<p>On an Intel Mac where you already clicked <strong>Install</strong> under <strong>Command line tool</strong>, brew stops because <code>/usr/local/bin/zoes</code> exists. Run <code>sudo rm /usr/local/bin/zoes</code> first.</p>
+				<p>If Homebrew reports that <code>/usr/local/bin/zoes</code> already exists, inspect it with <code>ls -l /usr/local/bin/zoes</code>. Only move it aside if it's a symbolic link to <code>pocketd</code> inside your previous Zoes installation. Then retry the install.</p>
 				<p>On first launch, the app registers its background service, pocketd, as a login item. If you turn it off in the macOS Login Items settings, Zoes says <strong>Zoes's background service is off.</strong> and offers <strong>Open Login Items</strong>.</p>
 				<p>Updates install through Sparkle. To check for one, open Settings with <kbd>⌘,</kbd>, select <strong>General</strong>, and click <strong>Check now</strong> under <strong>Software update</strong>. When an update is ready, click <strong>Restart to update</strong>. Agents and terminals keep running through an update.</p>
 
@@ -29,7 +30,7 @@ brew install --cask usezoes/tap/zoes</code></pre>
 				<p>Zoes publishes a build for Linux on x86_64. The app is unsigned.</p>
 				<p>Run the install script in a terminal. It needs no root:</p>
 				<pre><code>curl -fsSL https://zoes.dev/install.sh | sh</code></pre>
-				<p>The script puts the app in <code>~/.local/share/zoes/Zoes</code>, links the <code>zoes</code> command into <code>~/.local/bin</code>, and opens Zoes. On first launch, Zoes adds itself, with its icon, to the app menu, and pocketd installs itself as a systemd user service.</p>
+				<p>The script installs Zoes in <code>~/.local/share/zoes/Zoes</code> (or <code>$XDG_DATA_HOME/zoes/Zoes</code> if set) and links the <code>zoes</code> command into <code>~/.local/bin</code>. On a fresh install with a display, Zoes opens automatically. Otherwise, run <code>pocket-desktop</code> from the installation folder. The first launch adds Zoes to the app menu and installs pocketd as a systemd user service.</p>
 				<p>To update, choose <strong>Restart to update</strong> when a release is ready. You can also rerun the install script and restart Zoes. Agents keep running while pocketd restarts onto the new version.</p>
 				<p>To remove Zoes, run the script with <code>--uninstall</code>. This stops pocketd and the agents it runs, and keeps your projects and settings in <code>~/.zoes</code>:</p>
 				<pre><code>curl -fsSL https://zoes.dev/install.sh | sh -s -- --uninstall</code></pre>
@@ -50,35 +51,43 @@ brew install --cask usezoes/tap/zoes</code></pre>
 				<p>To run Zoes without installing it, download <a href="/download/windows-zip">Zoes-windows-amd64.zip</a>, unpack it, and run <code>pocket-desktop.exe</code> from the <code>Zoes</code> folder.</p>
 
 				<h2 id="first-launch">First launch and updates</h2>
-				<p>You can continue without an account to work locally. To link your devices, see <a href="/docs/accounts#zoes-cloud">Zoes Cloud</a>.</p>
+				<p>You can continue without an account to work locally. To link your devices, see <a href="/docs/cloud">Zoes Cloud</a>. You can change <strong>Send crash reports</strong> and <strong>Send usage statistics</strong> independently in <strong>Settings › Privacy</strong>.</p>
 				<p>Open <strong>Settings › General</strong> to change <strong>App language</strong> or check <strong>Software update</strong>. Release builds check for updates automatically. Choose <strong>Check now</strong> to check manually.</p>
+				<p>To change the app icon, open <strong>Settings › Appearance › App icon</strong> and choose <strong>Peek</strong>, <strong>Iris</strong> or <strong>Cutout</strong>. On iPhone, the same choices are in <strong>Settings › App Icon</strong>.</p>
 
 				<h2 id="install-an-agent">Install an agent</h2>
 				<p>Zoes doesn't include any agent. It runs the agent command line tools it finds on your login <code>PATH</code>. Install at least one and sign in to it. The commands for each agent are in <a href="/docs/agents">Supported agents</a>.</p>
 				<p>If you install an agent while Zoes is open, restart Zoes so it finds the agent.</p>
 
 				<h2 id="install-the-anywhere-command">Install the zoes command</h2>
-				<p>The <code>zoes</code> command starts sessions, sends prompts, reads replies, and edits Board tickets from a shell. It is pocketd run under the name <code>zoes</code>. <code>anywhere</code> still works as an alias. Installing it also installs a skill that tells Claude Code and Codex how to use it.</p>
+				<p>The <a href="/docs/cli">Zoes CLI</a> starts sessions, sends prompts, reads replies and edits Board tickets. An optional <a href="/docs/cli#the-agent-skill">skill</a> teaches Claude Code and Codex how to use it.</p>
 
 				<h3>On macOS</h3>
-				<p>If you installed Zoes with Homebrew, <code>zoes</code> is already on your <code>PATH</code>; install the skill with <code>/Applications/Zoes.app/Contents/Library/Helpers/AnywhereDaemon.app/Contents/MacOS/pocketd skill install</code>. Otherwise:</p>
+				<p>Homebrew puts <code>zoes</code> on your <code>PATH</code>. To add the skill, run <code>/Applications/Zoes.app/Contents/Library/Helpers/AnywhereDaemon.app/Contents/MacOS/pocketd skill install</code>.</p>
+				<p>If you installed the DMG, use the desktop app.</p>
 				<ol>
 					<li>Open Settings with <kbd>⌘,</kbd> and select <strong>General</strong>.</li>
 					<li>Under <strong>Startup &amp; background</strong>, find <strong>Command line tool</strong> and click <strong>Install</strong>.</li>
 					<li>Enter your Mac password when macOS asks for it.</li>
 				</ol>
-				<p>The row now says <strong>zoes is on your PATH</strong>. Zoes linked <code>/usr/local/bin/zoes</code> and <code>/usr/local/bin/anywhere</code> to the pocketd inside the app and ran <code>pocketd skill install</code>.</p>
+				<p>The row now says <strong>zoes is on your PATH</strong>. Zoes linked <code>/usr/local/bin/zoes</code> to pocketd inside the app and installed the skill.</p>
 				<div class="callout">
 					<p><span class="callout-title">Note</span>The <strong>Install</strong> button is only in release builds on macOS. Other builds show <strong>Comes with release builds on macOS</strong>.</p>
 				</div>
 
 				<h3>On Linux</h3>
-				<p>The install script already linked <code>~/.local/bin/zoes</code> and installed the skill. If you unpacked the archive by hand, do it yourself from the folder that holds <code>Zoes</code>:</p>
-				<pre><code>ln -s "$PWD/Zoes/pocketd" ~/.local/bin/zoes
+				<p>The install script links <code>~/.local/bin/zoes</code> and installs the skill. Make sure <code>~/.local/bin</code> is on your <code>PATH</code>. If you unpacked the archive by hand, run these commands from the folder that contains <code>Zoes</code>.</p>
+				<pre><code>mkdir -p ~/.local/bin
+ln -s "$PWD/Zoes/pocketd" ~/.local/bin/zoes
 Zoes/pocketd skill install</code></pre>
 
+				<h3 id="windows-cli">On Windows</h3>
+				<p>Open PowerShell outside Zoes. With the default installation path, list your projects like this.</p>
+				<pre><code>&amp; "$env:LOCALAPPDATA\Programs\Zoes\pocketd.exe" zoes project list</code></pre>
+				<p>For a portable installation, run <code>.\pocketd.exe zoes project list</code> from the unpacked <code>Zoes</code> folder. Use the same <code>pocketd.exe zoes</code> prefix for other commands. To add the skill, run <code>.\pocketd.exe skill install</code> from the installation folder.</p>
+
 				<h3>Check the command</h3>
-				<p>Open a new terminal outside Zoes and list your projects:</p>
+				<p>On macOS or Linux, open a new terminal outside Zoes and list your projects.</p>
 				<pre><code>zoes project list</code></pre>
 				<p>The command prints each project's name and path. For every subcommand, see <a href="/docs/cli">The zoes command</a>.</p>
 
@@ -88,6 +97,7 @@ Zoes/pocketd skill install</code></pre>
 					<li>Open Settings with <kbd>⌘,</kbd> and select <strong>General</strong>.</li>
 					<li>Under <strong>Quitting &amp; sleep</strong>, set <strong>When the window closes</strong> to <strong>Stay in the background</strong> or <strong>Quit Zoes</strong>.</li>
 				</ol>
-				<p>To open Zoes when you log in, turn on <strong>Open at login</strong> under <strong>Startup &amp; background</strong>.</p>
+				<p>On a Mac, turn on <strong>Keep Mac awake while agents work</strong> to prevent idle sleep. The display can still turn off. Use <strong>Stay awake after agents stop</strong> to allow time to read the result.</p>
+				<p>Under <strong>Startup &amp; background</strong>, <strong>Open at login</strong> starts the app when you sign in. <strong>Resume agents after restart</strong> reopens agent sessions after the service or computer restarts. <strong>Restore tabs and splits</strong> reopens your window layout.</p>
 			</article>
 </Docs>
