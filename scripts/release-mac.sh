@@ -158,6 +158,9 @@ make_dmg() {
   mkdir -p "$stage"
   ditto "$APP" "$stage/Zoes.app"
   ln -s /Applications "$stage/Applications"
+  # The Finder layout points to .background.tiff at the root of the Zoes volume.
+  cp "$DESKTOP/assets/dmg/Clouds.tiff" "$stage/.background.tiff"
+  cp "$DESKTOP/assets/dmg/layout.dsstore" "$stage/.DS_Store"
   # LZMA: about a quarter smaller than UDZO; mounts on macOS 10.15+.
   # On CI runners hdiutil can fail with "Resource busy" while the system still holds the staged files.
   for attempt in 1 2 3 4 5; do
