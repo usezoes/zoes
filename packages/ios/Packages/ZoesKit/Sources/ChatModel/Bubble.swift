@@ -68,7 +68,7 @@ public enum Bubble {
     public static let quoteMark = 2
 
     /// The chips, links and code in `text`, in order and apart. A chip or code wins over a link it holds, and code over a chip.
-    public static func spans(_ text: String) -> [Span] {
+    public static func spans(_ text: String, includingLinks: Bool = true) -> [Span] {
         let bytes = Array(text.utf8)
         func slice(_ r: Range<Int>) -> String { String(decoding: bytes[r], as: UTF8.self) }
         var out = codeRanges(bytes).map { Span($0, .code) }
@@ -76,7 +76,9 @@ public enum Bubble {
         let m = marks(text)
         for r in m.commands where free(r) { out.append(Span(r, .command)) }
         for r in m.mentions where free(r) { out.append(Span(r, .mention(path: slice(r.lowerBound + 1..<r.upperBound)))) }
-        for (r, url) in links(text) where free(r) { out.append(Span(r, .link(url: url))) }
+        if includingLinks {
+            for (r, url) in links(text) where free(r) { out.append(Span(r, .link(url: url))) }
+        }
         return out.sorted { $0.range.lowerBound < $1.range.lowerBound }
     }
 
@@ -136,8 +138,8 @@ public enum Bubble {
     /// space reads the same as a backspace. So does a forward delete of a second space after the caret, so a chip followed
     /// by two spaces goes a space at a time.
     public static func backspaced(from old: String, to new: String, caret: Int?) -> (text: String, cursor: Int)? {
+        guard let end = caret, end <= old.utf8.count, new.utf8.count < old.utf8.count else { return nil }
         let a = Array(old.utf8), b = Array(new.utf8)
-        guard let end = caret, end <= a.count, b.count < a.count else { return nil }
         let start = end - (a.count - b.count)
         guard start >= 0, end == a.count || a[end] != a[end - 1], a[..<start] == b[..<start], a[end...] == b[start...],
               String(decoding: a[start..<end], as: UTF8.self).count == 1,
@@ -211,6 +213,10 @@ public enum Bubble {
     /// The web addresses in `text`. Bare `parser.rs` and `notes.md` pass for hosts, as do emails, so a link is one with a
     /// scheme, a `www.`, or a path after its host.
     private static func links(_ text: String) -> [(Range<Int>, String)] {
+        if !text.utf8.contains(UInt8(ascii: "/")) {
+            let lower = text.lowercased()
+            guard lower.contains("www.") || lower.contains("http") else { return [] }
+        }
         let whole = NSRange(text.startIndex..., in: text)
         return (detector?.matches(in: text, range: whole) ?? []).compactMap { m in
             guard let url = m.url, let range = Range(m.range, in: text), ["http", "https"].contains(url.scheme?.lowercased()) else { return nil }

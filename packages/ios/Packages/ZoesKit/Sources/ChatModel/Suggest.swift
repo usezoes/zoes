@@ -177,14 +177,17 @@ public func named(_ name: String, _ arg: String) -> (text: String, cursor: Int) 
 
 /// Where the `sigil` word the cursor ends starts, and what follows the `sigil`; it starts the draft or follows whitespace.
 public func word(_ text: String, _ cursor: Int, _ sigil: Character) -> (at: Int, query: String)? {
-    let bytes = Array(text.utf8)
-    guard cursor <= bytes.count else { return nil }
-    let before = String(decoding: bytes[..<cursor], as: UTF8.self)
-    var start = before.endIndex
-    while start > before.startIndex, !before[before.index(before: start)].isWhitespace { start = before.index(before: start) }
-    let w = before[start...]
+    guard cursor >= 0, let byte = text.utf8.index(text.startIndex, offsetBy: cursor, limitedBy: text.endIndex),
+          let end = byte.samePosition(in: text) else { return nil }
+    var start = end
+    while start > text.startIndex {
+        let previous = text.index(before: start)
+        if text[previous].isWhitespace { break }
+        start = previous
+    }
+    let w = text[start..<end]
     guard w.first == sigil else { return nil }
-    return (before.utf8.distance(from: before.startIndex, to: start), String(w.dropFirst()))
+    return (text.utf8.distance(from: text.startIndex, to: start), String(w.dropFirst()))
 }
 
 /// The `files` that hold the query: those the agent touched, latest first, then those changed, then the rest in order.

@@ -35,7 +35,7 @@ struct PromptEditor: View {
                 if plain != text { text = plain }
                 before = (plain, Self.point(selection, in: new))
                 // Restyled in place: replacing the whole string loses track of the caret, which then jumps to the end.
-                shown.transform(updating: &selection) { Self.style(&$0) }
+                shown.transform(updating: &selection) { Self.style(&$0, text: plain) }
             }
             .onChange(of: text) { _, new in
                 if String(shown.characters) != new { load(new) }
@@ -55,22 +55,21 @@ struct PromptEditor: View {
     private func load(_ plain: String, at: Int? = nil) {
         let point = min(at ?? caret ?? plain.utf8.count, plain.utf8.count)
         before = (plain, point)
-        shown = Self.styled(AttributedString(plain))
+        shown = Self.styled(plain)
         selection = AttributedTextSelection(insertionPoint: Self.index(point, in: shown))
         if at != nil { caret = point }
     }
 
     private typealias Scope = AttributeScopes.SwiftUIAttributes
 
-    static func styled(_ s: AttributedString) -> AttributedString {
-        var out = s
-        style(&out)
+    static func styled(_ text: String, includingLinks: Bool = true) -> AttributedString {
+        var out = AttributedString(text)
+        style(&out, text: text, includingLinks: includingLinks)
         return out
     }
 
     /// Sets `out`'s attributes for its text, leaving the characters alone.
-    static func style(_ out: inout AttributedString) {
-        let plain = String(out.characters)
+    private static func style(_ out: inout AttributedString, text plain: String, includingLinks: Bool = true) {
         let all = out.startIndex..<out.endIndex
         out[all][Scope.FontAttribute.self] = ChatFont.bubble
         out[all].lineHeight = .leading(increase: PromptStyle.lineSpacing)
@@ -82,7 +81,7 @@ struct PromptEditor: View {
             out[range(line)][Scope.ForegroundColorAttribute.self] = Palette.text2.color
             out[range(line.lowerBound..<line.lowerBound + Bubble.quoteMark)][Scope.ForegroundColorAttribute.self] = Palette.text3.color
         }
-        for span in Bubble.spans(plain) {
+        for span in Bubble.spans(plain, includingLinks: includingLinks) {
             let r = range(span.range)
             switch span.kind {
             case .command, .mention:

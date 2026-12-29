@@ -52,6 +52,23 @@ struct ComposerLinesTests {
         #expect(lines.fitting(20.3 + 23 * 9.5) == 10)
     }
 
+    @Test("the draft measures past the expanded viewport even while collapsed")
+    func measurementCoversExpansion() {
+        let lines = lines(beside: 12, above: 10)
+        #expect(lines.measurementLimit(maxRows: 5, headroom: 23 * 4.5) > 9)
+        #expect(lines.measurementLimit(maxRows: 5, headroom: 0) > 5)
+        #expect(lines.measurementLimit(maxRows: 1, headroom: 0) >= ComposerLines.expandable)
+    }
+
+    @Test("wrapped code has shorter lines than the body text used to count rows")
+    func wrappedCodeStillOverflows() {
+        var lines = ComposerLines(one: 20, two: 43)
+        let limit = lines.measurementLimit(maxRows: 5, headroom: 300)
+        lines.beside = 18 + CGFloat(limit - 1) * 21
+        lines.above = lines.beside
+        #expect(lines.rows > lines.fitting(lines.height(maxRows: 5) + 300))
+    }
+
     @Test("an unmeasured draft is one line")
     func unmeasuredIsOneLine() {
         #expect(!ComposerLines().stacks)

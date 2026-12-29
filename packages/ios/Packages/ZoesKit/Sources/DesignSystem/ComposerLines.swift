@@ -28,6 +28,12 @@ struct ComposerLines: Equatable {
 
     func fitting(_ height: CGFloat) -> Int { pitch > 0 ? max(Int((height - one) / pitch + 0.01) + 1, 1) : 1 }
 
+    /// Code uses a smaller font. Measure two expanded viewports so even its shorter lines register overflow.
+    func measurementLimit(maxRows: Int, headroom: CGFloat) -> Int {
+        let visible = maxRows + fitting(one + headroom) - 1
+        return max(Self.expandable, 2 * visible)
+    }
+
     private var pitch: CGFloat { one > 0 ? two - one : 0 }
 
     private func rows(_ height: CGFloat) -> Int {

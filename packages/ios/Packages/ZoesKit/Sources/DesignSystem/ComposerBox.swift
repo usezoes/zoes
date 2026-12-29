@@ -71,7 +71,7 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
                     .contentShape(Rectangle())
                 trailing.frame(minWidth: HitTarget.minimum, minHeight: HitTarget.minimum)
                 // A trailing newline counts as a line only with something after it.
-                let draft = sizer(text + " ")
+                let draft = sizer(text + " ").lineLimit(lines.measurementLimit(maxRows: maxRows, headroom: headroom))
                 measure(draft, \.beside)
                 measure(draft, \.above)
             }
@@ -94,7 +94,7 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
         }
     }
 
-    private func measure(_ text: Sizer, _ line: WritableKeyPath<ComposerLines, CGFloat>) -> some View {
+    private func measure(_ text: some View, _ line: WritableKeyPath<ComposerLines, CGFloat>) -> some View {
         text
             .fixedSize(horizontal: false, vertical: true)
             .hidden()

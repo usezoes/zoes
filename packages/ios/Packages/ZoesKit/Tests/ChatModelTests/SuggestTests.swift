@@ -299,3 +299,11 @@ func aBubbleEasesLonger() {
     #expect(Bubble.tween(500) == 0.38)
     #expect(Bubble.tween(5000) == 0.85)
 }
+
+@Test("a stale byte offset inside a character never becomes a partial file query")
+func suggestionCaretInsideCharacter() {
+    let text = "Tìm @đường dẫn"
+    #expect(word(text, len("Tìm @") + 1, "@") == nil)
+    #expect(word(text, len("Tìm @đ"), "@")?.query == "đ")
+    #expect(word(text, len(text) + 1, "@") == nil)
+}

@@ -26,6 +26,14 @@ func aFileNameOrAnEmailIsNoLink() {
     #expect(links("ftp://x.com/a mailto:a@b.co").isEmpty)
 }
 
+@Test("measuring the draft keeps code and chips but skips link detection")
+func measuringKeepsFontChanges() {
+    let text = "/go @File.swift `code` WWW.APPLE.COM"
+    let spans = Bubble.spans(text)
+    #expect(spans.count == 4)
+    #expect(Bubble.spans(text, includingLinks: false) == Array(spans.dropLast()))
+}
+
 @Test("a mention or code swallows the link it holds, and code the chip it holds")
 func aMentionOrCodeSwallowsWhatItHolds() {
     #expect(Bubble.segments("@github.com/a/b").map(\.kind) == [.mention(path: "github.com/a/b")])
