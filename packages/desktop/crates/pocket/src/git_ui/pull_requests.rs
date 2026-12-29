@@ -387,8 +387,9 @@ impl Desktop {
         let project = self.project_of(tree, &projects);
         let shown = self.shown_thread_trees();
         let all = shown.iter().filter(|t| trees.contains(t)).chain(trees);
-        let branch = |t: &String| Some(self.worktree_of(t).filter(|w| w.path == *t && w.branch != "detached")?.branch.clone());
-        all.filter(|t| project.is_some() && self.project_of(t, &projects) == project).filter_map(|t| Some((t.clone(), branch(t)?))).collect()
+        all.filter(|t| project.is_some() && self.project_of(t, &projects) == project)
+            .filter_map(|t| Some((t.clone(), project::branch_of(t, &self.worktrees)?.to_string())))
+            .collect()
     }
 
     /// Asks `gh` about the trees of `group` in one run; `tree`, which was due, is one of them.

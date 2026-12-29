@@ -51,6 +51,11 @@ pub fn worktree_of<'a>(cwd: &str, worktrees: &'a Worktrees, tracked: impl Fn(&st
     worktrees.values().flatten().filter(|w| under(cwd, &w.path) && lists(w, &tracked)).max_by_key(|w| w.path.len())
 }
 
+/// The branch the worktree at `tree` is on, whether or not the sidebar lists it; `None` when it is on none.
+pub fn branch_of<'a>(tree: &str, worktrees: &'a Worktrees) -> Option<&'a str> {
+    worktrees.values().flatten().find(|w| w.path == tree && w.branch != "detached").map(|w| w.branch.as_str())
+}
+
 /// The worktrees git has that aren't trees of their own, to import. Their folders belong to the project's main tree.
 pub fn untracked(trees: &[Worktree], tracked: impl Fn(&str) -> bool) -> Vec<Worktree> {
     trees.iter().filter(|w| !lists(w, &tracked)).cloned().collect()
@@ -672,6 +677,13 @@ mod tests {
         assert_eq!(paths(untracked(&worktrees["/a/foo"], |_| false)), ["/w/theirs"]);
         assert_eq!(worktree_of("/w/ours/src", &worktrees, |_| false).map(|w| w.path.as_str()), Some("/w/ours"));
         assert_eq!(worktree_of("/w/theirs/src", &worktrees, |_| false), None);
+    }
+
+    #[test]
+    fn a_worktree_the_sidebar_leaves_out_still_tells_its_branch() {
+        let mut worktrees = trees("/a/foo", &["/a/foo", "/w/theirs", "/w/none"]);
+        worktrees.get_mut("/a/foo").unwrap()[2].branch = "detached".into();
+        assert_eq!(["/w/theirs", "/w/theirs/src", "/w/none"].map(|t| branch_of(t, &worktrees)), [Some("b1"), None, None]);
     }
 
     #[test]

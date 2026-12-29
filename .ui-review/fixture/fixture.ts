@@ -473,7 +473,8 @@ case "$1 $2" in
   "pr comment") cat > /dev/null; echo "https://github.com/acme/app/pull/128#issuecomment-9";;
   "pr merge") f="$HOME/prs/$(basename "$PWD").json"; [ -f "$f" ] && sed -i.bak 's/"state":"OPEN"/"state":"MERGED"/' "$f"; exit 0;;
   "pr review") f="$HOME/prs/$(basename "$PWD").json"; sed -i.bak 's/"latestReviews":\\[\\]/"latestReviews":[{"author":{"login":"me"},"state":"APPROVED"}]/; s/"REVIEW_REQUIRED"/"APPROVED"/; s/"BLOCKED"/"CLEAN"/' "$f"; exit 0;;
-  "pr ready"|"api graphql") exit 0;;
+  "api graphql") case "$*" in *b0=*) exec "${process.execPath}" "${join(import.meta.dir, "gh-together.ts")}" "$HOME/prs" "$@";; esac; exit 0;;
+  "pr ready") exit 0;;
   *) echo "stub: gh $*" >&2; exit 1;;
 esac
 `;
