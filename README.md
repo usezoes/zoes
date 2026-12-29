@@ -1,10 +1,10 @@
 <p align="center">
-  <a href="https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4"><img src="https://dl.zoes.dev/media/zoes-orbit-b8175923.webp" alt="Meet Zoes — Run coding agents in parallel. Watch the eight-second video with sound." width="100%"></a>
+  <a href="https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4"><img src="https://dl.zoes.dev/media/zoes-orbit-e5f658f1.webp" alt="Meet Zoes — Run coding agents in parallel. Watch the nine-second video with sound." width="100%"></a>
 </p>
 
 <p align="center">
   <strong>Run coding agents in parallel with Zoes.</strong>
-  <a href="https://zoes.dev">zoes.dev</a> · <a href="https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4">Watch with sound</a>
+  <a href="https://zoes.dev">zoes.dev</a> · <a href="https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4">Watch with sound</a>
 </p>
 
 <p align="center">

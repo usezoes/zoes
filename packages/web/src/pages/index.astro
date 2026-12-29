@@ -8,7 +8,7 @@ import Features from "../components/orbit/Features.astro";
 import { icon } from "../lib/ui.js";
 import { repo } from "../data/github";
 
-const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
+const film = "https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4";
 ---
 <!doctype html>
 <html lang="en">
@@ -79,7 +79,7 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 	<SiteFooter />
 	<dialog aria-label="Meet Zoes" closedby="any">
 		<form method="dialog"><button class="pill" aria-label="Close video"><Fragment set:html={icon("x", 20)} /></button></form>
-		<video controls playsinline src={film} preload="none" aria-label="Meet Zoes, an eight-second introduction to running coding agents in parallel"></video>
+		<video controls playsinline src={film} preload="none" aria-label="Meet Zoes, a nine-second introduction to running coding agents in parallel"></video>
 	</dialog>
 </body>
 </html>
