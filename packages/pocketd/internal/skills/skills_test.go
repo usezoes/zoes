@@ -72,8 +72,8 @@ func TestEnabledPluginsInstalledForTheUserOrThisProjectAddTheirSkillsUnderTheirN
 	}
 }
 
-func TestCodexReadsAgentsSkillsFromCwdUpToTheRepoRootThenHome(t *testing.T) {
-	above, home := t.TempDir(), t.TempDir()
+func TestCodexListsProjectHomeAndAccountSkillsInOrder(t *testing.T) {
+	above, home, config := t.TempDir(), t.TempDir(), t.TempDir()
 	repo := filepath.Join(above, "repo")
 	cwd := filepath.Join(repo, "pkg")
 	write(t, filepath.Join(repo, ".git", "HEAD"), "ref: refs/heads/main")
@@ -81,8 +81,11 @@ func TestCodexReadsAgentsSkillsFromCwdUpToTheRepoRootThenHome(t *testing.T) {
 	write(t, filepath.Join(repo, ".agents", "skills", "root", "SKILL.md"), "---\nname: root\n---\n")
 	write(t, filepath.Join(above, ".agents", "skills", "outside", "SKILL.md"), "---\nname: outside\n---\n")
 	write(t, filepath.Join(home, ".agents", "skills", "mine", "SKILL.md"), "---\nname: mine\n---\n")
-	if got := names(Scan("codex", t.TempDir(), home, cwd)); !reflect.DeepEqual(got, []string{"near-skill", "root", "mine"}) {
-		t.Fatalf("names = %v", got)
+	write(t, filepath.Join(config, "skills", "brainless", "SKILL.md"), "---\nname: brainless\n---\n")
+	write(t, filepath.Join(config, "skills", "mine", "SKILL.md"), "---\nname: mine\ndescription: Account copy\n---\n")
+	want := []proto.Command{{Name: "near-skill"}, {Name: "root"}, {Name: "mine"}, {Name: "brainless"}}
+	if got := Scan("codex", config, home, cwd); !reflect.DeepEqual(got, want) {
+		t.Fatalf("skills = %+v", got)
 	}
 }
 
@@ -159,6 +162,7 @@ func TestWithNoProjectOnlyTheAccountsAndHomesSkillsAreListed(t *testing.T) {
 	t.Chdir(t.TempDir())
 	write(t, filepath.Join(".claude", "skills", "stray", "SKILL.md"), "---\n---\n")
 	write(t, filepath.Join(".agents", "skills", "stray", "SKILL.md"), "---\n---\n")
+	write(t, filepath.Join("skills", "stray", "SKILL.md"), "---\n---\n")
 	write(t, filepath.Join(config, "skills", "ship", "SKILL.md"), "---\n---\n")
 	write(t, filepath.Join(home, ".agents", "skills", "review", "SKILL.md"), "---\n---\n")
 	if got := names(Scan("claude", config, home, "")); !reflect.DeepEqual(got, []string{"ship"}) {
