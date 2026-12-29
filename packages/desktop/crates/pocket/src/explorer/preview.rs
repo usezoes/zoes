@@ -505,13 +505,18 @@ impl<V> PreviewState<V> {
         for f in self.panes.values_mut() {
             if let Some(moved) = f.file.as_deref().and_then(|p| workspace::moved(p, from, to)) {
                 (f.file, f.stale, f.copying) = (Some(moved), true, None);
-                // Its page would open the old path, and a rename keeps the stamp that would skip reading it again.
+                // A rename keeps the stamp, which would skip reading the PDF at its new path.
                 if matches!(f.preview, Some(Preview::Pdf(..))) {
                     (f.preview, f.stamp) = (None, None);
                 }
             }
         }
         self.drafts = self.drafts.drain().map(|(p, text)| (workspace::moved(&p, from, to).unwrap_or(p), text)).collect();
+    }
+
+    /// The panes whose PDF is yet to be read.
+    pub(crate) fn unread_pdfs(&self) -> Vec<PaneId> {
+        self.panes.iter().filter(|(_, f)| f.preview.is_none() && f.file.as_deref().is_some_and(draws_pdf)).map(|(p, _)| *p).collect()
     }
 
     /// Forgets the files of panes that closed; their unsaved edits stay.
@@ -709,12 +714,12 @@ impl FileView {
                 if let Ok(page) = &page {
                     page.set_links_out(draws_pdf(&path));
                 }
-                let (model, view) = (weak.clone(), this.clone());
+                let model = weak.clone();
                 cx.spawn(async move |cx| {
                     while let Some(ev) = futures::StreamExt::next(&mut events).await {
                         let told = match ev {
                             // A page the app draws needs a redraw for each new frame.
-                            web::Event::Painted => view.update(cx, |_, cx| cx.notify()),
+                            web::Event::Painted => this.update(cx, |_, cx| cx.notify()),
                             ev => model.update(cx, |_, cx| cx.emit(PreviewEvent::Page(ev))),
                         };
                         if told.is_err() {
@@ -723,9 +728,10 @@ impl FileView {
                     }
                 })
                 .detach();
-                _ = weak.update(cx, |m, _| m.videos.opened(pane, &path, page));
-                // The page draws only once this view has placed it.
-                _ = this.update(cx, |_, cx| cx.notify());
+                _ = weak.update(cx, |m, cx| {
+                    m.videos.opened(pane, &path, page);
+                    cx.notify();
+                });
             })
             .detach();
         }
@@ -1112,6 +1118,7 @@ mod tests {
         state.apply(MAIN, ("/r/a.pdf".into(), Some(Preview::Pdf("/r/a.pdf".into(), stamp)), stamp, Vec::new()));
         state.move_files("/r/a.pdf", "/r/b.pdf");
         assert_eq!((state.body(MAIN), main(&mut state).stamp), (Body::Blank, None));
+        assert_eq!(state.unread_pdfs(), if web::IN_APP { vec![MAIN] } else { vec![] });
     }
 
     #[test]

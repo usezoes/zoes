@@ -166,6 +166,9 @@ impl Desktop {
         let (from, to) = (from.to_string_lossy(), to.to_string_lossy());
         self.workspaces.update(cx, |all, _| all.values_mut().for_each(|w| w.move_files(&from, &to)));
         self.preview.update(cx, |p, _| p.state.move_files(&from, &to));
+        for pane in self.preview.read(cx).unread_pdfs() {
+            self.load_file(pane, cx);
+        }
         self.save_soon(cx);
     }
 }
