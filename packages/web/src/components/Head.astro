@@ -94,11 +94,12 @@ const imageAlt = cover?.alt ?? "Zoes. Your agents. One workspace. Five paper cut
 	});
 })();
 </script>}
-<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/geist-basic.woff2" as="font" type="font/woff2" crossorigin>
 <style is:inline>
 /* Geist and Geist Mono 1.10 (OFL, /fonts/OFL.txt), variable 100–900, Latin subset with every OpenType feature kept */
-@font-face { font-family: "Geist"; src: url("/fonts/geist.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
-/* geist-mono-basic: pyftsubset of geist-mono (its unicode-range, default features). The later rule wins on overlap. */
+/* Each -basic file: pyftsubset of the full one (its unicode-range, default features; ss08 and tnum too for Geist). The later rule wins on overlap. */
+@font-face { font-family: "Geist"; src: url("/fonts/geist.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; unicode-range: U+A1-21E7, U+2248-2265, U+25B2-25CF, U+FB01-FB02; }
+@font-face { font-family: "Geist"; src: url("/fonts/geist-basic.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; unicode-range: U+20-7E, U+A0, U+A9, U+B7, U+D7, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2039-203A, U+2190-2193, U+21A9, U+21B5, U+21E7, U+2212; }
 @font-face { font-family: "Geist Mono"; src: url("/fonts/geist-mono.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; unicode-range: U+A1-2265, U+2326-232B, U+23CE, U+2500-25FF; }
 @font-face { font-family: "Geist Mono"; src: url("/fonts/geist-mono-basic.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; unicode-range: U+20-7E, U+A0, U+B7, U+D7, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2190-2193, U+21A9, U+21B5, U+21E7, U+2212; }
 </style>
