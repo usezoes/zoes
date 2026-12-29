@@ -384,6 +384,8 @@ func TestCancelWhileListeningReleasesTheMicrophoneForTheNextStart(t *testing.T) 
 		t.Fatal(err)
 	}
 	codexStart(t, c)
+	c.Cancel(t.Context())
+	eventually(t, "the second recorder to end", func() bool { return !beats(beat) })
 }
 
 func TestACodexRecordingLeftPastTheLimitIsDropped(t *testing.T) {
