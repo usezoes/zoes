@@ -1,20 +1,13 @@
 name: Set up mbx
-description: Install mr boxington (mbx) and restore the desktop workspace's build cache.
-
-outputs:
-  cache-hit:
-    description: Whether the dependency cache is current.
-    value: ${{ steps.mbx.outputs.cache-hit }}
+description: Install mr boxington (mbx) and restore the desktop workspace's build cache, which only a push to main saves.
 
 runs:
   using: composite
   steps:
     - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
-      id: mbx
       with:
         version: 2.6.0
         working-directory: packages/desktop
-        # The ~1 GB Linux incremental snapshot per push would evict the Windows dependencies.
-        incremental: ${{ runner.os == 'macOS' }}
-        cache-links: ${{ runner.os == 'macOS' }}
+        # Off by default on macOS, and without it mbx keeps no incremental state for the app itself.
+        cache-links: 'true'
         save-on-workflow-dispatch: 'true'

@@ -109,14 +109,30 @@ jobs:
           mbx test -p web --features cef --no-run
 
   ci-linux:
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-22.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - uses: ./.github/actions/setup-ghostty-linux
+
+      # Seed setup-go on main so the four shards don't save a private copy on every PR.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        id: go
+        with:
+          go-version-file: packages/pocketd/go.mod
+          cache-dependency-path: packages/pocketd/go.sum
+
+      - name: Go dependencies
+        if: steps.go.outputs.cache-hit != 'true'
+        working-directory: packages/pocketd
+        run: |
+          go build ./...
+          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -version
+
       # Keep in sync with release-desktop.yml.
       - name: Libraries
+        if: github.event_name != 'schedule'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang libclang-dev cmake pkg-config \
@@ -125,13 +141,11 @@ jobs:
             libfontconfig-dev libfreetype-dev libvulkan-dev libssl-dev libasound2-dev libzstd-dev \
             libdbus-1-dev libgbm-dev libegl-dev libdrm-dev ninja-build
 
-      - uses: ./.github/actions/setup-ghostty-linux
-
       - uses: ./.github/actions/setup-mbx
-        id: mbx
+        if: github.event_name != 'schedule'
 
       - name: Build
-        if: steps.mbx.outputs.cache-hit != 'true'
+        if: github.event_name != 'schedule'
         working-directory: packages/desktop
         run: |
           mbx build --workspace
@@ -160,10 +174,11 @@ jobs:
           cargo-zigbuild clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings
           cargo-zigbuild test --workspace --target x86_64-pc-windows-gnu --no-run
 
-  # Only the latest macOS incremental cache is restored. Older ones would crowd out the other platforms.
+  # Every push saves about 2 GB of incremental state and only the newest is ever restored. Left alone, the old ones
+  # would push the other caches out of GitHub's 10 GB.
   prune:
-    needs: ci
-    if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
+    needs: [ci, ci-linux]
+    if: always() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' && (needs.ci.result == 'success' || needs.ci-linux.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -173,5 +188,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh cache list --ref refs/heads/main --key darwin-arm64-mbx- --limit 100 --sort created_at --order desc --json id,key \
-            --jq 'map(select(.key | contains("-incremental-"))) | .[1:][].id' | xargs -r -n1 gh cache delete
+          for os in darwin-arm64 linux-x64; do
+            gh cache list --ref refs/heads/main --key "$os-mbx-" --limit 100 --sort created_at --order desc --json id,key \
+              --jq 'map(select(.key | contains("-incremental-"))) | .[1:][].id' | xargs -r -n1 gh cache delete
+          done
