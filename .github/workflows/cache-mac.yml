@@ -10,6 +10,9 @@ on:
       - packages/desktop/**
       - scripts/build-ghostty.sh
       - .github/actions/setup-mbx/**
+      - .github/actions/setup-zig/**
+      - .github/actions/setup-ghostty-linux/**
+      - .github/actions/setup-windows/**
       - .github/workflows/cache-mac.yml
   schedule:
     - cron: '0 3 * * *'
@@ -19,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cache-mac
+  group: cache-mac-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -106,7 +109,6 @@ jobs:
           mbx test -p web --features cef --no-run
 
   ci-linux:
-    needs: warm
     if: github.event_name != 'schedule'
     runs-on: ubuntu-22.04
     timeout-minutes: 120
@@ -123,25 +125,14 @@ jobs:
             libfontconfig-dev libfreetype-dev libvulkan-dev libssl-dev libasound2-dev libzstd-dev \
             libdbus-1-dev libgbm-dev libegl-dev libdrm-dev ninja-build
 
-      # Keys and paths must match ci.yml's desktop-linux.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: third_party/ghostty
-          key: ghostty-${{ hashFiles('scripts/build-ghostty.sh') }}
-          fail-on-cache-miss: true
+      - uses: ./.github/actions/setup-ghostty-linux
 
       - uses: ./.github/actions/setup-mbx
-
-      # dev-mac.yml can save this key holding only the macOS lib.
-      - uses: ./.github/actions/setup-zig
-        if: hashFiles('third_party/ghostty/zig-out-linux-amd64/lib/libghostty-vt.a') == ''
-
-      - name: Ghostty
-        run: scripts/build-ghostty.sh linux-amd64
+        id: mbx
 
       - name: Build
+        if: steps.mbx.outputs.cache-hit != 'true'
         working-directory: packages/desktop
-        # ci.yml's commands, so its later steps start warm too.
         run: |
           mbx build --workspace
           mbx clippy --workspace --all-targets -- -D warnings
@@ -149,31 +140,30 @@ jobs:
           mbx clippy -p web --features cef --all-targets -- -D warnings
           mbx test -p web --features cef --no-run
 
-  # Only the built lib: the desktop itself builds cold on Windows, as its cache wouldn't fit in GitHub's 10 GB.
-  ghostty-windows:
+  ci-windows:
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Runs even when Ghostty is cached, so main keeps the Zig download that ci.yml restores.
-      - uses: ./.github/actions/setup-zig
-
-      # Key and path must match ci.yml's desktop-windows.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/setup-windows
+        id: windows
         with:
-          path: third_party/ghostty/zig-out-windows-amd64
-          key: ghostty-windows-amd64-${{ hashFiles('scripts/build-ghostty.sh') }}
+          warm: 'true'
 
-      - name: Ghostty
+      - name: Build
+        if: steps.windows.outputs.cache-hit != 'true'
+        working-directory: packages/desktop
         shell: bash
-        run: scripts/build-ghostty.sh windows-amd64
+        run: |
+          cargo zigbuild --workspace --target x86_64-pc-windows-gnu
+          cargo-zigbuild clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+          cargo-zigbuild test --workspace --target x86_64-pc-windows-gnu --no-run
 
-  # Every push saves about 2 GB of incremental state and only the newest is ever restored. Left alone, the old ones
-  # would push the other caches out of GitHub's 10 GB.
+  # Only the latest macOS incremental cache is restored. Older ones would crowd out the other platforms.
   prune:
-    needs: [ci, ci-linux]
-    if: github.event_name != 'schedule'
+    needs: ci
+    if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -183,7 +173,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          for os in darwin-arm64 linux-x64; do
-            gh cache list --ref refs/heads/main --key "$os-mbx-" --limit 100 --sort created_at --order desc --json id,key \
-              --jq 'map(select(.key | contains("-incremental-"))) | .[1:][].id' | xargs -r -n1 gh cache delete
-          done
+          gh cache list --ref refs/heads/main --key darwin-arm64-mbx- --limit 100 --sort created_at --order desc --json id,key \
+            --jq 'map(select(.key | contains("-incremental-"))) | .[1:][].id' | xargs -r -n1 gh cache delete

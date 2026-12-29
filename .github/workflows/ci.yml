@@ -34,14 +34,14 @@ jobs:
         run: |
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty')
           touched() { grep -qE "^(scripts/build-ghostty\.sh|\.github/workflows/ci\.yml)$|$1" <<< "$files" && echo true || echo false; }
-          echo "go=$(touched '^(packages/pocketd/|scripts/sign-update/|scripts/go-test-shard\.sh$)')" >> "$GITHUB_OUTPUT"
+          echo "go=$(touched '^(packages/pocketd/|scripts/sign-update/|scripts/go-test-shard\.sh$|\.github/actions/setup-(zig|ghostty-linux)/)')" >> "$GITHUB_OUTPUT"
           echo "pushrelay=$(touched '^(packages/pushrelay/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-push\.yml)$)')" >> "$GITHUB_OUTPUT"
           # The protocol, iOS and Android tests decode every golden frame pocketd writes.
           echo "protocol=$(touched '^((packages/protocol|packages/pocketd/internal/proto/testdata)/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$)')" >> "$GITHUB_OUTPUT"
           echo "ios=$(touched '^(packages/ios/Packages|packages/pocketd/internal/proto/testdata)/')" >> "$GITHUB_OUTPUT"
           echo "android=$(touched '^(packages/android|packages/pocketd/internal/proto/testdata)/')" >> "$GITHUB_OUTPUT"
           # Desktop tests read pocketd's golden frames and the chat fixture.
-          echo "desktop=$(touched '^(packages/desktop|packages/pocketd/internal/proto/testdata|\.ui-review/fixture|\.github/actions/setup-(mbx|zig))/')" >> "$GITHUB_OUTPUT"
+          echo "desktop=$(touched '^(packages/desktop|packages/pocketd/internal/proto/testdata|\.ui-review/fixture|\.github/actions/setup-(mbx|zig|ghostty-linux|windows))/')" >> "$GITHUB_OUTPUT"
           echo "cloud=$(touched '^(packages/cloud/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-cloud\.yml)$)')" >> "$GITHUB_OUTPUT"
 
   go:
@@ -139,17 +139,7 @@ jobs:
           go-version-file: packages/pocketd/go.mod
           cache-dependency-path: packages/pocketd/go.sum
 
-      # Saved by cache-mac.yml, which builds linux-amd64 too.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: third_party/ghostty
-          key: ghostty-${{ hashFiles('scripts/build-ghostty.sh') }}
-
-      - uses: ./.github/actions/setup-zig
-        if: hashFiles('third_party/ghostty/zig-out-linux-amd64/lib/libghostty-vt.a') == ''
-
-      - name: Ghostty
-        run: scripts/build-ghostty.sh linux-amd64
+      - uses: ./.github/actions/setup-ghostty-linux
 
       - name: Vet
         if: matrix.shard == 'unit'
@@ -340,18 +330,9 @@ jobs:
           # draws_emoji_in_colour_rather_than_as_placeholder_boxes needs a colour emoji font.
           sudo apt-get install -y --no-install-recommends fonts-noto-color-emoji
 
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: third_party/ghostty
-          key: ghostty-${{ hashFiles('scripts/build-ghostty.sh') }}
+      - uses: ./.github/actions/setup-ghostty-linux
 
       - uses: ./.github/actions/setup-mbx
-
-      - uses: ./.github/actions/setup-zig
-        if: hashFiles('third_party/ghostty/zig-out-linux-amd64/lib/libghostty-vt.a') == ''
-
-      - name: Ghostty
-        run: scripts/build-ghostty.sh linux-amd64
 
       - name: Build
         working-directory: packages/desktop
@@ -385,21 +366,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: ./.github/actions/setup-zig
-
-      - name: Rust target
-        run: |
-          rustup target add x86_64-pc-windows-gnu
-          cargo install --locked cargo-zigbuild
-
-      # Saved by cache-mac.yml.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: third_party/ghostty/zig-out-windows-amd64
-          key: ghostty-windows-amd64-${{ hashFiles('scripts/build-ghostty.sh') }}
-
-      - name: Ghostty
-        run: scripts/build-ghostty.sh windows-amd64
+      - uses: ./.github/actions/setup-windows
 
       - name: Build
         working-directory: packages/desktop

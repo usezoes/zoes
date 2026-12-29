@@ -1,0 +1,44 @@
+name: Set up the Windows desktop build
+description: Install the GNU target and Zig linker and restore compiled Rust dependencies.
+inputs:
+  warm:
+    description: Populate the cache on a miss without downloading it on a hit.
+    default: 'false'
+outputs:
+  cache-hit:
+    description: Whether the Rust dependencies are already cached.
+    value: ${{ steps.rust.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-zig
+
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: third_party/ghostty/zig-out-windows-amd64
+        key: ghostty-windows-amd64-${{ hashFiles('scripts/build-ghostty.sh') }}
+
+    - name: Ghostty
+      shell: bash
+      run: scripts/build-ghostty.sh windows-amd64
+
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      id: rust
+      with:
+        workspaces: packages/desktop
+        cache-bin: 'false'
+        shared-key: desktop-gnu-${{ hashFiles('.github/actions/setup-windows/action.yml', '.github/actions/setup-zig/action.yml') }}
+        lookup-only: ${{ inputs.warm }}
+        save-if: ${{ inputs.warm }}
+
+    - name: Rust target
+      if: inputs.warm != 'true' || steps.rust.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        rustup target add x86_64-pc-windows-gnu
+        archive="$RUNNER_TEMP/cargo-zigbuild.zip"
+        curl -fsSL --retry 3 -o "$archive" https://github.com/rust-cross/cargo-zigbuild/releases/download/v0.25.1/cargo-zigbuild-x86_64-pc-windows-msvc.zip
+        echo "41f3d0b3c155c14d601e2c7a599b588de9e5b7a7ba57021a789d6b5164ba255a  $archive" | sha256sum -c -
+        7z x -bd -y -o"$RUNNER_TEMP/zigbuild" "$archive" cargo-zigbuild.exe
+        echo "$RUNNER_TEMP/zigbuild" >> "$GITHUB_PATH"
