@@ -553,7 +553,7 @@ impl ComposerState {
             (_, _, Some(face)) => self.prompt_box(agent, face, ghost.as_deref(), window, cx).into_any_element(),
             (_, _, None) => div().into_any_element(),
         };
-        let tray = tray.and_then(|t| self.queue_tray(&t, cx));
+        let tray = tray.and_then(|t| Self::queue_tray(t, window, cx));
         let stop = |tasks: &[&chat::ToolCall]| mode == Mode::Prompt && background::stops(agent.chat_only, caps.interrupt, busy, tasks);
         let background =
             matches!(mode, Mode::Prompt | Mode::ViewOnly).then(|| transcript.as_ref().and_then(|t| self.background_tray(&agent.id, t, stop, cx))).flatten();
@@ -620,7 +620,7 @@ impl ComposerState {
             .children(map)
             .children(btw.map(&mut round_top))
             .children(background.map(|t| fade_in(id(format!("chat-background-in:{terminal}")), round_top(t))))
-            .children(tray.map(|t| fade_in(id(format!("chat-queue:{terminal}")), round_top(t))))
+            .children(tray.map(&mut round_top))
             .children(context.map(&mut round_top))
             .children(move_tray.map(&mut round_top))
             .children(sandbox_tray.map(round_top))

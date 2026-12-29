@@ -1,0 +1,38 @@
+fixture sessions
+env FIXTURE_CHUNKS=3000
+key cmd-n
+click #new-session-body #input-state
+type Fix the login test
+key enter
+wait 600
+click #pane:0 #input-state
+type Then add tests for the error counts
+key cmd-enter
+wait 300
+type And update the README
+key cmd-enter
+wait 450
+shot chat-queue-expanded
+hand-click #chat-queue-fold:*
+shot chat-queue-collapsed
+hand-click #chat-queue-fold:*
+shot chat-queue-reopened
+hand-click #chat-queue-up:*:e2
+hand-click #chat-queue-fold:*
+shot chat-queue-reordered
+hand-click #chat-queue-fold:*
+click #pane:0 #input-state
+type Run the suite
+key cmd-enter
+type Check the release build
+key cmd-enter
+type Summarize the changes
+key cmd-enter
+shot chat-queue-long
+scroll #queue-rows 0 -240
+wait 500
+shot chat-queue-scrolled
+hand-click #chat-queue-remove:*:e5
+hand-click #chat-send:*:Stop
+wait 450
+shot chat-queue-held

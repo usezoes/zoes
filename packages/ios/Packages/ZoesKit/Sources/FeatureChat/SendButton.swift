@@ -17,6 +17,8 @@ struct SendButton: View {
     var body: some View {
         HStack(spacing: 0) {
             Button(action: tapped) { label.hitPad() }
+                .buttonStyle(.pressable)
+                .accessibilityLabel(armed ? "Cancel send" : Self.label(action))
             if let queue, !armed {
                 Menu {
                     Button(action: press) {
@@ -47,7 +49,6 @@ struct SendButton: View {
         .buttonStyle(.plain)
         .disabled(!enabled || (!armed && (action == .stopping || (action == .send && empty))))
         .opacity(allowed && enabled ? 1 : 0.35)
-        .accessibilityLabel(armed ? "Cancel send" : Self.label(action))
     }
 
     private func tapped() {
@@ -107,7 +108,7 @@ struct GhostStop: View {
                 .frame(width: 32, height: 32)
                 .hitPad()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.35)
         .accessibilityLabel("Stop")

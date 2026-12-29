@@ -30,6 +30,17 @@ public enum ChatGallery {
                 s.draft.text = "Also keep sub-agents as their own rows"
                 return s
             }),
+            Entry(name: "chat-composer-queue-paused", make: {
+                let items = Sample.chat("errors")
+                let s = store(Array(items.dropLast()), status: .working)
+                for text in ["Check the failing test", "Add a regression test", "Run the suite", "Update the README", "Summarize the changes"] {
+                    s.draft.text = text
+                    s.send(queue: true)
+                }
+                _ = s.apply(.agentTimeline(.init(agentId: agentId, epoch: 1, items: items, hasOlder: false, maxSeq: items.last?.seq ?? 0)))
+                s.flush()
+                return s
+            }),
             Entry(name: "chat-composer-goal-btw", make: {
                 let s = store(Sample.chat("long-markdown"), goal: Goal(objective: "every golden test passes", status: "active", tokensUsed: 16510, tokenBudget: 50000))
                 s.ask(btw: "Which crate holds the fold?")

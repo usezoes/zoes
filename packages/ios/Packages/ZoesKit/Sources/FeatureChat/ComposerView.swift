@@ -645,6 +645,7 @@ private struct QueueSlot: View {
             QueueTray(
                 sends: queued, paused: session.outgoing.paused(session.transcript), canSteer: canSteer,
                 resume: { store.resume() }, steer: { store.steerQueued($0) }, edit: { store.editQueued($0) }, remove: { store.removeQueued($0) })
+                .id(store.agentId)
         }
     }
 }
