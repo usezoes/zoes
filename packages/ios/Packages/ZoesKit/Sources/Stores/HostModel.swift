@@ -43,6 +43,7 @@ public final class HostModel: Identifiable {
     public let github: GitHubStore
     public let files: FilesStore
     public let push: PushStore
+    public let bots: BotsStore
     /// One per chat on a stack, keyed by agent id; a chat's store goes once its session closes, or once it is among
     /// the oldest of the chats whose screens were popped past `retainedChats`.
     @ObservationIgnored public private(set) var chats: [String: ChatStore] = [:]
@@ -79,9 +80,14 @@ public final class HostModel: Identifiable {
         github = GitHubStore(connection: connection, macName: credentials.macName)
         files = FilesStore(connection: connection, macName: credentials.macName)
         push = PushStore(connection: connection)
+        bots = BotsStore(sessions: sessions, connection: connection, files: files, defaults: .standard, scope: credentials.deviceId, macName: credentials.macName)
         workspace.onStart = { [weak self] creation in
             guard let self else { return }
             for chat in chats.values { chat.started(prompt: creation.plan?.spec.prompt) }
+        }
+        bots.onView = { [weak self] in
+            guard let self, let view = sceneView(front: hello?.has(Caps.front) ?? false) else { return }
+            Task { [connection] in _ = try? await connection.send(.agentView(view)) }
         }
     }
 
@@ -113,6 +119,7 @@ public final class HostModel: Identifiable {
         givenName = name
         (git.macName, github.macName, files.macName) = (self.name, self.name, self.name)
         for chat in chats.values { chat.macName = self.name }
+        bots.macName = self.name
         workspace.hello?.hostname = self.name
         push.hello?.hostname = self.name
     }
@@ -183,7 +190,7 @@ public final class HostModel: Identifiable {
 
     /// What `agent.view` tells pocketd of the scene now: on a scene change, and after each hello.
     func sceneView(front: Bool) -> ClientMessage.AgentView? {
-        Self.sceneView(active: active, viewing: chats.values.filter(\.viewing).map(\.agentId), front: front)
+        Self.sceneView(active: active, viewing: chats.values.filter(\.viewing).map(\.agentId) + bots.viewing.sorted(), front: front)
     }
 
     /// What `agent.view` tells pocketd when the app comes to the front or leaves it. Without `front.v1`, no ids is how
@@ -211,7 +218,14 @@ public final class HostModel: Identifiable {
     /// Which session takes what a screen on `tree` hands to a chat; `opener` is the agent whose chat opened it.
     public func chatTarget(_ tree: String, opener: String?) -> ChatTarget {
         let trees = workspace.projects.flatMap { $0.worktrees.map(\.path) }
-        return ChatTarget(ChatSession.on(tree, trees: trees, sessions.sessions.values.map(\.summary)), opener: opener)
+        // A bot's session takes one only from the screens its own chat opened.
+        let bot = opener.flatMap { sessions.botSessions[$0]?.summary }
+        return ChatTarget(ChatSession.on(tree, trees: trees, bot.map { [$0] } ?? sessions.sessions.values.map(\.summary)), opener: opener)
+    }
+
+    /// Sends `text` as the user's next prompt to a session, or as a message in the chat of a bot's; whether it takes one.
+    public func send(_ text: String, to agentId: String) -> Bool {
+        sessions.botSessions[agentId] == nil ? chat(agentId).send(text: text) : bots.say(text, to: agentId)
     }
 
     public func closeChat(_ agentId: String) {
@@ -234,7 +248,7 @@ public final class HostModel: Identifiable {
     }
 
     private var stores: [any HostStore] {
-        [sessions, workspace, terminals, git, github, files, push] + Array(chats.values)
+        [sessions, workspace, terminals, git, github, files, push, bots] + Array(chats.values)
     }
 
     /// Hands a batch of events to the stores, in order.
@@ -277,7 +291,7 @@ public final class HostModel: Identifiable {
             hostState = changed.host
             taken = true
         }
-        for store in [sessions, workspace, terminals, git, github, files, push] as [any HostStore] {
+        for store in [sessions, workspace, terminals, git, github, files, push, bots] as [any HostStore] {
             taken = store.apply(message) || taken
         }
         if let agentId = message.agentId {

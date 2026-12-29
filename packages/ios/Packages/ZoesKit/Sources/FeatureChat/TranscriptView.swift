@@ -636,7 +636,7 @@ extension View {
 
     /// Opens a long transcript at its end rather than laying it out from the top and chasing the end with `scrollTo`,
     /// which can leave the list on an offset where it builds no rows (under a tall code block, say).
-    fileprivate func opensAtEnd() -> some View {
+    func opensAtEnd() -> some View {
         #if os(iOS)
             defaultScrollAnchor(.bottom, for: .initialOffset)
         #else

@@ -74,7 +74,7 @@ public struct GitHubView: View {
             mac: mac, opener: chat, project: host.workspace.place(of: tree)?.project,
             target: target, retarget: { host.chatTarget(tree, opener: chat) },
             canDrive: !Composer.observeOnly(host.hello?.scopes ?? []),
-            send: { host.chat($0).send(text: $1) },
+            send: { host.send($1, to: $0) },
             open: open)
     }
 

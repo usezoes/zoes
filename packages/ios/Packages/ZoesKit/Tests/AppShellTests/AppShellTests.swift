@@ -35,6 +35,31 @@ struct NavigatorTests {
         #expect(nav.selectedSession == nil)
     }
 
+    @Test("a bot's link waits for its machine and opens its chat over the bots, whichever machine is selected")
+    func botLinks() {
+        let nav = Navigator()
+        nav.select(mac: online.id)
+        let link = DeepLink.bot(mac: "studio", id: "b", message: "x")
+        nav.open(link, macs: [online, offline])
+        #expect(nav.held == link && nav.sessionsPath.isEmpty)
+        nav.release([online, MacRef(id: "d2", serverId: "studio", online: true)])
+        #expect(nav.held == nil && nav.sessionsPath == link.routes)
+    }
+
+    @Test("a chat already on the stack is gone back to, where the reader left it unless a message is named")
+    func backToBot() {
+        let nav = Navigator()
+        let chat = Route.bot(mac: "mbp", id: "b", message: "x"), thread = Route.bot(mac: "mbp", id: "b", thread: "t")
+        nav.sessionsPath = [.bots, chat, thread]
+        nav.push(.bot(mac: "mbp", id: "b"))
+        #expect(nav.sessionsPath == [.bots, chat])
+        nav.push(thread)
+        nav.push(.bot(mac: "mbp", id: "b", message: "y"))
+        #expect(nav.sessionsPath == [.bots, .bot(mac: "mbp", id: "b", message: "y")])
+        nav.push(.group(mac: "mbp", id: "b"))
+        #expect(nav.sessionsPath.count == 3)
+    }
+
     @Test("a launch stays active underneath Settings while folding")
     func launchUnderSettings() {
         let nav = Navigator()

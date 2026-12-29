@@ -137,6 +137,9 @@ public final class Navigator {
         let path = path(tab)
         if case .chat = route, let at = path.lastIndex(of: route) {
             setPath(Array(path[...at]), for: tab)
+        } else if let chat = route.botChat, let at = path.lastIndex(where: { $0.botChat == chat }) {
+            // Named without a message, it stays where the reader left it.
+            setPath(path[..<at] + [route == chat ? path[at] : route], for: tab)
         } else if case .chat = route, path.last?.startsSession == true {
             setPath(path.dropLast() + [route], for: tab)
         } else {
@@ -237,6 +240,14 @@ public final class Navigator {
             held = nil
             // The tab's root already shows the Mac's sessions.
             sessionsPath = Array(link.routes.dropFirst())
+        case .bot(let mac, _, _, _), .group(let mac, _, _):
+            tab = .sessions
+            guard macs.contains(where: { $0.named(mac) && $0.online }) else {
+                held = link
+                return
+            }
+            held = nil
+            sessionsPath = link.routes
         }
     }
 
@@ -246,6 +257,8 @@ public final class Navigator {
         switch link {
         case .mac(let mac) where macs.contains(where: { $0.named(mac) }): open(link, macs: macs)
         case .agent(let mac, _) where macs.contains(where: { $0.named(mac) && $0.online }): open(link, macs: macs)
+        case .bot(let mac, _, _, _) where macs.contains(where: { $0.named(mac) && $0.online }): open(link, macs: macs)
+        case .group(let mac, _, _) where macs.contains(where: { $0.named(mac) && $0.online }): open(link, macs: macs)
         default: break
         }
     }

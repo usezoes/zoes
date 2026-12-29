@@ -28,7 +28,7 @@ func (h *Harness) waiting() (texts []string) {
 
 func TestWhatAPausedBotIsWrittenWaitsAndIsReadOnceAndInOrderWhenItIsResumed(t *testing.T) {
 	h := Start(t, launchReady(""))
-	o := h.Owner(proto.CapBots)
+	o := h.Owner(proto.CapBots, proto.CapFiles)
 	chat := startBot(o, map[string]any{"project": h.Repo})
 	th := startThread(h, o, chat, "Look around", "look around")
 	list := h.bots()
@@ -54,6 +54,17 @@ func TestWhatAPausedBotIsWrittenWaitsAndIsReadOnceAndInOrderWhenItIsResumed(t *t
 	send("w1", "first", nil)
 	send("w2", "second", map[string]any{"images": []string{shot}, "replyTo": greeting.ID})
 	send("w2", "second", map[string]any{"images": []string{shot}, "replyTo": greeting.ID})
+	read := func(path string) Message {
+		o.Send(map[string]any{"type": "fs.read", "id": "img", "tree": filepath.Dir(path), "path": path, "agentId": chat})
+		return o.WaitFor("the image", func(m Message) bool { return m.ID == "img" })
+	}
+	if got := read(shot); got.Type != "fs.read" || !strings.Contains(got.Raw, `"kind":"image"`) {
+		t.Fatalf("the image it was sent: %s", got.Raw)
+	}
+	os.WriteFile(filepath.Join(filepath.Dir(shot), "other.png"), []byte("png"), 0o600)
+	if got := read(filepath.Join(filepath.Dir(shot), "other.png")); got.Type != "error" {
+		t.Fatalf("an image nobody sent it: %s", got.Raw)
+	}
 	send("w3", "never mind", nil)
 	send("w4", "to the thread", map[string]any{"threadId": thread})
 	if got := botVerb(o, "send", map[string]any{"messageId": "w5", "text": "read this", "images": []string{"/etc/passwd"}}); got.Type != "error" {

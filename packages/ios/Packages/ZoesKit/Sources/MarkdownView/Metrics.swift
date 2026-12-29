@@ -26,6 +26,8 @@ struct Metrics: Equatable, Sendable {
             m = Metrics(body: 18, line: 29, headings: [(23, 31), (20, 29), (18, 29), (18, 29)], gap: 20, itemGap: 5, indent: 18 * 1.6, codeSize: 13, codeLine: 19)
         case .compact:
             m = Metrics(body: 15, line: 22, headings: [(18, 24), (16.5, 23), (15.5, 22), (15, 22)], gap: 12, itemGap: 6, indent: 15 * 1.9, codeSize: 13, codeLine: 18)
+        case .bubble:
+            m = Metrics(body: 17, line: 23, headings: [(20, 26), (18, 24), (17, 23), (17, 23)], gap: 10, itemGap: 5, indent: 17 * 1.5, codeSize: 13, codeLine: 18)
         case .document:
             m = Metrics(body: 17, line: 27, headings: [(26, 34), (22, 30), (19, 26), (17, 25)], gap: 18, itemGap: 8, indent: 17 * 1.9, codeSize: 14, codeLine: 21)
         }

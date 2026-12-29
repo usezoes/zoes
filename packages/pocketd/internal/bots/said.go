@@ -2,6 +2,7 @@ package bots
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,7 +34,7 @@ func (b *Bots) written(at member, id string, said proto.Said) (proto.BotMessage,
 func (b *Bots) checked(c chat, said proto.Said) (*proto.BotQuote, error) {
 	for _, path := range said.Images {
 		// Any other file would be shown, and read by a bot, on the word of whoever wrote the message.
-		if filepath.Dir(path) != filepath.Join(b.home, "attachments") || !slices.Contains(imageExts, strings.ToLower(filepath.Ext(path))) {
+		if !b.attachable(path) {
 			return nil, &orch.Failure{Code: proto.CodeAttachInvalid, Message: "That isn't an attached image"}
 		}
 		if _, err := os.Stat(path); err != nil {
@@ -54,6 +55,32 @@ func (b *Bots) checked(c chat, said proto.Said) (*proto.BotQuote, error) {
 		q.By = c.bot
 	}
 	return q, nil
+}
+
+func (b *Bots) attachable(path string) bool {
+	return filepath.Dir(path) == filepath.Join(b.home, "attachments") && slices.Contains(imageExts, strings.ToLower(filepath.Ext(path)))
+}
+
+// Shows is whether the image at path is in a message of the bot or the group that session is in.
+func (b *Bots) Shows(session, path string) bool {
+	b.mu.Lock()
+	m, ok := b.member(session)
+	b.mu.Unlock()
+	if !ok || !b.attachable(path) {
+		return false
+	}
+	of, said, at := "bot_id", "zoes_bot_messages", m.bot
+	if m.group != "" {
+		of, said, at = "group_id", "zoes_group_messages", m.group
+	}
+	among := func(table string) string {
+		return `EXISTS (SELECT 1 FROM ` + table + ` t, json_each(t.message, '$.images') i WHERE t.` + of + ` = ? AND i.value = ?)`
+	}
+	var shows bool
+	if err := b.db.QueryRow(`SELECT `+among(said)+` OR `+among("zoes_waiting"), at, path, at, path).Scan(&shows); err != nil {
+		log.Printf("bots: looking for an image: %v", err)
+	}
+	return shows
 }
 
 // worded is what a bot gets of m, which the user wrote. who names the bots of a group; nil in a bot's own chat.

@@ -1,3 +1,4 @@
+import ChatModel
 import DesignSystem
 import Domain
 import FeatureChat
@@ -30,6 +31,8 @@ struct Destination: View {
             PairingView(app: app)
         case .settings:
             SettingsView(app: app, pair: pair)
+        case .bots:
+            BotsView(hosts: app.hosts, open: open)
         default:
             if let mac = route.mac, let host = app.host(mac: mac) {
                 // A Mac dialed again is a new host, so the screen's stores bind to it afresh.
@@ -63,12 +66,16 @@ struct Destination: View {
         case .newSession, .starting:
             NewSessionScreen(host: host, route: route, picked: picked, sent: sentPrompt).environment(\.skillMenu, skillMenu)
         case .chat(_, let agentId):
-            ChatView(
-                host: host, agentId: agentId,
-                turnChanges: { r in
-                    AnyView(TurnChanges(
-                        host: host, tree: r.change.tree, range: r.change.range, title: r.change.title, who: r.who, active: r.active, file: r.file, refer: r.refer))
-                }, open: open)
+            if let place = host.botPlace(of: route) {
+                BotChatView(host: host, place: place, open: open)
+            } else {
+                ChatView(
+                    host: host, agentId: agentId,
+                    turnChanges: { r in
+                        AnyView(TurnChanges(
+                            host: host, tree: r.change.tree, range: r.change.range, title: r.change.title, who: r.who, active: r.active, file: r.file, refer: r.refer))
+                    }, open: open)
+            }
         case .subAgent(_, let agentId, let callId):
             SubAgentView(host: host, agentId: agentId, callId: callId, open: open)
         case .changes, .diff, .history, .commit, .branches:
@@ -77,7 +84,13 @@ struct Destination: View {
             GitHubView(host: host, route: route, open: open, leave: leave)
         case .files, .file:
             FilesView(host: host, route: route, open: open)
-        case .pairing, .settings:
+        case .bot(_, let id, let thread, let message):
+            BotChatView(host: host, place: thread.map { .thread(bot: id, id: $0) } ?? .bot(id), message: message, open: open)
+        case .group(_, let id, let message):
+            BotChatView(host: host, place: .group(id), message: message, open: open)
+        case .exchange(_, let group, let message):
+            BotChatView(host: host, place: .group(group), exchange: message, open: open)
+        case .bots, .pairing, .settings:
             EmptyView()
         }
     }
@@ -125,8 +138,21 @@ private struct RouteDestination: View {
 
     var body: some View {
         Destination(
-            route: route, app: app, pair: { navigator.pairing = PairingRequest() }, open: navigator.push, leave: navigator.leave,
+            route: route, app: app, pair: { navigator.pairing = PairingRequest() }, open: open, leave: navigator.leave,
             banner: banner)
+    }
+
+    private func open(_ route: Route) {
+        let host = route.mac.flatMap(app.host)
+        navigator.push(host?.botPlace(of: route)?.route(mac: route.mac ?? "") ?? route)
+    }
+}
+
+extension HostModel {
+    /// Where the chat of a bot's session shows, as the session has none of its own.
+    fileprivate func botPlace(of route: Route) -> BotPlace? {
+        guard case .chat(_, let agentId) = route, sessions.botSessions[agentId] != nil else { return nil }
+        return bots.place(ofSession: agentId)
     }
 }
 

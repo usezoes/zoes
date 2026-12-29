@@ -153,3 +153,54 @@ extension View {
         }
     }
 }
+
+/// The phone sees only an image's path on the Mac, so a tile names the file, unless `promptImages` can load it.
+@MainActor
+struct ImageTiles: View {
+    let paths: [String]
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(paths, id: \.self) { ImageTile(path: $0) }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Set only by gallery scenes, as the phone can't read them.
+    @Entry public var promptImages: [String: Data] = [:]
+}
+
+@MainActor
+private struct ImageTile: View {
+    let path: String
+    @Environment(\.promptImages) private var images
+    @State private var image: CGImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(decorative: image, scale: 1).interpolation(.none).resizable().scaledToFill()
+            } else {
+                VStack(spacing: 2) {
+                    Icon.photo.image(size: 18).font(.system(size: 16))
+                    Text(FileChip.name(path)).font(.system(size: 11)).lineLimit(1).truncationMode(.middle)
+                }
+                .foregroundStyle(Palette.text2.color)
+                .padding(4)
+            }
+        }
+        .frame(width: 64, height: 64)
+        .cardBackground(Palette.fill2, radius: Radius.card, line: Palette.line)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .accessibilityLabel(path)
+        .task(id: path) {
+            guard let data = images[path] else { return }
+            image = await Self.decode(data)
+        }
+    }
+
+    nonisolated private static func decode(_ data: Data) async -> CGImage? {
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+    }
+}

@@ -112,12 +112,13 @@ public struct AgentSummary: Codable, Hashable, Sendable, Identifiable {
         projectId: String? = nil, tree: String? = nil, tokensUsed: Int? = nil, contextWindow: Int? = nil, origin: String? = nil, activity: String? = nil, account: String? = nil,
         switching: String? = nil, chatOnly: Bool? = nil, goal: Goal? = nil, options: [String: String]? = nil,
         parent: String? = nil, relationship: String? = nil, createdBy: String? = nil, delegation: DelegationRef? = nil,
-        recap: Recap? = nil, provisional: Bool? = nil
+        recap: Recap? = nil, provisional: Bool? = nil, botId: String? = nil
     ) {
         self.id = id
         self.terminalId = terminalId
         self.title = title
         self.provisional = provisional
+        self.botId = botId
         self.cwd = cwd
         self.provider = provider
         self.model = model

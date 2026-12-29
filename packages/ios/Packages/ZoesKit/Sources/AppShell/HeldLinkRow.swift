@@ -18,8 +18,14 @@ struct HeldLinkRow: View {
 
     /// The row for a held chat link on a paired Mac; nil for anything else.
     static func text(_ link: DeepLink?, app: AppModel) -> String? {
-        guard case .agent(let mac, let agentId)? = link, let host = app.host(mac: mac) else { return nil }
-        let title = host.sessions.session(agentId)?.summary.title
+        guard let link, let host = link.mac.flatMap(app.host(mac:)) else { return nil }
+        let title: String?
+        switch link {
+        case .agent(_, let agentId): title = host.sessions.session(agentId)?.summary.title
+        case .bot(_, let id, _, _): title = host.bots.bot(id)?.name ?? "the bot"
+        case .group(_, let id, _): title = host.bots.group(id).map { host.bots.name(.group($0.id)) } ?? "the group"
+        case .mac, .pair: return nil
+        }
         return text(session: title?.isEmpty == false ? title : nil, mac: host.name)
     }
 

@@ -33,7 +33,10 @@ struct PadRoot: View {
     }
 
     private var sidebar: some View {
-        PadSidebar(app: app, selection: selection, macId: navigator.macId, folds: $folds)
+        PadSidebar(app: app, selection: selection, macId: navigator.macId, folds: $folds) {
+            navigator.openFromHome(.bots, in: app, inDetail: true)
+            navigator.tab = .sessions
+        }
     }
 
     private var settings: some View {

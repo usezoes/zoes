@@ -35,7 +35,7 @@ struct RouteButton<Content: View>: View {
     }
 }
 
-private struct FlatRowStyle: ButtonStyle {
+struct FlatRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(maxWidth: .infinity, alignment: .leading)

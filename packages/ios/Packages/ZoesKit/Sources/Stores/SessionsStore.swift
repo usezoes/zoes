@@ -8,6 +8,8 @@ import Wire
 @Observable
 public final class SessionsStore: HostStore {
     public private(set) var sessions: [String: SessionModel] = [:]
+    /// The sessions of the bots, and those that work for them: in no list, and counted nowhere.
+    public private(set) var botSessions: [String: SessionModel] = [:]
     /// Sessions that want a look, in the order to handle them.
     public private(set) var upNext: [String] = []
     /// How many of Up next are asking the user something.
@@ -34,7 +36,7 @@ public final class SessionsStore: HostStore {
         case .permissionResolved(let resolved):
             return resolve(resolved.requestId)
         case .namingFailed(let failed):
-            guard let session = sessions[failed.agentId], !session.namingFailed else { return false }
+            guard let session = session(failed.agentId), !session.namingFailed else { return false }
             session.namingFailed = true
             return true
         default:
@@ -46,10 +48,26 @@ public final class SessionsStore: HostStore {
     public func connected(_ hello: HelloOk) {
         guard !requests.isEmpty else { return }
         requests = [:]
-        for session in sessions.values where !session.requests.isEmpty { session.requests = [] }
+        for session in all where !session.requests.isEmpty { session.requests = [] }
     }
 
-    public func session(_ id: String) -> SessionModel? { sessions[id] }
+    public func session(_ id: String) -> SessionModel? { sessions[id] ?? botSessions[id] }
+
+    private var ids: Set<String> { Set(sessions.keys).union(botSessions.keys) }
+    private var all: [SessionModel] { Array(sessions.values) + Array(botSessions.values) }
+
+    @discardableResult
+    private func drop(_ id: String) -> Bool { sessions.removeValue(forKey: id) != nil || botSessions.removeValue(forKey: id) != nil }
+
+    /// Moves the sessions of the bots, and those that work for them, out of the lists.
+    private func sortOutBots() {
+        while case let found = sessions.values.filter({ $0.summary.botId?.isEmpty == false || $0.summary.parent.map { botSessions[$0] != nil } == true }), !found.isEmpty {
+            for session in found {
+                sessions[session.id] = nil
+                botSessions[session.id] = session
+            }
+        }
+    }
 
     /// Asks pocketd for every agent again; the reply replaces the list.
     public func refresh() async throws {
@@ -67,8 +85,8 @@ public final class SessionsStore: HostStore {
         var changed = false
         var moved = false
         let ids = Set(agents.map(\.id))
-        for id in sessions.keys where !ids.contains(id) {
-            sessions[id] = nil
+        for id in self.ids where !ids.contains(id) {
+            drop(id)
             changed = true
             moved = true
         }
@@ -77,11 +95,11 @@ public final class SessionsStore: HostStore {
             changed = changed || c
             moved = moved || m
         }
-        for agent in agents where agent.status == .closed && sessions[agent.id] != nil {
-            sessions[agent.id] = nil
+        for agent in agents where agent.status == .closed && drop(agent.id) {
             changed = true
             moved = true
         }
+        sortOutBots()
         dropOrphanedRequests()
         if moved { reorder() }
         return changed
@@ -89,18 +107,19 @@ public final class SessionsStore: HostStore {
 
     private func upsert(_ agent: AgentSummary) -> Bool {
         if agent.status == .closed {
-            guard sessions.removeValue(forKey: agent.id) != nil else { return false }
+            guard drop(agent.id) else { return false }
             dropOrphanedRequests()
             reorder()
             return true
         }
         let (changed, moved) = put(agent)
+        sortOutBots()
         if moved { reorder() }
         return changed
     }
 
     private func put(_ agent: AgentSummary) -> (changed: Bool, moved: Bool) {
-        if let session = sessions[agent.id] {
+        if let session = session(agent.id) {
             let before = session.summary
             let moved = session.update(agent)
             return (before != agent, moved)
@@ -114,7 +133,7 @@ public final class SessionsStore: HostStore {
     private func add(_ request: PermissionRequest) -> Bool {
         guard requests[request.requestId] != request else { return false }
         requests[request.requestId] = request
-        if let session = sessions[request.agentId] {
+        if let session = session(request.agentId) {
             if let at = session.requests.firstIndex(where: { $0.requestId == request.requestId }) {
                 session.requests[at] = request
             } else {
@@ -126,7 +145,7 @@ public final class SessionsStore: HostStore {
 
     private func resolve(_ requestId: String) -> Bool {
         guard let request = requests.removeValue(forKey: requestId) else { return false }
-        sessions[request.agentId]?.requests.removeAll { $0.requestId == requestId }
+        session(request.agentId)?.requests.removeAll { $0.requestId == requestId }
         return true
     }
 
@@ -140,7 +159,7 @@ public final class SessionsStore: HostStore {
     }
 
     private func dropOrphanedRequests() {
-        for (id, request) in requests where sessions[request.agentId] == nil { requests[id] = nil }
+        for (id, request) in requests where session(request.agentId) == nil { requests[id] = nil }
     }
 
     private func reorder() {

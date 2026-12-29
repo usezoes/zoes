@@ -66,6 +66,10 @@ extension NotificationCategory {
 public enum NotificationReply: Hashable, Sendable {
     case resolve(requestId: String, decision: String, message: String?)
     case prompt(agentId: String, text: String)
+    /// A message to a bot's chat, or its thread's.
+    case bot(id: String, thread: String?, text: String)
+    /// A message to a group, in answer to the one the alert is about.
+    case group(id: String, replyTo: String?, text: String)
     /// Open the app at the notification's link.
     case open
     /// Nothing to send: an empty reply, or an action on a notification that lacks what it needs.
@@ -80,6 +84,8 @@ public enum NotificationReply: Hashable, Sendable {
             let decision = action == NotificationAction.allow ? "allow" : "deny"
             return .resolve(requestId: request, decision: decision, message: action == NotificationAction.denyNote && !typed.isEmpty ? typed : nil)
         case NotificationAction.reply:
+            if !typed.isEmpty, userInfo["thread"] == nil, let group = userInfo["group"] { return .group(id: group, replyTo: userInfo["message"], text: typed) }
+            if !typed.isEmpty, let bot = userInfo["bot"] { return .bot(id: bot, thread: userInfo["thread"], text: typed) }
             guard let agent = userInfo["agent"] else { return .open }
             return typed.isEmpty ? .none : .prompt(agentId: agent, text: typed)
         default:

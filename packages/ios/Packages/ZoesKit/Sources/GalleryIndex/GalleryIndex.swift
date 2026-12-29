@@ -15,7 +15,7 @@ import Stores
 @MainActor
 public enum GalleryIndex {
     public static var scenes: [GalleryScene] {
-        AppShellGallery.scenes + PairingGallery.scenes + SettingsGallery.scenes + NotificationsGallery.scenes + SessionsGallery.scenes
+        AppShellGallery.scenes + BotsGallery.scenes + PairingGallery.scenes + SettingsGallery.scenes + NotificationsGallery.scenes + SessionsGallery.scenes
             + NewSessionGallery.scenes + AutomationsGallery.scenes
             + ChatGallery.scenes + GitGallery.scenes + GitHubGallery.scenes + FilesGallery.scenes
             + MarkdownGallery.scenes + CodeGallery.scenes + LiveActivityGallery.scenes + DesignSystemGallery.scenes

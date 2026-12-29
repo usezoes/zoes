@@ -15,6 +15,7 @@ struct PadSidebar: View {
     @Binding var selection: PadRoot.Item?
     let macId: String?
     @Binding var folds: Folds
+    let openBots: () -> Void
     @State private var narrow = false
     @State private var bottomInset: CGFloat = 0
 
@@ -29,6 +30,20 @@ struct PadSidebar: View {
             }
             .sidebarListRow(selected: selection == all, indent: Space.m)
             .tag(all)
+            let bots = app.hosts.flatMap(\.bots.rows)
+            if !bots.isEmpty {
+                Button(action: openBots) {
+                    SidebarRow("Bots", selected: false) {
+                        Image(systemName: "face.smiling")
+                    } trailing: {
+                        let count = bots.count { $0.needsYou || $0.unread }
+                        if count > 0 { SidebarCount(count) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .sidebarListRow(selected: false, indent: Space.m)
+            }
             ForEach(app.hosts) { host in
                 Section {
                     // A row, as a section header adds 24pt the sidebar has no way to take back.

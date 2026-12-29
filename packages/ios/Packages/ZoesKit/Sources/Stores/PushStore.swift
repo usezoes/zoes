@@ -28,6 +28,9 @@ public final class PushStore: HostStore {
     @ObservationIgnored let center: PushCenter
     @ObservationIgnored var hello: HelloOk?
     @ObservationIgnored private var agents: [String: AgentSummary] = [:]
+    /// Whether the user is told when each bot needs them, by its id, and the bots of each group, by their sessions there.
+    @ObservationIgnored private var tellsOfBot: [String: Bool] = [:]
+    @ObservationIgnored private var tellsInGroup: [String: Bool] = [:]
     @ObservationIgnored private var titles: [String: ActivityTitles.Entry] = [:]
     @ObservationIgnored private var badge: Int?
     @ObservationIgnored private var content = MacActivity.ContentState(working: 0, needsYou: 0, unseen: 0)
@@ -66,6 +69,10 @@ public final class PushStore: HostStore {
             return false
         case .agentUpdate(let update):
             agents[update.agent.id] = update.agent.status == .closed ? nil : update.agent
+        case .botList(let list):
+            tellsOfBot = Dictionary(list.bots.map { ($0.id, $0.notifyNeeds == true) }, uniquingKeysWith: { $1 })
+        case .groupList(let list):
+            tellsInGroup = Dictionary(list.groups.flatMap { g in g.members.compactMap(\.agentId).map { ($0, g.notify == true) } }, uniquingKeysWith: { $1 })
         default:
             return false
         }
@@ -137,7 +144,7 @@ public final class PushStore: HostStore {
             self.titles = titles
             ActivityTitles(defaults: center.defaults).save(mac: hello.serverId, titles)
         }
-        let sessions = Self.sessions(summaries)
+        let sessions = Self.sessions(summaries.filter(counts))
         let badge = sessions.count { $0.status != MacActivity.Top.working }
         if badge != self.badge {
             self.badge = badge
@@ -147,6 +154,12 @@ public final class PushStore: HostStore {
         startDue = Self.startDue(due: startDue, was: self.content, now: content)
         self.content = content
         startActivity()
+    }
+
+    /// Of the bots' sessions only those that wait for a user who wants to be told count, as in pocketd's `Notifier.listed`.
+    private func counts(_ a: AgentSummary) -> Bool {
+        guard let bot = a.botId, !bot.isEmpty else { return true }
+        return a.status == .needsYou && tellsInGroup[a.id] ?? tellsOfBot[bot] ?? false
     }
 
     /// The app starts a Mac's Live Activity itself when the Mac turns busy while the app is in front, but only once registered

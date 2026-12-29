@@ -10,6 +10,16 @@ public struct BotGroup: Codable, Hashable, Sendable, Identifiable {
     /// Unix milliseconds.
     public var createdAt: Int
     public var members: [GroupMember]
+
+    public init(id: String, name: String? = nil, purpose: String? = nil, lead: String? = nil, notify: Bool? = nil, createdAt: Int, members: [GroupMember]) {
+        self.id = id
+        self.name = name
+        self.purpose = purpose
+        self.lead = lead
+        self.notify = notify
+        self.createdAt = createdAt
+        self.members = members
+    }
 }
 
 /// A bot of a group, or one that left, with the name and the face it had then.
@@ -21,22 +31,46 @@ public struct GroupMember: Codable, Hashable, Sendable {
     public var name: String?
     public var shape: String?
     public var color: String?
+
+    public init(botId: String, agentId: String? = nil, left: Bool? = nil, name: String? = nil, shape: String? = nil, color: String? = nil) {
+        self.botId = botId
+        self.agentId = agentId
+        self.left = left
+        self.name = name
+        self.shape = shape
+        self.color = color
+    }
 }
 
 /// Every group in creation order, sent whole on hello and on each change.
 public struct GroupList: Codable, Hashable, Sendable {
     public var groups: [BotGroup]
+
+    public init(groups: [BotGroup]) {
+        self.groups = groups
+    }
 }
 
 public struct GroupChat: Codable, Hashable, Sendable {
     public var groupId: String
     public var messages: [BotMessage]
     public var older: Bool
+
+    public init(groupId: String, messages: [BotMessage], older: Bool) {
+        self.groupId = groupId
+        self.messages = messages
+        self.older = older
+    }
 }
 
 public struct GroupSaid: Codable, Hashable, Sendable {
     public var groupId: String
     public var message: BotMessage
+
+    public init(groupId: String, message: BotMessage) {
+        self.groupId = groupId
+        self.message = message
+    }
 }
 
 /// All that goes on in a group.
@@ -45,6 +79,12 @@ public struct GroupDoing: Codable, Hashable, Sendable {
     /// It is being worked out whom a message is for.
     public var choosing: Bool?
     public var bots: [SeatWork]
+
+    public init(groupId: String, choosing: Bool? = nil, bots: [SeatWork]) {
+        self.groupId = groupId
+        self.choosing = choosing
+        self.bots = bots
+    }
 }
 
 /// A bot of a group at work, or one that waits for its turn.
@@ -52,16 +92,32 @@ public struct SeatWork: Codable, Hashable, Sendable {
     public var botId: String
     public var waits: Bool?
     public var item: TimelineItem?
+
+    public init(botId: String, waits: Bool? = nil, item: TimelineItem? = nil) {
+        self.botId = botId
+        self.waits = waits
+        self.item = item
+    }
 }
 
 public struct GroupSteps: Codable, Hashable, Sendable {
     public var groupId: String
     public var messageId: String
     public var items: [TimelineItem]
+
+    public init(groupId: String, messageId: String, items: [TimelineItem]) {
+        self.groupId = groupId
+        self.messageId = messageId
+        self.items = items
+    }
 }
 
 public struct GroupRef: Codable, Hashable, Sendable {
     public var groupId: String
+
+    public init(groupId: String) {
+        self.groupId = groupId
+    }
 }
 
 extension ClientMessage {
@@ -82,6 +138,14 @@ extension ClientMessage {
         /// Only the messages with these words, in any case.
         public var words: String?
         public var pinned: Bool?
+
+        public init(groupId: String, before: Int? = nil, limit: Int? = nil, words: String? = nil, pinned: Bool? = nil) {
+            self.groupId = groupId
+            self.before = before
+            self.limit = limit
+            self.words = words
+            self.pinned = pinned
+        }
     }
 
     public struct GroupSend: Codable, Hashable, Sendable {
@@ -94,22 +158,46 @@ extension ClientMessage {
         public var images: [String]?
         /// The message of the same chat it answers.
         public var replyTo: String?
+
+        public init(groupId: String, messageId: String, text: String? = nil, images: [String]? = nil, replyTo: String? = nil) {
+            self.groupId = groupId
+            self.messageId = messageId
+            self.text = text
+            self.images = images
+            self.replyTo = replyTo
+        }
     }
 
     public struct GroupMessageRef: Codable, Hashable, Sendable {
         public var groupId: String
         public var messageId: String
+
+        public init(groupId: String, messageId: String) {
+            self.groupId = groupId
+            self.messageId = messageId
+        }
     }
 
     public struct GroupPin: Codable, Hashable, Sendable {
         public var groupId: String
         public var messageId: String
         public var pinned: Bool
+
+        public init(groupId: String, messageId: String, pinned: Bool) {
+            self.groupId = groupId
+            self.messageId = messageId
+            self.pinned = pinned
+        }
     }
 
     public struct GroupStepsGet: Codable, Hashable, Sendable {
         public var groupId: String
         public var messageId: String
+
+        public init(groupId: String, messageId: String) {
+            self.groupId = groupId
+            self.messageId = messageId
+        }
     }
 
     public struct GroupReact: Codable, Hashable, Sendable {
@@ -117,5 +205,11 @@ extension ClientMessage {
         public var messageId: String
         /// Empty takes the user's off.
         public var emoji: String
+
+        public init(groupId: String, messageId: String, emoji: String) {
+            self.groupId = groupId
+            self.messageId = messageId
+            self.emoji = emoji
+        }
     }
 }

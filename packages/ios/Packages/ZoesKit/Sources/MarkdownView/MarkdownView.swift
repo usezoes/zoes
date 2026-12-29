@@ -40,6 +40,8 @@ public enum MarkdownStyle: Sendable {
     case chat
     /// Smaller text for sub-agent reports and question bodies.
     case compact
+    /// What a bot says in a chat of bubbles.
+    case bubble
     /// File preview and PR descriptions.
     case document
 }

@@ -28,19 +28,35 @@ public enum Route: Hashable, Codable, Sendable {
     /// `line` is 1-based, for a link that names one.
     case file(mac: String, tree: String, path: String, line: Int? = nil, chat: String? = nil)
     case automations(mac: String)
+    /// The bots and groups of every paired Mac.
+    case bots
+    /// A bot's chat, or that of its thread `thread`, at `message`.
+    case bot(mac: String, id: String, thread: String? = nil, message: String? = nil)
+    case group(mac: String, id: String, message: String? = nil)
+    /// What the bots of a group said to each other after one asked in `message`.
+    case exchange(mac: String, group: String, message: String)
     case pairing
     case settings
 
-    /// The Mac a route is on; pairing and settings belong to none.
+    /// The Mac a route is on; pairing, settings and the list of bots belong to none.
     public var mac: String? {
         switch self {
         case .sessions(let mac), .project(let mac, _), .trees(let mac, _), .worktree(let mac, _), .local(let mac, _), .chat(let mac, _), .subAgent(let mac, _, _), .newSession(let mac, _, _, _), .starting(let mac, _),
             .changes(let mac, _, _), .diff(let mac, _, _, _, _), .history(let mac, _),
             .commit(let mac, _, _), .branches(let mac, _), .pullRequest(let mac, _, _), .pullRequests(let mac, _), .files(let mac, _, _, _),
-            .reviewThreads(let mac, _, _), .file(let mac, _, _, _, _), .automations(let mac):
+            .reviewThreads(let mac, _, _), .file(let mac, _, _, _, _), .automations(let mac), .bot(let mac, _, _, _), .group(let mac, _, _), .exchange(let mac, _, _):
             mac
-        case .pairing, .settings:
+        case .bots, .pairing, .settings:
             nil
+        }
+    }
+
+    /// The same chat of a bot or a group, whichever message a route opens it at; nil for the rest.
+    public var botChat: Route? {
+        switch self {
+        case .bot(let mac, let id, let thread, _): .bot(mac: mac, id: id, thread: thread)
+        case .group(let mac, let id, _): .group(mac: mac, id: id)
+        default: nil
         }
     }
 
@@ -58,7 +74,7 @@ public enum Route: Hashable, Codable, Sendable {
             .commit(_, let tree, _), .branches(_, let tree), .pullRequest(_, let tree, _), .reviewThreads(_, let tree, _), .files(_, let tree, _, _),
             .file(_, let tree, _, _, _):
             tree
-        case .sessions, .project, .trees, .chat, .subAgent, .newSession, .starting, .pullRequests, .automations, .pairing, .settings:
+        case .sessions, .project, .trees, .chat, .subAgent, .newSession, .starting, .pullRequests, .automations, .bots, .bot, .group, .exchange, .pairing, .settings:
             nil
         }
     }

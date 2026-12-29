@@ -66,8 +66,7 @@ private struct HostedChat: View {
             turnChanges: turnChanges, git: changes ?? cwd.flatMap(host.git.existingChanges), more: cwd.map(more) ?? [])
         .toast($toast)
         .simulator($simulator, toast: $toast) { simulated($0) }
-        .environment(\.repoImages, cwd.map(replyImages))
-        .environment(\.promptImages, cwd.map(promptImages))
+        .environment(\.repoImages, cwd.map { host.replyImages(cwd: $0, agentId: agentId) })
         .environment(\.pageText, cwd.map(pageText))
         .environment(\.imageViewing, ImageViewing(namespace: images) { viewed = $0 })
         .viewing($viewed, in: images)
@@ -99,25 +98,6 @@ private struct HostedChat: View {
             store.openedNewSession()
             let at = ask.cwd.flatMap(host.workspace.place(of:))
             open(.newSession(mac: mac, project: at?.project, place: at?.tree, prompt: ask.prompt))
-        }
-    }
-
-    /// Two machines may hold the same path; a session on another one is named `machine/id`.
-    private var machine: String { agentId.split(separator: "/").dropLast().joined(separator: "/") }
-
-    private func promptImages(_ cwd: String) -> PromptImages {
-        let (files, agentId) = (host.files, self.agentId)
-        return PromptImages(scope: [mac, machine].joined(separator: "\u{0}"), online: host.link == .online) { path in
-            await files.image(tree: cwd, path: path, agentId: agentId)
-        }
-    }
-
-    /// A reply's images: of files in the session's folder, or anywhere else pocketd lets the reply show.
-    private func replyImages(_ cwd: String) -> RepoImages {
-        let (files, agentId) = (host.files, self.agentId)
-        return RepoImages(scope: [mac, machine, cwd].joined(separator: "\u{0}"), online: host.link == .online) { source in
-            let source = source.removingPercentEncoding ?? source
-            return await files.image(tree: cwd, path: FileText.linked(source, from: "", tree: cwd) ?? source, agentId: agentId)
         }
     }
 
@@ -173,30 +153,7 @@ private struct HostedChat: View {
         }
     }
 
-    /// HTML opens in Preview on iOS. Other file links and links to a line open in Files.
     private func follow(_ link: MarkdownLink, in store: ChatStore) {
-        guard let cwd = store.summary?.cwd else {
-            if case .web(let url) = link { openURL(url) }
-            return
-        }
-        switch link {
-        case .file(let path, let line):
-            #if os(iOS)
-                if let page = ChatPageLink(path: path, line: line, tree: cwd) {
-                    linkedPage = page
-                    return
-                }
-            #endif
-            open(.file(mac: mac, tree: cwd, path: FileText.linked(path, from: "", tree: cwd) ?? path, line: line, chat: agentId))
-        case .web(let url):
-            guard let pr = PrLink(url.absoluteString), host.hello?.has(Caps.gh) == true else { return openURL(url) }
-            Task {
-                if await host.github.owns(cwd, pr) {
-                    open(.pullRequest(mac: mac, tree: cwd, chat: agentId))
-                } else {
-                    openURL(url)
-                }
-            }
-        }
+        host.follow(link, cwd: store.summary?.cwd, agentId: agentId, page: { linkedPage = $0 }, open: open) { openURL($0) }
     }
 }

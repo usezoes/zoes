@@ -49,6 +49,16 @@ public final class PushCenter {
         }
     }
 
+    /// The bots' chat on screen, as `visibleAgent` is a session's.
+    public var visibleChat: String? {
+        didSet {
+            #if os(iOS)
+                guard let chat = visibleChat, chat != oldValue else { return }
+                Task { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: await Self.delivered { $0["chat"] as? String == chat }) }
+            #endif
+        }
+    }
+
     #if os(iOS)
         nonisolated static func delivered(_ matches: @Sendable ([AnyHashable: Any]) -> Bool) async -> [String] {
             await UNUserNotificationCenter.current().deliveredNotifications()
@@ -69,9 +79,12 @@ public final class PushCenter {
 
     /// Whether an alert arriving while the app is in front shows: not for the session on screen, nor a push from a Mac this
     /// phone forgot, whose alert stays sealed and so names no Mac, or names one no longer paired. The app's own alerts show.
-    public nonisolated static func presents(remote: Bool, mac: String?, agent: String?, visible: String?, known: (String) -> Bool) -> Bool {
+    public nonisolated static func presents(
+        remote: Bool, mac: String?, agent: String?, visible: String?, chat: String? = nil, visibleChat: String? = nil, known: (String) -> Bool
+    ) -> Bool {
         guard remote else { return true }
         guard let mac, known(mac) else { return false }
+        if let chat { return chat != visibleChat }
         return agent == nil || agent != visible
     }
 

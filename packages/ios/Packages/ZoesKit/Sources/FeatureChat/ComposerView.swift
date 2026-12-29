@@ -279,7 +279,7 @@ struct ComposerView: View {
                     return .handled
                 }
         } sizer: { text in
-            sizer(text).font(ChatFont.bubble).modifier(EditorLines())
+            DraftSizer(text: text)
         } trailing: {
             actions
         }
@@ -461,26 +461,11 @@ struct ComposerView: View {
         store.attach(data, name: name, thumbnail: thumbnail)
     }
 
-    /// Text as the editor draws it: chips are mono, and wrap sooner than plain text.
-    private func sizer(_ text: String) -> Text {
-        if #available(iOS 26, macOS 26, *), text.contains("/") || text.contains("@") || text.contains("`") {
-            // Links change color and underline only. Detect them once in the visible editor.
-            return Text(PromptEditor.styled(text, includingLinks: false))
-        }
-        return Text(text)
-    }
-
     @ViewBuilder
     private var input: some View {
         let placeholder = cancelVoice != nil && !dictating ? "" : Composer.placeholder(working: store.busy, stopping: store.stopping, canQueue: caps.sendWhileWorking)
         if #available(iOS 26, macOS 26, *) {
-            PromptEditor(text: editorText, caret: $caret, selectedFrom: $selectedFrom)
-                .padding(.vertical, -PromptEditor.inset)
-                .overlay(alignment: .topLeading) {
-                    if editorText.wrappedValue.isEmpty {
-                        Text(placeholder).foregroundStyle(Palette.text3.color).padding(.leading, PromptEditor.lead).allowsHitTesting(false)
-                    }
-                }
+            DraftEditor(text: $store.draft.text, caret: $caret, placeholder: placeholder)
         } else {
             #if os(iOS)
                 TextField(placeholder, text: editorText, selection: $selection, axis: .vertical)
@@ -729,17 +714,5 @@ extension View {
 
     func menuTransition(_ anchor: UnitPoint, reduce: Bool) -> some View {
         transition(reduce ? .opacity : .scale(scale: 0.92, anchor: anchor).combined(with: .opacity))
-    }
-}
-
-/// The sizer measures lines as tall as `PromptEditor` draws them. A `Text` leaves `lineHeight`'s leading out of its height.
-private struct EditorLines: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26, macOS 26, *) {
-            // The text view's margins narrow its lines, so it wraps sooner than a `Text` as wide.
-            content.lineSpacing(PromptStyle.lineSpacing).padding(.horizontal, PromptEditor.lead)
-        } else {
-            content
-        }
     }
 }

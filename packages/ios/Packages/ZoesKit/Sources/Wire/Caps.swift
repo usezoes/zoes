@@ -52,10 +52,13 @@ public enum Caps {
     /// `sim.open`: the page of the machine's devices and simulators.
     public static let sim = "sim.v1"
 
+    /// The bots, their groups, and every session of theirs. An earlier bot feature had v1 and v2.
+    public static let bots = "bots.v3"
+
     /// Everything the phone speaks, sent in every hello.
     public static let phone: [String] = [
         pair, scopes, host, registry, summaryV2, launch, restore, open, names, automations, locals, fork, accounts,
-        subagents, settings, commands, skills, access, terminal, workspace, git, gh, fs, push, compare, ghState, front, models, machines, board, sim, checkpoint,
+        subagents, settings, commands, access, terminal, workspace, git, gh, fs, push, compare, ghState, front, models, machines, board, sim, checkpoint, bots,
     ]
 }
 

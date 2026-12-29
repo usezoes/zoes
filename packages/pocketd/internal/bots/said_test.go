@@ -149,3 +149,40 @@ func TestPinsAndSearchCoverTheWholeChat(t *testing.T) {
 		t.Fatal("pinned nothing")
 	}
 }
+
+func TestASessionShowsOnlyTheImagesSentToItsBotOrGroup(t *testing.T) {
+	a, bot, w := scoutAtWork(t)
+	other := create(t, a.b, proto.NewBot{Name: "Tally", Project: w.project})
+	runs(a.b, other.ID, "tally", false)
+	a.start(t, bot, "look")
+	a.b.Flush()
+	sent, waits, grouped, unsent := attach(t, w, "sent.png"), attach(t, w, "waits.png"), attach(t, w, "grouped.png"), attach(t, w, "unsent.png")
+	if err := say(a.b, bot, "", "m1", proto.Said{Images: []string{sent}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.b.CreateGroup("g", proto.GroupEdit{Bots: []string{bot, other.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	a.pause(t, bot, true)
+	a.pause(t, other.ID, true)
+	if err := say(a.b, bot, "", "m2", proto.Said{Images: []string{waits}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.b.SayGroup("g", "m3", proto.Said{Images: []string{grouped}}); err != nil {
+		t.Fatal(err)
+	}
+	a.b.mu.Lock()
+	a.b.group("g").seats[0].AgentID = "seat"
+	a.b.mu.Unlock()
+	for session, want := range map[string][]string{"main": {sent, waits}, "s-look": {sent, waits}, "seat": {grouped}, "tally": nil, "nobody": nil, "": nil} {
+		var got []string
+		for _, path := range []string{sent, waits, grouped, unsent} {
+			if a.b.Shows(session, path) {
+				got = append(got, path)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q shows %q, want %q", session, got, want)
+		}
+	}
+}

@@ -247,6 +247,29 @@ struct PushStoreTests {
     }
 }
 
+@Suite("Bots in the badge")
+@MainActor
+struct BotBadgeTests {
+    @Test("of the bots' sessions the badge counts those that need a user who wants to be told")
+    func counts() {
+        let c = center()
+        let store = PushStore(center: c)
+        func badge() -> Int { BadgeLedger(defaults: c.defaults).record(mac: "other", count: 0) }
+        store.connected(Sample.hello)
+        _ = store.apply(.botList(BotList(bots: SampleBots.bots, threads: [])))
+        _ = store.apply(.groupList(GroupList(groups: SampleBots.groups)))
+        var sessions = SampleBots.sessions
+        _ = store.apply(.agentList(AgentList(agents: sessions)))
+        #expect(badge() == 1, "the group's question, and not the bot that is done")
+        var muted = SampleBots.groups
+        muted[0].notify = false
+        sessions[0].status = .needsYou
+        _ = store.apply(.groupList(GroupList(groups: muted)))
+        _ = store.apply(.agentList(AgentList(agents: sessions)))
+        #expect(badge() == 1, "Scout, and not the group that is muted")
+    }
+}
+
 @Suite("Delivered alerts")
 struct DeliveredAlertTests {
     @Test("forgetting a Mac drops its sealing key and its part of the badge")
@@ -271,6 +294,8 @@ struct DeliveredAlertTests {
         #expect(!PushCenter.presents(remote: true, mac: "gone", agent: "a1", visible: nil, known: known))
         #expect(!PushCenter.presents(remote: true, mac: nil, agent: nil, visible: nil, known: known), "a sealed alert has no key to open it")
         #expect(PushCenter.presents(remote: false, mac: nil, agent: nil, visible: nil, known: known), "the app's own Not sent names no Mac")
+        #expect(!PushCenter.presents(remote: true, mac: "m", agent: "a1", visible: nil, chat: "b", visibleChat: "b", known: known))
+        #expect(PushCenter.presents(remote: true, mac: "m", agent: "a1", visible: "a1", chat: "t", visibleChat: "b", known: known), "a thread's alert shows over its bot's chat")
     }
 
     @Test("a push failure names the Mac, and a relay failure says so")

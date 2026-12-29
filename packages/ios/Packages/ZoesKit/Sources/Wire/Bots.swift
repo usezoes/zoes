@@ -26,12 +26,42 @@ public struct Bot: Codable, Hashable, Sendable, Identifiable {
     /// It looks around in the daytime for what needs the user, last at `checkedAt`, in Unix milliseconds.
     public var checkIn: Bool?
     public var checkedAt: Int?
+
+    public init(
+        id: String, name: String, project: String? = nil, provider: String, model: String? = nil, effort: String? = nil, access: String,
+        agentId: String? = nil, paused: Bool? = nil, notifyNeeds: Bool? = nil, notifyDone: Bool? = nil, queue: Bool? = nil, shape: String? = nil,
+        color: String? = nil, tidy: String? = nil, followUps: Bool? = nil, checkIn: Bool? = nil, checkedAt: Int? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.project = project
+        self.provider = provider
+        self.model = model
+        self.effort = effort
+        self.access = access
+        self.agentId = agentId
+        self.paused = paused
+        self.notifyNeeds = notifyNeeds
+        self.notifyDone = notifyDone
+        self.queue = queue
+        self.shape = shape
+        self.color = color
+        self.tidy = tidy
+        self.followUps = followUps
+        self.checkIn = checkIn
+        self.checkedAt = checkedAt
+    }
 }
 
 /// Every bot in creation order, sent whole on hello and on each change.
 public struct BotList: Codable, Hashable, Sendable {
     public var bots: [Bot]
     public var threads: [BotThread]
+
+    public init(bots: [Bot], threads: [BotThread]) {
+        self.bots = bots
+        self.threads = threads
+    }
 }
 
 /// One piece of a bot's work, with its own chat, session and worktree.
@@ -48,6 +78,17 @@ public struct BotThread: Codable, Hashable, Sendable, Identifiable {
     public var done: Bool?
     /// Unix milliseconds.
     public var createdAt: Int
+
+    public init(id: String, botId: String, agentId: String? = nil, error: String? = nil, title: String, groupId: String? = nil, done: Bool? = nil, createdAt: Int) {
+        self.id = id
+        self.botId = botId
+        self.agentId = agentId
+        self.error = error
+        self.title = title
+        self.groupId = groupId
+        self.done = done
+        self.createdAt = createdAt
+    }
 }
 
 /// One message of a bot's main chat or of a thread. One that comes again with the same id changed.
@@ -95,6 +136,42 @@ public struct BotMessage: Codable, Hashable, Sendable, Identifiable {
     public var reply: BotQuote?
     /// Unix milliseconds; nil is not pinned.
     public var pinnedAt: Int?
+
+    public init(
+        id: String, seq: Int, threadId: String? = nil, main: Bool? = nil, from: String, kind: String, title: String? = nil, text: String? = nil,
+        at: Int, threadIds: [String]? = nil, peerId: String? = nil, steps: Int? = nil, told: Bool? = nil, unsent: Bool? = nil, queued: Bool? = nil,
+        error: String? = nil, ask: PermissionRequest? = nil, late: Bool? = nil, closed: Bool? = nil, answer: BotAnswer? = nil, author: String? = nil,
+        to: [String]? = nil, under: String? = nil, reactions: [BotReaction]? = nil, images: [String]? = nil, reply: BotQuote? = nil,
+        pinnedAt: Int? = nil
+    ) {
+        self.id = id
+        self.seq = seq
+        self.threadId = threadId
+        self.main = main
+        self.from = from
+        self.kind = kind
+        self.title = title
+        self.text = text
+        self.at = at
+        self.threadIds = threadIds
+        self.peerId = peerId
+        self.steps = steps
+        self.told = told
+        self.unsent = unsent
+        self.queued = queued
+        self.error = error
+        self.ask = ask
+        self.late = late
+        self.closed = closed
+        self.answer = answer
+        self.author = author
+        self.to = to
+        self.under = under
+        self.reactions = reactions
+        self.images = images
+        self.reply = reply
+        self.pinnedAt = pinnedAt
+    }
 }
 
 /// What a message was when it was answered: its start, and its first image.
@@ -104,6 +181,13 @@ public struct BotQuote: Codable, Hashable, Sendable {
     public var by: String
     public var text: String?
     public var image: String?
+
+    public init(id: String, by: String, text: String? = nil, image: String? = nil) {
+        self.id = id
+        self.by = by
+        self.text = text
+        self.image = image
+    }
 }
 
 /// A message of the user's that its bot or group gets once it is resumed. It is in no chat until then.
@@ -116,11 +200,24 @@ public struct BotWaiting: Codable, Hashable, Sendable {
     public var reply: BotQuote?
     /// Unix milliseconds.
     public var at: Int
+
+    public init(id: String, chatId: String, text: String? = nil, images: [String]? = nil, reply: BotQuote? = nil, at: Int) {
+        self.id = id
+        self.chatId = chatId
+        self.text = text
+        self.images = images
+        self.reply = reply
+        self.at = at
+    }
 }
 
 /// Every message that waits, in the order written.
 public struct BotWaitings: Codable, Hashable, Sendable {
     public var messages: [BotWaiting]
+
+    public init(messages: [BotWaiting]) {
+        self.messages = messages
+    }
 }
 
 public struct BotReaction: Codable, Hashable, Sendable {
@@ -131,6 +228,13 @@ public struct BotReaction: Codable, Hashable, Sendable {
     public var at: Int
     /// The bot was told of the user's.
     public var heard: Bool?
+
+    public init(emoji: String, by: String, at: Int, heard: Bool? = nil) {
+        self.emoji = emoji
+        self.by = by
+        self.at = at
+        self.heard = heard
+    }
 }
 
 public struct BotAnswer: Codable, Hashable, Sendable {
@@ -139,6 +243,14 @@ public struct BotAnswer: Codable, Hashable, Sendable {
     public var message: String?
     public var answers: [String: String]?
     public var at: Int?
+
+    public init(decision: String, option: String? = nil, message: String? = nil, answers: [String: String]? = nil, at: Int? = nil) {
+        self.decision = decision
+        self.option = option
+        self.message = message
+        self.answers = answers
+        self.at = at
+    }
 }
 
 public struct BotChat: Codable, Hashable, Sendable {
@@ -146,11 +258,23 @@ public struct BotChat: Codable, Hashable, Sendable {
     public var threadId: String?
     public var messages: [BotMessage]
     public var older: Bool
+
+    public init(botId: String, threadId: String? = nil, messages: [BotMessage], older: Bool) {
+        self.botId = botId
+        self.threadId = threadId
+        self.messages = messages
+        self.older = older
+    }
 }
 
 public struct BotSaid: Codable, Hashable, Sendable {
     public var botId: String
     public var message: BotMessage
+
+    public init(botId: String, message: BotMessage) {
+        self.botId = botId
+        self.message = message
+    }
 }
 
 /// What a thread, or the main chat for nil, does now; no item is nothing that has a name.
@@ -158,12 +282,24 @@ public struct BotDoing: Codable, Hashable, Sendable {
     public var botId: String
     public var threadId: String?
     public var item: TimelineItem?
+
+    public init(botId: String, threadId: String? = nil, item: TimelineItem? = nil) {
+        self.botId = botId
+        self.threadId = threadId
+        self.item = item
+    }
 }
 
 public struct BotSteps: Codable, Hashable, Sendable {
     public var botId: String
     public var messageId: String
     public var items: [TimelineItem]
+
+    public init(botId: String, messageId: String, items: [TimelineItem]) {
+        self.botId = botId
+        self.messageId = messageId
+        self.items = items
+    }
 }
 
 public struct BotCreated: Codable, Hashable, Sendable {
@@ -309,6 +445,12 @@ extension ClientMessage {
         public var botId: String
         public var threadId: String
         public var done: Bool
+
+        public init(botId: String, threadId: String, done: Bool) {
+            self.botId = botId
+            self.threadId = threadId
+            self.done = done
+        }
     }
 
     public struct BotThreadRename: Codable, Hashable, Sendable {
@@ -331,6 +473,15 @@ extension ClientMessage {
         /// Only the messages with these words, in any case.
         public var words: String?
         public var pinned: Bool?
+
+        public init(botId: String, threadId: String? = nil, before: Int? = nil, limit: Int? = nil, words: String? = nil, pinned: Bool? = nil) {
+            self.botId = botId
+            self.threadId = threadId
+            self.before = before
+            self.limit = limit
+            self.words = words
+            self.pinned = pinned
+        }
     }
 
     public struct BotSend: Codable, Hashable, Sendable {
@@ -344,27 +495,57 @@ extension ClientMessage {
         public var images: [String]?
         /// The message of the same chat it answers.
         public var replyTo: String?
+
+        public init(botId: String, threadId: String? = nil, messageId: String, text: String? = nil, images: [String]? = nil, replyTo: String? = nil) {
+            self.botId = botId
+            self.threadId = threadId
+            self.messageId = messageId
+            self.text = text
+            self.images = images
+            self.replyTo = replyTo
+        }
     }
 
     public struct BotMessageRef: Codable, Hashable, Sendable {
         public var botId: String
         public var messageId: String
+
+        public init(botId: String, messageId: String) {
+            self.botId = botId
+            self.messageId = messageId
+        }
     }
 
     public struct BotPin: Codable, Hashable, Sendable {
         public var botId: String
         public var messageId: String
         public var pinned: Bool
+
+        public init(botId: String, messageId: String, pinned: Bool) {
+            self.botId = botId
+            self.messageId = messageId
+            self.pinned = pinned
+        }
     }
 
     public struct BotStop: Codable, Hashable, Sendable {
         public var botId: String
         public var threadId: String?
+
+        public init(botId: String, threadId: String? = nil) {
+            self.botId = botId
+            self.threadId = threadId
+        }
     }
 
     public struct BotStepsGet: Codable, Hashable, Sendable {
         public var botId: String
         public var messageId: String
+
+        public init(botId: String, messageId: String) {
+            self.botId = botId
+            self.messageId = messageId
+        }
     }
 
     public struct BotReact: Codable, Hashable, Sendable {
@@ -372,5 +553,11 @@ extension ClientMessage {
         public var messageId: String
         /// Empty takes the user's off.
         public var emoji: String
+
+        public init(botId: String, messageId: String, emoji: String) {
+            self.botId = botId
+            self.messageId = messageId
+            self.emoji = emoji
+        }
     }
 }

@@ -191,7 +191,7 @@ func (c *conn) chatFile(agentID, tree, path string, max int, whole bool) (proto.
 		}
 	case err == nil && a.Timeline.LinksFile(path, cwd), err != nil && timeline.LinksFile(kept, path, cwd):
 		return fsview.ReadLinked(path, max, whole)
-	case shows((*timeline.Timeline).EmbedsImage, timeline.EmbedsImage), shows((*timeline.Timeline).AttachesImage, timeline.AttachesImage):
+	case shows((*timeline.Timeline).EmbedsImage, timeline.EmbedsImage), c.s.Bots != nil && c.s.Bots.Shows(agentID, path):
 		return fsview.ReadImage(path)
 	}
 	return proto.FsRead{}, fsview.ErrNotShown

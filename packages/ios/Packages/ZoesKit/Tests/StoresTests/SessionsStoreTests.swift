@@ -120,6 +120,19 @@ struct SessionsStoreTests {
         #expect(s.session("a-needs")?.requests == [Sample.permission])
     }
 
+    @Test("the bots' sessions, and those that work for them, are in no list and counted nowhere")
+    func bots() {
+        var helper = agent("helper", .needsYou, updated: 9)
+        helper.parent = "bot"
+        var bot = agent("bot", .needsYou, updated: 5)
+        bot.botId = "b"
+        let s = store([.agentList(.init(agents: [helper, bot, agent("mine", .needsYou, updated: 1)]))])
+        #expect(Set(s.sessions.keys) == ["mine"] && s.upNext == ["mine"] && s.recent == ["mine"] && s.needsYouCount == 1)
+        #expect(s.session("bot")?.status == .needsYou && s.session("helper") != nil)
+        _ = s.apply(.agentList(.init(agents: [agent("mine", .needsYou, updated: 1)])))
+        #expect(s.botSessions.isEmpty)
+    }
+
     @Test("asks held from before a reconnect are dropped, since the snapshot re-sends the open ones")
     func reconnect() {
         let s = store(Sample.snapshot)

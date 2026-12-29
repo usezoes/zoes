@@ -59,11 +59,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         let info = notification.request.content.userInfo
         let remote = notification.request.trigger is UNPushNotificationTrigger
-        return await presents(remote: remote, mac: info["mac"] as? String, agent: info["agent"] as? String) ? [.banner, .list, .sound] : []
+        return await presents(remote: remote, mac: info["mac"] as? String, agent: info["agent"] as? String, chat: info["chat"] as? String) ? [.banner, .list, .sound] : []
     }
 
-    private func presents(remote: Bool, mac: String?, agent: String?) -> Bool {
-        PushCenter.presents(remote: remote, mac: mac, agent: agent, visible: PushCenter.shared.visibleAgent) { app.host(mac: $0) != nil }
+    private func presents(remote: Bool, mac: String?, agent: String?, chat: String?) -> Bool {
+        PushCenter.presents(remote: remote, mac: mac, agent: agent, visible: PushCenter.shared.visibleAgent, chat: chat, visibleChat: PushCenter.shared.visibleChat) { app.host(mac: $0) != nil }
     }
 
     /// UIKit's completion handler must run on the main thread; the async variant's thunk calls it from wherever the body last resumed.
@@ -88,6 +88,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 try await app.deliver(.permissionResolve(.init(requestId: request, decision: Decision(rawValue: decision), message: message)), mac: mac)
             case .prompt(let agent, let text):
                 try await app.deliver(.agentPrompt(.init(agentId: agent, text: text)), mac: mac)
+            case .bot(let id, let thread, let text):
+                try await app.deliver(.botSend(.init(botId: id, threadId: thread, messageId: UUID().uuidString, text: text)), mac: mac)
+            case .group(let id, let replyTo, let text):
+                try await app.deliver(.groupSend(.init(groupId: id, messageId: UUID().uuidString, text: text, replyTo: replyTo)), mac: mac)
             case .open:
                 if let link = DeepLink.notification(info) { await UIApplication.shared.open(link.url) }
             case .none:

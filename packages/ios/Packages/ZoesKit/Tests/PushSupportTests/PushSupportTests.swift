@@ -67,6 +67,23 @@ struct PushSupportTests {
         #expect(test.link == "anywhere://mac/mac-1" && test.userInfo["agent"] == nil && test.targetContentIdentifier == "mac:mac-1")
     }
 
+    @Test("a bot's notice links to its chat at the message, and a reply to it goes there, while an ask is still allowed by its request")
+    func botLinks() {
+        var bot = Notice(mac: "m1", agent: "a1", kind: "needsYou", title: "Scout", place: "", line: "Run: git push", request: "r1", badge: 1, bot: "b", message: "x1")
+        #expect(bot.link == "anywhere://mac/m1/bot/b?message=x1" && bot.targetContentIdentifier == "chat:b")
+        #expect(NotificationReply.of(action: NotificationAction.allow, userInfo: bot.userInfo, text: nil) == .resolve(requestId: "r1", decision: "allow", message: nil))
+        #expect(NotificationReply.of(action: NotificationAction.reply, userInfo: bot.userInfo, text: " Go on ") == .bot(id: "b", thread: nil, text: "Go on"))
+        bot.thread = "t"
+        #expect(bot.link == "anywhere://mac/m1/bot/b/thread/t?message=x1" && bot.userInfo["chat"] == "t")
+        #expect(NotificationReply.of(action: NotificationAction.reply, userInfo: bot.userInfo, text: "Go") == .bot(id: "b", thread: "t", text: "Go"))
+        bot.group = "g"
+        #expect(bot.link == "anywhere://mac/m1/bot/b/thread/t?message=x1" && bot.userInfo["chat"] == "t", "a thread started from a group")
+        #expect(NotificationReply.of(action: NotificationAction.reply, userInfo: bot.userInfo, text: "Go") == .bot(id: "b", thread: "t", text: "Go"))
+        bot.thread = nil
+        #expect(bot.link == "anywhere://mac/m1/group/g?message=x1" && bot.userInfo["chat"] == "g")
+        #expect(NotificationReply.of(action: NotificationAction.reply, userInfo: bot.userInfo, text: "Go") == .group(id: "g", replyTo: "x1", text: "Go"))
+    }
+
     @Test("the badge sums every Mac's last count")
     func badges() throws {
         let suite = "dev.mingo.anywhere.tests.\(UUID().uuidString)"

@@ -17,6 +17,17 @@ struct DeepLinkTests {
         #expect(link?.routes == [.sessions(mac: "Mingo's Mac"), .chat(mac: "Mingo's Mac", agentId: "a1")])
     }
 
+    @Test("a bot's link opens its chat, its thread's or a group's over the list of bots, at the message it names")
+    func bots() {
+        let bot = DeepLink.bot(mac: "m1", id: "b", message: "x1"), thread = DeepLink.bot(mac: "m1", id: "b", thread: "t"), group = DeepLink.group(mac: "m1", id: "g", message: "x2")
+        #expect(DeepLink.parse("anywhere://mac/m1/bot/b?message=x1") == bot && DeepLink.parse("zoes://mac/m1/bot/b/thread/t") == thread)
+        #expect(DeepLink.parse("anywhere://mac/m1/group/g?message=x2") == group)
+        #expect([bot, thread, group].allSatisfy { DeepLink.parse($0.url) == $0 })
+        #expect(bot.routes == [.bots, .bot(mac: "m1", id: "b", message: "x1")])
+        #expect(thread.routes == [.bots, .bot(mac: "m1", id: "b"), .bot(mac: "m1", id: "b", thread: "t")])
+        #expect(group.routes == [.bots, .group(mac: "m1", id: "g", message: "x2")])
+    }
+
     @Test("a zoes link opens what the same anywhere link opens")
     func zoes() {
         #expect(DeepLink.parse("zoes://mac/mac-1") == .mac("mac-1"))
