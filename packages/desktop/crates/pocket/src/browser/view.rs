@@ -14,6 +14,9 @@ use theme::*;
 use ui::Variant;
 use workspace::tree::PaneId;
 
+/// The pane of the page beside a bot's chat, which no worktree has.
+pub(crate) const BESIDE: PaneId = PaneId::MAX - 2;
+
 pub(crate) struct Slot {
     view: Entity<BrowserPane>,
     _sub: Subscription,
@@ -543,7 +546,7 @@ impl Desktop {
             return div().flex_1();
         }
         let view = self.browser_entity(pane, window, cx);
-        let focus = (pane == self.focused_pane(cx)).then(|| self.browsers.focus.clone());
+        let focus = (pane == BESIDE || pane == self.focused_pane(cx)).then(|| self.browsers.focus.clone());
         let covers = if web::OFFSCREEN {
             Vec::new()
         } else {

@@ -62,7 +62,10 @@ impl Desktop {
         }
     }
 
-    pub(crate) fn zoom_pane(&mut self, _: &ZoomPane, _: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn zoom_pane(&mut self, _: &ZoomPane, window: &mut Window, cx: &mut Context<Self>) {
+        if self.zoom_bot_pane(window, cx) {
+            return;
+        }
         let Some(tree) = self.panel_tree(cx) else { return };
         self.workspace(&tree, cx, |w| w.tree.toggle_zoom());
         cx.notify();

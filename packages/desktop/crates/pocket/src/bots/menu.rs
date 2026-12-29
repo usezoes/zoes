@@ -1,17 +1,19 @@
 use super::Page;
+use super::beside::TOOLS;
 use super::chat::PICKER;
 use super::dialog::Dialog;
 use super::group::Side;
-use super::logic::Tab;
 use crate::composer::launch::{access_rows, switch_choices};
 use crate::desktop::Desktop;
 use crate::models::{effort_label, model_or_default};
+use crate::panels::tab_face::panel_icon;
 use agents::bots::{Edit, TidyEvery, Verb};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::cell::Cell;
 use std::rc::Rc;
 use theme::*;
+use workspace::Panel;
 
 /// The agents a bot can run on.
 pub(crate) const AGENTS: [&str; 2] = ["claude", "codex"];
@@ -25,7 +27,12 @@ pub(crate) enum Menu {
     Add,
     Folder(u32),
     Thread(String),
+    /// The tools to open beside a chat, from the + after its tabs.
     NewTab,
+    /// The same, from the + after the tools' tabs.
+    Beside,
+    /// The same, as tiles.
+    Tools,
     Agent,
     Access,
     Project,
@@ -116,7 +123,14 @@ impl Desktop {
             }),
         );
         let drop = open.map(|m| {
-            let body = ui::menu_in("bot-menu-in", self.bot_menu_view(&m, cx));
+            let view = match m {
+                Menu::Tools => self.bot_tools_view(cx).on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    this.bots.menu = None;
+                    cx.notify();
+                })),
+                _ => self.bot_menu_view(&m, cx),
+            };
+            let body = ui::menu_in("bot-menu-in", view);
             if right { ui::dropdown_right(top, body) } else { ui::dropdown(top, body) }
         });
         div().relative().min_w_0().child(trigger).children(drop)
@@ -201,10 +215,9 @@ impl Desktop {
             }
             Menu::Folder(id) => folder_rows(*id, cx),
             Menu::Thread(id) => self.thread_rows(id, cx),
-            Menu::NewTab => vec![
-                acts(ui::menu_row("bot-tab-prs", "pull-request", "Pull requests", None), |this, window, cx| this.open_bot_tab(Tab::Prs, window, cx), cx),
-                acts(ui::menu_row("bot-tab-changes", "branch", "Changes", None), |this, window, cx| this.open_bot_tab(Tab::Changes, window, cx), cx),
-            ],
+            Menu::NewTab | Menu::Beside => tool_rows(cx),
+            // Tiles, which `bot_tools_view` draws.
+            Menu::Tools => Vec::new(),
             Menu::Agent => self.bot_agent_rows(cx),
             Menu::Access => self.bot_access_rows(cx),
             Menu::Project => self.bot_project_rows(cx),
@@ -393,9 +406,8 @@ impl Desktop {
     }
 
     fn bot_changes_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(bot) = self.bot_shown().cloned() else { return Vec::new() };
-        let shown = self.changed_thread(&bot).map(|t| t.thread.id.clone());
-        let threads: Vec<_> = self.code_threads(&bot).into_iter().map(|t| (t.phase, t.thread.id.clone(), t.title())).collect();
+        let shown = self.changed_thread().map(|t| t.thread.id.clone());
+        let threads: Vec<_> = self.threads_beside().into_iter().map(|t| (t.phase, t.thread.id.clone(), t.title())).collect();
         threads
             .into_iter()
             .enumerate()
@@ -406,6 +418,15 @@ impl Desktop {
             })
             .collect()
     }
+}
+
+fn tool_rows(cx: &mut Context<Desktop>) -> Vec<AnyElement> {
+    let row = |(panel, label): (Panel, &'static str)| {
+        let key = crate::settings::hint(&crate::actions::TogglePanel(panel.key()), cx);
+        let row = ui::menu_row(("bot-tool", panel.key() as usize), panel_icon(panel), label, key.as_deref());
+        acts(row, move |this, window, cx| this.open_bot_tool(panel, window, cx), cx)
+    };
+    TOOLS.map(row).into()
 }
 
 /// How often a bot tidies its memory, by its `tidy`.

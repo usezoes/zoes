@@ -1,4 +1,4 @@
-use super::logic::{Phase, Section, Tab, ThreadNow, ThreadRow, run_time, thread_rows};
+use super::logic::{Phase, Row, Section, Tab, ThreadNow, run_time, thread_rows};
 use super::menu::{Menu, more_button};
 use super::panel::empty;
 use crate::desktop::Desktop;
@@ -25,6 +25,27 @@ pub(super) fn mark(id: impl Into<ElementId>, phase: Phase, size: f32) -> AnyElem
         Phase::Done => ("circle-check", SUCCESS_TEXT),
     };
     icon(name, size, ink).into_any_element()
+}
+
+/// The head of a section of `held` rows, which a click folds.
+pub(super) fn section_head(id: &'static str, name: &'static str, open: bool, held: usize) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(24.))
+        .pl(px(4.))
+        .pr(px(6.))
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .rounded(px(6.))
+        .cursor_pointer()
+        .text_size(px(12.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(TEXT_3)
+        .hover(|s| s.text_color(TEXT))
+        .child(ui::disclosure(open, 12., TEXT_3))
+        .child(i18n::t(name))
+        .child(div().font_weight(FontWeight::MEDIUM).text_color(TEXT_4).child(held.to_string()))
 }
 
 /// The height of the list's rows, its sections' heads among them.
@@ -71,8 +92,8 @@ impl Desktop {
         let shown = rows.get(range).unwrap_or_default().iter();
         shown
             .map(|row| match row {
-                ThreadRow::Head(section, held) => self.thread_section(*section, *held, cx),
-                ThreadRow::Thread(i) => self.thread_row(&threads[*i], on.as_deref() == Some(&threads[*i].thread.id), cx),
+                Row::Head(section, held) => self.thread_section(*section, *held, cx),
+                Row::Item(i) => self.thread_row(&threads[*i], on.as_deref() == Some(&threads[*i].thread.id), cx),
             })
             .map(|row| row.w_full())
             .collect()
@@ -80,29 +101,12 @@ impl Desktop {
 
     fn thread_section(&self, section: Section, held: usize, cx: &mut Context<Self>) -> Div {
         let open = !self.bots.folded.contains(&section);
-        let head = div()
-            .id(section.name())
-            .h(px(24.))
-            .pl(px(4.))
-            .pr(px(6.))
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .rounded(px(6.))
-            .cursor_pointer()
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(TEXT_3)
-            .hover(|s| s.text_color(TEXT))
-            .child(ui::disclosure(open, 12., TEXT_3))
-            .child(i18n::t(section.name()))
-            .child(div().font_weight(FontWeight::MEDIUM).text_color(TEXT_4).child(held.to_string()))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                if !this.bots.folded.remove(&section) {
-                    this.bots.folded.insert(section);
-                }
-                cx.notify();
-            }));
+        let head = section_head(section.name(), section.name(), open, held).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            if !this.bots.folded.remove(&section) {
+                this.bots.folded.insert(section);
+            }
+            cx.notify();
+        }));
         div().h(px(ROW)).pb(px(2.)).flex().items_end().child(head)
     }
 

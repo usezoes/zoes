@@ -206,6 +206,15 @@ impl Desktop {
         cx.notify();
     }
 
+    /// Adds `text` under what is typed for the chat on screen, or for the main chat where a tab shows none.
+    pub(crate) fn quote_in_talk(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(chat) = self.bot_body_chat().or_else(|| self.chat_home()) else { return };
+        let typed = self.talk(&chat, window, cx).typed(cx);
+        let text = if typed.trim().is_empty() { text.to_string() } else { format!("{}\n\n{text}", typed.trim_end()) };
+        self.turn_to_chat();
+        self.write_in_talk(&chat, &text, window, cx);
+    }
+
     /// Answers what `chat` asks with `text`; false when it asks nothing that takes words.
     fn answer_typed(&mut self, chat: &str, text: &str, cx: &mut Context<Self>) -> bool {
         // In a group, what is said to someone by name is no answer.

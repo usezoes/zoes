@@ -1,7 +1,6 @@
 use super::Page;
 use crate::desktop::chrome::{CARD_RADIUS, drag_area};
 use crate::desktop::{Desktop, caption};
-use crate::panels::CHAT_MIN_W;
 use agents::bots::Bot;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -10,8 +9,8 @@ use std::time::Instant;
 use theme::*;
 
 /// The card's own width; the dock around it adds the gap before it.
-const CARD_W: f32 = 372.;
-const GAP: f32 = crate::panels::CARD_INSET;
+pub(super) const CARD_W: f32 = 372.;
+pub(super) const GAP: f32 = crate::panels::CARD_INSET;
 pub(super) const RESPONSE: f32 = 0.42;
 const PAGES: [(Page, &str); 4] = [(Page::Threads, "Threads"), (Page::Memory, "Memory"), (Page::Automations, "Automations"), (Page::Settings, "Settings")];
 
@@ -68,8 +67,8 @@ pub(super) fn gone(at: f32, open: bool) -> bool {
     at * (CARD_W + GAP) < 0.5 && !open
 }
 
-/// A panel's card beside the chat, or over it when it `floats`, `at` of the way open.
-pub(super) fn dock(id: &'static str, at: f32, floats: bool, bar: impl IntoElement, body: impl IntoElement) -> AnyElement {
+/// The panel's card beside the chat's, or over it when it `floats`, `at` of the way open.
+pub(super) fn dock(id: &'static str, at: f32, floats: bool, bar: impl IntoElement, body: impl IntoElement) -> Stateful<Div> {
     let card = div()
         .w(px(CARD_W))
         .h_full()
@@ -84,8 +83,8 @@ pub(super) fn dock(id: &'static str, at: f32, floats: bool, bar: impl IntoElemen
         .child(bar)
         .child(body);
     let gap = caption::drag_space(drag_area(div().w(px(GAP)).h_full().flex_none()));
-    let dock = div().id(id).w(px(at.max(0.) * (CARD_W + GAP))).h_full().flex_none().flex().overflow_hidden().child(gap).child(card);
-    dock.when(floats, |d| d.absolute().top_0().right_0().occlude()).into_any_element()
+    let dock = div().id(id).relative().w(px(at.max(0.) * (CARD_W + GAP))).h_full().flex_none().flex().overflow_hidden().child(gap).child(card);
+    dock.when(floats, |d| d.absolute().top_0().right_0().occlude())
 }
 
 /// The bar over a panel: `lead`, then the button that shuts it, and the caption buttons when it holds them.
@@ -113,11 +112,22 @@ pub(super) fn bar(
         .children(caption.map(|c| c.self_stretch().mr(px(-6.))))
 }
 
+/// The button in a card's top-right corner for the panel beside it.
+pub(super) fn panel_toggle(id: &'static str, open: bool) -> Stateful<Div> {
+    ui::icon_button_sized(id, "sidebar-right", 24., if open { TEXT } else { TEXT_2 })
+        .when(open, |d| d.bg(FILL_2))
+        .tooltip(move |window, cx| Tooltip::new(i18n::t(if open { "Hide panel" } else { "Show panel" })).build(window, cx))
+}
+
 impl Desktop {
+    /// The button of a bot's panel.
+    pub(super) fn bot_panel_toggle(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        panel_toggle("bot-panel-toggle", self.bot_panel_open()).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_bot_panel(window, cx)))
+    }
+
     /// The card beside the chat, springing open and shut; nothing once it is shut.
     pub(super) fn bot_panel(&mut self, bot: &Bot, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.bots.floats = self.panel_floats(window, cx);
-        let (open, floats) = (self.bot_panel_open(), self.bots.floats);
+        let (open, floats) = (self.bot_panel_open(), self.panel_floats());
         if self.bots.glide.tick(if open { 1. } else { 0. }, Instant::now(), cx.reduce_motion() || self.capturing) {
             window.request_animation_frame();
         }
@@ -148,12 +158,7 @@ impl Desktop {
                 .child(page)
                 .into_any_element(),
         };
-        Some(dock("bot-panel", at, floats, bar, body))
-    }
-
-    /// Whether the window is too narrow for a panel to stand beside the chat.
-    pub(super) fn panel_floats(&self, window: &Window, cx: &App) -> bool {
-        f32::from(window.viewport_size().width) - self.lead_width(cx) - 2. * GAP - (CARD_W + GAP) < CHAT_MIN_W
+        Some(dock("bot-panel", at, floats, bar, body).into_any_element())
     }
 
     fn panel_bar(&self, cx: &mut Context<Self>) -> Div {

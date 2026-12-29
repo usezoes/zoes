@@ -89,7 +89,7 @@ pub struct Desktop {
     pub(crate) screen: Screen,
     pub(crate) layout: Layout,
     /// Indexed by `Column`; `None` keeps the design's width.
-    pub(crate) widths: [Option<f32>; 2],
+    pub(crate) widths: [Option<f32>; 3],
     pub(crate) workspaces: Entity<Workspaces>,
     pub(crate) repos: HashMap<String, Arc<Repo>>,
     pub(crate) diff: DiffState,
@@ -314,7 +314,7 @@ impl Desktop {
         _subs.push(activity_subs);
         _subs.push(handoff_subs);
         _subs.push(pair_subs);
-        let (layout, widths) = (store.general.launch_layout.unwrap_or(store.layout), [store.widths.projects, store.widths.sessions]);
+        let (layout, widths) = (store.general.launch_layout.unwrap_or(store.layout), [store.widths.projects, store.widths.sessions, store.widths.beside]);
         let diff = DiffState::new(&store.diff);
         let registry = crate::registry::Registry::new(&store);
         Self {
@@ -652,14 +652,16 @@ impl Desktop {
 
     /// The worktree whose panes the main view shows.
     pub(crate) fn session_tree(&self, cx: &App) -> Option<String> {
-        if self.terminals.read(cx).link.is_down()
-            || self.terminals.read(cx).link.update(Instant::now()).is_some()
-            || self.screen != Screen::Sessions
-            || self.new_form.read(cx).shown()
-        {
+        if self.link_covers(cx) || self.screen != Screen::Sessions || self.new_form.read(cx).shown() {
             return None;
         }
         self.place(cx)
+    }
+
+    /// Whether the page about the lost or updating pocketd stands in for the one on screen.
+    pub(crate) fn link_covers(&self, cx: &App) -> bool {
+        let link = &self.terminals.read(cx).link;
+        link.is_down() || link.update(Instant::now()).is_some()
     }
 
     /// Esc gives an expanded pane back only on the panes themselves: a dialog, another screen, a terminal or a device

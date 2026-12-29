@@ -1,0 +1,23 @@
+# Tools in a group's card: the Tools menu, no changes yet, a new browser tab waiting for an address, then back to the chat and what the group is.
+fixture sessions
+env FIXTURE_BOTS=groups
+click #nav-bots
+wait 1200
+click #bot-g1
+wait 1500
+click #tools
+wait 400
+shot group-tools-menu
+click #tool-3
+wait 900
+shot group-tools-changes
+click #beside-new
+wait 400
+click #bot-tool-5
+wait 600
+shot group-tools-browser
+click #group-about
+wait 600
+click #group-about
+wait 900
+shot group-tools-about

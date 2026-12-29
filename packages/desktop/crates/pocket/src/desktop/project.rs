@@ -296,6 +296,14 @@ impl Desktop {
         if info.local.is_empty() { self.tree_of(&info.cwd, cx) } else { Some(info.local.clone()) }
     }
 
+    /// The project of what is on screen, a bot's own while its chat is.
+    pub(crate) fn project_on_screen(&self) -> Option<&String> {
+        match self.chat_home() {
+            Some(chat) => self.agents.bots.get(&chat).map(|b| &b.project).filter(|p| !p.is_empty()),
+            None => self.project.as_ref(),
+        }
+    }
+
     pub fn repo(&self, cx: &App) -> Option<&Repo> {
         self.repos.get(&self.cwd(cx)?).map(|r| &**r)
     }

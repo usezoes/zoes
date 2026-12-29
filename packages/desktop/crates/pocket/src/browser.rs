@@ -57,7 +57,7 @@ pub(crate) struct Browser {
     /// workspace keeps the preview's rules.
     pub(crate) previewing: Rc<Cell<bool>>,
     // Read at emission time, before a queued popup can race Stop.
-    controlled: Rc<Cell<bool>>,
+    pub(crate) controlled: Rc<Cell<bool>>,
     /// Whether the page keeps a profile of its own, as a page an agent wrote does; fixed once the page is built.
     pub(crate) private: bool,
 }
@@ -141,6 +141,14 @@ pub struct Browsers {
     pub(crate) preview: crate::page_preview::PagePreview,
 }
 
+/// What a browser tab opens in.
+pub(crate) enum Holder {
+    /// The panes of a worktree.
+    Tree(String, Place),
+    /// The card beside the chat of a bot or a group, by its id.
+    Chat(String),
+}
+
 impl Browsers {
     pub fn new(window: &mut Window, cx: &mut Context<Desktop>) -> (Self, Subscription) {
         let (events, mut rx) = unbounded();
@@ -201,7 +209,7 @@ impl Browsers {
         id
     }
 
-    /// Drops the tabs no workspace or preview holds any more, and parks every page but `shown`'s.
+    /// Drops the tabs nothing holds any more, and parks every page but `shown`'s.
     fn show(&mut self, shown: &[u64], live: &HashSet<u64>) {
         let preview = self.preview.tab;
         self.tabs.retain(|id, _| live.contains(id) || preview == Some(*id));
@@ -223,12 +231,15 @@ impl Browsers {
     }
 
     pub fn retain_panes(&mut self, panes: &[PaneId]) {
-        self.panes.retain(|p, _| panes.contains(p));
+        self.panes.retain(|p, _| *p == view::BESIDE || panes.contains(p));
     }
 }
 
 impl Desktop {
     pub(crate) fn web_tab(&mut self, pane: PaneId, cx: &App) -> Option<u64> {
+        if pane == view::BESIDE {
+            return self.page_beside(cx);
+        }
         self.session_tree(cx)?;
         match self.pane_tab(pane, cx)? {
             Tab::Web(id) => Some(id),
@@ -237,8 +248,21 @@ impl Desktop {
     }
 
     fn focused_page(&mut self, cx: &App) -> Option<&Surface> {
-        let id = self.web_tab(self.focused_pane(cx), cx)?;
+        let id = self.web_tab(self.page_pane(cx), cx)?;
         self.browsers.page(id)
+    }
+
+    /// The pane whose page takes the keys.
+    fn page_pane(&self, cx: &App) -> PaneId {
+        if self.chat_home().is_some() { view::BESIDE } else { self.focused_pane(cx) }
+    }
+
+    /// The browser tabs on screen, whether or not something covers them.
+    fn pages_on_screen(&self, cx: &App) -> Vec<u64> {
+        match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
+            Some(w) => w.shown().into_iter().filter_map(|(_, t)| web(t)).collect(),
+            None => self.page_beside(cx).into_iter().collect(),
+        }
     }
 
     /// Whether GPUI content covers the panes, which a native page would otherwise hide. A page the app draws itself
@@ -262,6 +286,7 @@ impl Desktop {
             || self.sidebar.read(cx).menu_at.is_some()
             || self.chat_previewing_image(cx)
             || self.pr_previewing_image(cx)
+            || self.panel_covers_page()
             || self.covers_moving_panes(cx)
     }
 
@@ -324,13 +349,12 @@ impl Desktop {
             self.browsers.preview.source(),
             growing || (!web::OFFSCREEN && self.covers_under_overlay(cx)),
         );
-        let mut shown: Vec<u64> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
-            Some(w) => w.shown().into_iter().filter_map(|(_, t)| web(t)).filter(|id| !(covered || previewing) || swapping.contains(id)).collect(),
-            None => Vec::new(),
-        };
+        let mut shown = self.pages_on_screen(cx);
+        shown.retain(|id| !(covered || previewing) || swapping.contains(id));
         shown.extend(preview);
-        let live: HashSet<u64> =
+        let mut live: HashSet<u64> =
             self.workspaces.read(cx).values().flat_map(|w| w.tops()).flat_map(|t| t.panes()).flat_map(|p| &p.tabs).filter_map(web).collect();
+        live.extend(self.pages_beside());
         let ended = !self.panels.read(cx).holding() && !self.browsers.covered && !self.browsers.toasted;
         for b in self.browsers.tabs.iter_mut().filter(|(id, _)| ended || !live.contains(*id)).map(|(_, b)| b) {
             b.swap = Default::default();
@@ -353,9 +377,7 @@ impl Desktop {
         if web::OFFSCREEN {
             return;
         }
-        let Some(w) = self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) else { return };
-        let shown: Vec<u64> = w.shown().into_iter().filter_map(|(_, t)| web(t)).collect();
-        for id in shown {
+        for id in self.pages_on_screen(cx) {
             let Some(b) = self.browsers.tabs.get_mut(&id) else { continue };
             // Already parked, as under a toast: it has nothing new to picture, so it keeps the one it has.
             if b.swap.pending() || b.page.as_ref().is_some_and(|p| p.parked()) {
@@ -373,7 +395,7 @@ impl Desktop {
         }
     }
 
-    /// Opens a browser tab in the worktree on screen, at `url` or with the address bar focused.
+    /// Opens a browser tab in the worktree on screen, or beside the bot's chat there, at `url` or with the address bar focused.
     pub(crate) fn open_browser(&mut self, url: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.open_browser_at(Place::Pane(None), url, window, cx);
     }
@@ -383,7 +405,11 @@ impl Desktop {
         // WebKit only forwards explicit preview navigations. Chromium proxies all
         // loopback traffic, so only the Ports action can opt it into a host.
         #[cfg(all(target_os = "macos", not(feature = "cef")))]
-        let reach = self.project.as_deref().and_then(hosts::host_of).map(|host| web::Reach { host: host.into() });
+        let reach = match self.chat_home() {
+            Some(chat) => hosts::session::untag(&chat).0.map(str::to_string),
+            None => self.project.as_deref().and_then(hosts::host_of).map(str::to_string),
+        }
+        .map(|host| web::Reach { host });
         #[cfg(not(all(target_os = "macos", not(feature = "cef"))))]
         let reach = None;
         self.open_browser_reaching(place, url, reach, false, window, cx);
@@ -400,7 +426,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let dev_url = self.project.as_ref().and_then(|p| self.store.repos.get(p)).map(|r| r.dev_url.as_str()).unwrap_or_default();
+        let dev_url = self.project_on_screen().and_then(|p| self.store.repos.get(p)).map(|r| r.dev_url.as_str()).unwrap_or_default();
         let url = url.or_else(|| self.store.browser.home_page(dev_url).map(|u| web::resolve(&u, self.store.browser.search_url())));
         // Where pages can't open in the app, the system browser takes the link, worktree on screen or not.
         if !web::IN_APP {
@@ -410,21 +436,30 @@ impl Desktop {
             }
             return;
         }
-        let Some(tree) = self.place(cx) else { return };
+        let Some(holder) = self.holder(place, cx) else { return };
         let id = self.browsers.open();
         if let Some(b) = self.browsers.tabs.get_mut(&id) {
             b.reach = reach;
             b.private = private;
         }
-        self.publish_browser(&tree, id, place, cx);
+        self.publish_browser(holder, id, cx);
         match url {
             Some(url) => self.browse(id, url, window, cx),
             None => self.focus_address(window, cx),
         }
     }
 
-    fn publish_browser(&mut self, tree: &str, id: u64, place: Place, cx: &mut Context<Self>) {
-        self.workspace(tree, cx, |w| w.open_web(id, place));
+    /// What a tab opened now goes in: at `place` in the worktree on screen, or beside the bot's chat there.
+    pub(crate) fn holder(&self, place: Place, cx: &App) -> Option<Holder> {
+        self.chat_home().map(Holder::Chat).or_else(|| Some(Holder::Tree(self.place(cx)?, place)))
+    }
+
+    pub(crate) fn publish_browser(&mut self, holder: Holder, id: u64, cx: &mut Context<Self>) {
+        let (tree, place) = match holder {
+            Holder::Chat(chat) => return self.hold_page(chat, id, cx),
+            Holder::Tree(tree, place) => (tree, place),
+        };
+        self.workspace(&tree, cx, |w| w.open_web(id, place));
         self.screen = Screen::Sessions;
         self.new_form.update(cx, |f, cx| f.set_shown(false, cx));
         self.save_soon(cx);
@@ -562,7 +597,7 @@ impl Desktop {
             // A page's own script can post a pick; only one made while picking counts.
             web::Event::Picked(element) => {
                 if b.picking {
-                    self.pick_into_chat(id, element, cx);
+                    self.pick_into_chat(id, element, window, cx);
                 }
             }
             web::Event::Posted(body) => {
@@ -629,7 +664,7 @@ impl Desktop {
     }
 
     fn focus_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let pane = self.focused_pane(cx);
+        let pane = self.page_pane(cx);
         let Some(b) = self.web_tab(pane, cx).and_then(|id| self.browsers.tabs.get(&id)) else { return };
         if let Some(page) = &b.page {
             page.give_keys();

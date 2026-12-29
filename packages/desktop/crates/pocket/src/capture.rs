@@ -2929,7 +2929,7 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
         s.reset(window, cx);
         s.set_menu(None, cx);
     });
-    (d.layout, d.widths) = (Layout::Sidebars, [None; 2]);
+    (d.layout, d.widths) = (Layout::Sidebars, [None; 3]);
     d.inbox(cx).update(cx, |i, cx| i.shut(cx));
     d.panels.update(cx, |p, cx| p.set_menu(None, cx));
     (d.worktree, d.terminal.focused) = (None, None);

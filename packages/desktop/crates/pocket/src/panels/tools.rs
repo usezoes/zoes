@@ -38,20 +38,7 @@ impl Panels {
         let w = self.workspaces.read(cx).get(self.tree()?)?;
         corner(&w.tree.drawn_layout(self.bounds), self.bounds).filter(|c| *c == p)?;
         let open = self.tools == Some(p);
-        let button = ui::control(div().id("tools"))
-            .size(px(24.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded(px(6.))
-            .cursor_pointer()
-            .when(open, |d| d.bg(FILL_3))
-            .when(!open, |d| d.hover(|s| s.bg(FILL_2)))
-            .active(|s| s.bg(FILL_3))
-            .group("pane-tools")
-            .child(icon("layout-grid", 13., if open { TEXT } else { TEXT_2 }).group_hover("pane-tools", |s| s.text_color(TEXT)))
-            .when(!open, |d| d.tooltip(|window, cx| Tooltip::new(i18n::t("Tools")).build(window, cx)));
+        let button = tools_face(open);
         let button = ui::popover_trigger(
             button,
             open,
@@ -76,45 +63,68 @@ impl Panels {
             .into_iter()
             .map(|panel| {
                 let open = panel.is_tab() && tree.is_some_and(|w| w.panel_tab(panel).is_some());
-                let key = crate::settings::hint(&crate::actions::TogglePanel(panel.key()), cx);
-                div()
-                    .id(("tool", panel.key() as usize))
-                    .h(px(32.))
-                    .w(px(TILE_W))
-                    .px(px(8.))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(8.))
-                    .rounded(px(7.))
-                    .text_size(px(12.5))
-                    .text_color(TEXT)
-                    .cursor_pointer()
-                    .bg(FILL_1)
-                    .hover(|s| s.bg(FILL_2))
-                    .active(|s| s.bg(FILL_3))
-                    .child(icon(panel_icon(panel), 14., TEXT_2))
-                    .child(div().flex_1().min_w_0().truncate().child(panel_label(panel)))
-                    .child(
-                        div().flex().flex_none().items_center().gap(px(8.)).children(open.then(|| ui::dot(6., SUCCESS))).children(key.as_deref().map(ui::kbd)),
-                    )
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(PanelsEvent::Tool(panel, pane))))
+                tool_tile(panel, panel_label(panel), open, cx).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(PanelsEvent::Tool(panel, pane))))
             })
             .collect();
-        ui::pop(div().id("tools-menu"))
-            .occlude()
-            .w(px(2. * TILE_W + 4. + 16.))
-            .p(px(8.))
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .child(div().px(px(8.)).pt(px(2.)).pb(px(4.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child(i18n::t("TOOLS")))
-            .child(div().flex().flex_wrap().gap(px(4.)).children(tiles))
-            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                this.tools = None;
-                cx.notify();
-            }))
+        tools_pop(tiles).on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            this.tools = None;
+            cx.notify();
+        }))
     }
+}
+
+/// The button a Tools menu hangs from.
+pub(crate) fn tools_face(open: bool) -> Stateful<Div> {
+    ui::control(div().id("tools"))
+        .size(px(24.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(6.))
+        .cursor_pointer()
+        .when(open, |d| d.bg(FILL_3))
+        .when(!open, |d| d.hover(|s| s.bg(FILL_2)))
+        .active(|s| s.bg(FILL_3))
+        .group("pane-tools")
+        .child(icon("layout-grid", 13., if open { TEXT } else { TEXT_2 }).group_hover("pane-tools", |s| s.text_color(TEXT)))
+        .when(!open, |d| d.tooltip(|window, cx| Tooltip::new(i18n::t("Tools")).build(window, cx)))
+}
+
+/// A tool in a Tools menu, dotted while it is `open`, with the key that opens it.
+pub(crate) fn tool_tile(panel: Panel, label: &str, open: bool, cx: &App) -> Stateful<Div> {
+    let key = crate::settings::hint(&crate::actions::TogglePanel(panel.key()), cx);
+    div()
+        .id(("tool", panel.key() as usize))
+        .h(px(32.))
+        .w(px(TILE_W))
+        .px(px(8.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(8.))
+        .rounded(px(7.))
+        .text_size(px(12.5))
+        .text_color(TEXT)
+        .cursor_pointer()
+        .bg(FILL_1)
+        .hover(|s| s.bg(FILL_2))
+        .active(|s| s.bg(FILL_3))
+        .child(icon(panel_icon(panel), 14., TEXT_2))
+        .child(div().flex_1().min_w_0().truncate().child(label.to_string()))
+        .child(div().flex().flex_none().items_center().gap(px(8.)).children(open.then(|| ui::dot(6., SUCCESS))).children(key.as_deref().map(ui::kbd)))
+}
+
+pub(crate) fn tools_pop(tiles: Vec<Stateful<Div>>) -> Stateful<Div> {
+    ui::pop(div().id("tools-menu"))
+        .occlude()
+        .w(px(2. * TILE_W + 4. + 16.))
+        .p(px(8.))
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .child(div().px(px(8.)).pt(px(2.)).pb(px(4.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child(i18n::t("TOOLS")))
+        .child(div().flex().flex_wrap().gap(px(4.)).children(tiles))
 }
 
 #[cfg(test)]

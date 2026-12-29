@@ -83,7 +83,7 @@ impl Desktop {
             Side::Exchange(id) => format!("group-side-{id}"),
         };
         let body = div().id(SharedString::from(key)).flex_1().min_h_0().overflow_y_scroll().px(px(12.)).pb(px(20.)).child(body);
-        Some(dock("group-panel", at, self.panel_floats(window, cx), bar, body))
+        Some(dock("group-panel", at, self.panel_floats(), bar, body).into_any_element())
     }
 
     /// What the message `asked` had the other bots say, under the names of all of them.

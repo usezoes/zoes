@@ -4,7 +4,7 @@
 use crate::browser::view::Nav;
 use crate::desktop::Desktop;
 use crate::desktop::caption;
-use crate::desktop::chrome::{CARD_RADIUS, HAS_LIGHTS, HEADER, Overlay, Screen, drag_area, past_lights};
+use crate::desktop::chrome::{CARD_RADIUS, HAS_LIGHTS, HEADER, Overlay, drag_area, past_lights};
 use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -251,15 +251,11 @@ impl Desktop {
         if let Some(b) = tab.and_then(|id| self.browsers.tabs.get(&id)) {
             b.previewing.set(false);
         }
-        let (Some(id), Some(tree)) = (tab.filter(|id| self.browsers.tabs.contains_key(id)), self.place(cx)) else {
+        let (Some(id), Some(holder)) = (tab.filter(|id| self.browsers.tabs.contains_key(id)), self.holder(place, cx)) else {
             return cx.open_url(&web::file_url(&shown.page.path));
         };
-        self.workspace(&tree, cx, |w| w.open_web(id, place));
-        self.screen = Screen::Sessions;
-        self.new_form.update(cx, |f, cx| f.set_shown(false, cx));
+        self.publish_browser(holder, id, cx);
         window.focus(&self.browsers.focus, cx);
-        self.save_soon(cx);
-        cx.notify();
     }
 
     /// The preview over the window: its title and switch over the page or its source.

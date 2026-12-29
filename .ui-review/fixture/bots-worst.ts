@@ -45,6 +45,7 @@ See ${URL} and <script>alert(1)</script> &amp; **not bold\\*\\***.
 ![a chart that no longer exists](https://example.com/missing.png)`;
 
 const agent = (id: string, title: string, rest = {}) => ({ id, botId: "b1", title, provider: "claude", repo: "app-android", branch: `fix/${id}`, status: "idle", ago: 5, items: [said("1", "user", title)], ...rest });
+const MORE = Number(process.env.FIXTURE_PRS ?? 0);
 export const AGENTS = [
   { id: "scout", botId: "b1", title: "Bot", provider: "claude", model: "opus", repo: "", status: "running", ago: 0, items: [said("s1", "user", "Go")] },
   agent("w-long", LONG_TITLE, { branch: "fix/investigate-nightly-notification-preferences-migration-for-people-with-linked-accounts", status: "running", ago: 1, diff: [[PATH, 12345, 6789]] }),
@@ -54,6 +55,7 @@ export const AGENTS = [
   agent("w-idle", "Đặng Thị Ngọc Hân: kiểm tra lại toàn bộ phần thông báo và cài đặt quyền riêng tư", { ago: 60 * 24 * 40 }),
   { id: "jo", botId: "b2", title: "J", provider: "codex", repo: "", status: "idle", ago: 1_600_000, items: [said("j1", "user", "?")] },
   { id: "jo-one", botId: "b2", title: "One", provider: "codex", repo: "app-android", branch: "one", status: "running", ago: 1, items: [said("o1", "user", "One")] },
+  ...Array.from({ length: MORE }, (_, i) => agent(`w-more-${i}`, `Bug report ${i + 1000}`, { ago: 60 * 24 * 41 + i * 60 })),
   { id: "none", botId: "b3", title: "", provider: "claude", repo: "", status: "idle", ago: 0, items: [] },
 ];
 
@@ -97,6 +99,20 @@ export const CHATS: Record<string, any[]> = {
   b2: [{ from: "user", ago: 1_600_000, text: "?" }, { from: "bot", ago: 1_600_000, text: "## **Yes**\n\nIt is." }],
 };
 
+const checks = (n: number, conclusion: string, name = conclusion || "running") => Array.from({ length: n }, (_, i) => ({ __typename: "CheckRun", name: `${name} ${i}`, status: conclusion ? "COMPLETED" : "IN_PROGRESS", conclusion, detailsUrl: "" }));
+const opened = (hoursAgo: number) => ({ createdAt: new Date(Date.now() - hoursAgo * 3_600_000).toISOString() });
+/** As PRS of ./bots-ship.ts. GitHub takes titles of up to 256 characters. */
+export const PRS: Record<string, any> = {
+  "w-long": [1284567, `${LONG_TITLE}, and restore them from the snapshot taken before ${PATH.split("/").pop()} ran`, "OPEN", 12345, 6789, { ...opened(24 * 400), statusCheckRollup: [...checks(128, "FAILURE"), ...checks(3, ""), ...checks(812, "SUCCESS")] }],
+  "w-command": [7, "x", "OPEN", 0, 0, { ...opened(30), isDraft: true, statusCheckRollup: checks(1, "") }],
+  "w-questions": [88, "إصلاح إعدادات الإشعارات للحسابات المرتبطة (app-android)", "CLOSED", 1, 0, opened(24 * 90)],
+  "w-failed": [89, "🦊 <script>alert(1)</script> & **bold** `code`", "MERGED", 1, 1, opened(0)],
+  "w-idle": [90, "Đặng Thị Ngọc Hân: sửa phần thông báo và cài đặt quyền riêng tư ở mọi màn hình, kể cả máy tính bảng", "OPEN", 1, 1, { ...opened(5), statusCheckRollup: checks(1284, "SUCCESS") }],
+  "jo-one": [1, "One", "OPEN", 1, 0, opened(1)],
+  // FIXTURE_PRS=n adds n merged ones, each of a thread with a worktree of its own.
+  ...Object.fromEntries(Array.from({ length: MORE }, (_, i) => [`w-more-${i}`, [1000 + i, `Bug report ${i + 1000}`, "MERGED", 3, 1, opened(24 + i * 7)]])),
+};
+
 const thread = (id: string, agentId: string, title: string, rest = {}) => ({ id, botId: "b1", agentId, title, ago: 299, ...rest });
 export const THREADS = [
   thread("wt-long", "w-long", LONG_TITLE),
@@ -108,6 +124,7 @@ export const THREADS = [
   // No title yet, and no session to take one from.
   thread("wt-blank", "", ""),
   { ...thread("wt-one", "jo-one", "One"), botId: "b2" },
+  ...Array.from({ length: MORE }, (_, i) => thread(`wt-more-${i}`, `w-more-${i}`, `Bug report ${i + 1000}`, { done: true, ago: 400 + i * 60 })),
   // FIXTURE_THREADS=n adds n finished ones: a year of a busy bot.
   ...Array.from({ length: Number(process.env.FIXTURE_THREADS ?? 0) }, (_, i) => thread(`wt-old-${i}`, "", `Bug report ${i + 1000}`, { done: true, ago: 400 + i * 60 })),
 ];

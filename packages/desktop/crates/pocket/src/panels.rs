@@ -507,31 +507,10 @@ impl Panels {
         if !zoomed && tree.panes().len() < 2 {
             return None;
         }
-        // gpui keeps a tooltip as built while its element lives, so each state is its own element.
-        let button = ui::control(div().id((if zoomed { "restore-pane" } else { "expand-pane" }, p)))
-            .size(px(24.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded(px(6.))
-            .cursor_pointer()
-            .hover(|s| s.bg(FILL_2))
-            .active(|s| s.bg(FILL_3))
-            .group("pane-expand")
-            .child(icon(if zoomed { "shrink" } else { "expand" }, 13., TEXT_2).group_hover("pane-expand", |s| s.text_color(TEXT)))
-            .tooltip(move |window, cx| {
-                Tooltip::new(format!(
-                    "{}{}",
-                    i18n::t(if zoomed { "Restore" } else { "Expand" }),
-                    crate::settings::hint(&crate::actions::ZoomPane, cx).map(|k| format!(" ({k})")).unwrap_or_default()
-                ))
-                .build(window, cx)
-            })
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                this.toggle_zoom(p, cx);
-            }));
+        let button = expand_face(p, zoomed).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            this.toggle_zoom(p, cx);
+        }));
         Some(button)
     }
 
@@ -602,6 +581,31 @@ fn empty_pane() -> Div {
         .text_color(TEXT_3)
         .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(i18n::t("Nothing open")))
         .child(i18n::t("Press + to open a panel here."))
+}
+
+/// The button that has pane `p` fill its card, or gives it back once `zoomed`.
+pub(crate) fn expand_face(p: PaneId, zoomed: bool) -> Stateful<Div> {
+    // gpui keeps a tooltip as built while its element lives, so each state is its own element.
+    ui::control(div().id((if zoomed { "restore-pane" } else { "expand-pane" }, p)))
+        .size(px(24.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(6.))
+        .cursor_pointer()
+        .hover(|s| s.bg(FILL_2))
+        .active(|s| s.bg(FILL_3))
+        .group("pane-expand")
+        .child(icon(if zoomed { "shrink" } else { "expand" }, 13., TEXT_2).group_hover("pane-expand", |s| s.text_color(TEXT)))
+        .tooltip(move |window, cx| {
+            Tooltip::new(format!(
+                "{}{}",
+                i18n::t(if zoomed { "Restore" } else { "Expand" }),
+                crate::settings::hint(&crate::actions::ZoomPane, cx).map(|k| format!(" ({k})")).unwrap_or_default()
+            ))
+            .build(window, cx)
+        })
 }
 
 const STRIP_PAD: f32 = 6.;

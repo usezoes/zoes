@@ -32,9 +32,12 @@ impl Desktop {
     }
 
     /// Puts an element picked on tab `id` in the chat a quote would go to; a TUI agent has it pasted.
-    pub(super) fn pick_into_chat(&mut self, id: u64, element: web::Element, cx: &mut Context<Self>) {
+    pub(super) fn pick_into_chat(&mut self, id: u64, element: web::Element, window: &mut Window, cx: &mut Context<Self>) {
         if self.agents.observe_only() {
             return;
+        }
+        if self.chat_home().is_some() {
+            return self.quote_in_talk(&elements::block(&[element]), window, cx);
         }
         let choices = self.chat_choices(cx);
         let target = self.chat_target(&choices, cx).or_else(|| default_target(None, self.session(), &choices));

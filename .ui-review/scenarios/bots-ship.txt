@@ -31,6 +31,8 @@ shot ship-thread
 click #made-review-bt-crash
 wait 1500
 shot ship-review
+key cmd-alt-3
+wait 600
 dark
 click #thread-bt-dark
 wait 1200

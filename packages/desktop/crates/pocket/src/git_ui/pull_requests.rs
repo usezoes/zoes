@@ -33,6 +33,15 @@ pub(crate) enum PrItem<'a> {
     Hint(&'static str),
 }
 
+/// Why a list of worktrees' PRs is empty.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Unlisted {
+    /// `gh` hasn't answered for every worktree yet.
+    Reading,
+    Blocked(&'static str),
+    None,
+}
+
 impl PullRequests {
     /// The tree to ask `gh` about next: the one on screen `every` so often, the others every OTHERS_EVERY, one at a time.
     fn due(&self, selected: Option<&str>, every: Duration, trees: &[String], now: Instant) -> Option<String> {
@@ -135,6 +144,19 @@ impl PullRequests {
         }
     }
 
+    /// Why none of `trees` has a PR to list.
+    pub(crate) fn unlisted<'a>(&self, mut trees: impl Iterator<Item = &'a str> + Clone) -> Unlisted {
+        let hint = trees.clone().find_map(|t| match self.item(t, "", None) {
+            Some(PrItem::Hint(hint)) => Some(hint),
+            _ => None,
+        });
+        match hint {
+            Some(hint) => Unlisted::Blocked(hint),
+            None if trees.any(|t| !self.by_tree.contains_key(t) && !self.failed.contains_key(t)) => Unlisted::Reading,
+            None => Unlisted::None,
+        }
+    }
+
     /// Forgets `tree`'s PR, and drops the answer of any run in flight for it, so the next poll asks `gh` again.
     pub(crate) fn forget(&mut self, tree: &str) {
         self.by_tree.remove(tree);
@@ -207,6 +229,21 @@ pub(crate) fn detail(pr: &Pr) -> String {
         Some(s) => format!("{s} · {checks}"),
         None => checks,
     }
+}
+
+/// The one thing worth saying of the PR in a list, coloured only when it needs a look.
+pub(crate) fn outcome(pr: &Pr) -> Option<(Token, String)> {
+    let c = pr.checks;
+    let (ink, said) = match pr.state {
+        PrState::Merged => (TEXT_3, i18n::t("Merged").to_string()),
+        PrState::Closed => (TEXT_3, i18n::t("Closed").to_string()),
+        PrState::Open if pr.draft => (TEXT_3, i18n::t("Draft").to_string()),
+        PrState::Open if c.failed > 0 => (FAILED_TEXT, i18n::tf("{} failed", &[&c.failed.to_string()])),
+        PrState::Open if c.pending > 0 => (WAITING_TEXT, i18n::tf("{} pending", &[&c.pending.to_string()])),
+        PrState::Open if c.passed > 0 => (TEXT_3, i18n::tf("{} passed", &[&c.passed.to_string()])),
+        PrState::Open => return None,
+    };
+    Some((ink, said))
 }
 
 /// The PR's icon and its colour, as GitHub shows its state.
@@ -313,7 +350,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Duration, GhProblem, GhStatus, Instant, OTHERS_EVERY, Pr, PrItem, PullRequests, detail, glyph, tone};
+    use super::{Duration, GhProblem, GhStatus, Instant, OTHERS_EVERY, Pr, PrItem, PullRequests, Unlisted, detail, glyph, outcome, tone};
     use git::github::{Checks, PrState};
     use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_3, TEXT_4, WAITING_TEXT};
 
@@ -459,6 +496,33 @@ mod tests {
         ]
         .map(|p| tone(&p));
         assert_eq!(tones, [MERGED, TEXT_4, TEXT_4, FAILED_TEXT, WAITING_TEXT, SUCCESS_TEXT, TEXT_3]);
+    }
+
+    #[test]
+    fn an_empty_list_says_whether_gh_is_still_asked_or_cant_be_or_found_none() {
+        let (mut prs, now) = (PullRequests::default(), Instant::now());
+        let why = |prs: &PullRequests| prs.unlisted(["/a", "/b"].into_iter());
+        assert_eq!(why(&prs), Unlisted::Reading);
+        answer(&mut prs, "/a", Ok(None), now);
+        assert_eq!(why(&prs), Unlisted::Reading, "one is still to be asked about");
+        answer(&mut prs, "/b", Err(GhProblem::Failed), now);
+        assert_eq!(why(&prs), Unlisted::None);
+        answer(&mut prs, "/b", Err(GhProblem::LoggedOut), now);
+        assert_eq!(why(&prs), Unlisted::Blocked("Run gh auth login to see PRs"));
+        assert_eq!(prs.unlisted(std::iter::empty()), Unlisted::None);
+    }
+
+    #[test]
+    fn a_listed_pr_says_only_its_state_or_its_worst_check() {
+        let with = |state, draft, failed, pending, passed| Pr { state, draft, checks: Checks { passed, failed, pending }, ..pr(1) };
+        let said = |p: Pr| outcome(&p).map(|(ink, said)| (ink == TEXT_3, said));
+        assert_eq!(said(with(PrState::Open, false, 1, 1, 2)), Some((false, "1 failed".into())));
+        assert_eq!(said(with(PrState::Open, false, 0, 2, 1)), Some((false, "2 pending".into())));
+        assert_eq!(said(with(PrState::Open, false, 0, 0, 3)), Some((true, "3 passed".into())));
+        assert_eq!(said(with(PrState::Open, false, 0, 0, 0)), None);
+        assert_eq!(said(with(PrState::Open, true, 1, 0, 0)), Some((true, "Draft".into())));
+        assert_eq!(said(with(PrState::Merged, false, 1, 0, 0)), Some((true, "Merged".into())));
+        assert_eq!(said(with(PrState::Closed, false, 0, 0, 0)), Some((true, "Closed".into())));
     }
 
     #[test]

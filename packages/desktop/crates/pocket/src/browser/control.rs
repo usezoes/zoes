@@ -1,7 +1,7 @@
 //! One private tab per session, tied to the caller and to the socket of the
 //! pocketd it runs under, this machine's or a host's. A host's agent gets the
 //! host's `localhost`, never this machine's or its network. Never acquire a tab by URL or by focus: either could be the user's.
-use super::Surface;
+use super::{Holder, Surface};
 use crate::desktop::Desktop;
 use crate::side_panel::ports::{Opens, opens};
 use agents::browser::{self, Reply, Request};
@@ -223,15 +223,17 @@ impl Desktop {
             if req.tool != "browser_open" {
                 return reply.refuse("Use browser_open first");
             }
-            let Some(pane) = self.caller_pane(&req.agent_id, cx) else { return reply.refuse(browser::NOT_SHOWN) };
+            let holder = match self.caller_pane(&req.agent_id, cx) {
+                Some(pane) => self.holder(self.beside_chat(Place::Pane(Some(pane)), cx), cx),
+                None => self.caller_home(&req.agent_id).map(Holder::Chat),
+            };
+            let Some(holder) = holder else { return reply.refuse(browser::NOT_SHOWN) };
             if self.overlay.is_some() {
                 return reply.refuse("Dismiss the open dialog before opening a browser");
             }
             let Some(url) = req.args["url"].as_str().and_then(web_page) else {
                 return reply.refuse("Only HTTP(S) without credentials is supported");
             };
-            let place = self.beside_chat(Place::Pane(Some(pane)), cx);
-            let Some(tree) = self.place(cx) else { return reply.refuse("Cannot open the browser") };
             let id = self.browsers.open();
             let Some(b) = self.browsers.tabs.get_mut(&id) else { return reply.refuse("Cannot open the browser") };
             b.private = true;
@@ -259,7 +261,7 @@ impl Desktop {
                 filling: false,
                 running: Some(Running { request: req.id, stop: Some(stop), _task: task }),
             });
-            self.publish_browser(&tree, id, place, cx);
+            self.publish_browser(holder, id, cx);
             return;
         };
         let shown = self.browsers.shown.contains(&id);

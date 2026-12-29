@@ -129,7 +129,7 @@ import { PDFS } from "./pdfs";
 import { QUIET } from "./quiet";
 import { BOT_AGENTS, BOT_ASKS, botPr, botVerbs } from "./bots.ts";
 
-// FIXTURE_BOTS=1 has three bots, with Scout's five threads on worktrees of their own, a memory, an automation and `gh` knowing their pull requests; 2 has none yet; rich has messages with links, quotes, code, tables and diagrams (bots-rich.ts), worst the longest and oddest values (bots-worst.ts), ship what threads made at every step to a merge (bots-ship.ts), groups a group chat (bots-groups.ts), and FIXTURE_THREADS=n finished threads more.
+// FIXTURE_BOTS=1 has three bots, with Scout's five threads on worktrees of their own, a memory, an automation and `gh` knowing their pull requests; 2 has none yet; rich has messages with links, quotes, code, tables and diagrams (bots-rich.ts), worst the longest and oddest values (bots-worst.ts; FIXTURE_PRS=n gives it n merged pull requests more), ship what threads made at every step to a merge (bots-ship.ts), groups a group chat (bots-groups.ts), and FIXTURE_THREADS=n finished threads more.
 
 let recording = { at: 0, given: 0 };
 let [micBusy, micCut] = [false, false];
@@ -2576,6 +2576,9 @@ const drive = async (agentId: string, dark: boolean) => {
 const bots = botVerbs(!!BOTS && BOTS !== "2", repoPath("app-android"), now, (id) => {
   const { branch } = scenario.agents.find((a) => a.id === id)!;
   write(join(home, "prs", `${branch!.replace("/", "-")}.json`), JSON.stringify(botPr(id, branch!)));
+}, (id, dark) => {
+  if (browserWs) browserDemo(browserWs, id, dark);
+  return `http://127.0.0.1:${port}/browser-demo${dark ? "-dark" : ""}`;
 });
 // A bot's main chat, once bots.create made the bot.
 const create = (id: string, botId: string, title: string) => {

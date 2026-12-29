@@ -34,7 +34,11 @@ impl Desktop {
 
     /// A ⌥⌘ key. Sessions, Files, Changes and the pull request toggle their tab; a browser or a terminal is focused where it is, else opened in the focused pane, never closed, since a terminal may hold a running program.
     pub(crate) fn toggle_panel(&mut self, a: &TogglePanel, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(panel), Some(tree)) = (Panel::from_key(a.0), self.panel_tree(cx)) else { return };
+        let Some(panel) = Panel::from_key(a.0) else { return };
+        if self.toggle_bot_tool(panel, window, cx) {
+            return;
+        }
+        let Some(tree) = self.panel_tree(cx) else { return };
         if panel.is_tab() {
             let pressed = self.workspace(&tree, cx, |w| w.press_panel(panel));
             match pressed {

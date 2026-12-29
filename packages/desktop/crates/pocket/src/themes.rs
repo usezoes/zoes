@@ -196,6 +196,7 @@ impl Desktop {
         theme::set_theme(&active(&self.store.appearance, &self.themes.custom, system_dark), cx);
         self.recolor_diff(cx);
         self.recolor_commit(cx);
+        self.bots.recolor();
         cx.notify();
     }
 

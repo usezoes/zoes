@@ -97,7 +97,7 @@ impl Desktop {
             self.store.window = Some(w.clone());
         }
         self.store.layout = self.layout;
-        self.store.widths = ColumnWidths { projects: self.widths[0], sessions: self.widths[1] };
+        self.store.widths = ColumnWidths { projects: self.widths[0], sessions: self.widths[1], beside: self.widths[2] };
         self.remember_layouts(cx);
         self.store.encode()
     }

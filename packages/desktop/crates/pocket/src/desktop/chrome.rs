@@ -53,6 +53,8 @@ pub(crate) const HEADER: f32 = 42.;
 #[derive(Clone, Copy, PartialEq)]
 pub enum Column {
     Projects,
+    /// What stands beside a bot's chat. The stored width between the two is of a column that is gone.
+    Beside = 2,
 }
 
 #[derive(Clone, PartialEq)]
@@ -429,6 +431,8 @@ pub(crate) fn apply_zoom(zoom: f32, window: &mut Window) {
 fn bounds(col: Column) -> (f32, f32) {
     match col {
         Column::Projects => (240., 420.),
+        // The room there is caps it as it is drawn.
+        Column::Beside => (crate::bots::BESIDE_LEAST, 4000.),
     }
 }
 

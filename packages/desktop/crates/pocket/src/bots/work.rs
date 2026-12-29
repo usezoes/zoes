@@ -1,6 +1,7 @@
-//! What a bot's threads made: their pull requests, and the code each one changed.
+//! The code each thread changed.
 
-use super::logic::{Tab, ThreadNow};
+use super::beside::View;
+use super::logic::ThreadNow;
 use super::menu::Menu;
 use super::panel::empty;
 use super::threads::mark;
@@ -9,12 +10,10 @@ use crate::desktop::chrome::Screen;
 use crate::git_ui::diff::{At, code, hunk, options, read_diff};
 use crate::git_ui::pull_requests::{detail, glyph, tone};
 use crate::syntax::Spans;
-use crate::util::{ago, now_ms};
 use agents::Summary;
 use agents::bots::Bot;
 use git::{FileStat, Kind, Line};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
@@ -72,8 +71,8 @@ pub(super) fn find(cwd: &str) -> Option<Found> {
     Some(Found { branch: repo.branch.clone(), base, files: open.chain(committed.into_iter().map(|file| Changed { file, open: false })).collect() })
 }
 
-/// When a file's diff was read: at which counts, and when its thread's session had last moved.
-type Read = (usize, usize, i64);
+/// When a file's diff was read: at which counts, when its thread's session had last moved, and after how many theme changes.
+type Read = (usize, usize, i64, u32);
 
 struct Diff {
     read: Read,
@@ -114,14 +113,26 @@ fn rows(files: &[Changed], shut: &HashSet<String>, lines: impl Fn(&str) -> Optio
     rows
 }
 
-/// The Changes tab.
+/// Has `list` hold the rows `new` in place of `old`, the one at its top still there.
+pub(super) fn relist<R: PartialEq>(list: &ListState, old: &[R], new: &[R]) {
+    let top = list.logical_scroll_top();
+    list.reset(new.len());
+    let same = old.get(top.item_ix).and_then(|row| new.iter().position(|r| r == row));
+    list.scroll_to(ListOffset { item_ix: same.unwrap_or(top.item_ix.min(new.len().saturating_sub(1))), ..top });
+}
+
+/// The changes beside a chat.
 pub(super) struct Work {
     /// The thread picked, over the latest with code.
     thread: Option<String>,
+    /// The path of a file to scroll to, until its head is at the top or nothing under it is left to read.
+    seek: Option<String>,
     /// The worktree the rest was read from.
     tree: String,
     /// When the thread's session had last moved as git was asked.
     moved: i64,
+    /// How many times the theme changed, which a diff's colours are of.
+    themes: u32,
     base: Option<String>,
     /// `None` until git has answered for `tree`.
     files: Option<Vec<Changed>>,
@@ -137,8 +148,10 @@ impl Default for Work {
     fn default() -> Self {
         Self {
             thread: None,
+            seek: None,
             tree: String::new(),
             moved: 0,
+            themes: 0,
             base: None,
             files: None,
             asked: None,
@@ -154,7 +167,7 @@ impl Default for Work {
 impl Work {
     fn show(&mut self, tree: &str) {
         if self.tree != tree {
-            *self = Self { thread: self.thread.take(), tree: tree.into(), ..Self::default() };
+            *self = Self { thread: self.thread.take(), seek: self.seek.take(), tree: tree.into(), ..Self::default() };
         }
     }
 
@@ -171,11 +184,23 @@ impl Work {
         let diffs = &self.diffs;
         let next = rows(self.files.as_deref().unwrap_or_default(), &self.shut, |k| diffs.get(k).map(|d| d.lines.len()));
         if next != self.rows {
-            let top = self.list.logical_scroll_top();
-            self.list.reset(next.len());
-            self.list.scroll_to(ListOffset { item_ix: top.item_ix.min(next.len().saturating_sub(1)), ..top });
+            relist(&self.list, &self.rows, &next);
             self.rows = next;
         }
+    }
+
+    /// Unfolds the file sought and scrolls to its head.
+    fn reach(&mut self) {
+        let (Some(files), Some(path)) = (&self.files, &self.seek) else { return };
+        let Some(i) = files.iter().position(|f| f.file.path == *path) else { return self.seek = None };
+        self.shut.remove(&files[i].key());
+        self.lay_out();
+        let Some(item_ix) = self.rows.iter().position(|r| *r == Row::Head(i)) else { return };
+        // A list too short to scroll that far, its diffs still unread, was drawn from higher up.
+        if self.list.logical_scroll_top().item_ix == item_ix || !self.rows[item_ix..].iter().any(|r| matches!(r, Row::Pending(_))) {
+            self.seek = None;
+        }
+        self.list.scroll_to(ListOffset { item_ix, offset_in_item: px(0.) });
     }
 
     fn found(&mut self, tree: &str, moved: i64, found: Option<Found>) {
@@ -193,7 +218,17 @@ impl Work {
     }
 
     fn now(&self, f: &Changed) -> Read {
-        (f.file.added, f.file.removed, self.moved)
+        (f.file.added, f.file.removed, self.moved, self.themes)
+    }
+
+    /// The lines added and removed in the worktree shown.
+    pub(super) fn totals(&self) -> Option<(usize, usize)> {
+        self.files.as_ref().map(|files| files.iter().fold((0, 0), |(x, y), f| (x + f.file.added, y + f.file.removed)))
+    }
+
+    /// Has each diff read again as its row is next drawn, its old colours up until then.
+    pub(super) fn recolor(&mut self) {
+        self.themes += 1;
     }
 
     /// The file `i` when its diff was never read, or its lines may have changed since.
@@ -225,9 +260,8 @@ impl Desktop {
         if self.screen != Screen::Bots {
             return None;
         }
-        let bot = self.bot_shown()?;
-        if *super::tabs_of(&self.bots, &self.agents, &bot.id).at() == Tab::Prs {
-            let threads = self.code_threads(bot);
+        if self.view_shown() == Some(View::Prs) {
+            let threads = self.threads_beside();
             return self.prs.stalest(threads.iter().filter_map(|t| t.session).map(|a| a.tree.as_str())).map(str::to_string);
         }
         self.thread_tree(self.chat_session(&self.bot_body_chat()?)?).map(str::to_string)
@@ -244,8 +278,18 @@ impl Desktop {
         self.prs.turn(trees, self.store.general.prs_every(), Instant::now()).map(str::to_string)
     }
 
-    pub(super) fn changed_thread(&self, bot: &Bot) -> Option<ThreadNow<'_>> {
-        let threads = self.code_threads(bot);
+    /// The threads with code of their own that belong to the chat on screen.
+    pub(super) fn threads_beside(&self) -> Vec<ThreadNow<'_>> {
+        let Some(g) = self.group_shown() else { return self.bot_shown().map_or(Vec::new(), |b| self.code_threads(b)) };
+        let ids = self.group_threads(g);
+        let mut threads: Vec<ThreadNow> = g.members.iter().filter_map(|m| self.agents.bots.get(&m.bot_id)).flat_map(|b| self.code_threads(b)).collect();
+        threads.retain(|t| ids.contains(&t.thread.id.as_str()));
+        threads.sort_by_key(|t| std::cmp::Reverse(t.moved_at()));
+        threads
+    }
+
+    pub(super) fn changed_thread(&self) -> Option<ThreadNow<'_>> {
+        let threads = self.threads_beside();
         let picked = self.bots.work.thread.as_deref().and_then(|id| threads.iter().find(|t| t.thread.id == id));
         picked.or(threads.first()).copied()
     }
@@ -253,6 +297,25 @@ impl Desktop {
     pub(super) fn show_changes_of(&mut self, thread: &str, cx: &mut Context<Self>) {
         self.bots.work.thread = Some(thread.to_string());
         cx.notify();
+    }
+
+    /// Shows `path` among what `thread` changed, beside the chat.
+    pub(super) fn show_changed_file(&mut self, thread: &str, path: &str, cx: &mut Context<Self>) {
+        self.bots.work.seek = Some(path.to_string());
+        self.show_code(Some(thread), cx);
+    }
+
+    /// Shows the file at `path` beside the chat on screen when one of its threads changed it; false when none did.
+    pub(crate) fn show_if_changed(&mut self, path: &str, cx: &mut Context<Self>) -> bool {
+        let found = self.threads_beside().into_iter().find_map(|t| {
+            let tree = self.thread_tree(t.session?)?;
+            let file = path.strip_prefix(tree)?.strip_prefix('/')?;
+            self.bots.made.changed(tree, file).then(|| (t.thread.id.clone(), file.to_string()))
+        });
+        if let Some((thread, file)) = &found {
+            self.show_changed_file(thread, file, cx);
+        }
+        found.is_some()
     }
 
     /// The line over the chat of the thread `id`, run by `a`, for its pull request or its code, which opens its changes.
@@ -290,100 +353,18 @@ impl Desktop {
                 .child(div().flex_1())
                 .children(pr.map(|p| div().flex_none().text_size(px(12.)).text_color(tone(p)).child(detail(p))))
                 .child(icon("chevron-right", 14., TEXT_4))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.show_changes_of(&id, cx);
-                    this.open_bot_tab(Tab::Changes, window, cx);
-                })),
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_code(Some(&id), cx))),
         )
     }
 
-    /// The Pull requests tab.
-    pub(super) fn bot_prs(&self, bot: &Bot, cx: &mut Context<Self>) -> AnyElement {
-        let now = now_ms();
-        let mut open = Vec::new();
-        let mut past = Vec::new();
-        for (i, t) in self.code_threads(bot).into_iter().enumerate() {
-            let Some(pr) = t.session.and_then(|a| self.prs.get(&a.tree)) else { continue };
-            let row = self.pr_row(i, pr, t, &ago(pr.opened as i64, now), cx).into_any_element();
-            if pr.state == git::github::PrState::Open { open.push(row) } else { past.push(row) }
-        }
-        if open.is_empty() && past.is_empty() {
-            let hint = i18n::tf("The ones {} opens show up here.", &[&bot.name]);
-            return empty("pull-request", "No pull requests yet", hint).flex_1().into_any_element();
-        }
-        let section = |name: &'static str, rows: Vec<AnyElement>| {
-            (!rows.is_empty()).then(|| {
-                let head = div()
-                    .h(px(26.))
-                    .px(px(4.))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(TEXT_3)
-                    .child(i18n::t(name))
-                    .child(div().font_weight(FontWeight::NORMAL).text_color(TEXT_4).child(rows.len().to_string()));
-                div().flex().flex_col().gap(px(4.)).child(head).child(div().mx(px(-10.)).flex().flex_col().gap(px(2.)).children(rows))
-            })
-        };
-        let body = div()
-            .w_full()
-            .max_w(px(720.))
-            .mx_auto()
-            .px(px(28.))
-            .py(px(22.))
-            .flex()
-            .flex_col()
-            .gap(px(22.))
-            .children(section("Open", open))
-            .children(section("Merged and closed", past));
-        div().id("bot-prs").flex_1().min_h_0().overflow_y_scroll().child(body).into_any_element()
-    }
-
-    fn pr_row(&self, i: usize, pr: &git::github::Pr, thread: ThreadNow, when: &str, cx: &mut Context<Self>) -> Div {
-        let (mark, ink) = glyph(pr);
-        let (id, url) = (thread.thread.id.clone(), pr.url.clone());
-        let place = div().truncate().text_size(px(11.5)).text_color(TEXT_3).child(format!("#{} · {}", pr.number, thread.title()));
-        let body = div()
-            .id(("bot-pr", i))
-            .flex_1()
-            .min_w_0()
-            .h(px(52.))
-            .pl(px(10.))
-            .pr(px(8.))
-            .flex()
-            .items_center()
-            .gap(px(11.))
-            .cursor_pointer()
-            .child(icon(mark, 16., ink))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(div().truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(pr.title.clone()))
-                    .child(place),
-            )
-            .child(div().flex_none().text_size(px(12.)).text_color(tone(pr)).child(detail(pr)))
-            .child(ui::diffstat(pr.additions as usize, pr.deletions as usize))
-            .child(div().min_w(px(30.)).flex_none().flex().justify_end().text_size(px(12.)).text_color(TEXT_3).child(when.to_string()))
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_thread(&id, window, cx)));
-        let out = ui::icon_button_sized(("bot-pr-open", i), "external", 24., TEXT_2)
-            .tooltip(|window, cx| Tooltip::new(i18n::t("Open on GitHub")).build(window, cx))
-            .on_click(move |_, _, cx| cx.open_url(&url));
-        div().flex().items_center().pr(px(6.)).rounded(px(10.)).hover(|s| s.bg(FILL_1)).child(body).child(out)
-    }
-
-    /// The Changes tab: what one thread changed, file by file.
-    pub(super) fn bot_changes(&mut self, bot: &Bot, cx: &mut Context<Self>) -> AnyElement {
-        let Some((tree, moved)) = self.changed_thread(bot).and_then(|t| t.session).map(|s| (s.tree.clone(), s.updated_at)) else {
+    /// What one thread changed, file by file.
+    pub(super) fn changes_beside(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let Some((tree, moved)) = self.changed_thread().and_then(|t| t.session).map(|s| (s.tree.clone(), s.updated_at)) else {
             return empty("branch", "No changes yet", "Code a thread changes shows up here.").flex_1().into_any_element();
         };
         self.bots.work.show(&tree);
-        let bar = self.changed_thread(bot).map(|t| self.changes_bar(t, &tree, cx));
+        self.bots.work.reach();
+        let bar = self.changed_thread().map(|t| self.changes_bar(t, &tree, cx));
         if self.bots.work.due(Instant::now()) {
             self.read_changes(tree, moved, cx);
         }
@@ -407,11 +388,13 @@ impl Desktop {
             .child(div().min_w_0().truncate().child(thread.title()))
             .child(icon("chevron-down", 12., TEXT_3));
         let files = self.bots.work.files.as_deref().unwrap_or_default();
-        let (added, removed) = files.iter().fold((0, 0), |(x, y), f| (x + f.file.added, y + f.file.removed));
         let count = if files.len() == 1 { i18n::t("1 file").to_string() } else { i18n::tf("{} files", &[&files.len().to_string()]) };
         let id = thread.thread.id.clone();
-        let open = super::page::small("bot-changes-open", ui::Variant::Secondary, i18n::t("Open thread"))
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_thread(&id, window, cx)));
+        let open = (self.bot_body_chat().as_ref() != Some(&id)).then(|| {
+            super::page::small("bot-changes-open", ui::Variant::Secondary, i18n::t("Open thread"))
+                .flex_none()
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_thread(&id, window, cx)))
+        });
         let pr = self.prs.get(tree).map(|p| {
             let url = p.url.clone();
             super::page::small("bot-changes-pr", ui::Variant::Secondary, format!("#{}", p.number)).on_click(move |_, _, cx| cx.open_url(&url))
@@ -426,10 +409,10 @@ impl Desktop {
             .border_b(px(0.5))
             .border_color(SEPARATOR)
             .child(self.hang_bot_menu(Menu::Changes, pick, 32., false, cx))
-            .when(!files.is_empty(), |d| d.child(div().flex_none().text_size(px(12.)).text_color(TEXT_3).child(count)).child(ui::diffstat(added, removed)))
+            .when(!files.is_empty(), |d| d.child(div().flex_none().text_size(px(12.)).text_color(TEXT_3).child(count)))
             .child(div().flex_1())
             .children(pr)
-            .child(open)
+            .children(open)
     }
 
     fn read_changes(&self, tree: String, moved: i64, cx: &mut Context<Self>) {
@@ -547,7 +530,7 @@ fn change_head(i: usize, f: &Changed, open: bool, cx: &mut Context<Desktop>) -> 
 mod tests {
     use super::{Changed, Diff, Found, Row, Work, own_tree, rows};
     use agents::Summary;
-    use git::FileStat;
+    use git::{FileStat, Kind, Line};
     use std::collections::HashSet;
 
     fn changed(path: &str, open: bool, added: usize) -> Changed {
@@ -578,22 +561,45 @@ mod tests {
     }
 
     #[test]
-    fn a_diff_is_read_again_once_its_counts_change_or_the_thread_worked_on_and_an_answer_for_another_worktree_is_dropped() {
+    fn a_diff_is_read_again_once_its_counts_or_the_theme_change_or_the_thread_worked_on_and_an_answer_for_another_worktree_is_dropped() {
         let found = |added| Some(Found { branch: String::new(), base: None, files: vec![changed("a.rs", true, added)] });
         let mut work = Work::default();
         work.show("/w/a");
         work.found("/w/a", 7, found(1));
         assert!(work.unread(0).is_some());
-        work.diffs.insert("+a.rs".into(), Diff { read: (1, 0, 7), lines: vec![], colors: vec![] });
+        work.diffs.insert("+a.rs".into(), Diff { read: (1, 0, 7, 0), lines: vec![], colors: vec![] });
         work.found("/w/a", 7, found(1));
         assert!(work.unread(0).is_none());
         work.found("/w/a", 8, found(1));
         assert!(work.unread(0).is_some(), "one line may have taken another's place");
-        work.diffs.insert("+a.rs".into(), Diff { read: (1, 0, 8), lines: vec![], colors: vec![] });
+        work.diffs.insert("+a.rs".into(), Diff { read: (1, 0, 8, 0), lines: vec![], colors: vec![] });
+        assert!(work.unread(0).is_none());
+        work.recolor();
+        assert!(work.unread(0).is_some(), "its colours are the last theme's");
         work.found("/w/a", 8, found(2));
         assert!(work.unread(0).is_some());
         work.found("/w/b", 9, Some(Found { branch: String::new(), base: None, files: vec![] }));
         assert_eq!(work.files.as_ref().map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn a_file_sought_unfolds_at_the_top_and_stays_there_as_the_diffs_above_it_are_read() {
+        let files = vec![changed("a.rs", true, 1), changed("b.rs", true, 1), changed("c.rs", true, 1)];
+        let mut work = Work { seek: Some("b.rs".into()), ..Work::default() };
+        work.reach();
+        work.show("/w/a");
+        work.found("/w/a", 7, Some(Found { branch: String::new(), base: None, files }));
+        work.shut.insert("+b.rs".into());
+        work.reach();
+        let top = |work: &Work| work.rows[work.list.logical_scroll_top().item_ix];
+        assert_eq!((top(&work), work.shut.len()), (Row::Head(1), 0));
+        assert!(work.seek.is_some(), "the list may yet draw it lower down");
+        work.reach();
+        assert_eq!(work.seek, None);
+        let line = || Line { kind: Kind::Hunk, old: None, new: None, text: String::new() };
+        work.diffs.insert("+a.rs".into(), Diff { read: (1, 0, 7, 0), lines: vec![line(), line(), line()], colors: vec![] });
+        work.lay_out();
+        assert_eq!(top(&work), Row::Head(1));
     }
 
     #[test]

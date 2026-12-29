@@ -405,6 +405,8 @@ pub struct WindowGeometry {
 pub struct ColumnWidths {
     pub projects: Option<f32>,
     pub sessions: Option<f32>,
+    /// The card beside a bot's chat.
+    pub beside: Option<f32>,
 }
 
 /// Calls `$to` with the names of the fields Settings reads of the store.
@@ -1016,7 +1018,7 @@ mod tests {
         s.repos.insert("/w".into(), RepoConfig { name: "w".into(), color: 0xd97757ff, setup: "make".into(), launch, ..Default::default() });
         s.window = Some(WindowGeometry { display: Some("D1".into()), x: 40., y: 60., width: 1200., height: 800. });
         s.layout = Layout::Focus;
-        s.widths = ColumnWidths { projects: Some(260.), sessions: None };
+        s.widths = ColumnWidths { projects: Some(260.), ..ColumnWidths::default() };
         s.graph_share = Some(0.3);
         s.account_skipped = true;
         s.track("/t/fix");

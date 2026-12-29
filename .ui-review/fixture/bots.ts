@@ -138,8 +138,8 @@ const pr = (number: number, title: string, branch: string, state: string, additi
 });
 /** What `gh pr view` prints in the worktree of the thread `id`. */
 export const botPr = (id: string, branch: string) => {
-  if (SHIP) {
-    const [number, title, state, additions, deletions, rest] = ship.PRS[id] ?? [];
+  if (SHIP || WORST) {
+    const [number, title, state, additions, deletions, rest] = (SHIP ? ship : worst).PRS[id] ?? [];
     return number && { ...pr(number, title, branch, state, additions, deletions, 2), ...rest };
   }
   return ({ "dark-flicker": pr(412, "Read the colour scheme before the first frame", branch, "OPEN", 33, 20, 1), "share-sheet": pr(398, "Keep the image when a note is shared", branch, "MERGED", 12, 3, 26) })[id];
@@ -158,8 +158,8 @@ const WORK: [number, object | undefined][] = [
 
 type Bot = { id: string; name: string; project?: string; provider: string; model?: string; effort?: string; access: string; agentId?: string; paused?: boolean; shape?: string; color?: string; notifyNeeds?: boolean; notifyDone?: boolean; queue?: boolean; tidy?: string; followUps?: boolean; checkIn?: boolean; checkedAt?: number };
 
-/** `opened` has `gh` know of the pull request of a session from then on. */
-export const botVerbs = (seeded: boolean, project: string, now: number, opened: (agentId: string) => void) => {
+/** `opened` has `gh` know of the pull request of a session from then on. `demo` has an agent open a page and work through it, and gives its address. */
+export const botVerbs = (seeded: boolean, project: string, now: number, opened: (agentId: string) => void, demo: (agentId: string, dark: boolean) => string) => {
   let bots: Bot[] = !seeded ? [] : RICH ? rich.BOTS : MATES ? mates.BOTS : GROUPS ? groups.BOTS : SHIP ? ship.BOTS : WORST ? worst.BOTS : [
     { id: "b1", name: "Scout", project, provider: "claude", model: "opus", access: "auto", agentId: "scout", notifyNeeds: true, notifyDone: true },
     { id: "b2", name: "Tally", provider: "codex", access: "ask", agentId: "tally", notifyNeeds: true, shape: "cloud", color: "green" },
@@ -237,7 +237,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
       say(send, botId, { from: "bot", kind: "ask", ask: request });
     }, 3000);
   };
-  const grouped = groups.groupVerbs(GROUPS, now, () => bots);
+  const grouped = groups.groupVerbs(GROUPS, now, () => bots, demo);
   /** Answers `f` when it is a bots.* or groups.* message, or one about a bot's automation. */
   const verb = (f: any, send: (msg: object) => void, create: (id: string, botId: string, title: string) => object, status: (agentId: string, status: string) => void) => {
     if (grouped.verb(f, send)) return true;
@@ -317,7 +317,8 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
           }, 3000);
           return true;
         }
-        const reply = () => say(send, f.botId, { threadId: f.threadId, from: "bot", text: "Got it." });
+        const demoed = /checklist/i.test(f.text) && demo(f.threadId ? threads.find((t) => t.id === f.threadId).agentId : bot!.agentId!, /dark/i.test(f.text));
+        const reply = () => say(send, f.botId, { threadId: f.threadId, from: "bot", text: demoed ? `It is on [the release checklist](${demoed}), and the last step waits for [ack.ts](src/upload/ack.ts).` : "Got it." });
         if (!/take your time/i.test(f.text)) return setTimeout(reply, 600), true;
         const agent = f.threadId ? threads.find((t) => t.id === f.threadId).agentId : bot!.agentId;
         status(agent, "working");

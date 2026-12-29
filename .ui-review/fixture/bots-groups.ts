@@ -48,7 +48,7 @@ const TALK = [
 ];
 
 /** The groups, and what they do with what is sent to them. "take your time" keeps the bots at work, "break" has one fail. */
-export const groupVerbs = (seeded: boolean, now: number, bots: () => any[]) => {
+export const groupVerbs = (seeded: boolean, now: number, bots: () => any[], demo: (agentId: string, dark: boolean) => string) => {
   const member = (id: string, agentId = "") => {
     const { name, shape, color } = bots().find((b) => b.id === id) ?? {};
     return { botId: id, agentId, name, shape, color };
@@ -123,6 +123,7 @@ export const groupVerbs = (seeded: boolean, now: number, bots: () => any[]) => {
         const named = /@all\b/i.test(f.text) ? names.map(([b]: any) => b) : names.filter(([, name]: any) => f.text.toLowerCase().includes(`@${name.toLowerCase()}`)).map(([b]: any) => b);
         const to = named.length ? named : [group.lead];
         const slow = /take your time/i.test(f.text) ? 60_000 : 2500;
+        if (/checklist/i.test(f.text)) demo(group.members.find((m: any) => m.botId === to[0]).agentId, /dark/i.test(f.text));
         send({ type: "ack", id: f.id });
         put(id, { id: f.messageId, from: "user", text: f.text, ...(named.length && { to }) });
         if (!named.length) doing(id, [], true);

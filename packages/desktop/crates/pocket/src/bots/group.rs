@@ -11,20 +11,18 @@ pub(super) use faces::{cluster, joined};
 pub(crate) use make::Making;
 pub(super) use side::Side;
 
+use super::beside::ChatPane;
 use super::chat::Kind;
 use super::face::{Looks, face};
-use super::page::{banner, top_bar, with_caption};
-use super::panel::RESPONSE;
+use super::page::banner;
+use super::panel::{RESPONSE, gone, panel_toggle};
 use super::{Bots, Desktop};
-use crate::desktop::caption;
 use crate::glide::Glide;
-use crate::panels::TAB_INSET;
 use crate::status::Status;
 use agents::Summary;
 use agents::groups::{Group, GroupVerb};
 use compose::Naming;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use side::Filled;
@@ -74,18 +72,13 @@ impl Groups {
         self.side = Some(side);
     }
 
-    /// Shows `side`, or shuts the panel when that is what it shows.
-    fn toggle(&mut self, side: Side) {
-        if self.side.as_ref() == Some(&side) {
-            self.shut_side();
-        } else {
-            self.show(side);
-        }
-    }
-
     pub(super) fn shut_side(&mut self) -> bool {
         self.was = self.side.take();
         self.was.is_some()
+    }
+
+    pub(super) fn side_moving(&self) -> bool {
+        self.was.is_some() && !gone(self.glide.at(), false)
     }
 
     /// Forgets the panel at once, as another chat takes the group's place.
@@ -120,6 +113,11 @@ impl Desktop {
     /// The bots in `g` that have a session there, each with it.
     pub(super) fn group_seats<'a>(&'a self, g: &'a Group) -> impl Iterator<Item = (&'a str, &'a Summary)> {
         g.members.iter().filter(|m| !m.left).filter_map(|m| Some((m.bot_id.as_str(), self.agents.get(&m.agent_id)?)))
+    }
+
+    /// The threads that work done in `g` started.
+    pub(super) fn group_threads(&self, g: &Group) -> Vec<&str> {
+        self.agents.bots.chat(&g.id).into_iter().flat_map(|c| &c.messages).flat_map(|m| &m.thread_ids).map(String::as_str).collect()
     }
 
     /// Whether a bot in `g` waits for the user.
@@ -180,6 +178,7 @@ impl Desktop {
         if self.ask_group(group, GroupVerb::Delete {}, cx) {
             self.store.bots.forget(group);
             self.bots.talks.remove(group);
+            self.bots.beside.retain(|chat| chat != group);
             if shown {
                 self.bots.groups.leave();
             }
@@ -187,26 +186,45 @@ impl Desktop {
         }
     }
 
-    /// The group's chat, with its panel beside it.
+    /// The group's chat with the tools open beside it, and its panel.
     pub(super) fn group_page(&mut self, g: &Group, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        // Before the head, which holds the caption buttons only when the panel doesn't.
+        self.measure_bots(window, cx);
+        // Before the card, whose strip holds the caption buttons only when the panel doesn't.
         let panel = self.group_panel(g, window, cx);
-        let head = self.group_head(g, cx);
-        let away = (!self.group_online(g))
-            .then(|| banner("laptop", i18n::tf("{} is offline. You can write to {} when it is back.", &[&self.bot_host_name(&g.id), &self.group_name(g)])));
-        let chat = self.group_talk(g, window, cx);
-        let card = div().size_full().min_w_0().flex().flex_col().child(head).children(away).child(chat);
-        crate::panels::shell([card.into_any_element()], panel)
+        let shows = self.chat_shows();
+        let names = (!g.name.is_empty() && !self.tabs_joined()).then(|| {
+            let names = self.member_names(g);
+            div().min_w_0().ml(px(6.)).truncate().text_size(px(12.5)).text_color(TEXT_3).child(names).into_any_element()
+        });
+        let chat = ChatPane {
+            tabs: self.group_tab(g, shows, cx),
+            after: names,
+            body: shows.then(|| {
+                let away = (!self.group_online(g)).then(|| {
+                    banner("laptop", i18n::tf("{} is offline. You can write to {} when it is back.", &[&self.bot_host_name(&g.id), &self.group_name(g)]))
+                });
+                let chat = self.group_talk(g, window, cx);
+                div().flex_1().min_h_0().flex().flex_col().children(away).child(chat).into_any_element()
+            }),
+            panel: panel_toggle("group-panel-toggle", self.group_side_open()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                if !this.bots.groups.shut_side() {
+                    this.bots.groups.show(Side::About);
+                }
+                cx.notify();
+            })),
+        };
+        crate::panels::shell([self.chat_card(chat, window, cx)], panel)
     }
 
-    fn group_head(&self, g: &Group, cx: &mut Context<Self>) -> Div {
-        let (pad, toggle) = self.bar_start(TAB_INSET, cx);
-        let names = (!g.name.is_empty()).then(|| {
-            let names = self.member_names(g);
-            div().min_w_0().ml(px(6.)).truncate().text_size(px(12.5)).text_color(TEXT_3).child(names)
-        });
-        let who = ui::control(div().id("group-about"))
-            .flex_none()
+    pub(super) fn group_side_open(&self) -> bool {
+        self.bots.groups.side.is_some()
+    }
+
+    /// The group in its strip, lit while its chat `shows`: a press brings the chat back, or tells what the group is.
+    fn group_tab(&self, g: &Group, shows: bool, cx: &mut Context<Self>) -> AnyElement {
+        ui::control(div().id("group-about"))
+            .flex_initial()
+            .min_w(px(96.))
             .max_w(px(NAME_MAX))
             .h(px(28.))
             .px(px(8.))
@@ -214,30 +232,31 @@ impl Desktop {
             .items_center()
             .gap(px(6.))
             .rounded(px(7.))
-            .bg(FILL_3)
             .cursor_pointer()
             .text_size(px(13.))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(TEXT)
+            .when(shows, |d| d.bg(FILL_3).text_color(TEXT))
+            .when(!shows, |d| d.text_color(TEXT_2).hover(|s| s.bg(FILL_1).text_color(TEXT_BODY)))
             .child(self.group_face(g, 20.))
             .child(div().min_w_0().truncate().child(self.group_name(g)))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_side(Side::About, cx)));
-        let open = self.bots.groups.side.is_some();
-        let panel = ui::icon_button_sized("group-panel-toggle", "sidebar-right", 24., if open { TEXT } else { TEXT_2 })
-            .when(open, |d| d.bg(FILL_2))
-            .tooltip(move |window, cx| Tooltip::new(i18n::t(if open { "Hide panel" } else { "Show panel" })).build(window, cx))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                if !this.bots.groups.shut_side() {
-                    this.bots.groups.show(Side::About);
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                if shows {
+                    this.toggle_side(Side::About, cx);
+                } else {
+                    this.turn_to_chat();
+                    this.focus_bot_body(window, cx);
                 }
-                cx.notify();
-            }));
-        let bar = top_bar(pad).children(toggle).child(who).children(names).child(caption::drag_space(div().flex_1().self_stretch())).child(panel);
-        with_caption(bar)
+            }))
+            .into_any_element()
     }
 
+    /// Shows `side`, or shuts the panel when that is what it shows.
     fn toggle_side(&mut self, side: Side, cx: &mut Context<Self>) {
-        self.bots.groups.toggle(side);
+        if self.bots.groups.side.as_ref() == Some(&side) {
+            self.bots.groups.shut_side();
+        } else {
+            self.bots.groups.show(side);
+        }
         cx.notify();
     }
 

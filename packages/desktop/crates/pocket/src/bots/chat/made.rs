@@ -2,7 +2,7 @@
 
 use super::Desktop;
 use super::bubble::{Near, theirs};
-use crate::bots::logic::{Phase, Tab, ThreadNow};
+use crate::bots::logic::{Phase, ThreadNow};
 use crate::bots::page::small;
 use crate::bots::work::{Found, find};
 use crate::git_ui::pull_requests::{PrItem, glyph};
@@ -79,6 +79,11 @@ impl Made {
         }
     }
 
+    /// Whether `tree` holds a change to `file`, as far as git was asked.
+    pub(in crate::bots) fn changed(&self, tree: &str, file: &str) -> bool {
+        self.trees.get(tree).and_then(|t| t.code.as_ref()).is_some_and(|c| c.files.iter().any(|f| f.path == file))
+    }
+
     fn just_asked(&self, thread: &str, now: Instant) -> bool {
         self.asked.get(thread).is_some_and(|at| now.duration_since(*at) < TAKEN_UP)
     }
@@ -149,10 +154,18 @@ fn split(path: &str) -> (&str, &str) {
     path.rsplit_once('/').map_or((path, ""), |(folder, name)| (name, folder))
 }
 
-fn file_row(f: &FileStat) -> Div {
+fn file_row(f: &FileStat, thread: &str, cx: &mut Context<Desktop>) -> Stateful<Div> {
     let (name, folder) = split(&f.path);
+    let (thread, path) = (thread.to_string(), f.path.clone());
     div()
+        .id(SharedString::from(format!("made-file-{thread}-{path}")))
         .h(px(24.))
+        .mx(px(-6.))
+        .px(px(6.))
+        .rounded(px(6.))
+        .cursor_pointer()
+        .hover(|s| s.bg(FILL_2))
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_changed_file(&thread, &path, cx)))
         .flex()
         .items_center()
         .gap(px(7.))
@@ -163,13 +176,13 @@ fn file_row(f: &FileStat) -> Div {
         .child(ui::diffstat(f.added, f.removed))
 }
 
-fn files(all: &[FileStat]) -> Div {
+fn files(all: &[FileStat], thread: &str, cx: &mut Context<Desktop>) -> Div {
     let more = all.len().saturating_sub(NAMED);
     let more = (more > 0).then(|| {
         let text = if more == 1 { i18n::t("and 1 more file").to_string() } else { i18n::tf("and {} more files", &[&more.to_string()]) };
         div().h(px(22.)).flex().items_center().pl(px(21.)).text_size(px(12.)).text_color(TEXT_3).child(text)
     });
-    div().px(px(10.)).py(px(5.)).rounded(px(10.)).bg(FILL_2).flex().flex_col().children(all.iter().take(NAMED).map(file_row)).children(more)
+    div().px(px(10.)).py(px(5.)).rounded(px(10.)).bg(FILL_2).flex().flex_col().children(all.iter().take(NAMED).map(|f| file_row(f, thread, cx))).children(more)
 }
 
 fn head(mark: (&'static str, Token), title: String, under: String, stat: (usize, usize), end: Option<AnyElement>) -> Div {
@@ -248,7 +261,7 @@ impl Desktop {
             None => {
                 let n = code.files.len();
                 let count = if n == 1 { i18n::t("1 file changed").to_string() } else { i18n::tf("{} files changed", &[&n.to_string()]) };
-                card = card.child(head(("branch", TEXT_2), count, place, code.totals, None)).child(files(&code.files));
+                card = card.child(head(("branch", TEXT_2), count, place, code.totals, None)).child(files(&code.files, id, cx));
             }
         }
         let acts = acts(pr.as_deref(), me.as_deref(), can);
@@ -284,9 +297,7 @@ impl Desktop {
                 Act::Merge => this.merge_pr_in(tree.clone(), cx),
                 Act::Create => this.ask_for_pr(&bot, &id, cx),
                 Act::Review => {
-                    this.pick_bot_of(&id);
-                    this.show_changes_of(&id, cx);
-                    this.open_bot_tab(Tab::Changes, window, cx);
+                    this.show_code(Some(&id), cx);
                 }
                 Act::Change => this.open_thread(&id, window, cx),
             }))

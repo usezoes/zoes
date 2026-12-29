@@ -1,0 +1,45 @@
+# Tools in a bot's card: the changes of a thread, a page the bot opens, the Tools menu over a page, pull requests, the card split with the chat, a thread's own changes, dark.
+fixture sessions
+env FIXTURE_BOTS=ship
+click #nav-bots
+wait 24000
+shot preview-closed
+click #made-review-bt-stall
+wait 1800
+shot preview-changes
+click #bot-tab-0
+wait 500
+click #talk-b1 #input-state
+type Open the release checklist
+key enter
+wait 9000
+browser-assert-placed
+shot preview-page
+# A hidden window draws once a wait, and the page parks a few draws after its picture came.
+click #tools
+wait 400
+wait 100
+wait 100
+wait 100
+browser-assert-parked
+shot preview-menu
+key escape
+wait 600
+browser-assert-placed
+key cmd-alt-4
+wait 900
+shot preview-prs
+click #bot-split
+wait 900
+shot preview-split
+click #expand-pane-0
+wait 700
+shot preview-chat
+click #made-change-bt-stall
+wait 1500
+shot preview-thread
+key cmd-alt-3
+wait 900
+dark
+wait 900
+shot preview-thread-dark

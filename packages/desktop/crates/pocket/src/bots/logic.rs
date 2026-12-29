@@ -4,6 +4,7 @@ use agents::automations::Schedule;
 use agents::bot_chat::{From, Message};
 use agents::bots::{MemoryLine, Thread};
 use std::collections::HashSet;
+use std::hash::Hash;
 
 /// How a thread is going, most urgent first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -68,28 +69,33 @@ impl Section {
     }
 }
 
-/// A row of the panel's list of threads.
+/// A row of a list in sections that fold.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum ThreadRow {
-    Head(Section, usize),
-    /// By its place among the bot's threads.
-    Thread(usize),
+pub(crate) enum Row<S> {
+    Head(S, usize),
+    /// By its place in what is listed.
+    Item(usize),
 }
 
-/// The threads in `phases` under their sections, without those of the `folded` ones.
-pub(crate) fn thread_rows(phases: &[Phase], folded: &HashSet<Section>) -> Vec<ThreadRow> {
+/// The items, each of the section `of` gives it, under the sections of `all` that have any, without those of the `folded` ones.
+pub(crate) fn sectioned<S: Copy + Eq + Hash>(all: &[S], of: &[S], folded: &HashSet<S>) -> Vec<Row<S>> {
     let mut rows = Vec::new();
-    for section in Section::ALL {
-        let held: Vec<usize> = (0..phases.len()).filter(|i| phases[*i].section() == section).collect();
+    for section in all {
+        let held: Vec<usize> = (0..of.len()).filter(|i| of[*i] == *section).collect();
         if held.is_empty() {
             continue;
         }
-        rows.push(ThreadRow::Head(section, held.len()));
-        if !folded.contains(&section) {
-            rows.extend(held.into_iter().map(ThreadRow::Thread));
+        rows.push(Row::Head(*section, held.len()));
+        if !folded.contains(section) {
+            rows.extend(held.into_iter().map(Row::Item));
         }
     }
     rows
+}
+
+/// The threads in `phases` under their sections.
+pub(crate) fn thread_rows(phases: &[Phase], folded: &HashSet<Section>) -> Vec<Row<Section>> {
+    sectioned(&Section::ALL, &phases.iter().map(|p| p.section()).collect::<Vec<_>>(), folded)
 }
 
 /// A thread as it is now, with the session that runs it once that has started.
@@ -195,8 +201,6 @@ pub(crate) enum Tab {
     Chat,
     /// By the thread's id.
     Thread(String),
-    Prs,
-    Changes,
 }
 
 /// A bot's row of tabs. The chat is always its first, and can't be closed.
@@ -373,7 +377,7 @@ mod tests {
     fn threads_are_listed_by_what_they_need_and_a_folded_section_keeps_its_count() {
         let phases = [Phase::Done, Phase::Working, Phase::Failed, Phase::Done, Phase::Working];
         let rows = thread_rows(&phases, &HashSet::from([Section::Done]));
-        let (head, row) = (ThreadRow::Head, ThreadRow::Thread);
+        let (head, row) = (Row::Head, Row::Item);
         assert_eq!(rows, [head(Section::Needs, 1), row(2), head(Section::Working, 2), row(1), row(4), head(Section::Done, 2)]);
         assert!(thread_rows(&[], &HashSet::new()).is_empty());
     }
@@ -407,7 +411,7 @@ mod tests {
         let mut t = Tabs::default();
         let thread = |id: &str| Tab::Thread(id.into());
         t.open(thread("a"));
-        t.open(Tab::Prs);
+        t.open(thread("b"));
         t.open(thread("a"));
         assert_eq!((t.iter().count(), t.at()), (3, &thread("a")));
         t.close(&Tab::Chat);
@@ -415,7 +419,7 @@ mod tests {
         t.close(&thread("a"));
         assert_eq!(t.at(), &Tab::Chat);
         t.step(-1);
-        assert_eq!(t.at(), &Tab::Prs);
+        assert_eq!(t.at(), &thread("b"));
         t.step(1);
         assert_eq!(t.at(), &Tab::Chat);
     }
@@ -430,9 +434,9 @@ mod tests {
     fn a_tab_closed_before_the_one_on_screen_leaves_that_one_there() {
         let mut t = Tabs::default();
         t.open(Tab::Thread("a".into()));
-        t.open(Tab::Changes);
+        t.open(Tab::Thread("b".into()));
         t.retain(|t| *t != Tab::Thread("a".into()));
-        assert_eq!(t.at(), &Tab::Changes);
+        assert_eq!(t.at(), &Tab::Thread("b".into()));
     }
 
     #[test]

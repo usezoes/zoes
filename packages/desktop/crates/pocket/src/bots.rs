@@ -2,6 +2,7 @@
 
 mod arrival;
 mod automate;
+mod beside;
 mod chat;
 mod create;
 mod dialog;
@@ -16,6 +17,7 @@ mod menu;
 mod model;
 mod page;
 mod panel;
+mod prs;
 mod settings;
 mod threads;
 mod tidied;
@@ -29,6 +31,7 @@ use crate::status::Status;
 use agents::bot_chat::Message;
 use agents::bots::{Bot, BotEvent, Edit, Memory, Verb};
 use agents::{Agents, Summary};
+pub(crate) use beside::LEAST as BESIDE_LEAST;
 use dialog::Dialog;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
@@ -59,9 +62,7 @@ pub(crate) struct Bots {
     strip: ScrollHandle,
     /// How far the panel's list of threads is.
     threads: UniformListScrollHandle,
-    /// Whether the window is too narrow for the panel to stand beside the chat, so it lies over it.
-    floats: bool,
-    /// Whether the panel is open while it floats, which it never starts as.
+    /// Whether the panel is open while it lies over the card, which it never starts as.
     over: bool,
     /// The bots made since the app started whose panel, with nothing in it yet, the user has yet to open.
     fresh: HashSet<String>,
@@ -95,8 +96,10 @@ pub(crate) struct Bots {
     landed: Option<(String, Rc<RefCell<face::Actor>>)>,
     talks: chat::Talks,
     work: work::Work,
+    prs: prs::Prs,
     made: chat::Made,
     groups: group::Groups,
+    beside: beside::Beside,
 }
 
 struct Fields {
@@ -153,7 +156,6 @@ impl Bots {
             all: false,
             tabs: HashMap::new(),
             page: Page::Threads,
-            floats: false,
             over: false,
             strip: ScrollHandle::new(),
             threads: UniformListScrollHandle::new(),
@@ -178,10 +180,21 @@ impl Bots {
             landed: None,
             talks: HashMap::new(),
             work: work::Work::default(),
+            prs: prs::Prs::default(),
             made: chat::Made::default(),
             groups,
+            beside: beside::Beside::default(),
         };
         (bots, subs)
+    }
+
+    pub(crate) fn recolor(&mut self) {
+        self.work.recolor();
+    }
+
+    /// Whether the user has something typed and not sent in `chat`.
+    fn writes_in(&self, chat: &str, cx: &App) -> bool {
+        self.talks.get(chat).is_some_and(|t| !t.typed(cx).trim().is_empty())
     }
 
     pub(crate) fn menu_open(&self, cx: &App) -> bool {
@@ -196,6 +209,11 @@ impl Bots {
     /// Whether the panel holds the caption buttons, at the window's top-right, as `SidePanel::holds_caption`.
     fn holds_caption(&self, open: bool) -> bool {
         open && self.glide.at() >= 1.
+    }
+
+    /// Whether the panel, or a group's, is still on its way shut.
+    fn panel_moving(&self) -> bool {
+        !panel::gone(self.glide.at(), false) || self.groups.side_moving()
     }
 }
 
@@ -267,7 +285,6 @@ impl Desktop {
         match tabs_of(&self.bots, &self.agents, &bot.id).at() {
             Tab::Chat => Some(bot.id.clone()),
             Tab::Thread(id) => Some(id.clone()),
-            Tab::Prs | Tab::Changes => None,
         }
     }
 
@@ -279,6 +296,9 @@ impl Desktop {
 
     /// The terminals of the sessions whose chats the Bots page shows.
     pub(crate) fn bots_terms(&self) -> Vec<String> {
+        if !self.chat_shows() {
+            return Vec::new();
+        }
         if let Some(g) = self.group_shown().filter(|_| !self.bots.all) {
             return self.group_seats(g).map(|(_, a)| a.terminal_id.clone()).collect();
         }
@@ -288,6 +308,7 @@ impl Desktop {
     /// Gives the keys to `chat`, or to the page for `None`.
     fn focus_bot_chat(&mut self, chat: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         self.terminal.focused = None;
+        self.release_page(cx);
         match chat {
             Some(chat) => self.talk(chat, window, cx).focus(window, cx),
             None => window.focus(&self.root, cx),
@@ -339,10 +360,14 @@ impl Desktop {
     /// Shows `bot`, or the group of that id, in place of the one on screen.
     fn pick_bot(&mut self, bot: &str) {
         self.bots.all = false;
+        let panel = self.bot_panel_open();
         if self.store.bots.at.as_deref() != Some(bot) {
             self.bots.editing_soul = false;
             self.bots.groups.leave();
             self.store.bots.at = Some(bot.to_string());
+        }
+        if self.bot_panel_open() != panel {
+            self.snap_panel();
         }
         if self.bots.page == Page::Memory {
             self.ask_memory();
@@ -357,7 +382,11 @@ impl Desktop {
 
     fn open_bot_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         let Some(bot) = self.bot_shown().map(|b| b.id.clone()) else { return };
+        if let Tab::Thread(id) = &tab {
+            self.show_changes_of(id, cx);
+        }
         self.bots.tabs.entry(bot).or_default().open(tab);
+        self.turn_to_chat();
         self.focus_bot_body(window, cx);
     }
 
@@ -371,6 +400,7 @@ impl Desktop {
     pub(crate) fn step_bot_tab(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(bot) = self.bot_shown().filter(|_| self.screen == Screen::Bots && !self.bots.all).map(|b| b.id.clone()) else { return false };
         self.bots.tabs.entry(bot).or_default().step(by);
+        self.turn_to_chat();
         self.focus_bot_body(window, cx);
         true
     }
@@ -390,7 +420,7 @@ impl Desktop {
     }
 
     fn bot_panel_open(&self) -> bool {
-        if self.bots.floats {
+        if self.panel_floats() {
             return self.bots.over;
         }
         !self.store.bots.side_shut && !self.bot_shown().is_some_and(|b| self.bots.fresh.contains(&b.id))
@@ -400,7 +430,7 @@ impl Desktop {
         if let Some(bot) = self.bot_shown().filter(|_| open).map(|b| b.id.clone()) {
             self.bots.fresh.remove(&bot);
         }
-        if self.bots.floats {
+        if self.panel_floats() {
             self.bots.over = open;
         } else {
             self.store.bots.side_shut = !open;
@@ -479,11 +509,16 @@ impl Desktop {
             self.bots.tabs.remove(bot);
             self.bots.memory.remove(bot);
             self.bots.talks.remove(bot);
+            self.bots.beside.retain(|chat| chat != bot);
             self.store.save();
         }
     }
 
     pub(crate) fn on_bot(&mut self, ev: BotEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(ev, BotEvent::List { .. } | BotEvent::Groups(_)) {
+            let bots = &self.agents.bots;
+            self.bots.beside.retain(|chat| bots.get(chat).is_some() || bots.group(chat).is_some());
+        }
         match ev {
             BotEvent::Created { bot, .. } => self.bot_created(&bot, cx),
             BotEvent::CreateFailed { bot, reason } => self.bot_not_created(&bot, reason, window, cx),
