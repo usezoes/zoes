@@ -16,7 +16,6 @@ The desktop follows Zed's split. Model crates hold domain logic with no renderin
 | Crate | Owns |
 |---|---|
 | `pocket` | the binary: app bootstrap, window, the `Desktop` shell and feature views |
-| `update-scene` | the mascot animation and GPU renderer for the separate update window |
 | `updater` | new releases off macOS: the signed manifest `release-desktop.sh` publishes for each target, downloading and checking the file it names, and on Linux swapping the app's folder for it |
 | `workspace` | the pane tree of a worktree: panes, their tabs, splits; `panel` the panels (Sessions, Files, Changes, PR, Browser, Terminal) a pane opens as tabs, and where each opens |
 | `git` | git reads and writes; `git/diff` diffs of two texts, word by word; `git/graph` the commit graph, its lanes and branch tips |
@@ -90,7 +89,7 @@ The desktop follows Zed's split. Model crates hold domain logic with no renderin
 | `sidechat` | a new chat opened beside the one on screen, to ask something without sending it there |
 | `page_preview` | the preview of an HTML page the agent left, `html_render`'s or a file it wrote: the page live over the window or its source, and "Open in tab", which hands the page to the workspace |
 | `lightbox` | an image opened over the window: its fit, zoom and pan |
-| `updates` | what the sidebar says about updates, and "What's new" after one; `updates/sparkle` Sparkle on macOS, `updates/dev` Zoes Dev following main's newest CI build, `updates/feed` the release feed off macOS, `updates/transition` the cover over a restart into an update on macOS (ADR 0004) |
+| `updates` | what the sidebar says about updates, and "What's new" after one; `updates/sparkle` Sparkle on macOS, `updates/dev` Zoes Dev following main's newest CI build, `updates/feed` the release feed off macOS (ADR 0004). After a restart, `terminals/updating` shows progress while the local service updates |
 | `status` | a session's `Status` and its card: which delegated sessions show only inside the chat that delegated them, which statuses alert, a session's title, and the list's sort |
 | `syntax` | the tree-sitter grammars and highlight queries gpui-kit lacks or ships sparse, a file's language, and a line's spans |
 | `actions` | the app's actions, which keys and menus dispatch |

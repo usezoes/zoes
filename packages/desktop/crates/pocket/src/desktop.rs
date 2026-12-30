@@ -221,6 +221,11 @@ impl Desktop {
             Some((consent, subs)) => (Some(consent), Some(subs)),
             None => (None, None),
         };
+        let updated = crate::updates::after_install(channel::version(), store.seen_version.as_deref(), channel::is_release());
+        #[cfg(target_os = "macos")]
+        if updated {
+            crate::updates::dismiss_legacy_overlay(window);
+        }
         let updates = Updates::new(&mut store, cx);
         let star = cx.new(|_| Star::new(&mut store, &updates.update, crate::star::unix_now()));
         let star_subs = cx.subscribe_in(&star, window, Self::on_star_event);
@@ -229,7 +234,14 @@ impl Desktop {
         let agent_cli_subs = [cx.subscribe_in(&agent_cli, window, Self::on_agent_cli_event), cx.observe(&agent_cli, |_, _, cx| cx.notify())];
         let (side_panel, side_panel_subs) = SidePanel::new(&store, window, cx);
         let creates_subs = cx.subscribe_in(&creates, window, Self::on_creates_event);
-        let terminals = cx.new(|_| Terminals::new(crate::terminals::sessions::config(&store.terminal)));
+        let terminals = cx.new(|cx| {
+            let mut terminals = Terminals::new(crate::terminals::sessions::config(&store.terminal));
+            if updated {
+                terminals.link.after_install(Instant::now());
+                terminals.watch_link(cx);
+            }
+            terminals
+        });
         let terminals_subs = [
             cx.subscribe(&terminals, |this, _, ev: &crate::terminals::TerminalsEvent, cx| this.on_terminals_event(ev, cx)),
             cx.observe(&terminals, |_, _, cx| cx.notify()),
@@ -733,21 +745,6 @@ impl Desktop {
         (page.relative().flex_1().min_w_0().h_full().flex().flex_col().overflow_hidden().child(body).child(self.toasts_view(cx)), panes)
     }
 
-    #[cfg(target_os = "macos")]
-    fn opening(&self, gate: crate::sign_in::Gate, cx: &App) -> crate::updates::transition::Opening {
-        let (now, link) = (Instant::now(), &self.terminals.read(cx).link);
-        crate::updates::transition::Opening {
-            held: gate == crate::sign_in::Gate::Hold,
-            said_hello: self.agents.said_hello(),
-            waiting: link.is_down() || link.update(now).is_some(),
-            stuck: link.hint(now).is_some(),
-            signing_in: gate == crate::sign_in::Gate::SignIn,
-            // A host can take long to answer, or never do.
-            laid_out: self.workspaces.read(cx).is_restored()
-                && (self.git_refresh.done > 0 || ::project::all_listed(&self.store.projects, &self.worktrees, |p| hosts::host_of(p).is_none())),
-        }
-    }
-
     fn link_page(&self, cx: &mut Context<Self>) -> Div {
         div().flex_1().flex().flex_col().child(self.page_bar(vec!["Sessions".into()], Vec::new(), div(), cx)).child(self.terminals.clone())
     }
@@ -854,8 +851,6 @@ impl Render for Desktop {
             window.request_animation_frame();
         }
         let gate = self.sync_sign_in(window, cx);
-        #[cfg(target_os = "macos")]
-        self.updates.uncover(!self.capturing && self.opening(gate, cx).ready(), window);
         self.sync_view(window, cx);
         self.sync_browser(window, cx);
         self.sync_preview_pages(window, cx);
@@ -864,7 +859,12 @@ impl Render for Desktop {
         let welcome = self.welcome_view(now, reduce_motion, window, cx);
         // The app isn't built while the welcome or the sign-in covers it, so what animates in it asks for no frames.
         let shown = gate == crate::sign_in::Gate::Open && !self.first_run.welcome.as_ref().is_some_and(|w| w.read(cx).covers());
-        let sign_in = self.sign_in_view(gate, cx);
+        // Until the account is known, the update page can already show the service coming back.
+        let sign_in = if gate == crate::sign_in::Gate::Hold && self.terminals.read(cx).link.update(now).is_some() {
+            Some(div().absolute().inset_0().flex().flex_col().child(self.terminals.clone()).into_any_element())
+        } else {
+            self.sign_in_view(gate, cx)
+        };
         let gated = gate != crate::sign_in::Gate::Open;
         // Each screen's top bar holds the caption buttons; the welcome and the sign-in have none, so the strip does.
         caption::set_strip(!shown);

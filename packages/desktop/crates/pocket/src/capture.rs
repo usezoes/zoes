@@ -1628,6 +1628,15 @@ const STEPS: &[(&str, Step)] = &[
         let undo = crate::settings::toasts::Undo::new(|_, _, _| {});
         d.settings_toast(crate::settings::toasts::Toast::undo("Moved Midnight Ink to the Trash", undo), cx);
     }),
+    ("creating-local", |d, _, cx| {
+        let Some(project) = d.project.clone() else { return };
+        let id = "local-review";
+        d.agents.add_local(agents::locals::Local { id: id.into(), project: project.clone(), name: "Review".into() });
+        let spec = serde_json::json!({"project": project, "checkout": {"local": id}, "provider": "claude", "prompt": "Review this change"});
+        let c = Create::in_place("capture-local".into(), id.into(), "Review".into(), spec, Instant::now() - Duration::from_secs(2));
+        d.worktree = Some(id.into());
+        d.creates.update(cx, |cs, _| cs.list.push(c));
+    }),
     ("creating", |d, _, cx| {
         let Some(p) = d.project.clone() else { return };
         let now = Instant::now();
@@ -2025,6 +2034,12 @@ const STEPS: &[(&str, Step)] = &[
     }),
     ("daemon-down", |d, _, cx| d.terminals.update(cx, |t, _| t.disconnected(Instant::now() - crate::terminals::link::HINT_AFTER))),
     ("service-off", |d, _, cx| d.terminals.update(cx, |t, _| t.link.service = Some(daemon::service::Service::RequiresApproval))),
+    ("service-relaunch", |d, _, cx| {
+        d.terminals.update(cx, |t, cx| {
+            t.link.after_install(Instant::now() - Duration::from_secs(2));
+            cx.notify();
+        })
+    }),
     ("service-updating", |d, _, cx| d.terminals.update(cx, |t, _| t.link.connected("0.2.0", "0.1.0", true, Instant::now()))),
     ("service-stale", |d, _, cx| d.terminals.update(cx, |t, _| t.link.connected("0.2.0", "0.1.0", true, Instant::now() - crate::terminals::link::STALE_AFTER))),
     ("service-back", |d, _, cx| {

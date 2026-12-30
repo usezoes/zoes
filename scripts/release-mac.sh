@@ -30,14 +30,7 @@ fail() {
 build() {
   "$ROOT/scripts/build-ghostty.sh"
   for triple in aarch64-apple-darwin x86_64-apple-darwin; do
-    (cd "$DESKTOP" && ANYWHERE_CHANNEL=release ANYWHERE_VERSION="$VERSION" cargo build --profile dist -p pocket -p update-scene --target "$triple")
-    case "$triple" in
-      aarch64-*) arch=arm64 ;;
-      x86_64-*) arch=x86_64 ;;
-    esac
-    swiftc -O -parse-as-library -target "$arch-apple-macosx13.0" -framework Metal -framework QuartzCore \
-      -import-objc-header "$DESKTOP/crates/update-scene/scene.h" "$DESKTOP/notch/Sources/ZoesUpdate/"*.swift \
-      "$TARGET/$triple/dist/libupdate_scene.a" -o "$OUT/zoes-update-$arch"
+    (cd "$DESKTOP" && ANYWHERE_CHANNEL=release ANYWHERE_VERSION="$VERSION" cargo build --profile dist -p pocket --target "$triple")
   done
   lipo -create -output "$OUT/pocket-desktop" \
     "$TARGET/aarch64-apple-darwin/dist/pocket-desktop" "$TARGET/x86_64-apple-darwin/dist/pocket-desktop"
@@ -45,9 +38,8 @@ build() {
   swift build "$@"
   swift_out="$(swift build "$@" --show-bin-path)"
   cp "$swift_out/anywhere-notch" "$OUT/anywhere-notch"
-  lipo -create -output "$OUT/zoes-update" "$OUT/zoes-update-arm64" "$OUT/zoes-update-x86_64"
   # Strip local symbols and debug maps that contain build paths.
-  strip -Sx "$OUT/anywhere-notch" "$OUT/zoes-update"
+  strip -Sx "$OUT/anywhere-notch"
   for arch in arm64 amd64; do
     (cd "$ROOT/packages/pocketd" && CGO_ENABLED=1 GOARCH="$arch" go build -trimpath \
       -ldflags "-s -w -X main.version=$VERSION -X pocketd/internal/config.channel=release -X pocketd/internal/crashreport.dsn=${ZOES_SENTRY_DSN:-}" -o "$OUT/pocketd-$arch" ./cmd/pocketd)
@@ -56,32 +48,10 @@ build() {
   rm "$OUT/pocketd-arm64" "$OUT/pocketd-amd64"
 }
 
-# The overlay needs its own bundle ID or Sparkle quits it along with the desktop.
-assemble_update() {
-  update="$APP/Contents/Library/Helpers/ZoesUpdate.app/Contents"
-  mkdir -p "$update/MacOS"
-  cp "$OUT/zoes-update" "$update/MacOS/"
-  cat > "$update/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0">
-<dict>
-  <key>CFBundleIdentifier</key><string>$BUNDLE_ID.update</string>
-  <key>CFBundleExecutable</key><string>zoes-update</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>$VERSION</string>
-  <key>LSUIElement</key><true/>
-</dict>
-</plist>
-PLIST
-  plutil -lint "$update/Info.plist"
-}
-
 assemble() {
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/en.lproj"
   cp "$OUT/pocket-desktop" "$APP/Contents/MacOS/pocket-desktop"
   cp "$OUT/anywhere-notch" "$APP/Contents/MacOS/anywhere-notch"
-  assemble_update
   cp "$DESKTOP/assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
   cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -144,7 +114,6 @@ sign_sparkle() {
 
 sign() {
   sign_sparkle
-  codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP/Contents/Library/Helpers/ZoesUpdate.app"
   codesign --force --options runtime --timestamp \
     --entitlements "$DESKTOP/assets/AnywhereDaemon.entitlements" --sign "$SIGN_ID" "$APP/Contents/Library/Helpers/AnywhereDaemon.app"
   codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP/Contents/MacOS/anywhere-notch"

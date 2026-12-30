@@ -184,7 +184,10 @@ impl Desktop {
         }
         if let (Event::Connected { version, .. }, None) = (&ev, host) {
             self.cloud_connected(cx);
-            self.terminals.update(cx, |t, _| t.link.connected(channel::version(), version, channel::is_release(), Instant::now()));
+            self.terminals.update(cx, |t, cx| {
+                t.link.connected(channel::version(), version, channel::is_release(), Instant::now());
+                cx.notify();
+            });
             if self.terminals.read(cx).link.stale().is_some() {
                 self.relaunch_if_replaced(cx);
                 cx.spawn(async |this, cx| {

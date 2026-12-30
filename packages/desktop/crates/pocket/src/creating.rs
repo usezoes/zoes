@@ -531,6 +531,7 @@ impl Render for Creates {
         };
         let zoe = match c.failed {
             Some(_) => ui::mascot::oops(ZOE_SIZE).into_any_element(),
+            None if c.agent.is_some() => ui::mascot::happy(ZOE_SIZE).into_any_element(),
             None => ui::mascot::watching("create-zoe", ZOE_SIZE, reduce).into_any_element(),
         };
         // The design's 128px box leaves room under Zoe that the tight crop drops.

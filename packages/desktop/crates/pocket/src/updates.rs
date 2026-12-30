@@ -13,8 +13,6 @@ mod dev;
 mod feed;
 #[cfg(target_os = "macos")]
 mod sparkle;
-#[cfg(target_os = "macos")]
-pub(crate) mod transition;
 
 #[cfg(not(target_os = "macos"))]
 use feed::Feed as Updater;
@@ -61,6 +59,27 @@ impl Update {
             *self = Update::Idle;
         }
     }
+}
+
+/// A release replacing an earlier install needs the service progress page even with What's new off.
+pub(crate) fn after_install(version: &str, seen: Option<&str>, release: bool) -> bool {
+    release && seen.is_some_and(|previous| previous != version)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn dismiss_legacy_overlay(window: &Window) {
+    // Older releases started a separate window before quitting. Tell it about our first painted
+    // frame so it leaves the update page visible instead of waiting for its 25-second timeout.
+    window.on_next_frame(|window, _| {
+        window.refresh();
+        window.on_next_frame(|_, _| {
+            use objc2_foundation::{NSDistributedNotificationCenter, NSString};
+            let name = NSString::from_str(&format!("{}.update.presented", channel::bundle_id()));
+            let version = NSString::from_str(channel::version());
+            // SAFETY: the distributed notification's object is a string.
+            unsafe { NSDistributedNotificationCenter::defaultCenter().postNotificationName_object(&name, Some(&version)) }
+        });
+    });
 }
 
 /// What a launch on `version` has to say, recording it as seen. A first install has nothing new, nor does one told not to `announce`.
@@ -162,11 +181,6 @@ pub struct Updates {
     updater: Option<Updater>,
     #[cfg(target_os = "macos")]
     installing: Option<Task<()>>,
-    #[cfg(target_os = "macos")]
-    cover: Option<transition::Cover>,
-    /// The version before this one may have left its cover up over this launch.
-    #[cfg(target_os = "macos")]
-    cover_pending: bool,
 }
 
 impl Updates {
@@ -177,10 +191,6 @@ impl Updates {
             updater: None,
             #[cfg(target_os = "macos")]
             installing: None,
-            #[cfg(target_os = "macos")]
-            cover: None,
-            #[cfg(target_os = "macos")]
-            cover_pending: channel::is_release() && store.seen_version.as_deref() != Some(channel::version()),
         };
         if !channel::updates_itself() && !updater::proof_feed() {
             return updates;
@@ -248,37 +258,12 @@ impl Updates {
             None => None,
         };
         let Some(install) = install else { return };
-        let shown = transition::show(&self.update, cx).map(|pending| {
-            self.cover = Some(pending.cover);
-            pending.visible
-        });
         // Sparkle terminates the app inside the call, and AppKit's terminate re-enters GPUI, so it can't run inside this update.
         self.installing = Some(cx.spawn(async move |this, cx| {
-            if let Some(shown) = shown
-                && !shown.await
-            {
-                let _ = this.update(cx, |d, _| d.updates.cover.take().map(transition::Cover::dismiss));
-            }
             install();
             cx.background_executor().timer(QUIT_WITHIN).await;
-            let _ = this.update(cx, |d, _| d.updates.abandon_install());
+            let _ = this.update(cx, |d, _| d.updates.installing = None);
         }));
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn uncover(&mut self, ready: bool, window: &Window) {
-        if self.cover_pending && ready {
-            self.cover_pending = false;
-            transition::when_presented(window);
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    fn abandon_install(&mut self) {
-        self.installing = None;
-        if let Some(cover) = self.cover.take() {
-            cover.dismiss();
-        }
     }
 }
 
@@ -287,7 +272,7 @@ impl Desktop {
         match event {
             Event::Ready(version) => self.updates.update.ready(version),
             #[cfg(target_os = "macos")]
-            Event::Aborted => self.updates.abandon_install(),
+            Event::Aborted => self.updates.installing = None,
             #[cfg(target_os = "macos")]
             Event::Withdrawn => self.updates.update.withdraw(),
             Event::Told(text) => self.tell(text, cx),
@@ -333,7 +318,15 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Update, launch, themes_url};
+    use super::{Update, after_install, launch, themes_url};
+
+    #[test]
+    fn only_a_release_replacing_an_existing_version_opens_on_the_update_page() {
+        assert!(after_install("0.2.0", Some("0.1.0"), true));
+        assert!(!after_install("0.2.0", None, true));
+        assert!(!after_install("0.2.0", Some("0.2.0"), true));
+        assert!(!after_install("dev", Some("0.1.0"), false));
+    }
 
     #[test]
     fn the_starter_themes_are_the_installed_release_s_or_main_s_in_a_dev_build() {

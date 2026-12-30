@@ -1,7 +1,6 @@
-//! The page shown while pocketd updates to this app's build: the mascot signalling from its antenna beside the update's steps.
+//! The page shown while pocketd updates to this app's build: the paper mascot beside the update's steps.
 
 use crate::creating::{Part, rise};
-use crate::mascot::{BEAT, DOWN, Look, STILL, mascot, waiting};
 use crate::terminals::link::{Hint, Update};
 use crate::terminals::{Terminals, TerminalsEvent};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -84,12 +83,9 @@ fn updating_page(update: Update, stale: &str, tip: Vec<AnyElement>, window: &mut
         None => el,
     };
     let face = match update {
-        Update::Waiting(_) if !reduce => div()
-            .with_animation("updating-mascot", Animation::new(BEAT).repeat_synced().with_max_fps(10.), |d, t| d.child(mascot(waiting(t), MASCOT)))
-            .into_any_element(),
-        Update::Waiting(_) => mascot(STILL, MASCOT).into_any_element(),
-        Update::Stuck => mascot(Look { eyes: DOWN, lit: false, ..STILL }, MASCOT).into_any_element(),
-        Update::Back(_) => mascot(Look { eyes: (0., 0.), happy: true, ..STILL }, MASCOT).into_any_element(),
+        Update::Waiting(_) => ui::mascot::watching("updating-mascot", MASCOT, reduce),
+        Update::Stuck => ui::mascot::oops(MASCOT).into_any_element(),
+        Update::Back(_) => ui::mascot::happy(MASCOT).into_any_element(),
     };
     let installed = done(format!("Zoes {} installed", channel::version()));
     let note = |el: Div| el.pl(px(26.)).text_size(px(13.)).line_height(px(19.)).text_color(TEXT_3);
