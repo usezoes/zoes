@@ -39,6 +39,8 @@ pub struct Values {
     pub webhook_only: bool,
     /// The IANA zone a days schedule's time is in; the form has no field for it, so an edit keeps the one it opened with.
     pub time_zone: String,
+    /// It was saved as a days schedule, so with no zone its time is on its machine's clock.
+    pub saved_days: bool,
 }
 
 impl Values {
@@ -70,6 +72,7 @@ impl Values {
             effort: String::new(),
             webhook_only: false,
             time_zone: String::new(),
+            saved_days: false,
         }
     }
 
@@ -94,6 +97,7 @@ impl Values {
             model: a.model.clone(),
             effort: a.effort.clone(),
             time_zone: a.time_zone.clone(),
+            saved_days: matches!(a.schedule, Schedule::Days { .. }),
             ..Self::new(String::new())
         };
         match &a.schedule {
@@ -178,16 +182,16 @@ impl Values {
         Self { access: or(self.access.clone(), access), model: or(self.model.clone(), model), effort, ..self }
     }
 
-    /// Gives a new schedule on another machine `here`'s zone; a days schedule already `saved` keeps its own.
-    pub fn zoned(self, saved: Option<&Schedule>, here: impl FnOnce() -> String) -> Self {
-        let keeps = matches!(saved, Some(Schedule::Days { .. })) || !self.time_zone.is_empty();
+    /// Gives a new time on another machine `here`'s zone; one saved there keeps its own.
+    pub fn zoned(self, here: impl FnOnce() -> String) -> Self {
+        let keeps = self.saved_days || !self.time_zone.is_empty();
         if hosts::split(&self.folder).0.is_none() || keeps { self } else { Self { time_zone: here(), ..self } }
     }
 
     /// Whether its time is on this computer's clock, `here`'s zone, so its next run can be told; a time saved on another
     /// machine with no zone is on that machine's clock.
     fn on_this_clock(&self, here: impl FnOnce() -> String) -> bool {
-        self.repeat || if self.time_zone.is_empty() { self.id.is_none() || hosts::split(&self.folder).0.is_none() } else { self.time_zone == here() }
+        self.repeat || if self.time_zone.is_empty() { !self.saved_days || hosts::split(&self.folder).0.is_none() } else { self.time_zone == here() }
     }
 
     /// Whose clock its time is on when it isn't this computer's, `here`'s zone.
@@ -301,23 +305,22 @@ mod tests {
 
     #[test]
     fn a_new_time_of_day_on_another_machine_is_in_this_computers_zone() {
-        let zone = |folder: &str, saved: Option<&Schedule>| Values { folder: folder.into(), ..ready() }.zoned(saved, || "Asia/Tokyo".into()).time_zone;
-        let days = Schedule::Days { days: vec![1], time: "09:00".into() };
-        assert_eq!(zone("//vps/app", None), "Asia/Tokyo");
-        assert_eq!(zone("//vps/app", Some(&Schedule::Interval { every_min: 60 })), "Asia/Tokyo");
-        assert_eq!(zone("//vps/app", Some(&days)), "", "it was set on that machine's clock");
-        assert_eq!(zone("/code/app", None), "", "this computer's pocketd already reads it on this clock");
+        let zone = |folder: &str, saved_days| Values { folder: folder.into(), saved_days, ..ready() }.zoned(|| "Asia/Tokyo".into()).time_zone;
+        assert_eq!(zone("//vps/app", false), "Asia/Tokyo");
+        assert_eq!(zone("//vps/app", true), "", "it was set on that machine's clock");
+        assert_eq!(zone("/code/app", false), "", "this computer's pocketd already reads it on this clock");
     }
 
     #[test]
     fn a_time_on_another_clock_says_whose() {
         let clock = |v: Values| v.other_clock("vps", || "Asia/Tokyo".into());
-        let saved = |folder: &str, zone: &str| Values { id: Some("au1".into()), folder: folder.into(), time_zone: zone.into(), ..ready() };
+        let saved = |folder: &str, zone: &str| Values { id: Some("au1".into()), folder: folder.into(), time_zone: zone.into(), saved_days: true, ..ready() };
         assert_eq!(clock(Values { folder: "//vps/app".into(), ..ready() }), None, "a new one is saved in this zone");
         assert_eq!((clock(saved("/code/app", "")), clock(saved("//vps/app", "Asia/Tokyo"))), (None, None));
         assert_eq!(clock(saved("//vps/app", "")).as_deref(), Some("on vps's clock"));
         assert_eq!(clock(saved("//vps/app", "Europe/Paris")).as_deref(), Some("Europe/Paris time"));
         assert_eq!(clock(Values { repeat: true, ..saved("//vps/app", "") }), None, "an interval has no clock");
+        assert_eq!(clock(Values { saved_days: false, ..saved("//vps/app", "") }), None, "an interval turned into a time is saved in this zone");
     }
 
     #[test]

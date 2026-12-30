@@ -397,8 +397,7 @@ impl Desktop {
     fn save_automation(&mut self, cx: &mut Context<Self>) {
         let v = self.automations.read(cx).form.values(cx);
         let (own, efforts) = (self.store.agents.provider(v.provider), self.launch_efforts(v.provider, &v.model));
-        let saved = self.agents.automations.items.iter().find(|a| Some(&a.id) == v.id.as_ref()).map(|a| &a.schedule);
-        let v = v.settled(self.store.agents.access(), &own.model, &own.effort, &efforts).zoned(saved, this_zone);
+        let v = v.settled(self.store.agents.access(), &own.model, &own.effort, &efforts).zoned(this_zone);
         let Ok(draft) = v.draft() else { return };
         if !self.send_or_fail(hosts::split(&v.folder).0, |o| o.automation_save(draft), cx) {
             return;

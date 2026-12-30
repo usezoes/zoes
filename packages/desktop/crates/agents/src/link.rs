@@ -160,6 +160,7 @@ impl Carry {
         loop {
             let left = until.saturating_duration_since(Instant::now());
             match queue.recv_timeout(left) {
+                Ok(m) if stale_later(&m) => _ = self.report(tx, vec![Event::AutomationError(UNSENT.into())]),
                 Ok(m) => {
                     let events = if is_prompt(&m) { self.resend.hold(m.clone(), Instant::now()) } else { Vec::new() };
                     self.held.push_back(m);
@@ -399,6 +400,11 @@ fn prepares_ticket(m: &Value) -> bool {
     m["type"] == "board.save" && m["id"].as_str().is_some_and(|id| id.starts_with(crate::ids::BOARD_PREPARE))
 }
 
+/// Whether `m` would surprise the user if it went out once pocketd is back, rather than when they asked.
+fn stale_later(m: &Value) -> bool {
+    matches!(m["type"].as_str(), Some("automation.run" | "automation.enable" | "automation.delete"))
+}
+
 /// The failure event for requests that the app tracks.
 pub(super) fn refused(m: &Value, reason: &str) -> Option<Event> {
     let field = |key: &str| m[key].as_str().unwrap_or_default().to_string();
@@ -435,6 +441,20 @@ mod tests {
     use uds_windows::UnixListener;
 
     type Ws = tungstenite::WebSocket<UnixStream>;
+
+    #[test]
+    fn an_automation_isnt_run_paused_or_deleted_later_when_the_link_is_down() {
+        let (ask, queue) = std::sync::mpsc::channel();
+        let (tx, mut events) = unbounded();
+        for kind in ["automation.run", "automation.enable", "automation.delete", "automation.save"] {
+            ask.send(json!({"type": kind, "id": kind})).unwrap();
+        }
+        let mut carry = Carry::new("vps".into(), None);
+        carry.wait_out(&queue, &tx, Duration::from_millis(50));
+        assert_eq!(carry.held.iter().map(|m| m["type"].clone()).collect::<Vec<_>>(), [json!("automation.save")], "what was typed is kept");
+        let refused = std::iter::from_fn(|| events.try_recv().ok()).filter(|ev| matches!(ev, Event::AutomationError(m) if m == UNSENT)).count();
+        assert_eq!(refused, 3);
+    }
 
     #[test]
     fn an_acknowledged_setup_reports_failure_when_its_connection_drops() {
