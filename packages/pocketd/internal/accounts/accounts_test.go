@@ -213,6 +213,49 @@ func TestRenameLabelsAnAccount(t *testing.T) {
 	}
 }
 
+func TestClaudeSignInFollowsTheCLIProfile(t *testing.T) {
+	s := store(t)
+	profile := filepath.Join(s.Home, ".claude.json")
+	write(t, profile, map[string]any{"oauthAccount": map[string]string{"emailAddress": "me@example.com"}})
+	if !s.SignedIn("claude", BuiltIn) {
+		t.Error("the CLI profile needs no credentials file")
+	}
+	signInClaude(t, s, BuiltIn, "me@example.com")
+	write(t, profile, map[string]any{})
+	if s.SignedIn("claude", BuiltIn) {
+		t.Error("signed in after the CLI cleared its profile")
+	}
+}
+
+type rejectUsageRequests struct{ t *testing.T }
+
+func (r rejectUsageRequests) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+	return nil, context.Canceled
+}
+
+func TestClaudeRefreshKeepsEachAccountsReportedUsageWithoutRequests(t *testing.T) {
+	s := store(t)
+	signInClaude(t, s, BuiltIn, "home@example.com")
+	work := add(t, s, "claude", "work@example.com")
+	old := client.Transport
+	t.Cleanup(func() { client.Transport = old })
+	client.Transport = rejectUsageRequests{t}
+
+	s.Report("claude", BuiltIn, Usage{Session: &Window{Percent: 30}})
+	s.Report("claude", work, Usage{Session: &Window{Percent: 80}})
+	for _, id := range []string{"", BuiltIn, work} {
+		s.Refresh(context.Background(), id)
+		list := s.List(none)
+		for account, want := range map[string]float64{BuiltIn: 30, work: 80} {
+			a, _ := find(list, account)
+			if a.Usage == nil || a.Usage.Stale || a.Usage.Peak() != want {
+				t.Errorf("refresh %q, account %q: got %+v, want %v%%", id, account, a.Usage, want)
+			}
+		}
+	}
+}
+
 func TestTheKeychainItemIsNamedAfterTheFolder(t *testing.T) {
 	if got := KeychainService("/Users/me/.anywhere/accounts/claude/abc", false); len(got) != len("Claude Code-credentials-")+8 {
 		t.Fatalf("%q", got)
