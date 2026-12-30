@@ -87,7 +87,7 @@ func Capture(ctx context.Context, shell string, env []string, limit time.Duratio
 }
 
 // env -0 refuses to run a command, so it runs on its own between the markers.
-const script = `/usr/bin/printf "%%s" B%[1]s; /usr/bin/env -0; /usr/bin/printf "%%s" E%[1]s`
+const script = `printf "%%s" B%[1]s; /usr/bin/env -0; printf "%%s" E%[1]s`
 
 func run(ctx context.Context, shell string, flags, env []string, limit time.Duration) ([]string, error) {
 	var b [8]byte
