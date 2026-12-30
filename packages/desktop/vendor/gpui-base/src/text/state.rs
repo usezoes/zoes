@@ -1579,9 +1579,11 @@ impl Render for TextViewState {
         if let Some(block_ix) = reveal_block {
             self.list_state.scroll_to_reveal_item(block_ix);
         }
-        if let Some((top, _)) = self.pending_scroll.take_if(|(_, revision)| {
-            self.committed_revision >= *revision || self.parsed_error.is_some()
-        }) {
+        if !self.is_parsing()
+            && let Some((top, _)) = self.pending_scroll.take_if(|(_, revision)| {
+                self.committed_revision >= *revision || self.parsed_error.is_some()
+            })
+        {
             self.list_state.scroll_to(top);
         }
         content
@@ -4008,6 +4010,26 @@ mod tests {
             state.update(cx, |state, cx| {
                 state.set_text(&paragraphs(1000), cx);
                 state.restore_scroll_top(top, cx);
+            });
+            draw(cx);
+            cx.run_until_parked();
+            draw(cx);
+            assert_eq!(scroll_top(&state, cx), top);
+        }
+
+        #[gpui::test]
+        fn a_restored_scroll_top_waits_for_a_newer_replacement(cx: &mut TestAppContext) {
+            let (state, cx) = window("", Container::Scrollable, cx);
+            let top = ListOffset {
+                item_ix: 150,
+                offset_in_item: px(3.),
+            };
+            state.update(cx, |state, cx| {
+                state.set_text(&paragraphs(200), cx);
+                state.restore_scroll_top(top, cx);
+                assert!(!state.is_parsing());
+                state.set_text(&format!("new\n\n{}", paragraphs(1000)), cx);
+                assert!(state.is_parsing());
             });
             draw(cx);
             cx.run_until_parked();
