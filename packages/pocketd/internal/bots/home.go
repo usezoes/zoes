@@ -42,9 +42,7 @@ func makeHome(dir, name, purpose string, m memory) error {
 		return err
 	}
 	soul := "# " + name + "\n"
-	if purpose = strings.TrimSpace(purpose); strings.HasPrefix(purpose, "# ") {
-		soul = purpose + "\n"
-	} else if purpose != "" {
+	if purpose = strings.TrimSpace(purpose); purpose != "" {
 		soul += "\n" + purpose + "\n"
 	}
 	if err := atomicfile.Write(filepath.Join(dir, soulFile), []byte(soul), 0o600); err != nil {

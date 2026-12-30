@@ -358,27 +358,36 @@ func (b *Bots) Duplicate(id string, c proto.BotCopy) (proto.Bot, error) {
 	if !ok {
 		return x, ErrUnknown
 	}
-	soul, lines, err := b.Memory(x.ID)
+	soul, m, err := b.mind(x, c.Memory)
 	if err != nil {
 		return x, err
 	}
 	if rest, ok := strings.CutPrefix(soul, "# "+x.Name+"\n"); ok {
 		soul = rest
 	}
-	var m memory
-	if c.Memory {
-		m.lines, m.notes = lines, map[string]string{}
-		for _, topic := range b.topics(x.ID) {
-			path := filepath.Join(b.Dir(x.ID), notesDir, topic+".md")
-			if at, err := os.Lstat(path); err != nil || !at.Mode().IsRegular() {
-				continue
-			}
-			if m.notes[topic], err = readFile(path); err != nil {
-				return x, err
-			}
+	return b.make(proto.Bot{ID: id, Name: names.Clip(c.Name), Project: x.Project, Provider: x.Provider, Model: x.Model, Effort: x.Effort, Access: x.Access, Shape: c.Shape, Color: c.Color}, soul, m, x.ID)
+}
+
+// mind is x's soul and, with all, what it remembers.
+func (b *Bots) mind(x proto.Bot, all bool) (string, memory, error) {
+	// The tidy moves lines to the notes: a copy made in the middle of that would miss them, or have them twice.
+	b.writing.Lock()
+	defer b.writing.Unlock()
+	soul, lines, err := b.Memory(x.ID)
+	if err != nil || !all {
+		return soul, memory{}, err
+	}
+	m := memory{lines: lines, notes: map[string]string{}}
+	for _, topic := range b.topics(x.ID) {
+		path := filepath.Join(b.Dir(x.ID), notesDir, topic+".md")
+		if at, err := os.Lstat(path); err != nil || !at.Mode().IsRegular() {
+			continue
+		}
+		if m.notes[topic], err = readFile(path); err != nil {
+			return "", m, err
 		}
 	}
-	return b.make(proto.Bot{ID: id, Name: names.Clip(c.Name), Project: x.Project, Provider: x.Provider, Model: x.Model, Effort: x.Effort, Access: x.Access, Shape: c.Shape, Color: c.Color}, soul, m, x.ID)
+	return soul, m, nil
 }
 
 // project is the id of the project at path, null for none.

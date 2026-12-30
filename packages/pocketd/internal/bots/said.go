@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"pocketd/internal/claude"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 )
@@ -87,6 +88,11 @@ func (b *Bots) Shows(session, path string) bool {
 // worded is what a bot gets of m, which the user wrote. who names the bots of a group; nil in a bot's own chat.
 func worded(m proto.BotMessage, who map[string]string) string {
 	var parts []string
+	command := who == nil && claude.Command(m.Text)
+	if command {
+		// An agent only sees a command at the very start.
+		parts = append(parts, m.Text)
+	}
 	if q := m.Reply; q != nil {
 		whose := "your message"
 		if q.By == proto.FromUser {
@@ -100,7 +106,7 @@ func worded(m proto.BotMessage, who map[string]string) string {
 		}
 		parts = append(parts, fmt.Sprintf("[In reply to %s: %s]", whose, quoted))
 	}
-	if m.Text != "" {
+	if m.Text != "" && !command {
 		parts = append(parts, m.Text)
 	}
 	if len(m.Images) > 0 {

@@ -78,8 +78,8 @@ const (
 
 var TidyChoices = []string{TidyNight, TidyWeek, TidyOff}
 
-// NewBot is what bots.create asks for. Purpose becomes the bot's first soul, under its name unless it has a title of
-// its own. GreetIn is the language, as a BCP 47 tag, the bot greets its user in; one made without it waits to be spoken to.
+// NewBot is what bots.create asks for. Purpose becomes the bot's first soul. GreetIn is the language, as a BCP 47 tag,
+// the bot greets its user in; one made without it waits to be spoken to.
 type NewBot struct {
 	Name, Purpose, Project, Provider, Model, Effort, Access, Shape, Color, GreetIn string
 }

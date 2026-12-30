@@ -1,6 +1,6 @@
 //! The `/` commands of the box under a chat with a bot or a group of them.
 
-use super::Desktop;
+use super::{Desktop, Talk};
 use crate::chat::composer::suggest::{Prompt, Suggest};
 use agents::bots::{Verb, new_id};
 use chat::{BotCommand, Room, Typed};
@@ -27,13 +27,17 @@ impl Desktop {
         Some(Room::Bot { provider, paused: bot.paused })
     }
 
+    fn talk_at(&self, input: EntityId) -> Option<(&String, &Talk)> {
+        self.bots.talks.iter().find(|(_, t)| t.input.entity_id() == input)
+    }
+
     /// The chat `input` is the box of.
     pub(crate) fn talk_name(&self, input: EntityId) -> Option<&String> {
-        self.bots.talks.iter().find(|(_, t)| t.input.entity_id() == input).map(|(chat, _)| chat)
+        self.talk_at(input).map(|(chat, _)| chat)
     }
 
     pub(crate) fn talk_box(&self, input: EntityId) -> Option<(&Entity<TextareaState>, &Suggest)> {
-        self.bots.talks.values().find(|t| t.input.entity_id() == input).map(|t| (&t.input, &t.suggest))
+        self.talk_at(input).map(|(_, t)| (&t.input, &t.suggest))
     }
 
     pub(crate) fn talk_suggest(&mut self, input: EntityId) -> Option<&mut Suggest> {

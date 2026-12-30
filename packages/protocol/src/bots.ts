@@ -236,7 +236,7 @@ export const BotsClient = [
   /** The client picks botId, so a retry makes no second bot. */
   verb("bots.create", {
     name: Schema.NonEmptyString,
-    /** Becomes the bot's first soul, under its name unless it has a title of its own. */
+    /** Becomes the bot's first soul. */
     purpose: Schema.optional(Schema.String),
     project: Schema.optional(Schema.String),
     provider: Schema.NonEmptyString,

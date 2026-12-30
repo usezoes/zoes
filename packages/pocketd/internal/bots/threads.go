@@ -310,16 +310,17 @@ func (b *Bots) startThread(c chat, id string, w Work) (proto.BotThread, error) {
 	b.threads[t.ID] = t
 	b.mu.Unlock()
 	first := proto.BotMessage{ID: newID("bm_"), ThreadID: t.ID, Main: c.group == "", From: proto.FromMain, Kind: proto.SaysText, Text: brief}
+	show := []func() error{func() error { return b.showStarted(t, w.byUser) }, func() error { return b.put(mainOf(bot), first) }}
 	if w.byUser {
 		first.From, first.Main = proto.FromUser, false
+		// The card comes last, so that a thread that isn't started leaves none.
+		slices.Reverse(show)
 	}
-	if err := b.showStarted(t, w.byUser); err != nil {
-		b.unstart(t)
-		return proto.BotThread{}, err
-	}
-	if err := b.put(mainOf(bot), first); err != nil {
-		b.unstart(t)
-		return proto.BotThread{}, err
+	for _, step := range show {
+		if err := step(); err != nil {
+			b.unstart(t)
+			return proto.BotThread{}, err
+		}
 	}
 	started := t.BotThread
 	go func() {
@@ -370,7 +371,9 @@ func (b *Bots) batch(c chat) string {
 func (b *Bots) unstart(t *thread) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if _, err := b.db.Exec(`DELETE FROM zoes_bot_threads WHERE id = ?`, t.ID); err != nil {
+	_, said := b.db.Exec(`DELETE FROM zoes_bot_messages WHERE bot_id = ? AND thread_id = ?`, t.BotID, t.ID)
+	_, err := b.db.Exec(`DELETE FROM zoes_bot_threads WHERE id = ?`, t.ID)
+	if err := errors.Join(said, err); err != nil {
 		log.Printf("bot %s: taking back thread %s: %v", t.BotID, t.ID, err)
 	}
 	delete(b.threads, t.ID)

@@ -101,19 +101,46 @@ func TestTheUserStartsAThreadOnceAndItsAnswerShowsInTheMainChat(t *testing.T) {
 	}
 }
 
-func TestAThreadWhoseFirstMessageCouldntBeKeptIsStartedByTheNextTry(t *testing.T) {
+func TestAThreadThatCouldntBeKeptLeavesNothingAndIsStartedByTheNextTry(t *testing.T) {
+	for what, holds := range map[string]string{"its first message": "Fix it", "its card": `"threadIds"`} {
+		t.Run(what, func(t *testing.T) {
+			a, bot, _ := scoutAtWork(t)
+			if _, err := a.b.db.Exec(`CREATE TRIGGER full BEFORE INSERT ON zoes_bot_messages WHEN NEW.message LIKE '%` + holds + `%' BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.b.OpenThread(bot, "bt1", "Fix it"); err == nil || len(a.b.Threads(bot)) != 0 {
+				t.Fatalf("%v %+v", err, a.b.Threads(bot))
+			}
+			if _, err := a.b.db.Exec(`DROP TRIGGER full`); err != nil {
+				t.Fatal(err)
+			}
+			if left, err := a.b.messages(mainOf(bot), `TRUE`); err != nil || len(left) != 0 {
+				t.Errorf("it left %+v %v", left, err)
+			}
+			if err := a.b.OpenThread(bot, "bt1", "Fix it"); err != nil {
+				t.Fatal(err)
+			}
+			if main, said := a.shown(t, bot, ""), a.shown(t, bot, "bt1"); len(main) != 1 || len(said) != 1 {
+				t.Fatalf("the next try shows %q and %q", main, said)
+			}
+			eventually(t, "the thread to work", func() bool { return a.Status("s-Fix it") == "working" })
+		})
+	}
+}
+
+func TestACopyOfARenamedBotOpensWithItsOwnName(t *testing.T) {
 	a, bot, _ := scoutAtWork(t)
-	if _, err := a.b.db.Exec(`CREATE TRIGGER full BEFORE INSERT ON zoes_bot_messages WHEN NEW.message LIKE '%Fix it%' BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+	if err := a.b.SetSoul(bot, "# Scout, who finds bugs\n\nYou take bug reports.\n"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.b.OpenThread(bot, "bt1", "Fix it"); err == nil || len(a.b.Threads(bot)) != 0 {
-		t.Fatalf("%v %+v", err, a.b.Threads(bot))
-	}
-	if _, err := a.b.db.Exec(`DROP TRIGGER full`); err != nil {
+	name := "Rover"
+	if err := a.b.Update(bot, proto.BotEdit{Name: &name}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.b.OpenThread(bot, "bt1", "Fix it"); err != nil {
+	if _, err := a.b.Duplicate("copy", proto.BotCopy{From: bot, Name: "Rover 2"}); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the thread to work", func() bool { return a.Status("s-Fix it") == "working" })
+	if soul, _, _ := a.b.Memory("copy"); soul != "# Rover 2\n\n# Scout, who finds bugs\n\nYou take bug reports.\n" {
+		t.Errorf("%q", soul)
+	}
 }

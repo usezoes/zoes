@@ -94,7 +94,7 @@ pub(crate) struct Bots {
     /// The long texts shown whole.
     unfolded: HashSet<String>,
     making: Vec<create::Making>,
-    /// The thread the user just asked for, to be opened.
+    /// The threads and the lines to remember that the user asked for and no answer came to yet.
     asked: Vec<chat::Asked>,
     /// The bot just made, on its way from its sheet to its chat.
     arrival: Option<arrival::Arrival>,
