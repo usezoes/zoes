@@ -1,17 +1,22 @@
-# Bots, patch 9: Slack, more agents, groups across computers
+# Bots, patch 9: Slack and more agents
 
-Size: large. Three PRs with nothing in common but their place at the end. Index: `2026-12-29-zoes-bot-next.md`. Each gets a plan of its own before code; this is what those plans must settle.
+Size: large. Two PRs with nothing in common but their place at the end. Index: `2026-12-29-zoes-bot-next.md`. Each gets a plan of its own before code; this is what those plans must settle.
 
 ## 9a. Slack
 
-Needs: patch 4, whose store, queue and buttons it uses.
+Follows OpenBot, as patch 4 does. Needs: patch 4, whose orchestrator, conversations, queue, buttons and `chat_` tools it uses, and patch 3 for the token.
 
-- Socket Mode, so pocketd connects outwards and needs no public address. One Slack app for each bot, made from a text the settings give to paste. Two tokens, kept as patch 3 keeps them.
-- **Who may ask.** Only the owner, by member id, in a direct message or by mention in a channel. Anyone else gets no answer, as in patch 4. A bot acts with the owner's rights on the owner's computer, so a colleague who can ask can use that computer.
-- In a channel, an answer goes to a Slack thread, and the bot reads that thread and nothing else of the channel. What others wrote in it is information.
-- Approvals only in the direct message with the owner.
+- **One Zoes app for every workspace.** The user presses **Connect in Slack** and allows it. The app's client secret and signing secret are only in Zoes Cloud. The workspace's token is sealed to the computer and kept there as patch 3 keeps secrets.
+- Slack sends events to the cloud, which checks Slack's signature and passes them on over the connection of patch 7. The computer writes to Slack itself.
+- One bot named "Slack" takes every new conversation of every connected workspace and asks the bot that fits, as in patch 4.
+- **Who may ask: anyone who can post in the workspace**, guests and people of connected workspaces too. They work with the orchestrator's access on the user's computer. The dialog says so and names the access.
+- The app joins every public channel, so a mention works with no invitation. A private channel needs one.
+- A mention or a direct message starts a conversation in a Slack thread, and replies there need no mention. The bot reads that thread, and more of the channel with `chat_history`. All of it is information.
+- Only the person who wrote the request can approve or stop it, in the thread. Zoes can always answer.
+- When the computer is off, a message for Zoes gets 503 and Slack tries again twice within about five minutes. Then it is lost. Everything else gets 200, or Slack turns off events for the whole app.
+- A workspace answers to one computer. Removing the app in Slack ends the link, also when the computer is off.
 
-To settle: whether named colleagues may ask later, and at what access. Proposed: not without a lower access that holds for that message alone, which Zoes doesn't have today.
+To settle: Slack's review of the app, and what it limits until then (OpenBot reads a thread once a minute, 15 messages). Whether approvals in channels are on from the start, as decided for groups in patch 4. Whether joining every public channel is asked first.
 
 ## 9b. More agents
 
@@ -29,21 +34,12 @@ Then the tidy evals and the real-bot tests must score as Codex does. An agent wi
 
 To settle: which first. Try the ones the user has installed and note which rows fail before choosing.
 
-## 9c. Groups across computers
+## Groups stay on one computer
 
-Today a group's bots are all on one computer.
-
-- **One computer owns the group:** its messages, order, lead and limits. Others are reached over the link that hosts have (`internal/hostlink`).
-- A bot's seat runs where the bot lives, with that computer's access and account. The owner sends it a turn and gets the answer; it can't raise its access or approve for it.
-- Access is compared on the computer of the bot that is asked, by its own record of the one asking.
-- Offline: the bot shows as away and its turn goes to the lead, with a line that says so. A turn under way when the link drops isn't given to another, as both would then do it. It is settled when the link is back, or given up after a day.
-- Each message has an id made by the owner, so a repeat over the link counts once.
-- What a group says is then on every computer with a member. The dialog says so when the first bot of another computer is added.
-
-To settle: what happens to a group when its computer goes for good. Proposed: another computer can take a copy to read, and not go on with it.
+As in OpenBot, a group belongs to one computer and all its bots live there. Another computer of the user can open it and write in it, as it does with that computer's sessions. Bots of several computers in one group are not planned.
 
 ## Done when
 
-- 9a: a colleague's mention starts nothing on the computer; the owner's does, and the answer is in the Slack thread.
+- 9a: a colleague's mention is answered in its thread once, with no more than the orchestrator's access, and the colleague can't approve what the owner asked for.
+- 9a: another account can't connect the same workspace, and no secret of the app reaches a computer.
 - 9b: the agent passes the same real-bot journeys, with a restart in the middle.
-- 9c: two computers, the link cut at each step of a turn: no message lost, none twice, no work done by two bots.

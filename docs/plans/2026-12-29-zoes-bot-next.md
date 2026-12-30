@@ -85,12 +85,16 @@ Steps 4 to 6 as first written here, and gaps found later, are nine patches with 
 | 1. Keep going overnight | `2026-12-30-zoes-bot-1-overnight.md` | Medium | |
 | 2. Make and use one quickly | `2026-12-30-zoes-bot-2-quick-start.md` | Medium | |
 | 3. Skills and MCP servers | `2026-12-30-zoes-bot-3-skills-and-tools.md` | Medium | |
-| 4. Telegram | `2026-12-30-zoes-bot-4-telegram.md` | Medium to large | 3 (secret store) |
-| 5. Mail and calendar | `2026-12-30-zoes-bot-5-mail-and-calendar.md` | Large | 3 (secret store) |
+| 4. Telegram | `2026-12-30-zoes-bot-4-telegram.md` | Large | 7 (cloud connection) |
+| 5. Mail and calendar | `2026-12-30-zoes-bot-5-mail-and-calendar.md` | Large | 3 (secret store), Zoes Cloud |
 | 6. Groups: schedules and memory | `2026-12-30-zoes-bot-6-group-upkeep.md` | Medium | |
-| 7. Webhooks from the internet | `2026-12-30-zoes-bot-7-public-webhooks.md` | Large | Zoes Cloud |
+| 7. Webhooks from the internet | `2026-12-30-zoes-bot-7-public-webhooks.md` | Large | 3 (secret store), Zoes Cloud |
 | 8. Android | `2026-12-30-zoes-bot-8-android.md` | Large | |
-| 9. Slack, more agents, groups across computers | `2026-12-30-zoes-bot-9-wider.md` | Large | 4 for Slack |
+| 9. Slack, more agents | `2026-12-30-zoes-bot-9-wider.md` | Large | 3 and 4 for Slack |
+
+The numbers are not the order where one needs another: 3, then 7, then 4, then Slack.
+
+Patches 4 to 7 and 9 follow OpenBot where it and Orca differ (decided 2026-12-30): shared Telegram and Slack apps through Zoes Cloud, one bot that takes those chats, a memory for each group, and groups on one computer.
 
 For all of them:
 
@@ -102,7 +106,7 @@ Open check, before patch 1: since the last rebase a bot has the Board's ticket t
 
 ## Not planned
 
-Editing sent messages, several human users in one group, a public list of bots.
+Editing sent messages, several human users in one group, bots of several computers in one group, a public list of bots.
 
 ## Checks for every step
 

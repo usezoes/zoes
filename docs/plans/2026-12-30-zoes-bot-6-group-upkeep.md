@@ -2,9 +2,11 @@
 
 Size: medium. Needs: nothing. Index: `2026-12-29-zoes-bot-next.md`.
 
+The memory follows OpenBot: a group has facts of its own, and the nightly tidy leaves groups alone.
+
 ## Goal
 
-A schedule can post in a group, and what is said in a group counts for the bots in it.
+A schedule can post in a group, and what the user settles in a group is known to every bot in it.
 
 ## Today
 
@@ -21,25 +23,29 @@ A schedule can post in a group, and what is said in a group counts for the bots 
 - `schedule_task` from a seat makes one for the group. Only the lead may, so that two bots don't both set the same.
 - The 2-seat limit and the queue of a group hold for these runs too.
 
-## B. The upkeep reads groups
+## B. A memory that belongs to the group
 
-- For each bot, what is read is what it said, what was said to it, and what the user said to all. Not what others were asked.
-- Each bot keeps a mark for each group, beside the one of its own chats. A bot that joined later starts at the time it joined. Groups share the limits of characters and chats there are now, and come after the main chat.
-- **One fact, one bot.** What the user said to several bots is kept by the lead when it is about the work, and by each bot when it is about how to work. The tidy prompt gets the names of the others and that rule. pocketd drops a new line whose source message another bot of the group already added a line from.
-- **Follow-ups** found in a group belong to the bot that was asked, or the lead. They are brought up in the group, at most one bot at a time.
-- Check-ins stay in the main chat.
+- A group has a list of facts, in `pocketd.db`: at most 32, 500 characters each. Every member sees all of them, in the note ahead of its turn, and again only when they changed.
+- Two tools for seats: `group_remember` (it can replace facts it names) and `group_forget`. A full list refuses a new fact and shows what is there.
+- **Where a fact goes.** About the group or its work: the group. About how the user wants this one bot to work: the bot's own memory, with `remember` as today. `seatRules` says so.
+- A fact names the message it comes from. Only what the user said can become one, as in the nightly tidy; what a teammate, a web page or a file says can't.
+- A new page in the group's panel, Memory: the user reads, writes, changes and deletes facts. A bot can't change one the user wrote.
+- A fact stays in its group. A bot that leaves no longer sees it, and one that joins sees all of them.
+- **The tidy, the follow-ups and the check-ins don't read groups**, as today. What `follow_up` sets in a group still comes up in the main chat.
 
 ## Steps
 
-1. Marks and reading, with the tidy evals run again: the scores of `tune`, `held` and `fresh` must not drop, and six new nights with groups are added. 2. Follow-ups in the group. 3. `groupId`, the run, the lead's change. 4. The page, `schedule_task`, `seatRules`.
+1. The facts, the tools, the note, `seatRules`. 2. The Memory page. 3. `groupId`, the run, the lead's change. 4. The Automations page, `schedule_task`.
 
 ## Done when
 
-- "In this group, always give times in UTC", said to all, is in the memory of each member once after a night. "Release is on the 14th" is in one.
-- A morning schedule in a group is answered by the lead once, also after a restart in the middle of it.
+- "In this group, always give times in UTC", said to all, is one fact of the group, and a member that wasn't asked follows it on its next turn. Tested with a real bot on Claude Code and one on Codex.
+- "Patch, keep your answers short" is in Patch's own memory and not in the group's.
+- Two members that save the same fact leave one.
 - A bot that isn't in the group learns nothing of it.
-- A deleted group leaves no automation, mark or follow-up behind.
+- A morning schedule in a group is answered by the lead once, also after a restart in the middle of it.
+- A deleted group leaves no automation or fact behind.
 
 ## Not in this patch
 
-A memory that belongs to the group, bots on several computers (patch 9).
+The nightly tidy reading groups, follow-ups that come up in a group, bots of several computers in one group.

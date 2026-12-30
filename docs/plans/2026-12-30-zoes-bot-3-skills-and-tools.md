@@ -33,7 +33,7 @@ Limits: 20 for each bot, 16 KB each. A bot can't propose more than three a day.
 - **Test** connects and lists its tools.
 - A change counts from the next session start. The tab says which sessions still run without it, with **Restart when idle**.
 
-**Secrets.** Header and environment values marked secret go to the macOS Keychain, or a 0600 file where there is none, under the bot's id. The database holds only their names. They never go to a client again, into a log, or on a command line. Deleting the bot deletes them. Patches 4 and 5 use the same store.
+**Secrets.** Header and environment values marked secret go to the macOS Keychain, or a 0600 file where there is none, under the bot's id. The database holds only their names. They never go to a client again, into a log, or on a command line. Deleting the bot deletes them. Patches 5, 7 and 9 use the same store.
 
 ## Steps
 

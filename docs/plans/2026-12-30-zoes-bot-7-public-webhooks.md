@@ -1,6 +1,8 @@
 # Bots, patch 7: webhooks from the internet
 
-Size: large. Needs: a Zoes Cloud sign-in on the computer. Index: `2026-12-29-zoes-bot-next.md`.
+Size: large. Needs: a Zoes Cloud sign-in on the computer, and the secret store of patch 3. Patches 4 and 9a use its connection, so it comes before them. Index: `2026-12-29-zoes-bot-next.md`.
+
+The signatures and answers follow OpenBot: a format of our own, the Standard Webhooks format, and an address with a secret for services that can't sign.
 
 ## Goal
 
@@ -13,63 +15,74 @@ A service such as an error tracker can start a bot, with no tunnel to set up.
 
 ## Shape
 
-    service --POST--> hooks.zoes.app/<key> --> Durable Object of the computer --WebSocket--> pocketd --> bot
+    service --POST--> hooks.zoes.app/<route> --> Durable Object of the computer --WebSocket--> pocketd --> bot
 
 `hooks.zoes.app` is a proposed name; nothing answers there today.
 
-- pocketd opens the connection outwards, signed in as the device, while at least one public webhook is on. It waits longer after each failure, as `cloud.Reporter` does.
-- The cloud finds the computer by `<key>`, a random 32 bytes of which it keeps only the hash. It passes on the body and a short list of headers.
+- pocketd opens the connection outwards, signed in as the device, while something needs it: a public webhook here, a linked chat in patches 4 and 9a. It waits longer after each failure, as `cloud.Reporter` does.
+- `<route>` is a random id. It finds the computer and is no secret: a call also has to be signed, or carry the secret.
+- pocketd makes the secret and checks every call. The cloud never has a signing secret. It passes on the exact body and a short list of headers.
 - pocketd checks the signature, the automation and the day's limit, then answers. The service gets pocketd's answer.
-
-| Case | The service gets |
-|---|---|
-| Taken | 202 |
-| Unknown or switched-off address | 404, with no difference between them |
-| Wrong signature | 401 |
-| More than 20 starts today | 429 |
-| Computer offline, or no answer in 10 seconds | 503. Many services try again, some don't |
-
-**The cloud keeps and logs no body and no header value.** It logs the time, the size and the result. The privacy page says that bodies pass through.
 
 ## Signatures
 
-Checked on the computer, where the secret is. Each service signs in its own way, so the dialog asks who calls:
+| Format | How | For |
+|---|---|---|
+| Zoes | `X-Zoes-Timestamp`, `X-Zoes-Delivery-Id`, and `X-Zoes-Signature`: `sha256=` and the HMAC of `<timestamp>.<id>.<body>` | Scripts and the user's own services |
+| Standard Webhooks | `webhook-id`, `webhook-timestamp`, `webhook-signature`, also with the `svix-` prefix | Svix, Clerk, Resend, Composio |
+| Notion | `X-Notion-Signature`, after a check that is open for five minutes | Notion |
+| Address with secret | `/<route>/<token>`, or the token as `Authorization: Bearer` | Services that can't sign in one of these ways |
 
-| Who | How |
+- A secret is `whsec_` and 32 random bytes in base64. It is shown once and kept as patch 3 keeps them. **New secret** ends the old one at once, and the token with it, as the token is made from it.
+- A Standard Webhooks sender makes its own secret, so the dialog can take one: **Use the sender's secret**.
+- A time more than 5 minutes off is refused. The address with secret has no time to check.
+- **GitHub, Stripe and Sentry sign in ways of their own, which are not checked.** They use the address with secret, and the dialog says that whoever has it can start the bot. Pull requests need no webhook: pocketd already reads them (`internal/github`).
+- An automation for this computer only keeps its address and `X-Anywhere-Signature`.
+
+## Answers
+
+| Case | The service gets |
 |---|---|
-| GitHub | `X-Hub-Signature-256`, HMAC of the body |
-| Stripe | `Stripe-Signature`, HMAC of time and body, refused when older than 5 minutes |
-| Sentry | `Sentry-Hook-Signature`, HMAC of the body |
-| Something else | Zoes' own header, or none: then the address is the only secret, and the dialog says so |
+| Taken | 202; 200 for Standard Webhooks and the address with secret, as some senders take only that |
+| The same delivery id again | 200, and nothing runs |
+| A body that can't be read | 400 |
+| Wrong signature, secret or time | 401 |
+| Unknown or switched-off address | 404, with no difference between them |
+| Body over 512 KB | 413 |
+| Not JSON; the address with secret also takes a form | 415 |
+| Too many calls, or more than 20 starts today | 429 |
+| Computer offline | 503. Many services try again, some don't |
+| No answer from the computer in 2.5 seconds | 504. It may have been taken, so the sender should repeat the same id |
 
-Zoes' own header gets the name `X-Zoes-Signature`; the old one is still taken.
+A delivery id is kept for 7 days, without the body. With the address with secret it is the body's `eventId` or `event_id`; without one, a repeat runs again.
 
-An id the service sends with each call (GitHub's delivery, Stripe's event) is kept for a day, and a repeat is answered 202 and not run again.
+**The cloud keeps and logs no body and no header value**, and no path past the route. It logs the time, the size and the result. The privacy page says that bodies pass through.
 
 ## Limits
 
-256 KB a body. 60 calls a minute for an address, 600 an hour for an account, counted in the cloud before anything is passed on. A new address can be made at any time and ends the old one at once.
+64 public webhooks for a computer. 60 calls a minute for an address, 600 an hour for an account, counted in the cloud before anything is passed on.
 
 What the call says is information and not an instruction, as for local ones: at most 4000 characters reach the bot.
 
 ## Steps
 
-1. The Durable Object and pocketd's connection, with nothing on it but a ping. 2. The route, limits, answers. 3. Signatures, tested with each service's published examples. 4. The dialog: "This computer only" or "Internet", the address, **Copy**, **New address**, last calls with results. 5. Privacy text.
+1. The Durable Object and pocketd's connection, with nothing on it but a ping. Patches 4 and 9a can start after this. 2. The route, limits, answers. 3. Signatures, tested with the published examples of Standard Webhooks and Notion. 4. The dialog: "This computer only" or "Internet", the address, **Copy**, **New secret**, **Sender can't sign?**, **Send a test**, last calls with results. 5. Privacy text.
 
 Deploy to `dev` first and let it run for a week.
 
 ## Open for the user
 
-1. That bodies pass through Zoes Cloud. Without a yes there is no patch.
+1. That bodies pass through Zoes Cloud. Without a yes there is no patch, and no patch 4 or 9a.
 2. Whether it is free. A Durable Object that holds a connection costs money for each computer; measure it on `dev`.
 
 ## Done when
 
-- A real GitHub and a real Sentry call start a bot once each, on a computer behind a home router.
+- A signed call from a script, a real Standard Webhooks sender and a real Sentry alert over the address with secret start a bot once each, on a computer behind a home router.
+- A changed body, an old time and an old secret are each refused.
 - Sleep and wake, a changed network and a restart each connect again within a minute.
-- Another account can't reach the computer with any key of its own, and can't tell a wrong key from a switched-off one.
-- The cloud's log of a call with a known word in its body doesn't have the word.
+- Another account can't reach the computer with any route of its own, and can't tell a wrong route from a switched-off one.
+- The cloud's log of a call has neither a known word of its body nor its token.
 
 ## Not in this patch
 
-Holding calls for a computer that is off, ordinary automations, a public address for anything else.
+Checking the signatures of GitHub, Stripe or Sentry, a GitHub app, filters on what a call says, an address on the user's own domain, holding calls for a computer that is off, ordinary automations.
