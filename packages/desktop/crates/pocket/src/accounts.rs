@@ -155,10 +155,12 @@ impl Accounts {
         *revision
     }
 
-    fn take_current(&mut self, host: &Host, revision: u64, m: Msg) {
-        if self.revision(host) == revision {
-            self.take(host, m);
+    fn take_current(&mut self, host: &Host, revision: u64, m: Msg) -> bool {
+        if self.revision(host) != revision {
+            return false;
         }
+        self.take(host, m);
+        true
     }
 
     /// Shows a machine's accounts as its pocketd answered with them.
@@ -544,12 +546,13 @@ impl Desktop {
                     d.accounts.reading_claude.remove(&host);
                 }
                 match reply {
-                    Ok(m) if change && revision == d.accounts.revision(&host) => {
-                        d.accounts.next_revision(&host);
-                        d.accounts.take(&host, m);
+                    Ok(m) => {
+                        if !d.accounts.take_current(&host, revision, m) {
+                            d.check_accounts(host.clone(), false, cx);
+                        } else if change {
+                            d.accounts.next_revision(&host);
+                        }
                     }
-                    Ok(_) if change => d.check_accounts(host.clone(), false, cx),
-                    Ok(m) => d.accounts.take_current(&host, revision, m),
                     Err(e) => d.fail(e, cx),
                 }
                 cx.notify();
@@ -753,11 +756,11 @@ mod tests {
         let enable = accounts.next_revision(&None);
         let revoke = accounts.next_revision(&None);
         let older = || serde_json::from_value(json!({"claudeUsage":true,"accounts":[{"id":"builtin","provider":"claude","usage":{"at":1}}]})).unwrap();
-        accounts.take_current(&None, enable, older());
+        assert!(!accounts.take_current(&None, enable, older()));
         assert!(accounts.list(&None).is_empty());
-        accounts.take_current(&None, revoke, serde_json::from_value(json!({"claudeUsage":false})).unwrap());
-        accounts.take_current(&None, enable, older());
-        accounts.take_current(&None, before, older());
+        assert!(accounts.take_current(&None, revoke, serde_json::from_value(json!({"claudeUsage":false})).unwrap()));
+        assert!(!accounts.take_current(&None, enable, older()));
+        assert!(!accounts.take_current(&None, before, older()));
         assert!(!accounts.claude_usage[&None]);
         assert!(accounts.list(&None).is_empty());
     }

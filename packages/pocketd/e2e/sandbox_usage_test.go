@@ -41,6 +41,28 @@ func TestASandboxsClaudeAccountShowsTheUsageItsTurnReports(t *testing.T) {
 	}
 }
 
+func TestAClaudeChatWithAnExportedTokenCannotUpdateTheStoredLogin(t *testing.T) {
+	h, phone, _, id := chatClaude(t, resumingAccounts, func(h *Harness) {
+		sh := "export CLAUDE_CODE_OAUTH_TOKEN=external\n"
+		for name, line := range map[string]string{".zshenv": sh, ".bash_profile": sh, ".profile": sh, ".config/fish/config.fish": "set -gx CLAUDE_CODE_OAUTH_TOKEN external\n"} {
+			f, err := os.OpenFile(filepath.Join(h.Home, name), os.O_APPEND|os.O_WRONLY, 0)
+			if err == nil {
+				_, err = f.WriteString(line)
+				f.Close()
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	h.accountsOp(ops.Msg{Op: "accounts.claudeusage", Text: "on", ID: "work"})
+	phone.Prompt(id, "report-usage")
+	phone.WaitAll("the turn", streamOf(id, "assistant", "echo: report-usage"), between(id))
+	if u := h.claudeAccount("accounts", accounts.BuiltIn).Usage; u != nil {
+		t.Fatalf("stored login got the shell login's usage: %+v", u)
+	}
+}
+
 func TestALocalClaudeTurnReportsUsageOnlyForItsAccount(t *testing.T) {
 	h, phone, term, id := startedClaude(t)
 	if r := h.accountsOp(ops.Msg{Op: "accounts"}); r.ClaudeUsage == nil || *r.ClaudeUsage {

@@ -447,16 +447,34 @@ func TestSignInsReachEveryConnectedMachineAndLeaveWithTheirSignOut(t *testing.T)
 	run(t, s)
 	startAll(t, w, s, "r1")
 	read := func(path string) string { b, _ := os.ReadFile(w.there + "/" + path); return string(b) }
+	token := w.there + "/.zoes/claude.token"
+	login, err := os.Stat(token)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := s.setSignIn("github_token = ?", "github_pat_two"); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the new token", func() bool { return strings.Contains(read(".config/gh/hosts.yml"), "github_pat_two") })
 	eventually(t, "the end of the send", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.sending) == 0 })
+	if now, err := os.Stat(token); err != nil || !os.SameFile(login, now) {
+		t.Fatal("changing the GitHub login replaced the Claude login")
+	}
 	os.Remove(w.there + "/.git-credentials")
 	w.link(hosts.StateRetrying)
 	eventually(t, "the drop", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.sent) == 0 })
 	w.link(hosts.StateOnline)
 	eventually(t, "the token again", func() bool { return strings.Contains(read(".git-credentials"), "github_pat_two") })
+	if now, err := os.Stat(token); err != nil || !os.SameFile(login, now) {
+		t.Fatal("reconnecting replaced the Claude login")
+	}
+	if err := s.setSignIn("claude_token = ?", "second"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the changed Claude login", func() bool { return read(".zoes/claude.token") == "second" })
+	if now, err := os.Stat(token); err != nil || os.SameFile(login, now) {
+		t.Fatal("a different Claude login kept the original file")
+	}
 	for _, provider := range []string{"claude", "github"} {
 		if err := s.SignOut(provider); err != nil {
 			t.Fatal(err)

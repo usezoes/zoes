@@ -199,13 +199,22 @@ func (d *Daemon) ShellLoginEnv() []string {
 
 func (d *Daemon) ClaudeTokenFile() string { return filepath.Join(d.Home, "claude.token") }
 
+const sandboxLogin = "POCKETD_CLAUDE_SANDBOX"
+
+func (d *Daemon) canReportClaudeUsage(env []string) bool {
+	if envdir.Value(env, "ANTHROPIC_API_KEY") != "" || envdir.Value(env, "ANTHROPIC_AUTH_TOKEN") != "" {
+		return false
+	}
+	return envdir.Value(env, "CLAUDE_CODE_OAUTH_TOKEN") == "" || envdir.Value(env, sandboxLogin) == d.ClaudeTokenFile()
+}
+
 // withClaudeToken is env with the login in file, which a sandbox gets when it is made, unless env has one of its own.
 func withClaudeToken(env []string, file string) []string {
 	token, err := os.ReadFile(file)
 	if err != nil || slices.ContainsFunc([]string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}, func(k string) bool { return envdir.Value(env, k) != "" }) {
 		return env
 	}
-	return append(slices.Clone(env), "CLAUDE_CODE_OAUTH_TOKEN="+string(token))
+	return append(slices.Clone(env), "CLAUDE_CODE_OAUTH_TOKEN="+string(token), sandboxLogin+"="+file)
 }
 
 // ShellEnv describes the capture in use for pocketd status.

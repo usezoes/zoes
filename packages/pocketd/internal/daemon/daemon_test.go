@@ -364,3 +364,19 @@ func TestASandboxsClaudeLoginReachesItsAgentsUnlessTheyHaveOne(t *testing.T) {
 		t.Fatal("replaced the login the user set")
 	}
 }
+
+func TestClaudeUsageFollowsOnlyProfileAndInjectedLogins(t *testing.T) {
+	d := newDaemon(t)
+	if err := os.WriteFile(d.ClaudeTokenFile(), []byte("sent"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !d.canReportClaudeUsage(nil) || !d.canReportClaudeUsage(withClaudeToken(nil, d.ClaudeTokenFile())) {
+		t.Fatal("dropped usage from the profile or injected sandbox login")
+	}
+	for _, key := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"} {
+		env := withClaudeToken([]string{key + "=external"}, d.ClaudeTokenFile())
+		if d.canReportClaudeUsage(env) {
+			t.Errorf("accepted usage from %s", key)
+		}
+	}
+}
