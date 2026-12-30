@@ -82,7 +82,7 @@ impl Automations {
                     .gap(px(2.))
                     .text_size(px(12.5))
                     .line_height(px(18.))
-                    .children(note.map(|n| div().line_clamp(2).text_color(TEXT_2).child(n)))
+                    .children(note.map(|n| div().text_ellipsis().line_clamp(2).text_color(TEXT_2).child(n)))
                     .children(why.map(|w| div().text_color(TEXT_3).child(w))),
             )
             .child(

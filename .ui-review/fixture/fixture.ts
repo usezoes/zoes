@@ -1017,7 +1017,7 @@ const AUTOMATIONS = [
   { id: "au4", name: "Weekly changelog", prompt: "Draft the changelog from merged pull requests.", provider: "claude", folder: repoPath("marketing"), schedule: { kind: "days", days: [1], time: "10:00" }, enabled: false, nextRunAt: 0 },
   // Made by a session's agent; the session "gone" is not in any scenario, so it reads as closed.
   { id: "au5", name: "Re-run tests on push", prompt: "Run the test suite and report what broke.", provider: "codex", folder: repoPath("app-android"), schedule: { kind: "webhook" }, enabled: true, createdBy: "fix", bound: "fix", webhook: true, webhookUrl: "http://127.0.0.1:47213/hooks/au5" },
-  { id: "au6", name: "Nightly lint sweep", prompt: "Lint the repo and fix what is safe.", provider: "claude", folder: repoPath("app-ios"), schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "23:00" }, enabled: true, nextRunAt: now + 9 * 60 * MIN, createdBy: "gone", bound: "gone" },
+  { id: "au6", name: "Nightly lint sweep", prompt: "Lint the repo and fix what is safe, then report what is left for a person to decide.\n\nSkip:\n- generated files\n- vendored code\n\nSteps:\n1. Run the linter with its autofix on.\n2. Run the tests; undo any fix that breaks one.\n3. List what is left, by rule.", provider: "claude", folder: repoPath("app-ios"), schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "23:00" }, enabled: true, nextRunAt: now + 9 * 60 * MIN, createdBy: "gone", bound: "gone" },
 ];
 const ticket = (id: string, title: string, state: string, status: string, ago: number, extra: Record<string, unknown> = {}) =>
   ({ id, number: +id.slice(1), title, prompt: `${title}.`, provider: "claude", folder: repoPath("app-android"), state, order: ago, status, createdAt: now - ago * 2 * MIN, changedAt: now - ago * MIN, ...extra });
@@ -1128,7 +1128,7 @@ const run = (id: string, automationId: string, status: string, ago: number, why:
 const RUNS = [
   run("r1", "au1", "waiting", 8, "Asked to run tests", "Wants to run pnpm test --filter app-android before commenting.", 0, "fix"),
   run("r2", "au3", "running", 3, "Every 2 hours", "Comparing 14 failures against the last 40 runs.", 0, "hook"),
-  run("r3", "au3", "succeeded", 125, "Every 2 hours", "Found 2 flaky tests and filed notes.", 6),
+  run("r3", "au3", "succeeded", 125, "Every 2 hours", "Found 2 flaky tests and filed notes: sync_retries_after_timeout fails 1 run in 9 and hook_survives_restart fails 1 run in 30. Both wait on a fixed sleep, so each now has a note that says which event to wait for instead of the clock.", 6),
   run("r4", "au2", "skipped", 150, "Mac asleep", ""),
   { ...run("r5", "au1", "succeeded", 26 * 60, "Weekdays 09:00", "Reviewed 3 pull requests; 1 needs a second look.", 12), access: "edits", worktree: repoPath("app-android") + "-wt/review-prs" },
   run("r6", "au3", "failed", 26 * 60 + 120, "Every 2 hours", "The test runner exited with status 1.", 2),

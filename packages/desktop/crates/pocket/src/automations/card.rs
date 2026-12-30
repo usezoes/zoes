@@ -120,12 +120,13 @@ impl Automations {
                     .text_color(TEXT_3)
                     .child(icon("clock", 13., TEXT_3))
                     .child(never_run_text(auto, now, &Local));
-                (head, Some(auto.prompt.clone()))
+                (head, Some(auto.prompt.trim().to_string()))
             }
         };
+        // GPUI's `line_clamp` counts the note's own line breaks only when there is an ellipsis to cut it with.
         let last = dim(div().py(px(9.)).px(px(10.)).flex().flex_col().gap(px(3.)).rounded(px(9.)).bg(FILL_2))
             .child(head)
-            .children(note.map(|n| div().line_clamp(2).text_size(px(12.5)).line_height(px(18.)).text_color(TEXT_2).child(n)));
+            .children(note.map(|n| div().text_ellipsis().line_clamp(2).text_size(px(12.5)).line_height(px(18.)).text_color(TEXT_2).child(n)));
 
         let (run_id, edit_id) = (id.clone(), id.clone());
         let foot = div()
