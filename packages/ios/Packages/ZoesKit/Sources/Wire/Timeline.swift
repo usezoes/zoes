@@ -369,6 +369,8 @@ public struct PermissionRequest: Codable, Hashable, Sendable, Identifiable {
     public var agentId: String
     public var toolName: String
     public var detail: ToolDetail
+    /// The skill a bot asks to have, whole: its text is what the user agrees to.
+    public var skill: BotSkillProposal?
     public var options: [PermissionOption]?
     /// Set when a deny can carry a message back to the agent.
     public var feedback: Bool?
@@ -376,13 +378,14 @@ public struct PermissionRequest: Codable, Hashable, Sendable, Identifiable {
     public var id: String { requestId }
 
     public init(
-        requestId: String, agentId: String, toolName: String, detail: ToolDetail, options: [PermissionOption]? = nil,
-        feedback: Bool? = nil
+        requestId: String, agentId: String, toolName: String, detail: ToolDetail, skill: BotSkillProposal? = nil,
+        options: [PermissionOption]? = nil, feedback: Bool? = nil
     ) {
         self.requestId = requestId
         self.agentId = agentId
         self.toolName = toolName
         self.detail = detail
+        self.skill = skill
         self.options = options
         self.feedback = feedback
     }

@@ -57,6 +57,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case botCreated(BotCreated)
     case botMemory(BotMemory)
     case botMemoryChanged(BotRef)
+    case botTools(BotTools)
+    case botToolsChanged(BotRef)
+    case botServerTested(BotServerTested)
     case botFollowUps(BotFollowUps)
     case botWaitings(BotWaitings)
     case groupList(GroupList)
@@ -170,6 +173,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "bots.created": self = .botCreated(try BotCreated(from: decoder))
         case "bots.memory": self = .botMemory(try BotMemory(from: decoder))
         case "bots.memory.changed": self = .botMemoryChanged(try BotRef(from: decoder))
+        case "bots.tools": self = .botTools(try BotTools(from: decoder))
+        case "bots.tools.changed": self = .botToolsChanged(try BotRef(from: decoder))
+        case "bots.server.tested": self = .botServerTested(try BotServerTested(from: decoder))
         case "bots.followups": self = .botFollowUps(try BotFollowUps(from: decoder))
         case "bots.waiting": self = .botWaitings(try BotWaitings(from: decoder))
         case "groups.list": self = .groupList(try GroupList(from: decoder))
@@ -286,6 +292,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botCreated(let m): try m.encode(to: encoder)
         case .botMemory(let m): try m.encode(to: encoder)
         case .botMemoryChanged(let m): try m.encode(to: encoder)
+        case .botTools(let m): try m.encode(to: encoder)
+        case .botToolsChanged(let m): try m.encode(to: encoder)
+        case .botServerTested(let m): try m.encode(to: encoder)
         case .botFollowUps(let m): try m.encode(to: encoder)
         case .botWaitings(let m): try m.encode(to: encoder)
         case .groupList(let m): try m.encode(to: encoder)
@@ -399,6 +408,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botCreated: "bots.created"
         case .botMemory: "bots.memory"
         case .botMemoryChanged: "bots.memory.changed"
+        case .botTools: "bots.tools"
+        case .botToolsChanged: "bots.tools.changed"
+        case .botServerTested: "bots.server.tested"
         case .botFollowUps: "bots.followups"
         case .botWaitings: "bots.waiting"
         case .groupList: "groups.list"

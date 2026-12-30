@@ -351,6 +351,75 @@ public struct BotTidyChange: Codable, Hashable, Sendable {
     public var into: String?
 }
 
+/// A way of working the user approved for a bot. `at` is Unix milliseconds.
+public struct BotSkill: Codable, Hashable, Sendable {
+    public var name: String
+    /// When to use it, in one line.
+    public var when: String
+    public var text: String
+    /// Who wrote it: "user" or "bot".
+    public var by: String
+    public var at: Int
+}
+
+public struct BotSkillProposal: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var when: String
+    public var text: String
+    /// The text it takes the place of.
+    public var was: String?
+    /// Where the bot has it from, in its words, when that isn't the user or its own work.
+    public var source: String?
+    /// Unix milliseconds.
+    public var at: Int
+
+    public init(id: String, name: String, when: String, text: String, was: String? = nil, source: String? = nil, at: Int = 0) {
+        (self.id, self.name, self.when, self.text) = (id, name, when, text)
+        (self.was, self.source, self.at) = (was, source, at)
+    }
+}
+
+/// An MCP server that only this bot's sessions have: at `url`, or started as `command`.
+public struct BotServer: Codable, Hashable, Sendable {
+    public var name: String
+    public var url: String?
+    public var headers: [BotServerValue]?
+    public var command: String?
+    public var args: [String]?
+    public var env: [BotServerValue]?
+    /// Its tools that run unasked.
+    public var allowed: [String]?
+}
+
+/// A header or a variable of a server. A secret one's value never comes back from pocketd.
+public struct BotServerValue: Codable, Hashable, Sendable {
+    public var name: String
+    public var value: String?
+    public var secret: Bool?
+}
+
+public struct BotTools: Codable, Hashable, Sendable {
+    public var botId: String
+    public var skills: [BotSkill]
+    public var proposals: [BotSkillProposal]
+    public var servers: [BotServer]
+    /// The sessions that started before the servers last changed, and those of them that start again after their turn.
+    public var behind: [String]
+    public var restarting: [String]
+}
+
+public struct BotServerTested: Codable, Hashable, Sendable {
+    public struct Tool: Codable, Hashable, Sendable {
+        public var name: String
+        public var description: String?
+    }
+
+    public var botId: String
+    public var name: String
+    public var tools: [Tool]
+}
+
 /// Every follow-up a bot keeps, sent whole on hello and on each change.
 public struct BotFollowUps: Codable, Hashable, Sendable {
     public var botId: String
@@ -440,6 +509,29 @@ extension ClientMessage {
     public struct BotSoulSet: Codable, Hashable, Sendable {
         public var botId: String
         public var text: String
+    }
+
+    public struct BotSkillSet: Codable, Hashable, Sendable {
+        public var botId: String
+        public var name: String
+        public var when: String
+        public var text: String
+    }
+
+    public struct BotSkillAnswer: Codable, Hashable, Sendable {
+        public var botId: String
+        public var proposalId: String
+        public var add: Bool
+    }
+
+    public struct BotServerSet: Codable, Hashable, Sendable {
+        public var botId: String
+        public var server: BotServer
+    }
+
+    public struct BotToolRef: Codable, Hashable, Sendable {
+        public var botId: String
+        public var name: String
     }
 
     public struct BotMemorySet: Codable, Hashable, Sendable {

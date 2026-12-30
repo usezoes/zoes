@@ -21,7 +21,9 @@ struct BotAskCard: View {
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     if context.place.isMain { ThreadLink(context: context, thread: message.threadId) }
-                    if questions.isEmpty {
+                    if let skill = ask.skill {
+                        SkillAsk(context: context, ask: ask, skill: skill)
+                    } else if questions.isEmpty {
                         PermissionAsk(context: context, ask: ask)
                     } else if message.closed == true {
                         ForEach(questions, id: \.question) { Answered(question: $0, answer: message.answer) }
@@ -271,6 +273,57 @@ private struct PermissionAsk: View {
     }
 }
 
+/// A skill a bot proposes, with the whole of its text: that is what the user agrees to.
+@MainActor
+private struct SkillAsk: View {
+    let context: BotContext
+    let ask: PermissionRequest
+    let skill: BotSkillProposal
+    @State private var whole = false
+
+    private static let folded = 12
+
+    var body: some View {
+        let said = RequestText(ask), store = context.store
+        VStack(alignment: .leading, spacing: 10) {
+            Text(said.title).font(Typography.headline).foregroundStyle(Palette.text.color).accessibilityAddTraits(.isHeader)
+            Text(skill.when).font(Typography.callout).foregroundStyle(Palette.text2.color)
+            if let source = skill.source {
+                Text("From \(source)").font(Typography.footnote).foregroundStyle(Palette.amber.color)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(skill.text).font(Typography.footnote.monospaced()).foregroundStyle(Palette.text.color)
+                    .lineLimit(whole ? nil : Self.folded)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Space.m)
+                if let diff = said.diff, !diff.lines.isEmpty {
+                    Palette.line.color.frame(height: Border.width)
+                    RequestDiff(diff: diff)
+                }
+            }
+            .codeCard()
+            Button(whole ? "Show less" : "Show the whole text") { whole.toggle() }
+                .font(Typography.footnote.weight(.medium)).buttonStyle(.plain).foregroundStyle(Palette.text2.color)
+            if store.canApprove {
+                HStack(spacing: 6) {
+                    Button("Add") { answer(.allow) }.buttonStyle(.action(.primary, size: .small))
+                    Button("Not now") { answer(.deny) }.buttonStyle(.action(.secondary, size: .small))
+                }
+                .disabled(!store.online || context.chat.answering.contains(ask.requestId))
+                .cardButtons()
+            } else {
+                Text("Answer it on \(context.host.name)").font(Typography.footnote).foregroundStyle(Palette.text2.color)
+            }
+        }
+    }
+
+    private func answer(_ decision: Decision) {
+        if decision == .allow { Haptics.success() } else { Haptics.warning() }
+        context.store.resolve(ask, decision, option: nil, in: context.chat)
+    }
+}
+
 /// "You allowed `pnpm test`".
 @MainActor
 private struct AllowedLine: View {
@@ -280,9 +333,9 @@ private struct AllowedLine: View {
     var body: some View {
         let (icon, said): (Icon, String) =
             switch answer?.decision {
-            case "allow": (.check, "You allowed")
+            case "allow": (.check, ask.skill == nil ? "You allowed" : "You added the skill")
             case nil: (.clock, "No longer needed:")
-            default: (.close, "You refused")
+            default: (.close, ask.skill == nil ? "You refused" : "You didn't add the skill")
             }
         BotNote(icon: icon, text: Text("\(said) \(Text(RequestText(ask).subject).font(Typography.footnote.monospaced()))"))
             .lineLimit(1)
