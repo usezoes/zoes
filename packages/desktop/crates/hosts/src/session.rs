@@ -170,6 +170,7 @@ fn tag_bot(host: &str, ev: &mut agents::bots::BotEvent) {
             t(bot);
             t(agent);
         }
+        ThreadRefused { thread, .. } => t(thread),
         CreateFailed { bot, .. } | MemoryChanged(bot) | Tidied { bot, .. } | FollowUps { bot, .. } => t(bot),
         Memory { bot, memory } => {
             t(bot);
@@ -182,7 +183,7 @@ fn tag_bot(host: &str, ev: &mut agents::bots::BotEvent) {
             }
         }
         Found { messages, .. } => messages.iter_mut().for_each(|m| tag_message(host, m)),
-        Sent(_) | Unsent { .. } | Steps { .. } | Failed(_) => {}
+        Sent(_) | Unsent { .. } | Steps { .. } | Failed(_) | Templates(_) | Folder { .. } => {}
     }
 }
 
@@ -388,14 +389,18 @@ impl Outboxes {
         let project = |p: &mut String| *p = crate::split(p).1.to_string();
         match &mut verb {
             Create(b) => project(&mut b.project),
+            Duplicate(c) => c.from = untag(&c.from).1.to_string(),
             Update(e) => e.project.iter_mut().for_each(project),
             Send { thread_id, said, .. } => {
                 *thread_id = untag(thread_id).1.to_string();
                 said.images.iter_mut().for_each(project);
             }
-            Chat { thread_id, .. } | Stop { thread_id } | ThreadRename { thread_id, .. } | ThreadDone { thread_id, .. } | ThreadDelete { thread_id } => {
-                *thread_id = untag(thread_id).1.to_string()
-            }
+            Chat { thread_id, .. }
+            | Stop { thread_id }
+            | ThreadStart { thread_id, .. }
+            | ThreadRename { thread_id, .. }
+            | ThreadDone { thread_id, .. }
+            | ThreadDelete { thread_id } => *thread_id = untag(thread_id).1.to_string(),
             _ => {}
         }
         let (host, id) = untag(bot);

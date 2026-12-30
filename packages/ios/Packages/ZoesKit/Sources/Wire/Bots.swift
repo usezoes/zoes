@@ -316,6 +316,47 @@ public struct BotCreated: Codable, Hashable, Sendable {
     public var agentId: String
 }
 
+/// What a new bot can start from, sent on hello.
+public struct BotTemplates: Codable, Hashable, Sendable {
+    public var templates: [BotTemplate]
+}
+
+public struct BotTemplate: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var line: String
+    public var soul: String
+    /// They start switched off.
+    public var automations: [BotTemplateAutomation]
+}
+
+public struct BotTemplateAutomation: Codable, Hashable, Sendable {
+    public var name: String
+    public var prompt: String
+    public var schedule: Schedule
+}
+
+/// The bot a folder of plain files holds, before one is made of it.
+public struct BotFolder: Codable, Hashable, Sendable {
+    public var soul: String
+    public var lines: Int
+    public var notes: Int
+    /// How many lines go to a note, as the memory has no room for them.
+    public var moved: Int?
+    public var leftOut: [BotLeftOut]
+    /// How many more were left out than `leftOut` names.
+    public var unnamed: Int?
+    public var digest: String
+}
+
+public struct BotLeftOut: Codable, Hashable, Sendable {
+    public var name: String
+    /// The line of the file; nil for all of it.
+    public var line: Int?
+    /// "unread", "link", "big", "key" or "long".
+    public var why: String
+}
+
 public struct BotMemoryLine: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var text: String
@@ -397,6 +438,32 @@ extension ClientMessage {
         public var color: String?
         /// The language the bot greets its user in, as a BCP 47 tag; nil has it wait to be spoken to.
         public var greetIn: String?
+        /// The id of the template whose automations it gets.
+        public var template: String?
+        /// The folder its memory comes from, and the digest of what was read there.
+        public var folder: String?
+        public var digest: String?
+    }
+
+    public struct BotDuplicate: Codable, Hashable, Sendable {
+        public var botId: String
+        public var from: String
+        public var name: String
+        public var shape: String?
+        public var color: String?
+        /// Whether it remembers what `from` does.
+        public var memory: Bool?
+        public var greetIn: String?
+    }
+
+    public struct BotFolderRead: Codable, Hashable, Sendable {
+        public var path: String
+    }
+
+    public struct BotThreadStart: Codable, Hashable, Sendable {
+        public var botId: String
+        public var threadId: String
+        public var title: String
     }
 
     public struct BotUpdate: Codable, Hashable, Sendable {

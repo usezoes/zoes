@@ -352,7 +352,7 @@ pub(crate) fn serve<S: Socket>(
 
 /// Whether a new link asks `m` again when the old one brought no answer: pocketd does it once however often it comes.
 fn again(m: &Value) -> bool {
-    matches!(m["type"].as_str(), Some("agent.create" | "bots.create"))
+    matches!(m["type"].as_str(), Some("agent.create" | "bots.create" | "bots.duplicate" | "bots.thread.start"))
 }
 
 /// Sent requests that can fail when the connection closes. Prompts use `Resend`.

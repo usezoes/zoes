@@ -74,6 +74,8 @@ type Bots struct {
 
 	// writing serialises what changes a bot's folder.
 	writing sync.Mutex
+	// opening serialises the threads the user starts, so that a request sent twice at once starts one.
+	opening sync.Mutex
 
 	chats chats
 
@@ -282,31 +284,109 @@ func (b *Bots) Dir(id string) string { return filepath.Join(b.home, "bots", id) 
 
 // Create makes bot id and its folder. Its main chat isn't started: Arrived says it has.
 func (b *Bots) Create(id string, n proto.NewBot) (proto.Bot, error) {
-	x := proto.Bot{ID: id, Name: names.Clip(n.Name), Provider: n.Provider, Model: n.Model, Effort: n.Effort, Access: n.Access, Shape: n.Shape, Color: n.Color}
+	x := proto.Bot{ID: id, Name: names.Clip(n.Name), Project: n.Project, Provider: n.Provider, Model: n.Model, Effort: n.Effort, Access: n.Access, Shape: n.Shape, Color: n.Color}
+	var m memory
+	if n.Folder != "" {
+		f, err := ReadFolder(n.Folder)
+		if err != nil {
+			return x, err
+		}
+		if f.Digest() != n.Digest {
+			return x, ErrFolderChanged
+		}
+		m.notes = f.Notes
+		for _, l := range f.Lines {
+			m.lines = append(m.lines, proto.MemoryLine{Text: l, By: byUser, At: time.Now().UnixMilli()})
+		}
+	}
+	return b.make(x, n.Purpose, m, "")
+}
+
+// make adds x with its soul and memory, and with the settings of the bot like if that is given.
+func (b *Bots) make(x proto.Bot, soul string, m memory, like string) (proto.Bot, error) {
 	if x.Name == "" {
 		return x, ErrNoName
 	}
 	if !Runs(x.Provider) {
 		return x, ErrProvider
 	}
-	project, err := b.project(n.Project)
+	project, err := b.project(x.Project)
 	if err != nil {
 		return x, err
 	}
-	x.Project = n.Project
-	if err := makeHome(b.Dir(x.ID), x.Name, n.Purpose); err != nil {
+	if err := makeHome(b.Dir(x.ID), x.Name, soul, m); err != nil {
+		os.RemoveAll(b.Dir(x.ID))
 		return x, err
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if _, err := b.db.Exec(`INSERT INTO zoes_bots (id, name, project_id, provider, model, effort, access, shape, color, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		x.ID, x.Name, project, x.Provider, x.Model, x.Effort, x.Access, x.Shape, x.Color, time.Now().UnixMilli()); err != nil {
+	if err := b.insert(x, project, m, like); err != nil {
 		os.RemoveAll(b.Dir(x.ID))
 		return x, err
 	}
+	return x, b.reload()
+}
+
+func (b *Bots) insert(x proto.Bot, project any, m memory, like string) error {
+	tx, err := b.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now().UnixMilli()
+	if _, err := tx.Exec(`INSERT INTO zoes_bots (id, name, project_id, provider, model, effort, access, shape, color, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		x.ID, x.Name, project, x.Provider, x.Model, x.Effort, x.Access, x.Shape, x.Color, now); err != nil {
+		return err
+	}
+	if like != "" {
+		if _, err := tx.Exec(`UPDATE zoes_bots SET (notify_needs, notify_done, queue, tidy, follow_ups, check_in) =
+			(SELECT notify_needs, notify_done, queue, tidy, follow_ups, check_in FROM zoes_bots WHERE id = ?) WHERE id = ?`, like, x.ID); err != nil {
+			return err
+		}
+	}
 	// Its first night is the next one, not the one it was made in.
-	_, err = b.db.Exec(`INSERT INTO zoes_bot_upkeep (bot_id, tidied_at) VALUES (?, ?)`, x.ID, time.Now().UnixMilli())
-	return x, errors.Join(err, b.reload())
+	if _, err := tx.Exec(`INSERT INTO zoes_bot_upkeep (bot_id, tidied_at) VALUES (?, ?)`, x.ID, now); err != nil {
+		return err
+	}
+	for _, l := range m.lines {
+		if l.By == "" {
+			continue
+		}
+		if _, err := tx.Exec(`INSERT INTO zoes_bot_memory (bot_id, line, was, author, session, created_at) VALUES (?, ?, '', ?, '', ?)`, x.ID, l.Text, l.By, l.At); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// Duplicate makes bot id as c.From is: its soul, project, agent, access and settings. Its chats and groups, what it
+// follows and what it is to bring up stay with the first.
+func (b *Bots) Duplicate(id string, c proto.BotCopy) (proto.Bot, error) {
+	x, ok := b.Get(c.From)
+	if !ok {
+		return x, ErrUnknown
+	}
+	soul, lines, err := b.Memory(x.ID)
+	if err != nil {
+		return x, err
+	}
+	if rest, ok := strings.CutPrefix(soul, "# "+x.Name+"\n"); ok {
+		soul = rest
+	}
+	var m memory
+	if c.Memory {
+		m.lines, m.notes = lines, map[string]string{}
+		for _, topic := range b.topics(x.ID) {
+			path := filepath.Join(b.Dir(x.ID), notesDir, topic+".md")
+			if at, err := os.Lstat(path); err != nil || !at.Mode().IsRegular() {
+				continue
+			}
+			if m.notes[topic], err = readFile(path); err != nil {
+				return x, err
+			}
+		}
+	}
+	return b.make(proto.Bot{ID: id, Name: names.Clip(c.Name), Project: x.Project, Provider: x.Provider, Model: x.Model, Effort: x.Effort, Access: x.Access, Shape: c.Shape, Color: c.Color}, soul, m, x.ID)
 }
 
 // project is the id of the project at path, null for none.

@@ -2,6 +2,7 @@
 
 mod adapter;
 mod answers;
+mod bot_commands;
 mod commands;
 pub mod handoff;
 mod marks;
@@ -17,6 +18,7 @@ pub mod workflow;
 
 pub use adapter::{Backend, Capabilities, capabilities, for_provider};
 pub use answers::answers;
+pub use bot_commands::{BotCommand, Room, Typed};
 pub use commands::{Kind, Local, Slash, menu, skips_queue, slash};
 pub use marks::{Code, marks_outside_code, mention_name};
 pub use outgoing::{Action, Delivery, Outgoing, Pending, action, busy};

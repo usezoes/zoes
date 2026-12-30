@@ -2,8 +2,9 @@
 
 use crate::automations::{Automation, Automations, Run};
 use crate::bot_chat::{Chat, From, Message, Said, Waiting};
+pub use crate::bot_start::{Duplicate, FolderBot, LeftOut, Template, TemplateAutomation, Why};
 use crate::groups::{self, Group, GroupWork};
-use crate::ids::{BOT, BOT_CREATE, BOT_FIND, BOT_OLDER, BOT_SEND, BOT_TIDY, GROUP_CREATE, NEXT};
+use crate::ids::{BOT, BOT_CREATE, BOT_FIND, BOT_FOLDER, BOT_OLDER, BOT_SEND, BOT_THREAD, BOT_TIDY, GROUP_CREATE, NEXT};
 use crate::outbox::Outbox;
 use crate::{Event, Item};
 use serde::{Deserialize, Serialize};
@@ -177,6 +178,8 @@ pub struct Hold {
     pub threads: Vec<Thread>,
     /// `None` from a pocketd that keeps none.
     groups: Option<Vec<Group>>,
+    /// `None` from a pocketd that makes a bot of its name and looks alone.
+    templates: Option<Vec<Template>>,
     /// By the group.
     group_work: HashMap<String, GroupWork>,
     /// What was said, by the bot whose main chat, the thread or the group it was said in.
@@ -229,6 +232,7 @@ impl Bots {
                 hold.groups = Some(groups);
                 hold.drop_gone_chats();
             }
+            BotEvent::Templates(templates) => hold.templates = Some(templates),
             BotEvent::GroupSaid { group, message } => {
                 if let Some(c) = hold.chats.get_mut(&group) {
                     c.put(*message);
@@ -279,6 +283,8 @@ impl Bots {
             | BotEvent::Sent(_)
             | BotEvent::Found { .. }
             | BotEvent::Failed(_)
+            | BotEvent::Folder { .. }
+            | BotEvent::ThreadRefused { .. }
             | BotEvent::Memory { .. }
             | BotEvent::MemoryChanged(_) => {}
         }
@@ -415,6 +421,11 @@ impl Bots {
         self.0.get(source).is_some_and(|h| h.groups.is_some())
     }
 
+    /// What `source`'s pocketd offers a new bot to start from; `None` when it knows neither these, nor folders and copies.
+    pub fn templates(&self, source: &str) -> Option<&[Template]> {
+        self.0.get(source)?.templates.as_deref()
+    }
+
     pub fn groups(&self) -> impl Iterator<Item = &Group> {
         self.0.values().flat_map(|h| h.groups.iter().flatten())
     }
@@ -487,6 +498,17 @@ pub enum BotEvent {
     },
     /// Every group.
     Groups(Vec<Group>),
+    Templates(Vec<Template>),
+    /// The thread the user asked for isn't started.
+    ThreadRefused {
+        thread: String,
+        reason: String,
+    },
+    /// The bot in the folder at `path`, or why there is none.
+    Folder {
+        path: String,
+        read: Result<Box<FolderBot>, String>,
+    },
     /// A message of `group` added or changed.
     GroupSaid {
         group: String,
@@ -581,6 +603,14 @@ pub struct NewBot {
     /// The language to speak first in, as a BCP 47 tag; empty for a bot that waits to be spoken to.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub greet_in: String,
+    /// The template whose automations it gets.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub template: String,
+    /// The folder its memory comes from, and the digest of what was read there.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub folder: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub digest: String,
 }
 
 /// What `bots.update` changes; `None` leaves a field as it is.
@@ -675,6 +705,8 @@ impl std::convert::From<Said> for Message {
 pub enum Verb {
     #[serde(rename = "bots.create")]
     Create(NewBot),
+    #[serde(rename = "bots.duplicate")]
+    Duplicate(Duplicate),
     #[serde(rename = "bots.update")]
     Update(Edit),
     #[serde(rename = "bots.pause")]
@@ -746,6 +778,9 @@ pub enum Verb {
     /// Puts the user's `emoji` on a message in the place of the one there, or takes it off for "".
     #[serde(rename = "bots.react")]
     React { message_id: String, emoji: String },
+    /// Has the bot work on `title` in a new thread. Sent again with the same `thread_id`, it starts once.
+    #[serde(rename = "bots.thread.start")]
+    ThreadStart { thread_id: String, title: String },
     #[serde(rename = "bots.thread.rename")]
     ThreadRename { thread_id: String, title: String },
     #[serde(rename = "bots.thread.done")]
@@ -783,6 +818,18 @@ struct FollowUpsFrame {
 }
 
 #[derive(Deserialize)]
+struct TemplatesFrame {
+    templates: Vec<Template>,
+}
+
+#[derive(Deserialize)]
+struct FolderFrame {
+    id: String,
+    #[serde(flatten)]
+    read: Box<FolderBot>,
+}
+
+#[derive(Deserialize)]
 struct WaitingFrame {
     messages: Vec<Waiting>,
 }
@@ -810,6 +857,15 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
         let f: WaitingFrame = serde_json::from_str(raw).ok()?;
         return Some(Event::Bot(BotEvent::Waiting(f.messages)));
     }
+    if kind == "bots.templates" {
+        let f: TemplatesFrame = serde_json::from_str(raw).ok()?;
+        return Some(Event::Bot(BotEvent::Templates(f.templates)));
+    }
+    if kind == "bots.folder" {
+        let f: FolderFrame = serde_json::from_str(raw).ok()?;
+        let path = f.id.strip_prefix(BOT_FOLDER).unwrap_or_default().into();
+        return Some(Event::Bot(BotEvent::Folder { path, read: Ok(f.read) }));
+    }
     let f: Frame = serde_json::from_str(raw).ok()?;
     let reason = || f.message.as_str().unwrap_or_default().to_string();
     let chat = if f.thread_id.is_empty() { &f.bot_id } else { &f.thread_id };
@@ -831,6 +887,10 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
                 BotEvent::Tidied { bot: bot.into(), failed: Some(reason()) }
             } else if let Some(bot) = f.id.strip_prefix(BOT_CREATE) {
                 BotEvent::CreateFailed { bot: bot.into(), reason: reason() }
+            } else if let Some(thread) = f.id.strip_prefix(BOT_THREAD) {
+                BotEvent::ThreadRefused { thread: thread.into(), reason: reason() }
+            } else if let Some(path) = f.id.strip_prefix(BOT_FOLDER) {
+                BotEvent::Folder { path: path.into(), read: Err(reason()) }
             } else if let Some(group) = f.id.strip_prefix(GROUP_CREATE) {
                 BotEvent::GroupNotCreated { group: group.into(), reason: reason() }
             } else if let Some(message) = f.id.strip_prefix(BOT_SEND) {
@@ -855,7 +915,8 @@ impl Outbox {
     /// Asks pocketd to do `verb` to its bot `bot`.
     pub fn bot(&self, bot: &str, verb: &Verb) {
         let id = match verb {
-            Verb::Create(_) => format!("{BOT_CREATE}{bot}"),
+            Verb::Create(_) | Verb::Duplicate(_) => format!("{BOT_CREATE}{bot}"),
+            Verb::ThreadStart { thread_id, .. } => format!("{BOT_THREAD}{thread_id}"),
             Verb::Tidy {} => format!("{BOT_TIDY}{bot}"),
             Verb::Send { message_id, .. } => format!("{BOT_SEND}{message_id}"),
             Verb::Chat { page, .. } => page.request(),
@@ -864,6 +925,11 @@ impl Outbox {
         let mut m = json!(verb);
         (m["id"], m["botId"]) = (id.into(), bot.into());
         let _ = self.0.send(m);
+    }
+
+    /// Asks for the bot in the folder at `path`, which `BotEvent::Folder` answers.
+    pub fn bot_folder(&self, path: &str) {
+        let _ = self.0.send(json!({"type": "bots.folder.read", "id": format!("{BOT_FOLDER}{path}"), "path": path}));
     }
 }
 
@@ -962,11 +1028,27 @@ mod tests {
             shape: "cloud".into(),
             color: "green".into(),
             greet_in: "en".into(),
+            ..NewBot::default()
         };
+        let named = |name: &str, purpose: &str| NewBot {
+            name: name.into(),
+            purpose: purpose.into(),
+            provider: "claude".into(),
+            access: "auto".into(),
+            shape: "cloud".into(),
+            color: "green".into(),
+            ..NewBot::default()
+        };
+        let of_folder = NewBot { folder: "/Users/me/scout".into(), digest: "9f86d081".into(), ..named("Scout", "# Scout\n\nYou take bug reports.") };
+        let of_template = NewBot { template: "bug-triage".into(), ..named("Bug triage", "You sort bug reports.") };
+        let copy = Duplicate { from: "b1".into(), name: "Scout 2".into(), shape: "cloud".into(), color: "blue".into(), memory: true, greet_in: "en".into() };
         let reply = Some(Quote { id: "a2/7".into(), ..Quote::default() });
         let with_image = Said { images: vec!["/Users/me/.anywhere/attachments/a.png".into()], reply, ..Said::default() };
         let verbs = [
             ("bots_create.json", Verb::Create(new)),
+            ("bots_create_folder.json", Verb::Create(of_folder)),
+            ("bots_create_template.json", Verb::Create(of_template)),
+            ("bots_thread_start.json", Verb::ThreadStart { thread_id: "bt1".into(), title: "Fix the login redirect".into() }),
             ("bots_update.json", Verb::Update(edit)),
             ("bots_pause.json", Verb::Pause { paused: true }),
             ("bots_delete.json", Verb::Delete {}),
@@ -998,6 +1080,40 @@ mod tests {
             (sent["id"], want["id"]) = (Value::Null, Value::Null);
             assert_eq!(sent, want, "{name}");
         }
+        outbox.bot("b2", &Verb::Duplicate(copy));
+        outbox.bot_folder("/Users/me/scout");
+        for name in ["bots_duplicate.json", "bots_folder_read.json"] {
+            let mut want: Value = serde_json::from_str(&golden("client", name)).unwrap();
+            let sent = rx.try_recv().unwrap();
+            want["id"] = sent["id"].clone();
+            assert_eq!(sent, want, "{name}");
+        }
+    }
+
+    #[test]
+    fn what_a_bot_can_start_from_decodes_and_a_folder_that_cant_be_read_says_why() {
+        let mut a = Agents::default();
+        assert_eq!(a.bots.templates(""), None);
+        a.apply(Event::Bot(event("bots_templates.json")));
+        let [t] = a.bots.templates("").unwrap() else { panic!("not one template") };
+        assert_eq!((t.id.as_str(), t.name.as_str(), t.automations[0].name.as_str()), ("bug-triage", "Bug triage", "New bugs"));
+
+        let BotEvent::Folder { read: Ok(read), .. } = event("bots_folder.json") else { panic!("not read") };
+        let left: Vec<_> = read.left_out.iter().map(|l| (l.name.as_str(), l.line, l.why)).collect();
+        assert_eq!(left, [(".env", 0, Why::Unread), ("memory/keys.md", 0, Why::Link), ("MEMORY.md", 4, Why::Key)]);
+        assert_eq!((read.lines, read.notes, read.moved, read.unnamed, read.digest.as_str()), (12, 2, 3, 1, "9f86d081"));
+
+        let failed = decode("error", r#"{"type":"error","id":"botfolder-/b","message":"No bot here"}"#);
+        assert!(matches!(failed, Some(Event::Bot(BotEvent::Folder { path, read: Err(why) })) if path == "/b" && why == "No bot here"));
+    }
+
+    #[test]
+    fn a_refused_thread_is_told_from_any_other_refusal() {
+        let refused = |id: &str| decode("error", &json!({"type": "error", "id": id, "message": "This bot is paused"}).to_string());
+        assert!(
+            matches!(refused("botthread-t1"), Some(Event::Bot(BotEvent::ThreadRefused { thread, reason })) if thread == "t1" && reason == "This bot is paused")
+        );
+        assert!(matches!(refused("bot-7"), Some(Event::Bot(BotEvent::Failed(_)))));
     }
 
     #[test]

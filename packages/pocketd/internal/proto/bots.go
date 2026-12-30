@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -78,10 +79,21 @@ const (
 
 var TidyChoices = []string{TidyNight, TidyWeek, TidyOff}
 
-// NewBot is what bots.create asks for. Purpose becomes the bot's first soul. GreetIn is the language, as a BCP 47 tag,
-// the bot greets its user in; one made without it waits to be spoken to.
+// NewBot is what bots.create asks for. Purpose becomes the bot's first soul, under its name unless it has a title of
+// its own. GreetIn is the language, as a BCP 47 tag, the bot greets its user in; one made without it waits to be spoken to.
 type NewBot struct {
 	Name, Purpose, Project, Provider, Model, Effort, Access, Shape, Color, GreetIn string
+	// Template is the BotTemplate whose automations it gets, switched off.
+	Template string
+	// Folder is the one its memory comes from, for as long as that has the Digest of the BotFolder the user saw.
+	Folder, Digest string
+}
+
+// BotCopy is what bots.duplicate asks for: a bot as From is, with a name and looks of its own.
+type BotCopy struct {
+	From, Name, Shape, Color, GreetIn string
+	// Memory has it remember what From does.
+	Memory bool
 }
 
 // BotEdit is what bots.update changes; nil leaves a field as it is.
@@ -93,8 +105,11 @@ type BotEdit struct {
 // BotVerb is what a bots.* message carries. ID is the bot's, chosen by the client in bots.create so that a retry
 // makes no second bot.
 type BotVerb struct {
-	ID     string
-	New    NewBot
+	ID   string
+	New  NewBot
+	Copy BotCopy
+	// Path is the folder bots.folder.read looks in.
+	Path   string
 	Edit   BotEdit
 	Paused bool
 	// Text is the soul, or a memory line; an empty line forgets LineID.
@@ -119,11 +134,26 @@ type BotVerb struct {
 var botVerbs = map[string]verbDecoder{
 	"bots.create": botVerb(func(f fields, b *BotVerb) bool {
 		n := &b.New
-		return f.text("name", &n.Name) && f.optionalString("purpose", &n.Purpose) && len(n.Purpose) <= maxPurpose &&
+		return f.text("name", &n.Name) && f.optionalString("purpose", &n.Purpose) && len(n.Purpose) <= MaxSoul &&
 			f.optionalString("project", &n.Project) && f.text("provider", &n.Provider) && f.optionalString("model", &n.Model) &&
 			f.optionalString("effort", &n.Effort) && f.get("access", &n.Access) && slices.Contains(PhoneAccesses, n.Access) &&
 			f.optionalString("shape", &n.Shape) && len(n.Shape) <= maxLook && f.optionalString("color", &n.Color) && len(n.Color) <= maxLook &&
-			f.optionalString("greetIn", &n.GreetIn) && len(n.GreetIn) <= maxLook
+			f.optionalString("greetIn", &n.GreetIn) && len(n.GreetIn) <= maxLook &&
+			f.optionalString("template", &n.Template) && f.optionalString("folder", &n.Folder) && f.optionalString("digest", &n.Digest) &&
+			(n.Folder == "" || filepath.IsAbs(n.Folder) && n.Digest != "")
+	}),
+	"bots.duplicate": botVerb(func(f fields, b *BotVerb) bool {
+		c := &b.Copy
+		return f.text("from", &c.From) && f.text("name", &c.Name) && f.optionalString("shape", &c.Shape) && len(c.Shape) <= maxLook &&
+			f.optionalString("color", &c.Color) && len(c.Color) <= maxLook && f.optionalString("greetIn", &c.GreetIn) && len(c.GreetIn) <= maxLook &&
+			(!f.has("memory") || f.get("memory", &c.Memory))
+	}),
+	"bots.folder.read": func(f fields, m *ClientMessage) bool {
+		m.Bot = &BotVerb{}
+		return f.get("path", &m.Bot.Path) && filepath.IsAbs(m.Bot.Path)
+	},
+	"bots.thread.start": botVerb(func(f fields, b *BotVerb) bool {
+		return f.get("threadId", &b.ThreadID) && ValidLocalID(b.ThreadID) && f.text("title", &b.Title) && len(b.Title) <= MaxSoul
 	}),
 	"bots.update": botVerb(func(f fields, b *BotVerb) bool {
 		e := &b.Edit
@@ -447,7 +477,77 @@ func NewBotSteps(id, bot, message string, items []Item) BotSteps {
 	return BotSteps{"bots.steps", id, bot, message, items}
 }
 
-// BotCreated answers bots.create once the bot's main chat runs.
+// BotTemplate is a bot Zoes offers to start from. Its words are English; clients translate Name and Line.
+type BotTemplate struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Line says what it is for.
+	Line string `json:"line"`
+	Soul string `json:"soul"`
+	// Automations are those it starts with, switched off.
+	Automations []TemplateAutomation `json:"automations"`
+}
+
+type TemplateAutomation struct {
+	Name     string   `json:"name"`
+	Prompt   string   `json:"prompt"`
+	Schedule Schedule `json:"schedule"`
+}
+
+// BotTemplates is every template, sent on hello.
+type BotTemplates struct {
+	Type      string        `json:"type"`
+	Templates []BotTemplate `json:"templates"`
+}
+
+func NewBotTemplates(templates []BotTemplate) BotTemplates {
+	return BotTemplates{"bots.templates", templates}
+}
+
+// Why something in a folder is left out.
+const (
+	// LeftUnread is no part of a bot that Zoes reads.
+	LeftUnread = "unread"
+	// LeftLink is a link, which isn't followed.
+	LeftLink = "link"
+	LeftBig  = "big"
+	// LeftKey is a line that looks like a key or a password.
+	LeftKey = "key"
+	// LeftLong is the rest of a soul, from Line on.
+	LeftLong = "long"
+)
+
+// LeftOut is a file or, with Line, a line of one that isn't taken from a folder.
+type LeftOut struct {
+	Name string `json:"name"`
+	Line int    `json:"line,omitempty"`
+	Why  string `json:"why"`
+}
+
+// BotFolder answers bots.folder.read with what a bot made from the folder would have. Moved of its lines go to a note,
+// as the memory has no room for them.
+type BotFolder struct {
+	Type    string    `json:"type"`
+	ID      string    `json:"id"`
+	Soul    string    `json:"soul"`
+	Lines   int       `json:"lines"`
+	Notes   int       `json:"notes"`
+	Moved   int       `json:"moved,omitempty"`
+	LeftOut []LeftOut `json:"leftOut"`
+	// Unnamed is how many more were left out than LeftOut names.
+	Unnamed int `json:"unnamed,omitempty"`
+	// Digest is what bots.create gives back, so that a bot is only made of what the user saw.
+	Digest string `json:"digest"`
+}
+
+func NewBotFolder(id, soul string, lines, notes, moved int, leftOut []LeftOut, unnamed int, digest string) BotFolder {
+	if leftOut == nil {
+		leftOut = []LeftOut{}
+	}
+	return BotFolder{"bots.folder", id, soul, lines, notes, moved, leftOut, unnamed, digest}
+}
+
+// BotCreated answers bots.create and bots.duplicate once the bot's main chat runs.
 type BotCreated struct {
 	Type    string `json:"type"`
 	ID      string `json:"id"`

@@ -55,6 +55,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case botDoing(BotDoing)
     case botSteps(BotSteps)
     case botCreated(BotCreated)
+    case botTemplates(BotTemplates)
+    case botFolder(BotFolder)
     case botMemory(BotMemory)
     case botMemoryChanged(BotRef)
     case botFollowUps(BotFollowUps)
@@ -168,6 +170,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "bots.doing": self = .botDoing(try BotDoing(from: decoder))
         case "bots.steps": self = .botSteps(try BotSteps(from: decoder))
         case "bots.created": self = .botCreated(try BotCreated(from: decoder))
+        case "bots.templates": self = .botTemplates(try BotTemplates(from: decoder))
+        case "bots.folder": self = .botFolder(try BotFolder(from: decoder))
         case "bots.memory": self = .botMemory(try BotMemory(from: decoder))
         case "bots.memory.changed": self = .botMemoryChanged(try BotRef(from: decoder))
         case "bots.followups": self = .botFollowUps(try BotFollowUps(from: decoder))
@@ -284,6 +288,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botDoing(let m): try m.encode(to: encoder)
         case .botSteps(let m): try m.encode(to: encoder)
         case .botCreated(let m): try m.encode(to: encoder)
+        case .botTemplates(let m): try m.encode(to: encoder)
+        case .botFolder(let m): try m.encode(to: encoder)
         case .botMemory(let m): try m.encode(to: encoder)
         case .botMemoryChanged(let m): try m.encode(to: encoder)
         case .botFollowUps(let m): try m.encode(to: encoder)
@@ -397,6 +403,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botDoing: "bots.doing"
         case .botSteps: "bots.steps"
         case .botCreated: "bots.created"
+        case .botTemplates: "bots.templates"
+        case .botFolder: "bots.folder"
         case .botMemory: "bots.memory"
         case .botMemoryChanged: "bots.memory.changed"
         case .botFollowUps: "bots.followups"

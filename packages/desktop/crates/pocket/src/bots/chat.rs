@@ -5,6 +5,7 @@ mod attach;
 mod bar;
 pub(super) mod bubble;
 mod card;
+mod commands;
 pub(super) mod composer;
 pub(super) mod doing;
 mod glide;
@@ -23,6 +24,7 @@ use super::arrival::LANDED;
 use super::create::measure;
 use super::face::{Act, Looks, mascot};
 use super::logic::ThreadNow;
+use crate::chat::composer::suggest::{Prompt, Suggest};
 use crate::chat::jump;
 use crate::chat::markdown::Docs;
 use crate::explorer::mermaid::{Diagrams, Resized};
@@ -54,6 +56,7 @@ const DOING: &str = "doing";
 /// How long a message just sent counts as being worked on before its agent says so.
 const TAKEN_UP: Duration = Duration::from_secs(10);
 
+pub(super) use commands::Opening;
 pub(super) use made::Made;
 pub(super) use react::PICKER;
 
@@ -70,6 +73,8 @@ pub(super) enum Kind {
 /// A chat as this window shows it.
 pub(super) struct Talk {
     pub(super) input: Entity<TextareaState>,
+    /// The `/` list over it.
+    suggest: Suggest,
     /// The placeholder `input` holds, which is only set as it changes.
     hint: String,
     /// How wide the box it is typed in was drawn, and the controls after the text in it.
@@ -125,8 +130,9 @@ impl Talk {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).submit_on_enter(true));
         input.update(cx, |s, _| s.set_scrollbar_renderer(Some(Rc::new(|_, _, _| Empty.into_any_element()))));
         let id = chat.to_string();
-        let sub = cx.subscribe_in(&input, window, move |this, _, ev: &InputEvent, window, cx| match ev {
+        let sub = cx.subscribe_in(&input, window, move |this, input, ev: &InputEvent, window, cx| match ev {
             InputEvent::PressEnter { shift: false, .. } => this.send_talk(&id, window, cx),
+            InputEvent::Change => this.draft_changed(Prompt::Bot(input.entity_id()), cx),
             _ => cx.notify(),
         });
         let list = ListState::new(0, ListAlignment::Top, px(400.));
@@ -136,6 +142,7 @@ impl Talk {
         list.set_scroll_handler(move |_, _, _| hears.set(true));
         Self {
             input,
+            suggest: Suggest::default(),
             hint: String::new(),
             boxed: Rc::default(),
             rows: Vec::new(),

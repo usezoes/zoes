@@ -366,6 +366,8 @@ const STEPS: &[(&str, Step)] = &[
         d.chats.composer.update(cx, |c, _| c.draft.toggle(Menu::Access));
         cx.notify();
     }),
+    // The system's own folder picker can't be driven off-screen.
+    ("bot-folder", |d, window, cx| d.read_bot_folder("/Users/dev/bots/scout".into(), window, cx)),
     ("chat-slash", |d, window, cx| d.type_text(Prompt::Chat, "/", window, cx)),
     ("chat-slash-re", |d, window, cx| d.type_text(Prompt::Chat, "/re", window, cx)),
     ("chat-slash-mcp", |d, window, cx| d.type_text(Prompt::Chat, "/mc", window, cx)),

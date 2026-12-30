@@ -257,6 +257,18 @@ mod tests {
     }
 
     #[test]
+    fn every_bot_template_reads_in_simplified_chinese() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../pocketd/internal/bots/templates");
+        for file in std::fs::read_dir(dir).unwrap() {
+            let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            for key in ["\n  \"name\": \"", "\n  \"line\": \""] {
+                let words = text.split_once(key).unwrap().1.split('"').next().unwrap();
+                assert_ne!(translate(Locale::ChineseSimplified, words), words);
+            }
+        }
+    }
+
+    #[test]
     fn a_wrapped_phrase_is_read_as_the_program_sees_it() {
         let source = r#"t("Couldn\u{2019}t save") i18n::tf("{} \"x\"", &[a]) set("no") format("no")"#;
         assert_eq!(wrapped_phrases(source), ["Couldn’t save", "{} \"x\""]);

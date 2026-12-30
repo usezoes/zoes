@@ -5,6 +5,7 @@ use super::create::{Draft, PREVIEW, Sheet};
 use super::dialog::pick_box;
 use super::face::{self, Act, Actor};
 use super::menu::Field;
+use agents::bots::Template;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::cell::{Cell, RefCell};
@@ -36,7 +37,7 @@ pub(super) struct Arrival {
     pub(super) still: bool,
     draft: Draft,
     pub(super) mascot: Rc<RefCell<Actor>>,
-    name: SharedString,
+    templates: Vec<Template>,
     computer: Option<(&'static str, String)>,
     from: Bounds<Pixels>,
 }
@@ -72,9 +73,15 @@ fn frame(ms: f32, still: bool) -> Frame {
 
 impl Arrival {
     /// `None` when the sheet's mascot was never drawn.
-    pub(super) fn new(bot: &str, draft: &Draft, name: &str, computer: Option<(&'static str, String)>, from: Option<Bounds<Pixels>>) -> Option<Self> {
+    pub(super) fn new(
+        bot: &str,
+        draft: &Draft,
+        templates: Vec<Template>,
+        computer: Option<(&'static str, String)>,
+        from: Option<Bounds<Pixels>>,
+    ) -> Option<Self> {
         let mascot = Rc::new(RefCell::new(Actor::on(draft.looks, Act::Awake)));
-        Some(Self { bot: bot.into(), since: Instant::now(), still: false, draft: draft.clone(), mascot, name: name.to_string().into(), computer, from: from? })
+        Some(Self { bot: bot.into(), since: Instant::now(), still: false, draft: draft.clone(), mascot, templates, computer, from: from? })
     }
 
     pub(super) fn takes(&self) -> Duration {
@@ -89,17 +96,19 @@ impl Arrival {
     /// Drawn over the window without taking its clicks, the mascot on its way to `to`.
     pub(super) fn view(&self, to: Place) -> Div {
         let (since, still, from, takes) = (self.since, self.still, self.from, self.takes());
-        let (draft, name, computer, mascot) = (self.draft.clone(), self.name.clone(), self.computer.clone(), self.mascot.clone());
+        let (draft, templates, computer, mascot) = (self.draft.clone(), self.templates.clone(), self.computer.clone(), self.mascot.clone());
         let id = SharedString::from(format!("arrival-{}", self.bot));
         let content = move || {
-            let (draft, name, computer, mascot, to) = (draft.clone(), name.clone(), computer.clone(), mascot.clone(), to.clone());
+            let (draft, templates, computer, mascot, to) = (draft.clone(), templates.clone(), computer.clone(), mascot.clone(), to.clone());
             let play = move |d: Div, _: f32| {
                 let ms = since.elapsed().as_secs_f32() * 1000.;
                 let f = frame(ms, still);
                 let sheet = Sheet {
                     draft: &draft,
                     face: div().size(px(PREVIEW)).when(still, |d| d.child(face::face(draft.looks, PREVIEW))).into_any_element(),
-                    name: div().truncate().text_size(px(14.5)).child(name.clone()).into_any_element(),
+                    name: div().truncate().text_size(px(14.5)).child(draft.name.clone()).into_any_element(),
+                    soul: draft.start.has_soul().then(|| typed_soul(&draft.soul)),
+                    templates: &templates,
                     computer: computer.clone().map(|(glyph, name)| pick_box(Field::Computer, icon(glyph, 14., TEXT_2), name).into_any_element()),
                     ready: true,
                     to: None,
@@ -135,6 +144,11 @@ impl Arrival {
         };
         ui::own_view(id, view).into_any_element()
     }
+}
+
+/// `soul` as the sheet's field shows the start of it.
+fn typed_soul(soul: &str) -> AnyElement {
+    div().max_h(px(170.)).overflow_hidden().p(px(8.)).text_size(px(13.5)).line_height(px(20.)).child(soul.to_string()).into_any_element()
 }
 
 /// What it does `ms` in: it smiles, and then thinks of what to say.

@@ -72,6 +72,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case portsList
     case portStop(ClientMessage.PortStop)
     case botCreate(ClientMessage.BotCreate)
+    case botDuplicate(ClientMessage.BotDuplicate)
+    case botFolderRead(ClientMessage.BotFolderRead)
     case botUpdate(ClientMessage.BotUpdate)
     case botPause(ClientMessage.BotPause)
     case botDelete(BotRef)
@@ -83,6 +85,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case botTidyUndo(ClientMessage.BotTidyUndo)
     case botFollowUpSet(ClientMessage.BotFollowUpSet)
     case botThreadDone(ClientMessage.BotThreadDone)
+    case botThreadStart(ClientMessage.BotThreadStart)
     case botThreadDelete(ClientMessage.BotThreadRef)
     case botThreadRename(ClientMessage.BotThreadRename)
     case botChatGet(ClientMessage.BotChatGet)
@@ -265,6 +268,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "ports.list": self = .portsList
         case "port.stop": self = .portStop(try ClientMessage.PortStop(from: decoder))
         case "bots.create": self = .botCreate(try ClientMessage.BotCreate(from: decoder))
+        case "bots.duplicate": self = .botDuplicate(try ClientMessage.BotDuplicate(from: decoder))
+        case "bots.folder.read": self = .botFolderRead(try ClientMessage.BotFolderRead(from: decoder))
         case "bots.update": self = .botUpdate(try ClientMessage.BotUpdate(from: decoder))
         case "bots.pause": self = .botPause(try ClientMessage.BotPause(from: decoder))
         case "bots.delete": self = .botDelete(try BotRef(from: decoder))
@@ -276,6 +281,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "bots.tidy.undo": self = .botTidyUndo(try ClientMessage.BotTidyUndo(from: decoder))
         case "bots.followup.set": self = .botFollowUpSet(try ClientMessage.BotFollowUpSet(from: decoder))
         case "bots.thread.done": self = .botThreadDone(try ClientMessage.BotThreadDone(from: decoder))
+        case "bots.thread.start": self = .botThreadStart(try ClientMessage.BotThreadStart(from: decoder))
         case "bots.thread.delete": self = .botThreadDelete(try ClientMessage.BotThreadRef(from: decoder))
         case "bots.thread.rename": self = .botThreadRename(try ClientMessage.BotThreadRename(from: decoder))
         case "bots.chat.get": self = .botChatGet(try ClientMessage.BotChatGet(from: decoder))
@@ -456,6 +462,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .portsList, .simOpen: break
         case .portStop(let m): try m.encode(to: encoder)
         case .botCreate(let m): try m.encode(to: encoder)
+        case .botDuplicate(let m): try m.encode(to: encoder)
+        case .botFolderRead(let m): try m.encode(to: encoder)
         case .botUpdate(let m): try m.encode(to: encoder)
         case .botPause(let m): try m.encode(to: encoder)
         case .botDelete(let m): try m.encode(to: encoder)
@@ -467,6 +475,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botTidyUndo(let m): try m.encode(to: encoder)
         case .botFollowUpSet(let m): try m.encode(to: encoder)
         case .botThreadDone(let m): try m.encode(to: encoder)
+        case .botThreadStart(let m): try m.encode(to: encoder)
         case .botThreadDelete(let m): try m.encode(to: encoder)
         case .botThreadRename(let m): try m.encode(to: encoder)
         case .botChatGet(let m): try m.encode(to: encoder)
@@ -643,6 +652,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .portsList: "ports.list"
         case .portStop: "port.stop"
         case .botCreate: "bots.create"
+        case .botDuplicate: "bots.duplicate"
+        case .botFolderRead: "bots.folder.read"
         case .botUpdate: "bots.update"
         case .botPause: "bots.pause"
         case .botDelete: "bots.delete"
@@ -654,6 +665,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botTidyUndo: "bots.tidy.undo"
         case .botFollowUpSet: "bots.followup.set"
         case .botThreadDone: "bots.thread.done"
+        case .botThreadStart: "bots.thread.start"
         case .botThreadDelete: "bots.thread.delete"
         case .botThreadRename: "bots.thread.rename"
         case .botChatGet: "bots.chat.get"

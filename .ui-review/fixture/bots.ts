@@ -5,6 +5,14 @@ import * as mates from "./bots-mates.ts";
 import * as rich from "./bots-rich.ts";
 import * as ship from "./bots-ship.ts";
 import * as worst from "./bots-worst.ts";
+import { readdirSync, readFileSync } from "node:fs";
+
+const FILES = new URL("../../packages/pocketd/internal/bots/templates/", import.meta.url).pathname;
+/** What pocketd offers a new bot to start from, read from its own files. */
+const TEMPLATES = readdirSync(FILES).sort().map((file) => {
+  const [head, soul] = readFileSync(FILES + file, "utf8").split(/\n---\n([\s\S]*)/);
+  return { id: file.slice(2, -3), soul: soul.trim(), ...JSON.parse(head) };
+});
 
 const WORST = process.env.FIXTURE_BOTS === "worst";
 const RICH = process.env.FIXTURE_BOTS === "rich";
@@ -225,6 +233,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
     return m && { id, by: m.from === "user" ? "user" : (m.author ?? bot), text: m.text, image: m.images?.[0] };
   };
   const list = () => ({ type: "bots.list", bots, threads });
+  const offered = () => ({ type: "bots.templates", templates: TEMPLATES });
   /** What agents do as a client connects. */
   const doing = () => (!seeded || BOX || RICH || WORST || SHIP || MATES || GROUPS ? [] : [{ type: "bots.doing", botId: "b1", threadId: "bt-crash", item: ISSUE }]);
   const kept = () => Object.entries(followUps).map(([botId, items]) => ({ type: "bots.followups", botId, items }));
@@ -302,6 +311,35 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
           send({ type: "bots.created", id: f.id, botId: f.botId, agentId });
           if (f.greetIn) greet(send, f.botId, f.name, agentId, status);
         }, 2500);
+        return true;
+      }
+      case "bots.duplicate": {
+        const from = bots.find((b) => b.id === f.from)!;
+        const { type, id, botId, from: _, greetIn, memory: knows, ...own } = f;
+        const { agentId: __, limitedUntil, paused, ...like } = from;
+        const made: any = { ...like, ...own, id: botId, agentId: `chat-${botId}` };
+        bots.push(made);
+        memory[botId] = { soul: (memory[f.from]?.soul ?? "").replace(from.name, f.name), lines: knows ? (memory[f.from]?.lines ?? []) : [] };
+        automations = [...automations, ...automations.filter((a) => a.botId === f.from).map((a) => ({ ...a, id: `${a.id}-${botId}`, botId, enabled: false, nextRunAt: 0 }))];
+        send(list());
+        send(told());
+        send(create(made.agentId, botId, f.name));
+        return send({ type: "bots.created", id, botId, agentId: made.agentId }), true;
+      }
+      case "bots.folder.read":
+        return send({ type: "bots.folder", id: f.id, soul: "# Scout\n\nYou take bug reports from the team channel, find the cause and fix what is small.\n\n- Say what you checked before you say what you think.\n- Ask before you touch the release branch.", lines: 42, notes: 3, moved: 5, digest: "9f86d081", leftOut: [
+          { name: ".env", why: "unread" }, { name: "habits.json", why: "unread" }, { name: "skills/", why: "unread" },
+          { name: "memory/ssh-config.md", why: "link" }, { name: "MEMORY.md", line: 17, why: "key" },
+        ] }), true;
+      case "bots.thread.start": {
+        if (bots.find((b) => b.id === f.botId)?.paused) return send({ type: "error", id: f.id, message: "This bot is paused" }), true;
+        const agentId = `chat-${f.threadId}`;
+        threads.push({ id: f.threadId, botId: f.botId, title: f.title, agentId, createdAt: Date.now() });
+        send(create(agentId, f.botId, f.title));
+        changed();
+        say(send, f.botId, { from: "bot", kind: "threads", threadIds: [f.threadId] });
+        say(send, f.botId, { from: "user", threadId: f.threadId, text: f.title });
+        setTimeout(() => say(send, f.botId, { threadId: f.threadId, from: "bot", text: "I'm reading how the redirect is built first." }), 900);
         return true;
       }
       case "bots.update": {
@@ -410,5 +448,5 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
     }
     return send({ type: "ack", id: f.id }), true;
   };
-  return { list, waits, groups: grouped.list, doing, kept, verb, automations: () => [automations, runs] };
+  return { list, offered, waits, groups: grouped.list, doing, kept, verb, automations: () => [automations, runs] };
 };

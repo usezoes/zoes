@@ -4,6 +4,7 @@ mod golden;
 
 pub mod automations;
 pub mod bot_chat;
+mod bot_start;
 pub mod bots;
 pub mod browser;
 pub mod catalogs;

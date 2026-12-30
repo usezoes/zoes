@@ -1,0 +1,62 @@
+# The / commands of a bot's box, from the keyboard alone: in its chat, in a thread and in a group.
+fixture sessions
+env FIXTURE_BOTS=box
+click #nav-bots
+wait 1200
+click #bot-b1
+wait 1200
+click #talk-b1 #input-state
+type /
+wait 700
+shot commands-chat
+type rem
+wait 300
+key tab
+wait 300
+type Ship on Fridays
+key enter
+wait 700
+shot commands-remember
+type /clear
+key enter
+wait 600
+shot commands-clear
+key cmd-a
+type /pau
+wait 300
+key enter
+wait 900
+type /thread Fix the login redirect
+wait 300
+key enter
+wait 700
+shot commands-refused
+key cmd-a
+type /re
+wait 400
+shot commands-paused
+key enter
+wait 900
+type /thread Fix the login redirect
+wait 300
+key enter
+wait 2000
+shot commands-thread
+type /
+wait 600
+shot commands-in-thread
+key escape
+wait 300
+key cmd-a
+type /find
+wait 300
+key enter
+wait 700
+shot commands-find
+key escape
+click #bot-g1
+wait 900
+click #talk-g1 #input-state
+type /
+wait 500
+shot commands-group
