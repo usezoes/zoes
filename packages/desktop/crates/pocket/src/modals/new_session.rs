@@ -531,6 +531,10 @@ impl NewForm {
     }
 
     pub(crate) fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        // A hidden window draws no frame, so `covered` may not run for long.
+        if !shown {
+            self.field.free(cx);
+        }
         if self.shown != shown {
             self.shown = shown;
             self.here = None;
