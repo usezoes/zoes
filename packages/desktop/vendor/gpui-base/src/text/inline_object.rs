@@ -389,13 +389,10 @@ impl Element for InlineObject {
             window.on_mouse_event(move |event: &gpui::MouseUpEvent, phase, window, cx| {
                 if !phase.bubble()
                     || !link_hitbox.is_hovered(window)
-                    || link_view
-                        .as_ref()
-                        .is_some_and(|view| view.read(cx).has_selection(cx))
+                    || !super::text_view::end_link_press(link_view.as_ref(), window, cx)
                 {
                     return;
                 }
-                crate::TextSelection::end(window, cx);
                 cx.stop_propagation();
                 let click = gpui::ClickEvent::Mouse(gpui::MouseClickEvent {
                     down: MouseDownEvent {

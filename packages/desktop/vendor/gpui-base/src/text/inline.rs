@@ -37,7 +37,7 @@ use crate::{
     text::range_highlight::{RangePaint, RevealAt},
     text::selection::word_range_at,
     text::state::LineSpan,
-    text::text_view::{LinkClickHandlerFn, handle_link_click},
+    text::text_view::{LinkClickHandlerFn, end_link_press, handle_link_click},
     text_selection::{SelectionLayout, project_selection_lines, rows_extent_for_lines},
 };
 
@@ -1970,19 +1970,15 @@ impl Element for Inline {
                     if !phase.bubble() || !hitbox.is_hovered(window) {
                         return;
                     }
-                    if event.button != MouseButton::Right
-                        && (is_selection
-                            || text_view_state
-                                .as_ref()
-                                .is_some_and(|state| state.read(cx).has_selection(cx)))
-                    {
-                        return;
-                    }
 
                     if let Some(link) =
                         Self::link_for_position(&text_layout, &links, event.position)
                     {
-                        TextSelection::end(window, cx);
+                        if event.button == MouseButton::Right {
+                            TextSelection::end(window, cx);
+                        } else if !end_link_press(text_view_state.as_ref(), window, cx) {
+                            return;
+                        }
                         cx.stop_propagation();
                         // A footnote link goes to its target in the view.
                         if event.button == MouseButton::Left

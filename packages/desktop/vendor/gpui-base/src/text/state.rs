@@ -1224,10 +1224,6 @@ impl TextViewState {
         self.selection_adapter.painted_selection_points(cx)
     }
 
-    pub(crate) fn has_selection(&self, cx: &App) -> bool {
-        self.has_view_selection() || self.selection_points(cx).is_some()
-    }
-
     pub(super) fn on_action_select_all(
         &mut self,
         _: &SelectAll,

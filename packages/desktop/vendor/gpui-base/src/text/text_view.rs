@@ -252,6 +252,33 @@ pub(super) fn linked_image(
         })
 }
 
+/// The farthest a press slips before its release and still clicks a link, even over a letter.
+const CLICK_SLIP: f64 = 4.;
+
+/// Ends the press released on a link of `view`, and says whether it clicked
+/// the link rather than selected text, by a drag or several clicks.
+pub(crate) fn end_link_press(
+    view: Option<&Entity<TextViewState>>,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let (multi_click, points) = view.map_or((false, None), |view| {
+        let view = view.read(cx);
+        (view.has_view_selection(), view.selection_points(cx))
+    });
+    let dragged = points.is_some_and(|(from, to)| (to - from).magnitude() > CLICK_SLIP);
+    let selected = !TextSelection::selected_text(window, cx).trim().is_empty();
+    if multi_click || (dragged && selected) {
+        return false;
+    }
+    if selected {
+        TextSelection::clear(window, cx);
+    } else {
+        TextSelection::end(window, cx);
+    }
+    true
+}
+
 pub(crate) fn handle_link_click(
     handler: &Option<Arc<LinkClickHandlerFn>>,
     url: SharedString,
