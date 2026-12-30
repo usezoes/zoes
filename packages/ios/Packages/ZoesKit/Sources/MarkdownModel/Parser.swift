@@ -271,7 +271,8 @@ struct Reader {
         while case let event = cmark_iter_next(walk), event != CMARK_EVENT_DONE {
             guard event == CMARK_EVENT_ENTER, let at = cmark_iter_get_node(walk) else { continue }
             switch cmark_node_get_type(at) {
-            case CMARK_NODE_TEXT, CMARK_NODE_CODE, CMARK_NODE_CODE_BLOCK, CMARK_NODE_HTML_BLOCK: out += string(cmark_node_get_literal(at))
+            case CMARK_NODE_TEXT, CMARK_NODE_CODE, CMARK_NODE_CODE_BLOCK: out += string(cmark_node_get_literal(at))
+            case CMARK_NODE_HTML_BLOCK: out += Math.restore(string(cmark_node_get_literal(at)), from: Int(cmark_node_get_start_line(at)) - 1, originals)
             case CMARK_NODE_SOFTBREAK, CMARK_NODE_LINEBREAK: out += " "
             case CMARK_NODE_PARAGRAPH, CMARK_NODE_HEADING: if !out.isEmpty { out += "\n" }
             default: break

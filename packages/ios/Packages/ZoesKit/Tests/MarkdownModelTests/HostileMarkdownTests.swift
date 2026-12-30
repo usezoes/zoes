@@ -20,6 +20,14 @@ struct HostileMarkdownTests {
         #expect("\(Markdown.parse(String(repeating: ">", count: 200) + " <div>kept</div>").blocks)".contains("kept"))
     }
 
+    @Test("math fences in HTML nested past the limit read as written")
+    func deepMathInHTML() {
+        let quoted = "<div>\n$$\nx\n$$\n</div>".split(separator: "\n").map { String(repeating: ">", count: 40) + " " + $0 }.joined(separator: "\n")
+        let blocks = "\(Markdown.parse(quoted).blocks)"
+        #expect(blocks.contains("$$"))
+        #expect(!blocks.contains(Math.info) && !blocks.contains("```"))
+    }
+
     @Test("paragraphs nested past the limit stay apart")
     func deepParagraphs() {
         let quotes = String(repeating: ">", count: 200)
@@ -31,6 +39,7 @@ struct HostileMarkdownTests {
         let divs = String(repeating: "<div>", count: depth)
         #expect("\(Markdown.parse(divs + "<ul><li>kept</li></ul>").blocks)".contains("kept"))
         #expect("\(Markdown.parse(divs + "<table><tbody><tr><td>kept</td></tr></tbody></table>").blocks)".contains("kept"))
+        #expect("\(Markdown.parse(divs + "<table><thead><tbody><tbody><tr><td>kept</td></tr></tbody></table>").blocks)".contains("kept"))
     }
 
     @Test("markdown and HTML formatting share one limit")

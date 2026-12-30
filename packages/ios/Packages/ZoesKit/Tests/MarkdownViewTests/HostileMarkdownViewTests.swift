@@ -39,6 +39,20 @@ struct HostileMarkdownViewTests {
         #expect(try #require(image.cgImage).height == 2868)
     }
 
+    @Test("a web image is decoded no larger than it is drawn, and a page that isn't one fails")
+    @MainActor func hugeWebImage() async throws {
+        let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let context = try #require(CGContext(data: nil, width: 6000, height: 10, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let drawn = try #require(context.makeImage())
+        let png = dir.appending(path: "a.png"), page = dir.appending(path: "a.html")
+        try #require(NSBitmapImageRep(cgImage: drawn).representation(using: .png, properties: [:])).write(to: png)
+        try Data("<html>".utf8).write(to: page)
+        #expect(try #require(await WebImageCache.load(png).cgImage).width == ZoomableImage.maxPixels)
+        await #expect(throws: URLError.self) { try await WebImageCache.load(page) }
+    }
+
     @Test("an embedded image is decoded no larger than it is drawn")
     @MainActor func hugeEmbeddedImage() throws {
         let side = 6000

@@ -222,8 +222,10 @@ enum HTML {
                     if !tag.selfClosing { skipping = tag.name }
                     continue
                 }
-                // A new paragraph or item closes the open one, as HTML does.
-                if ["p", "li", "dt", "dd", "tr", "td", "th"].contains(tag.name), let at = stack.lastIndex(where: { $0.name == tag.name }), at > 0,
+                // A new paragraph, item or table section closes the open one, as HTML does.
+                let sections = ["thead", "tbody", "tfoot"]
+                let closes = sections.contains(tag.name) ? sections : ["p", "li", "dt", "dd", "tr", "td", "th"].contains(tag.name) ? [tag.name] : []
+                if let at = stack.lastIndex(where: { closes.contains($0.name) }), at > 0,
                     !stack[at...].contains(where: { ["ul", "ol", "table", "dl"].contains($0.name) && $0 !== stack[at] }) {
                     stack.removeSubrange(at...)
                 }
