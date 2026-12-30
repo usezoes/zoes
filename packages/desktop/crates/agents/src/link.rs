@@ -1,7 +1,7 @@
 use crate::bots::BotEvent;
 use crate::caps::{CAPS, CLOUD_CAP, DELIVERY_CAP, PORTS_CAP, SANDBOX_CAP};
 use crate::event::{Frame, automation_event, board_event, delegation_event, host_event, launch_event, names_event, registry_event};
-use crate::ids::PAIR;
+use crate::ids::{BOT_REMEMBER, PAIR};
 use crate::linklog::LinkLog;
 use crate::resend::{Resend, is_prompt};
 use crate::timelines::Timelines;
@@ -353,7 +353,12 @@ pub(crate) fn serve<S: Socket>(
 
 /// Whether a new link asks `m` again when the old one brought no answer: pocketd does it once however often it comes.
 fn again(m: &Value) -> bool {
-    matches!(m["type"].as_str(), Some("agent.create" | "bots.create" | "bots.duplicate" | "bots.thread.start"))
+    match m["type"].as_str() {
+        Some("agent.create" | "bots.create" | "bots.duplicate" | "bots.thread.start") => true,
+        // Only a new line: added twice, it is there once.
+        Some("bots.memory.set") => m["id"].as_str().is_some_and(|id| id.starts_with(BOT_REMEMBER)),
+        _ => false,
+    }
 }
 
 /// Sent requests that can fail when the connection closes. Prompts use `Resend`.
@@ -1005,6 +1010,28 @@ mod tests {
             _ => None,
         });
         assert_eq!(resending, (id.clone(), PromptState::Resending));
+        std::fs::remove_file(&sock).unwrap();
+    }
+
+    #[test]
+    fn a_line_to_remember_is_asked_again_until_its_own_answer_but_an_edit_of_one_is_not() {
+        let (server, sock) = pocketd("remember-again");
+        let (out, _events) = connect(&sock);
+        let mut ws = accept(&server);
+        welcome(&mut ws, true);
+        let remember = |line: &str, text: &str| out.bot("b1", &crate::bots::Verb::Remember { line_id: line.into(), text: text.into() });
+        remember("", "one");
+        remember("", "two");
+        remember("l1", "edited");
+        let sent = [read(&mut ws), read(&mut ws), read(&mut ws)];
+        ws.send(Message::text(json!({"type": "ack", "id": sent[0]["id"]}).to_string())).unwrap();
+        remember("", "three");
+        read(&mut ws);
+        drop(ws);
+
+        let mut ws = accept(&server);
+        welcome(&mut ws, true);
+        assert_eq!([&read(&mut ws)["text"], &read(&mut ws)["text"]], ["two", "three"]);
         std::fs::remove_file(&sock).unwrap();
     }
 

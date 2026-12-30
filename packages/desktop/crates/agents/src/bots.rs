@@ -845,6 +845,11 @@ pub(crate) fn paged(id: &str, chat: String, messages: Vec<Message>, older: bool)
     }
 }
 
+/// The bot that the request `id` asks to remember something.
+fn remembering(id: &str) -> Option<&str> {
+    id.strip_prefix(BOT_REMEMBER)?.rsplit_once(':').map(|(bot, _)| bot)
+}
+
 pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
     if kind.starts_with("groups.") {
         return groups::decode(kind, raw).map(Event::Bot);
@@ -884,7 +889,7 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
         "ack" => {
             if let Some(message) = f.id.strip_prefix(BOT_SEND) {
                 BotEvent::Sent(message.into())
-            } else if let Some(bot) = f.id.strip_prefix(BOT_REMEMBER) {
+            } else if let Some(bot) = remembering(&f.id) {
                 BotEvent::Remembered(bot.into())
             } else {
                 BotEvent::Tidied { bot: f.id.strip_prefix(BOT_TIDY)?.into(), failed: None }
@@ -895,7 +900,7 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
                 BotEvent::Tidied { bot: bot.into(), failed: Some(reason()) }
             } else if let Some(bot) = f.id.strip_prefix(BOT_CREATE) {
                 BotEvent::CreateFailed { bot: bot.into(), reason: reason() }
-            } else if let Some(of) = f.id.strip_prefix(BOT_THREAD).or(f.id.strip_prefix(BOT_REMEMBER)) {
+            } else if let Some(of) = f.id.strip_prefix(BOT_THREAD).or(remembering(&f.id)) {
                 BotEvent::Refused { of: of.into(), reason: reason() }
             } else if let Some(path) = f.id.strip_prefix(BOT_FOLDER) {
                 BotEvent::Folder { path: path.into(), read: Err(reason()) }
@@ -925,7 +930,7 @@ impl Outbox {
         let id = match verb {
             Verb::Create(_) | Verb::Duplicate(_) => format!("{BOT_CREATE}{bot}"),
             Verb::ThreadStart { thread_id, .. } => format!("{BOT_THREAD}{thread_id}"),
-            Verb::Remember { line_id, .. } if line_id.is_empty() => format!("{BOT_REMEMBER}{bot}"),
+            Verb::Remember { line_id, .. } if line_id.is_empty() => format!("{BOT_REMEMBER}{bot}:{}", NEXT.fetch_add(1, Ordering::Relaxed)),
             Verb::Tidy {} => format!("{BOT_TIDY}{bot}"),
             Verb::Send { message_id, .. } => format!("{BOT_SEND}{message_id}"),
             Verb::Chat { page, .. } => page.request(),
@@ -1120,8 +1125,8 @@ mod tests {
     fn a_refused_thread_or_memory_is_told_from_any_other_refusal() {
         let refused = |id: &str| decode("error", &json!({"type": "error", "id": id, "message": "This bot is paused"}).to_string());
         assert!(matches!(refused("botthread-t1"), Some(Event::Bot(BotEvent::Refused { of, reason })) if of == "t1" && reason == "This bot is paused"));
-        assert!(matches!(refused("botremember-b1"), Some(Event::Bot(BotEvent::Refused { of, .. })) if of == "b1"));
-        assert!(matches!(decode("ack", r#"{"type":"ack","id":"botremember-b1"}"#), Some(Event::Bot(BotEvent::Remembered(bot))) if bot == "b1"));
+        assert!(matches!(refused("botremember-b1:4"), Some(Event::Bot(BotEvent::Refused { of, .. })) if of == "b1"));
+        assert!(matches!(decode("ack", r#"{"type":"ack","id":"botremember-b1:4"}"#), Some(Event::Bot(BotEvent::Remembered(bot))) if bot == "b1"));
         assert!(matches!(refused("bot-7"), Some(Event::Bot(BotEvent::Failed(_)))));
     }
 
