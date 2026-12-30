@@ -896,7 +896,7 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 				return
 			}
 			if s := a.Summary(); c.s.Launch != nil {
-				list = skills.Merge(s.Provider, list, c.skillPlace(s.Provider, s.Account, s.Cwd))
+				list = skills.Merge(s.Provider, list, c.skillPlace(s.Provider, c.s.Launch.SessionConfigDir(s.Provider, s.Account, s.Cwd), s.Cwd))
 			}
 			c.send(proto.NewAgentCommands(m.ID, a.ID(), list))
 		}()

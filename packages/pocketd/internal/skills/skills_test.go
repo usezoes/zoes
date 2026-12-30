@@ -189,6 +189,20 @@ func TestMergeKeepsWhatTheCLIListedAndAddsOnlyTheOthersSkills(t *testing.T) {
 	}
 }
 
+func TestASkillFileLinkedToAnotherNameIsStillASkillForTheOthers(t *testing.T) {
+	cwd := t.TempDir()
+	target := filepath.Join(t.TempDir(), "ship.md")
+	write(t, target, "")
+	link := filepath.Join(cwd, ".claude", "skills", "ship", "SKILL.md")
+	os.MkdirAll(filepath.Dir(link), 0o755)
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip(err)
+	}
+	if got := names(Scan("codex", Place{Home: t.TempDir(), Cwd: cwd})); !reflect.DeepEqual(got, []string{"ship"}) {
+		t.Fatalf("names = %v", got)
+	}
+}
+
 func TestMergeReadsTheAgentsOwnSkillsWhenItsCLIListedNone(t *testing.T) {
 	cwd := t.TempDir()
 	write(t, filepath.Join(cwd, ".agents", "skills", "own", "SKILL.md"), "")

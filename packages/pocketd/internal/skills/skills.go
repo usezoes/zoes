@@ -66,7 +66,8 @@ type Place struct {
 // found is a command and the file it was read from, its links resolved.
 type found struct {
 	proto.Command
-	file string
+	file  string
+	skill bool
 }
 
 // Scan is the slash commands provider offers in p, then the skills only the other harnesses keep.
@@ -109,7 +110,7 @@ func (p Place) others(provider string, own []found, list []proto.Command) []prot
 			continue
 		}
 		for _, f := range p.read(id) {
-			if filepath.Base(f.file) != skillFile || names[f.Name] || files[f.file] {
+			if !f.skill || names[f.Name] || files[f.file] {
 				continue
 			}
 			names[f.Name], files[f.file] = true, true
@@ -182,7 +183,7 @@ func (h Harness) read(r Root) []found {
 		fm := frontmatter(string(raw))
 		if fm["user-invocable"] != "false" {
 			name := h.SkillName(dir, fm["name"])
-			out = append(out, found{proto.Command{Name: r.Prefix + name, Description: fm["description"], ArgumentHint: fm["argument-hint"]}, resolved(file)})
+			out = append(out, found{proto.Command{Name: r.Prefix + name, Description: fm["description"], ArgumentHint: fm["argument-hint"]}, resolved(file), true})
 		}
 	}
 	return out
@@ -220,7 +221,7 @@ func commands(r Root) []found {
 		}
 		fm := frontmatter(string(raw))
 		name := strings.TrimSuffix(d.Name(), ".md")
-		out = append(out, found{proto.Command{Name: r.Prefix + name, Description: fm["description"], ArgumentHint: fm["argument-hint"]}, resolved(path)})
+		out = append(out, found{proto.Command{Name: r.Prefix + name, Description: fm["description"], ArgumentHint: fm["argument-hint"]}, resolved(path), false})
 		return nil
 	})
 	return out

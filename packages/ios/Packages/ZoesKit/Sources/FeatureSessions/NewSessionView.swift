@@ -21,12 +21,23 @@ enum StartProject: Hashable {
     }
 }
 
+/// Draws the first prompt's `/` menu in the room given, as the chat does. Always equal: what draws it never changes.
+public struct SkillMenu: Equatable {
+    let list: @MainActor (SuggestRows, CGFloat, @escaping (Int) -> Void) -> AnyView
+
+    public init(list: @escaping @MainActor (SuggestRows, CGFloat, @escaping (Int) -> Void) -> AnyView) {
+        self.list = list
+    }
+
+    public static func == (a: Self, b: Self) -> Bool { true }
+}
+
 extension EnvironmentValues {
     /// The machines a new session can start on, which the app shell sets.
     @Entry public var launchHosts: [HostModel] = []
     @Entry package var sessionLaunch: SessionLaunch?
-    /// Draws the first prompt's `/` menu in the room given, as the chat does; the app shell sets it.
-    @Entry public var skillList: (@MainActor (SuggestRows, CGFloat, @escaping (Int) -> Void) -> AnyView)?
+    /// Set by the app shell.
+    @Entry public var skillMenu: SkillMenu?
 }
 
 /// Once sent, the same screen looks like the chat it is about to be, and the chat takes its place.
@@ -105,7 +116,7 @@ struct NewSessionView: View {
     @Environment(\.projectFace) var face
     @Environment(\.sessionLaunch) private var launch
     @Environment(\.launchHosts) private var launchHosts
-    @Environment(\.skillList) var skillList
+    @Environment(\.skillMenu) var skillMenu
     @Environment(\.colorScheme) var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

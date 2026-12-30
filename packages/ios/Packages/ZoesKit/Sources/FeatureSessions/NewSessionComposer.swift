@@ -36,8 +36,8 @@ extension NewSessionView {
             startButton
         }
         .overlay(alignment: .top) {
-            if focused, !composerExpanded, let skillList, let rows = skillRows {
-                skillList(rows, headroom) { ix in
+            if focused, !composerExpanded, let skillMenu, let rows = skillRows {
+                skillMenu.list(rows, headroom) { ix in
                     if let put = launchPick(rows, ix, draft.prompt, draft.prompt.utf8.count) { draft.prompt = put.text }
                 }
             }

@@ -115,7 +115,7 @@ func (c *conn) skills(m proto.ClientMessage) error {
 		return err
 	}
 	go func() {
-		p := c.skillPlace(m.Provider, m.Account, m.Project)
+		p := c.skillPlace(m.Provider, config, m.Project)
 		k := skills.Key{Provider: m.Provider, Config: config, Cwd: p.Cwd}
 		err := c.s.Skills.List(k, p, func(list []proto.Command) {
 			c.send(proto.NewSkillsList(m.ID, m.Provider, m.Account, m.Project, list))
@@ -127,10 +127,10 @@ func (c *conn) skills(m proto.ClientMessage) error {
 	return nil
 }
 
-// skillPlace is where a session of provider on account in cwd finds skills.
-func (c *conn) skillPlace(provider, account, cwd string) skills.Place {
+// skillPlace is where a session of provider with its config in cwd finds skills.
+func (c *conn) skillPlace(provider, config, cwd string) skills.Place {
 	home, _ := os.UserHomeDir()
-	p := skills.Place{Configs: c.s.Launch.SkillConfigs(provider, account, cwd), Home: home, Cwd: cwd}
+	p := skills.Place{Configs: c.s.Launch.SkillConfigs(provider, config, cwd), Home: home, Cwd: cwd}
 	if c.s.Launch.Projectless(cwd) {
 		// Home's own .claude is the default account's config, not a project's.
 		p.Cwd = ""
