@@ -92,8 +92,9 @@ jobs:
 
   # The e2e tests take ~16m in one process on macOS. Runners are too few to give parts a job each and have
   # three cores, so two parts run at once on one (three starve timing tests). Outside the required go.
+  # Waits for go, so a push that fails it or is soon superseded doesn't take a second Mac.
   go-e2e:
-    needs: changes
+    needs: [changes, go]
     if: needs.changes.outputs.go == 'true'
     runs-on: macos-15
     timeout-minutes: 30
