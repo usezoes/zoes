@@ -136,11 +136,13 @@ func TestAtTheLastLimitTheTurnContinuesOnAnotherAgentUntilTheReset(t *testing.T)
 
 	h.Restart()
 	phone = h.Owner()
+	// Interrupted when pocketd stopped before it saved that the turn had ended.
+	restored := func(restore string) bool { return restore == "resumed" || restore == "interrupted" }
 	phone.WaitFor("the chat restored on Codex", func(m Message) bool {
 		if m.Type == "agent.list" && len(m.Agents) == 1 {
-			return m.Agents[0].Restore == "resumed" && strings.Contains(m.Raw, `"provider":"codex"`)
+			return restored(m.Agents[0].Restore) && strings.Contains(m.Raw, `"provider":"codex"`)
 		}
-		return m.Type == "agent.update" && m.Agent.ID == agent && m.Agent.Restore == "resumed" && m.Agent.Provider == "codex"
+		return m.Type == "agent.update" && m.Agent.ID == agent && restored(m.Agent.Restore) && m.Agent.Provider == "codex"
 	})
 	h.resetAt(resets)
 	phone.Prompt(agent, "back home")
