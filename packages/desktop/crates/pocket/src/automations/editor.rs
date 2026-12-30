@@ -183,7 +183,7 @@ impl Automations {
         let crumb =
             if editing { format!("Edit · {}", if v.title.trim().is_empty() { "Untitled" } else { v.title.trim() }) } else { "New automation".to_string() };
         let machine = self.side.machine.as_ref().and_then(|c| c.blocked.map(|b| b.line(&c.machine.name)));
-        let why = draft.err().map(String::from).or(machine);
+        let why = draft.err().map(String::from).or(machine).or_else(|| self.side.signed_out.clone());
         let ready = why.is_none();
         let right = div()
             .flex()

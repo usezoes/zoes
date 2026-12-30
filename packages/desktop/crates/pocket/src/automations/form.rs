@@ -186,8 +186,14 @@ impl Values {
 
     /// Whether its time is on this computer's clock, `here`'s zone, so its next run can be told; a time saved on another
     /// machine with no zone is on that machine's clock.
-    pub fn on_this_clock(&self, here: impl FnOnce() -> String) -> bool {
+    fn on_this_clock(&self, here: impl FnOnce() -> String) -> bool {
         self.repeat || if self.time_zone.is_empty() { self.id.is_none() || hosts::split(&self.folder).0.is_none() } else { self.time_zone == here() }
+    }
+
+    /// Whose clock its time is on when it isn't this computer's, `here`'s zone.
+    pub fn other_clock(&self, machine: &str, here: impl FnOnce() -> String) -> Option<String> {
+        let theirs = || if self.time_zone.is_empty() { format!("on {machine}'s clock") } else { format!("{} time", self.time_zone) };
+        (!self.on_this_clock(here)).then(theirs)
     }
 
     /// Set under the trigger once its field has text that can't be right; an empty field is the header's to point out.
@@ -304,13 +310,14 @@ mod tests {
     }
 
     #[test]
-    fn the_next_run_is_told_only_for_a_time_on_this_computers_clock() {
-        let told = |v: Values| v.on_this_clock(|| "Asia/Tokyo".into());
+    fn a_time_on_another_clock_says_whose() {
+        let clock = |v: Values| v.other_clock("vps", || "Asia/Tokyo".into());
         let saved = |folder: &str, zone: &str| Values { id: Some("au1".into()), folder: folder.into(), time_zone: zone.into(), ..ready() };
-        assert!(told(Values { folder: "//vps/app".into(), ..ready() }), "a new one is saved in this zone");
-        assert!(told(saved("/code/app", "")) && told(saved("//vps/app", "Asia/Tokyo")));
-        assert!(!told(saved("//vps/app", "")) && !told(saved("//vps/app", "Europe/Paris")));
-        assert!(told(Values { repeat: true, ..saved("//vps/app", "") }), "an interval has no clock");
+        assert_eq!(clock(Values { folder: "//vps/app".into(), ..ready() }), None, "a new one is saved in this zone");
+        assert_eq!((clock(saved("/code/app", "")), clock(saved("//vps/app", "Asia/Tokyo"))), (None, None));
+        assert_eq!(clock(saved("//vps/app", "")).as_deref(), Some("on vps's clock"));
+        assert_eq!(clock(saved("//vps/app", "Europe/Paris")).as_deref(), Some("Europe/Paris time"));
+        assert_eq!(clock(Values { repeat: true, ..saved("//vps/app", "") }), None, "an interval has no clock");
     }
 
     #[test]

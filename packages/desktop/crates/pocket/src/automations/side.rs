@@ -17,6 +17,8 @@ pub(crate) struct Side {
     /// The id of the project the editor's folder is a checkout of.
     pub(crate) project: String,
     pub(crate) machine: Option<Choice>,
+    /// Why the editor's agent can't start on another machine: it isn't signed in there.
+    pub(crate) signed_out: Option<String>,
     /// Filled while the machine menu is open.
     pub(crate) machines: Vec<Choice>,
     /// Host names by id.

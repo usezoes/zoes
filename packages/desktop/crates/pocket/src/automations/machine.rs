@@ -1,6 +1,7 @@
 use super::{Automations, AutomationsEvent, Menu};
 use crate::modals::new_session::machine::Machine;
 use crate::spaces::Reach;
+use daemon::Account;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
 use project::start::checkout;
@@ -66,6 +67,11 @@ pub(crate) fn folder_on<'a>(checkouts: &'a [String], current: &'a str, machine: 
     if hosts::split(current).0 == host { Some(current) } else { checkout(checkouts, host) }
 }
 
+/// Whether agent `provider` can't start on a machine with `accounts` for want of a login, as the New session page has it; false until its accounts are read.
+pub(crate) fn signed_out(provider: &str, accounts: Option<&[Account]>) -> bool {
+    agents::providers::known(provider).waits_for_sign_in && accounts.is_some_and(|list| !list.iter().any(|a| a.provider == provider && a.signed_in))
+}
+
 impl Automations {
     /// A saved automation stays on its machine: its history and webhook are kept there.
     pub(super) fn machine_chip(&self, editing: bool, cx: &mut Context<Self>) -> Option<Div> {
@@ -104,8 +110,9 @@ impl Automations {
 
 #[cfg(test)]
 mod tests {
-    use super::{Blocked, folder_for, folder_on};
+    use super::{Blocked, folder_for, folder_on, signed_out};
     use crate::spaces::Reach;
+    use daemon::Account;
 
     fn checkouts() -> Vec<String> {
         ["/me/app", "/me/app-2", "//box/app", "//vps/app"].map(String::from).to_vec()
@@ -119,6 +126,15 @@ mod tests {
         assert_eq!(Blocked::of(Reach::Online, None, true), Some(Blocked::Connecting), "it hasn't said what it does yet");
         assert_eq!(Blocked::of(Reach::Connecting, Some(true), true), Some(Blocked::Connecting));
         assert_eq!(Blocked::of(Reach::Offline, Some(true), true), Some(Blocked::Offline));
+    }
+
+    #[test]
+    fn an_agent_needs_a_login_on_the_machine_it_runs_on() {
+        let on = |provider: &str, signed_in| Account { provider: provider.into(), signed_in, ..Default::default() };
+        assert!(signed_out("claude", Some(&[on("claude", false), on("codex", true)])));
+        assert!(!signed_out("codex", Some(&[on("claude", false), on("codex", true)])));
+        assert!(!signed_out("claude", None), "its accounts aren't read yet");
+        assert!(!signed_out("pi", Some(&[])), "it has no login to wait for");
     }
 
     #[test]

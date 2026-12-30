@@ -22,7 +22,7 @@ use agents::{Decision, Permission};
 use gpui_kit::*;
 use hosts::session::{Outboxes, untag};
 use logic::{after_escape, keep_open, reachable};
-use machine::{Blocked, Choice, folder_for, folder_on};
+use machine::{Blocked, Choice, folder_for, folder_on, signed_out};
 use project::start::checkout;
 pub(crate) use side::{Project, Side};
 use std::sync::Arc;
@@ -245,6 +245,10 @@ impl Desktop {
         let on_offer = |checkouts: &[String]| !a.form.editing() || checkout(checkouts, host).is_some();
         let folders: Vec<String> = merges.projects().iter().filter(|p| on_offer(&p.checkouts)).map(|p| p.id.clone()).collect();
         let machine = Some(self.automation_choice(host, current));
+        let provider = a.form.values(cx).provider;
+        let signed_out = host
+            .filter(|h| signed_out(provider, self.accounts.lists.get(&Some(h.to_string())).map(Vec::as_slice)))
+            .map(|h| format!("{} isn't signed in on {}", self.agent_name(provider), self.host_name(h)));
         let machines =
             if a.menu == Some(Menu::Machine) { self.machine_order().iter().map(|s| self.automation_choice(s.host(), current)).collect() } else { Vec::new() };
         let hosts = data.items.iter().filter_map(|x| hosts::split(&x.folder).0).map(|h| (h.to_string(), self.host_name(h))).collect();
@@ -270,6 +274,7 @@ impl Desktop {
             folders,
             project,
             machine,
+            signed_out,
             machines,
             hosts,
             titles,
