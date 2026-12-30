@@ -223,7 +223,8 @@ impl Desktop {
         };
         let updated = crate::updates::after_install(channel::version(), store.seen_version.as_deref(), channel::is_release());
         #[cfg(target_os = "macos")]
-        if updated {
+        // An older build may have opened its cover even if it failed to save its version.
+        if channel::is_release() && store.seen_version.as_deref() != Some(channel::version()) {
             crate::updates::dismiss_legacy_overlay(window);
         }
         let updates = Updates::new(&mut store, cx);
