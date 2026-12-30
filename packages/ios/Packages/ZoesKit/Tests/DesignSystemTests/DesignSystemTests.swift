@@ -127,11 +127,21 @@ struct DesignSystemTests {
 
 @Suite("Mascot")
 struct MascotTests {
-    @Test("rings rise off the antenna, then the mascot rests and blinks before the next beat")
+    @Test("All expressions and paper layers line up on the same artboard")
+    func artwork() {
+        for layer in [Paper.base, Paper.middle, Paper.head, Paper.eyes, Paper.happy, Paper.oops, Paper.stars] {
+            #expect(layer.width == 256 && layer.height == 256)
+        }
+        #expect(MascotLook.of(.waiting).eyes === Paper.eyes)
+        #expect(MascotLook.of(.happy).eyes === Paper.happy)
+        #expect(MascotLook.of(.stuck).eyes === Paper.oops)
+    }
+
+    @Test("The sheets settle and the eyes reopen before the beat repeats")
     func beat() {
-        #expect(MascotLook.waiting(0).rings[0] == .init(scale: 0.27, opacity: 0.75))
-        #expect(MascotLook.waiting(0.4) == MascotLook.still)
-        #expect(abs(MascotLook.waiting(0.9725).lid - 0.1) < 1e-3, "eyes shut mid-blink")
-        #expect(MascotLook.waiting(0.999).lid == 1)
+        #expect(MascotLook.waiting(0.5).flutter == 1)
+        #expect(MascotLook.waiting(0.82).lid == 0.1)
+        let end = MascotLook.waiting(1)
+        #expect(end.lid == 1 && end.glance == 0 && end.flutter == 0)
     }
 }
