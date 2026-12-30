@@ -902,6 +902,8 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "github",
     "github-mark",
     "globe",
+    "goal",
+    "goal-paused",
     "google-blue",
     "google-green",
     "google-red",

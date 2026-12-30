@@ -250,6 +250,9 @@ pub(crate) struct Draft {
     pub(crate) effort: effort_menu::EffortMenu,
     pub(crate) slider: Rc<RefCell<effort_slider::EffortSlider>>,
     revealed: Vec<String>,
+    /// Whether the goal's menu shows its texts whole.
+    pub(crate) goal_whole: bool,
+    pub(crate) goal_scroll: ScrollHandle,
     pub(crate) images: Vec<Attachment>,
     /// The dropped files and long pastes, which the agent reads where they lie.
     pub(crate) files: Vec<PathBuf>,
@@ -307,6 +310,7 @@ impl Draft {
         (self.scroll, self.rail) = Default::default();
         self.effort = Default::default();
         self.preview = None;
+        (self.goal_whole, self.goal_scroll) = Default::default();
         self.reset_slider();
         self.menu.is_some()
     }
@@ -347,7 +351,15 @@ impl Draft {
     }
 
     pub(crate) fn escape_host(&mut self) -> bool {
-        let open = self.menu == Some(Menu::Host);
+        self.escape_from(Menu::Host)
+    }
+
+    pub(crate) fn escape_goal(&mut self) -> bool {
+        self.escape_from(Menu::Goal)
+    }
+
+    fn escape_from(&mut self, menu: Menu) -> bool {
+        let open = self.menu == Some(menu);
         if open {
             self.menu = None;
         }
@@ -891,6 +903,17 @@ mod tests {
         assert!(!draft.escape_model());
         let mut draft = Draft { menu: Some(Menu::Access), ..Draft::default() };
         assert!(!draft.escape_model());
+        assert!(draft.menu == Some(Menu::Access));
+    }
+
+    #[test]
+    fn esc_closes_the_goal_menu_and_leaves_other_menus_alone() {
+        let mut draft = Draft { menu: Some(Menu::Goal), ..Draft::default() };
+        assert!(draft.escape_goal());
+        assert!(draft.menu.is_none());
+        assert!(!draft.escape_goal());
+        let mut draft = Draft { menu: Some(Menu::Access), ..Draft::default() };
+        assert!(!draft.escape_goal());
         assert!(draft.menu == Some(Menu::Access));
     }
 

@@ -1,0 +1,28 @@
+# The goal menu on its worst text, then Codex's. Esc closes the menu, not the turn, wherever the focus is.
+fixture chat
+chat
+chat-goal-worst
+click #chat-goal
+shot chat-goal-cut
+click #chat-goal-more
+shot chat-goal-whole
+scroll #chat-goal-body 0 -3000
+shot chat-goal-end
+chat-goal-over-budget
+shot chat-goal-codex
+chat-goal-paused
+shot chat-goal-paused
+click #chat-goal
+click #pane:0 #input-state
+type /fixture stream-code
+key enter
+wait 700
+chat-goal
+click #chat-goal
+shot chat-goal-working
+key escape
+shot chat-goal-esc
+click 700 300
+click #chat-goal
+key escape
+shot chat-goal-esc-unfocused

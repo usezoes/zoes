@@ -183,7 +183,7 @@ impl ComposerState {
                     if this.cancel_dictation(&dictating, window, cx) {
                         return cx.stop_propagation();
                     }
-                    if this.draft.escape_account() || this.draft.escape_model() {
+                    if this.draft.escape_account() || this.draft.escape_goal() || this.draft.escape_model() {
                         cx.stop_propagation();
                         return cx.notify();
                     }

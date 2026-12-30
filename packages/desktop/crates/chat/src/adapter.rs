@@ -71,6 +71,10 @@ pub trait Backend: Sync {
     fn pauses_goal(&self) -> bool {
         false
     }
+    /// Whether the agent checks its goal each time it is about to stop, and says why it isn't met.
+    fn checks_goal(&self) -> bool {
+        false
+    }
 }
 
 type Adapter = dyn Backend<Item = agents::Item, Ask = agents::Permission> + Send;

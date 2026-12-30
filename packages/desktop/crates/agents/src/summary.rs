@@ -73,6 +73,11 @@ pub struct Goal {
     pub status: GoalStatus,
     pub tokens_used: u64,
     pub token_budget: u64,
+    /// When it would have begun had it never paused, in Unix ms; 0 while it isn't active, or from an older pocketd.
+    pub started_at: i64,
+    /// Why Claude last found it unmet, at `checked_at`; empty until it checks, and from Codex, which doesn't.
+    pub unmet: String,
+    pub checked_at: i64,
 }
 
 /// Codex's goal statuses, and `Failed` from Claude's judge.
@@ -324,7 +329,15 @@ mod tests {
     #[test]
     fn the_golden_goal_rides_on_its_agent() {
         let f: Frame = serde_json::from_value(golden!("server/agent_update_goal.json")).unwrap();
-        let goal = Goal { objective: "tests pass".into(), status: GoalStatus::Active, tokens_used: 16510, token_budget: 50000 };
+        let goal = Goal {
+            objective: "tests pass".into(),
+            status: GoalStatus::Active,
+            tokens_used: 16510,
+            token_budget: 50000,
+            started_at: 1_782_000_000_000,
+            unmet: "Condition not met. 2 tests fail.".into(),
+            checked_at: 1_782_000_060_000,
+        };
         assert_eq!(f.agent.unwrap().goal, Some(goal));
     }
 
