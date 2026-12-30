@@ -207,6 +207,34 @@ func TestSwitchingTurnedOffOnABackupStillReturnsToItsOwnModel(t *testing.T) {
 	phone.WaitAll("the turn on its own model", notice(agent, "Back on Claude Code fake-opus."), streamOf(agent, "assistant", "echo: back home"))
 }
 
+func TestAReturnFromAnotherAgentIsToTheAccountItLeft(t *testing.T) {
+	h, phone, _, agent := chatOnWork(t, onlyWork, andHome)
+	setModel(phone, agent, "fake-opus")
+	phone.Prompt(agent, "first")
+	phone.WaitAll("the first turn", streamOf(agent, "result", ""), between(agent))
+	h.accountsOp(ops.Msg{Op: "accounts.switch", ID: "home", Text: agent})
+	h.eventually("the session on home", func() bool {
+		a, _ := h.listed(agent)
+		return a.Account == "home" && a.Switching == "" && a.Status != "working"
+	})
+	h.backups(accounts.Backup{Provider: "codex", Model: "gpt-5"})
+	h.claudeUsed("work", 100)
+	h.accountsOp(ops.Msg{Op: "accounts.claudeusage", ID: "work", Text: "on"})
+	resets := time.Now().Add(8 * time.Second).Truncate(time.Second)
+	h.accountFile("home", "full", fmt.Sprint("five_hour ", resets.Unix()))
+	phone.Prompt(agent, "go on")
+	phone.WaitWithin(20*time.Second, "the turn on Codex", all(onModel(agent, "codex", "gpt-5"), streamOf(agent, "user", "continue"), statusOf(agent, "done")))
+
+	os.Remove(filepath.Join(h.Home, ".anywhere", "accounts", "claude", "home", "full"))
+	h.accountsOp(ops.Msg{Op: "accounts.autoswitch", Text: "off"})
+	time.Sleep(time.Until(resets.Add(50 * time.Millisecond)))
+	phone.Prompt(agent, "back home")
+	phone.WaitWithin(20*time.Second, "the turn on its own model", all(notice(agent, "Back on Claude Code fake-opus."), streamOf(agent, "user", "back home"), statusOf(agent, "done")))
+	if a, _ := h.listed(agent); a.Provider != "claude" || a.Account != "home" {
+		t.Fatalf("returned on %+v", a)
+	}
+}
+
 func TestABackupRunsOnTheAccountThatHasRoomForIt(t *testing.T) {
 	h, phone, _, agent := chatOnWork(t, onlyWork, andHome)
 	setModel(phone, agent, "fake-opus")

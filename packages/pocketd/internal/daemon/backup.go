@@ -131,7 +131,9 @@ func (d *Daemon) ready(pr *presence, b accounts.Backup) bool {
 	if !accounts.Managed(b.Provider) {
 		return true
 	}
-	id, err := d.accountIn(terminalEntry(pr.t.Info()).LaunchDir, b.Provider)
+	e := terminalEntry(pr.t.Info())
+	pr.save(&e)
+	id, err := d.accountFor(e, b.Provider)
 	if err != nil || !d.Accounts.SignedIn(b.Provider, id) {
 		return false
 	}
