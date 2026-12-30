@@ -9,7 +9,7 @@ use i18n::{t, tf};
 use theme::*;
 
 /// A usage window: how much is used, the bar, what's left and when it resets.
-fn block(title: impl Into<SharedString>, w: &daemon::Window, now: i64) -> Div {
+fn block(title: &'static str, w: &daemon::Window, now: i64) -> Div {
     let percent = accounts::percent(w);
     let resets = (w.resets_at > 0).then(|| format!("Resets in {}", accounts::until(w.resets_at, now)));
     div()
@@ -21,14 +21,7 @@ fn block(title: impl Into<SharedString>, w: &daemon::Window, now: i64) -> Div {
         .rounded(px(10.))
         .bg(FILL_2)
         .child(
-            div()
-                .flex()
-                .justify_between()
-                .text_size(px(13.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(TEXT)
-                .child(title.into())
-                .child(format!("{percent}% used")),
+            div().flex().justify_between().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title).child(format!("{percent}% used")),
         )
         .child(bar(percent, WIDTH - 48., 5.).w_full())
         .child(div().flex().justify_between().text_size(px(11.5)).text_color(TEXT_3).child(format!("{}% remaining", 100 - percent)).children(resets))
@@ -107,9 +100,6 @@ impl ComposerState {
                 if let Some(w) = w {
                     hero = hero.child(block(title, w, now));
                 }
-            }
-            for m in &u.models {
-                hero = hero.child(block(m.name.clone(), &m.window, now));
             }
             if let Some(extra) = u.extra_available {
                 let text = if extra { t("Extra usage available") } else { t("Extra usage unavailable") };
