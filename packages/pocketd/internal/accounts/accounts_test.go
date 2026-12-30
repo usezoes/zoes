@@ -441,10 +441,10 @@ func TestSigningOutClearsClaudeUsageForTheNextLogin(t *testing.T) {
 	enableClaudeUsage(t, s)
 	signInClaude(t, s, BuiltIn, "me@example.com")
 	s.Reporter("claude", BuiltIn)(Usage{Week: &Window{Percent: 3}})
-	s.Hit("claude", BuiltIn)
+	s.Hit("claude", BuiltIn, Limit{})
 	s.SignedOut("claude", BuiltIn)
 	signInClaude(t, s, BuiltIn, "other@example.com")
-	if a, _ := find(s.List(none), BuiltIn); a.Usage != nil || s.limited(a) {
+	if a, _ := find(s.List(none), BuiltIn); a.Usage != nil || s.stops(a, "") {
 		t.Fatalf("inherited the previous login's limits: %+v", a)
 	}
 }
@@ -488,10 +488,10 @@ func TestClaudeUsageStaysWithTheLoginThatReportedIt(t *testing.T) {
 	if a, _ := find(s.List(none), BuiltIn); a.Usage != nil {
 		t.Fatalf("the new CLI login inherited usage: %+v", a)
 	}
-	s.Hit("claude", BuiltIn)
+	s.Hit("claude", BuiltIn, Limit{})
 	signInClaude(t, s, BuiltIn, "next@example.com")
 	s.Reporter("claude", BuiltIn)(Usage{Week: &Window{Percent: 14}})
-	if a, _ := find(s.List(none), BuiltIn); a.Usage.Peak() != 14 || s.limited(a) {
+	if a, _ := find(s.List(none), BuiltIn); a.Usage.Peak() != 14 || s.stops(a, "") {
 		t.Fatalf("a reply on a new login inherited the old limit: %+v", a)
 	}
 }

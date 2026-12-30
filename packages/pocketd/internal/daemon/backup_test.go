@@ -1,0 +1,41 @@
+package daemon
+
+import (
+	"testing"
+	"time"
+
+	"pocketd/internal/accounts"
+	"pocketd/internal/state"
+)
+
+func TestASessionReturnsOnceItsLimitHasLiftedAndNotBefore(t *testing.T) {
+	const left, minute = int64(1_000_000_000), int64(time.Minute / time.Millisecond)
+	at := func(minutes int64) int64 { return left + minutes*minute }
+	for name, c := range map[string]struct {
+		left state.Left
+		st   accounts.Standing
+		now  int64
+		want bool
+	}{
+		"before the reset": {state.Left{Until: at(60)}, accounts.Standing{}, at(59), false},
+		"at the reset":     {state.Left{Until: at(60)}, accounts.Standing{}, at(60), true},
+		"past the reset, a newer reading is full":  {state.Left{Until: at(60)}, accounts.Standing{FullAt: at(61)}, at(62), false},
+		"past the reset, only the old one is full": {state.Left{Until: at(60)}, accounts.Standing{FullAt: at(0)}, at(62), true},
+		"a new reading below the limit":            {state.Left{Until: at(60), Shown: true}, accounts.Standing{FreedAt: at(5)}, at(6), true},
+		"a reading from before it left":            {state.Left{Until: at(60), Shown: true}, accounts.Standing{FreedAt: at(-5)}, at(6), false},
+		"a limit no reading ever showed":           {state.Left{Until: at(60)}, accounts.Standing{FreedAt: at(5)}, at(6), false},
+		"a reading that was wrong once":            {state.Left{Until: at(60), Shown: true, Tries: 1}, accounts.Standing{FreedAt: at(5)}, at(6), false},
+		"nothing known, 9 minutes":                 {state.Left{}, accounts.Standing{}, at(9), false},
+		"nothing known, 10 minutes":                {state.Left{}, accounts.Standing{}, at(10), true},
+		"a first try failed, 19 minutes":           {state.Left{Tries: 1}, accounts.Standing{}, at(19), false},
+		"a first try failed, 20 minutes":           {state.Left{Tries: 1}, accounts.Standing{}, at(20), true},
+		"many tries failed, 239 minutes":           {state.Left{Tries: 90}, accounts.Standing{}, at(239), false},
+		"many tries failed, 4 hours":               {state.Left{Tries: 90}, accounts.Standing{}, at(240), true},
+		"already back":                             {state.Left{Back: true}, accounts.Standing{}, at(600), false},
+	} {
+		c.left.At = left
+		if got := due(c.left, c.st, c.now); got != c.want {
+			t.Errorf("%s: due = %v", name, got)
+		}
+	}
+}

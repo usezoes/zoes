@@ -29,12 +29,7 @@ func (u *Usage) Limited() bool {
 		return false
 	}
 	now := time.Now().UnixMilli()
-	for _, w := range []*Window{u.Session, u.Week} {
-		if w != nil && w.Percent >= 100 && (w.ResetsAt == 0 || w.ResetsAt > now) {
-			return true
-		}
-	}
-	return false
+	return u.Session.full(now) || u.Week.full(now)
 }
 
 // A session leaves its account once it has used this much of a limit, in percent.
@@ -87,10 +82,10 @@ func (s *Store) Pick(provider, id, prefer string) (string, error) {
 	}
 	if a := listed(picked); a != nil && s.AutoSwitch() {
 		best, ok := "", false
-		if s.limited(*a) {
-			best, ok = s.Best(provider, picked)
+		if s.stops(*a, "") {
+			best, ok = s.Best(provider, picked, "")
 		} else if picked != id && a.Usage.Near() {
-			best, ok = s.Roomy(provider, picked)
+			best, ok = s.Roomy(provider, picked, "")
 		}
 		if ok {
 			return best, nil
@@ -101,16 +96,16 @@ func (s *Store) Pick(provider, id, prefer string) (string, error) {
 
 // Best is the signed-in account of provider other than except with the most
 // left of its limits, as of the last usage read, one never read coming last;
-// false when every one is at a limit. An account signed in as the same person
-// as another isn't one to move to.
-func (s *Store) Best(provider, except string) (string, bool) {
-	return s.best(provider, except, s.limited)
+// false when every one is at a limit that stops model, "" being any. An
+// account signed in as the same person as another isn't one to move to.
+func (s *Store) Best(provider, except, model string) (string, bool) {
+	return s.best(provider, except, func(a Account) bool { return s.stops(a, model) })
 }
 
 // Roomy is Best among the accounts last read as not near a limit. One never
 // read may be, so it isn't worth leaving an account that still works for.
-func (s *Store) Roomy(provider, except string) (string, bool) {
-	return s.best(provider, except, func(a Account) bool { return a.Usage == nil || a.Usage.Near() || s.limited(a) })
+func (s *Store) Roomy(provider, except, model string) (string, bool) {
+	return s.best(provider, except, func(a Account) bool { return a.Usage == nil || a.Usage.Near() || s.stops(a, model) })
 }
 
 func (s *Store) best(provider, except string, full func(Account) bool) (string, bool) {
@@ -127,33 +122,37 @@ func (s *Store) best(provider, except string, full func(Account) bool) (string, 
 	return best, ok
 }
 
-// Hit notes that provider's account id refused a turn at a limit its usage may
-// not show, as when its credits run out: it counts as limited until its 5-hour
-// window resets, else for 5 hours.
-func (s *Store) Hit(provider, id string) {
+// Hit notes that provider's account id refused a turn at l, which its usage may
+// not show, as when its credits run out. With no reset told, it counts as
+// limited until its 5-hour window resets, else for 5 hours.
+func (s *Store) Hit(provider, id string, l Limit) {
 	now := time.Now()
-	until := now.Add(5 * time.Hour).UnixMilli()
+	h := hit{until: l.ResetsAt, told: l.ResetsAt > now.UnixMilli()}
+	if !h.told {
+		h.until = now.Add(5 * time.Hour).UnixMilli()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if provider == providers.Claude.ID {
 		s.claudeLogin(id)
 	}
 	key := provider + "/" + id
-	if u, ok := s.usage[key]; ok && u.Session != nil && u.Session.ResetsAt > now.UnixMilli() {
-		until = u.Session.ResetsAt
+	if u, ok := s.usage[key]; ok && !h.told && u.Session != nil && u.Session.ResetsAt > now.UnixMilli() {
+		h.until = u.Session.ResetsAt
+	}
+	if l.Model != "" {
+		key += "/" + l.Model
 	}
 	if s.hits == nil {
-		s.hits = map[string]int64{}
+		s.hits = map[string]hit{}
 	}
-	s.hits[key] = until
+	s.hits[key] = h
 }
 
-// limited is whether a is at a limit, by its usage or a turn it refused.
-func (s *Store) limited(a Account) bool {
-	s.mu.Lock()
-	until := s.hits[a.Provider+"/"+a.ID]
-	s.mu.Unlock()
-	return a.Usage.Limited() || time.Now().UnixMilli() < until
+// stops is whether a is at a limit that stops model, by its usage or a turn it refused.
+func (s *Store) stops(a Account, model string) bool {
+	account, own := s.hitsOf(a, model)
+	return a.Usage.Limited() || a.Usage.ModelFull(model) || len(account)+len(own) > 0
 }
 
 // UsageOf is id's usage as last read; nil when it isn't known.

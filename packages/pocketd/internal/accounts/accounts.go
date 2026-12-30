@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -151,6 +152,8 @@ type index struct {
 	// AutoSwitch is nil until the user turns switching at a limit off or on again.
 	AutoSwitch  *bool `json:"autoSwitch,omitempty"`
 	ClaudeUsage bool  `json:"claudeUsage,omitempty"`
+	// Backups holds each agent's, by its id.
+	Backups map[string][]Backup `json:"backups,omitempty"`
 }
 
 type Store struct {
@@ -176,8 +179,8 @@ type Store struct {
 	claudeProbe  chan struct{}
 	claudeReads  map[string]*claudeRead
 	pending      map[string]pending
-	// hits holds, by provider/id, until when an account that refused a turn at a limit counts as at one (unix ms).
-	hits map[string]int64
+	// hits holds the limits accounts refused a turn at, by provider/id, and provider/id/name for a limit of some models only.
+	hits map[string]hit
 	// reads is when each account but Claude's was last read, by provider/id.
 	reads   map[string]time.Time
 	reading sync.Mutex // one ReadAll at a time
@@ -591,7 +594,7 @@ func title(s string) string {
 
 func (s *Store) forgetLimits(provider, id string) {
 	delete(s.usage, provider+"/"+id)
-	delete(s.hits, provider+"/"+id)
+	maps.DeleteFunc(s.hits, func(k string, _ hit) bool { return k == provider+"/"+id || strings.HasPrefix(k, provider+"/"+id+"/") })
 	if provider == providers.Claude.ID {
 		delete(s.claudeLogins, id)
 		delete(s.claudeReads, id)

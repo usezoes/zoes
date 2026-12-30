@@ -6,8 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
+	"pocketd/internal/accounts"
 	"pocketd/internal/ops"
 )
 
@@ -57,5 +61,167 @@ func TestTheNextMessageLeavesAnAccountNearItsLimit(t *testing.T) {
 	phone.WaitAll("the second turn on the built-in login", isOn(t, term, agent, ""), streamOf(agent, "assistant", "echo: second"))
 	if n := h.runningOn("work"); n != 0 {
 		t.Fatalf("running on work = %d", n)
+	}
+}
+
+// onlyWork signs the built-in Claude login out and Codex in.
+func onlyWork(h *Harness) {
+	os.Remove(filepath.Join(h.Home, ".claude.json"))
+	os.MkdirAll(filepath.Join(h.Home, ".codex"), 0o700)
+	os.WriteFile(filepath.Join(h.Home, ".codex", "auth.json"), []byte(`{"OPENAI_API_KEY":"","tokens":{"access_token":"x","refresh_token":"x","account_id":"x"}}`), 0o600)
+}
+
+func (h *Harness) backups(list ...accounts.Backup) {
+	h.t.Helper()
+	r := h.accountsOp(ops.Msg{Op: "accounts.backups", Key: "claude", Backups: map[string][]accounts.Backup{"claude": list}})
+	if !slices.Equal(r.Backups["claude"], list) {
+		h.t.Fatalf("backups = %+v", r.Backups)
+	}
+}
+
+// full has work's claude refuse turns at limit kind for d, the refusals ending with it.
+func (h *Harness) full(kind string, d time.Duration) (resets time.Time) {
+	resets = time.Now().Add(d).Truncate(time.Second)
+	h.accountFile("work", "full", fmt.Sprint(kind, " ", resets.Unix()))
+	return resets
+}
+
+func (h *Harness) resetAt(at time.Time) {
+	h.t.Helper()
+	time.Sleep(time.Until(at.Add(50 * time.Millisecond)))
+	if err := os.Remove(filepath.Join(h.Home, ".anywhere", "accounts", "claude", "work", "full")); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func notice(agent, start string) func(Message) bool {
+	return func(m Message) bool {
+		return m.Type == "agent.stream" && m.AgentID == agent && m.Item.Kind == "notice" && strings.HasPrefix(m.Item.Text, start)
+	}
+}
+
+func onModel(agent, provider, model string) func(Message) bool {
+	return func(m Message) bool {
+		return m.Type == "agent.update" && m.Agent.ID == agent && m.Agent.Provider == provider && m.Agent.Model == model
+	}
+}
+
+func setModel(phone *Phone, agent, model string) {
+	phone.Send(map[string]any{"type": "agent.settings", "id": "model-" + model, "agentId": agent, "model": model})
+	phone.WaitFor("model "+model, onModel(agent, "claude", model))
+}
+
+func TestAtTheLastLimitTheTurnContinuesOnAnotherAgentUntilTheReset(t *testing.T) {
+	h, phone, term, agent := chatOnWork(t, onlyWork)
+	setModel(phone, agent, "fake-opus")
+	phone.Prompt(agent, "remember the plan")
+	phone.WaitAll("the first turn", streamOf(agent, "result", ""), between(agent))
+	h.backups(accounts.Backup{Provider: "claude", Model: "fake-sonnet"}, accounts.Backup{Provider: "codex", Model: "gpt-5"})
+	resets := h.full("five_hour", 25*time.Second)
+
+	phone.Prompt(agent, "go on")
+
+	phone.WaitWithin(20*time.Second, "the turn on Codex", all(
+		notice(agent, "Left Claude Code fake-opus at its limit, which resets "+resets.Format("Mon 15:04")+". Continuing on Codex gpt-5."),
+		onModel(agent, "codex", "gpt-5"), streamOf(agent, "user", "continue"), statusOf(agent, "done")))
+
+	phone.Prompt(agent, "still limited")
+	phone.WaitAll("a second turn on Codex", streamOf(agent, "assistant", "echo: still limited"), statusOf(agent, "done"))
+
+	h.Restart()
+	phone = h.Owner()
+	phone.WaitFor("the chat restored on Codex", func(m Message) bool {
+		if m.Type == "agent.list" && len(m.Agents) == 1 {
+			return m.Agents[0].Restore == "resumed" && strings.Contains(m.Raw, `"provider":"codex"`)
+		}
+		return m.Type == "agent.update" && m.Agent.ID == agent && m.Agent.Restore == "resumed" && m.Agent.Provider == "codex"
+	})
+	h.resetAt(resets)
+	phone.Prompt(agent, "back home")
+	phone.WaitWithin(20*time.Second, "the turn on its own model", all(
+		notice(agent, "Back on Claude Code fake-opus."), onModel(agent, "claude", "fake-opus"),
+		streamOf(agent, "user", "back home"), statusOf(agent, "done")))
+	if a, _ := h.listed(agent); a.TerminalID != term || a.Account != "work" {
+		t.Fatalf("ended on %+v", a)
+	}
+}
+
+func TestAModelsOwnLimitIsAnsweredByAnotherModelOnTheSameAccount(t *testing.T) {
+	h, phone, _, agent := chatOnWork(t, onlyWork)
+	setModel(phone, agent, "fake-opus")
+	phone.Prompt(agent, "first")
+	phone.WaitAll("the first turn", streamOf(agent, "result", ""), between(agent))
+	h.backups(accounts.Backup{Provider: "claude", Model: "fake-sonnet", Effort: "low"}, accounts.Backup{Provider: "codex", Model: "gpt-5"})
+	resets := h.full("seven_day_opus", 8*time.Second)
+
+	phone.Prompt(agent, "go on")
+	phone.WaitAll("the turn on the backup", notice(agent, "Left Claude Code fake-opus at its limit"), onModel(agent, "claude", "fake-sonnet"), streamOf(agent, "assistant", "echo: continue"), statusOf(agent, "done"))
+
+	h.resetAt(resets)
+	phone.Prompt(agent, "back home")
+	phone.WaitWithin(20*time.Second, "the turn on its own model", all(notice(agent, "Back on Claude Code fake-opus."), onModel(agent, "claude", "fake-opus"), streamOf(agent, "assistant", "echo: back home")))
+	if a, _ := h.listed(agent); a.Effort != "" {
+		t.Fatalf("kept the backup's effort: %q", a.Effort)
+	}
+}
+
+func TestAModelPickedByHandOnABackupStays(t *testing.T) {
+	h, phone, _, agent := chatOnWork(t, onlyWork)
+	setModel(phone, agent, "fake-opus")
+	phone.Prompt(agent, "first")
+	phone.WaitAll("the first turn", streamOf(agent, "result", ""), between(agent))
+	h.backups(accounts.Backup{Provider: "claude", Model: "fake-sonnet"})
+	resets := h.full("seven_day_opus", 6*time.Second)
+	phone.Prompt(agent, "go on")
+	phone.WaitAll("the turn on the backup", onModel(agent, "claude", "fake-sonnet"), streamOf(agent, "assistant", "echo: continue"), statusOf(agent, "done"))
+
+	setModel(phone, agent, "fake-haiku")
+	h.resetAt(resets)
+	phone.Prompt(agent, "after the reset")
+	phone.WaitAll("the turn", streamOf(agent, "assistant", "echo: after the reset"), statusOf(agent, "done"))
+
+	if a, _ := h.listed(agent); a.Model != "fake-haiku" {
+		t.Fatalf("on %q", a.Model)
+	}
+}
+
+func TestWithNoBackupTheLimitsErrorStands(t *testing.T) {
+	h, phone, term, agent := chatOnWork(t, onlyWork)
+	h.full("five_hour", time.Hour)
+	phone.Prompt(agent, "go on")
+	phone.WaitFor("the failed turn", func(m Message) bool { return m.Type == "agent.update" && m.Agent.ID == agent && m.Agent.Failed })
+	time.Sleep(2 * time.Second)
+	if got := h.Screen(term); strings.Count(got, "prompt: ") != 1 || !strings.Contains(got, "at a limit: five_hour") {
+		t.Fatalf("screen:\n%s", got)
+	}
+}
+
+func TestABackupThatIsNoModelIsRefused(t *testing.T) {
+	h := Start(t, launchReady(""), resumingAccounts)
+	c := h.Ops()
+	for _, bad := range [][]accounts.Backup{
+		{{Provider: "claude"}},
+		{{Provider: "nobody", Model: "x"}},
+		{{Provider: "claude", Model: "--help"}},
+		{{Provider: "claude", Model: "opus"}, {Provider: "claude", Model: "opus"}},
+		slices.Collect(func(yield func(accounts.Backup) bool) {
+			for i := range accounts.MaxBackups + 1 {
+				if !yield(accounts.Backup{Provider: "claude", Model: fmt.Sprint("m", i)}) {
+					return
+				}
+			}
+		}),
+	} {
+		c.Send(ops.Msg{Op: "accounts.backups", Key: "claude", Backups: map[string][]accounts.Backup{"claude": bad}})
+		if r, err := c.Recv(); err != nil || r.Ev != "error" {
+			t.Fatalf("%+v: %+v %v", bad, r, err)
+		}
+	}
+}
+
+func all(oks ...func(Message) bool) func(Message) bool {
+	return func(m Message) bool {
+		oks = slices.DeleteFunc(oks, func(ok func(Message) bool) bool { return ok(m) })
+		return len(oks) == 0
 	}
 }

@@ -55,6 +55,10 @@ func (l *Launcher) Accounts(ctx context.Context, m ops.Msg) ops.Msg {
 		}
 	case "accounts.autoswitch":
 		err = s.SetAutoSwitch(m.Text == "on")
+	case "accounts.backups":
+		if err = ValidBackups(m.Key, m.Backups[m.Key]); err == nil {
+			err = s.SetBackups(m.Key, m.Backups[m.Key])
+		}
 	case "accounts.signout":
 		var id string
 		if id, err = s.Resolve(m.Key, m.ID); err == nil {
@@ -69,7 +73,26 @@ func (l *Launcher) Accounts(ctx context.Context, m ops.Msg) ops.Msg {
 		return ops.Msg{Ev: "error", Error: err.Error()}
 	}
 	auto, claude := s.AutoSwitch(), s.ClaudeUsage()
-	return ops.Msg{Ev: "accounts", Accounts: s.List(l.d.Running), AutoSwitch: &auto, ClaudeUsage: &claude}
+	return ops.Msg{Ev: "accounts", Accounts: s.List(l.d.Running), AutoSwitch: &auto, ClaudeUsage: &claude, Backups: s.Backups()}
+}
+
+// ValidBackups refuses a list no session of provider could fall back on.
+func ValidBackups(provider string, list []accounts.Backup) error {
+	if providers.Get(provider) == nil {
+		return errors.New("Unknown agent")
+	}
+	for i, b := range list {
+		if providers.Get(b.Provider) == nil || b.Model == "" {
+			return errors.New("A backup needs an agent and a model")
+		}
+		if err := ValidSwitch(b.Provider, b.Model, b.Effort); err != nil {
+			return err
+		}
+		if slices.ContainsFunc(list[:i], func(o accounts.Backup) bool { return o.Provider == b.Provider && o.Model == b.Model }) {
+			return errors.New("That model is already a backup")
+		}
+	}
+	return nil
 }
 
 // Projectless says project stands for a session with no project yet, whose new

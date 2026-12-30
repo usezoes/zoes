@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,6 +39,7 @@ type stream struct {
 	// connector's does; claude learns it finished only on a reconnect.
 	signIns     map[string]bool
 	reportUsage func(accounts.Usage)
+	limit       accounts.Limit // what claude said it reached this turn
 }
 
 func newStream() *stream {
@@ -203,6 +205,9 @@ func (s *stream) stopped(starting bool) bool {
 	defer s.mu.Unlock()
 	stopped := s.stopping
 	s.stopping = false
+	if starting {
+		s.limit = accounts.Limit{}
+	}
 	return stopped && !starting
 }
 
@@ -307,6 +312,7 @@ type streamLine struct {
 	ParentToolUseID *string `json:"parent_tool_use_id"`
 	RateLimitInfo   struct {
 		rateWindow
+		Status  string `json:"status"`
 		Type    string `json:"rateLimitType"`
 		Windows struct {
 			FiveHour *rateWindow `json:"five_hour"`
@@ -325,11 +331,24 @@ func (w *rateWindow) window() *accounts.Window {
 	if w == nil || w.Utilization == nil || *w.Utilization < 0 {
 		return nil
 	}
-	reset := w.ResetsAt
-	if reset < 1e12 {
-		reset *= 1000
+	return &accounts.Window{Percent: *w.Utilization * 100, ResetsAt: w.resetMS()}
+}
+
+func (w *rateWindow) resetMS() int64 {
+	if w.ResetsAt < 1e12 {
+		return w.ResetsAt * 1000
 	}
-	return &accounts.Window{Percent: *w.Utilization * 100, ResetsAt: reset}
+	return w.ResetsAt
+}
+
+// limitedModel is the model family a limit of claude's is for; "" is the
+// account's own, as is one pocketd doesn't know.
+func limitedModel(limit string) string {
+	switch limit {
+	case "seven_day_opus", "seven_day_sonnet":
+		return strings.TrimPrefix(limit, "seven_day_")
+	}
+	return ""
 }
 
 type canUseTool struct {
@@ -379,6 +398,11 @@ func (d *Daemon) streamLine(pr *presence, text string) {
 			u.Session = cmp.Or(u.Session, r.window())
 		case "seven_day":
 			u.Week = cmp.Or(u.Week, r.window())
+		}
+		if r.Status == "rejected" {
+			s.mu.Lock()
+			s.limit = accounts.Limit{Model: limitedModel(r.Type), ResetsAt: r.resetMS()}
+			s.mu.Unlock()
 		}
 		if pr.stream.reportUsage != nil && (u.Session != nil || u.Week != nil) {
 			pr.stream.reportUsage(u)

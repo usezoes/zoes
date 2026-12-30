@@ -53,11 +53,13 @@ type presence struct {
 	unfollow   context.CancelFunc
 	asks       map[string]int // open permission requests by permissionKey
 	launch     state.Launch
-	hooked     bool   // a SessionStart came; a restored Agent has its Conversation before that
-	reported   bool   // an OSC 7501 report came: status is theirs, not the hooks'
-	heard      int    // reports and prompts so far, so a Stop hook can tell none followed it
-	typed      bool   // the user started it in a shell: Pocket never restarts it
-	picked     bool   // the user picked its account
+	hooked     bool // a SessionStart came; a restored Agent has its Conversation before that
+	reported   bool // an OSC 7501 report came: status is theirs, not the hooks'
+	heard      int  // reports and prompts so far, so a Stop hook can tell none followed it
+	typed      bool // the user started it in a shell: Pocket never restarts it
+	picked     bool // the user picked its account
+	left       *state.Left
+	stuck      bool   // its turn ended at a limit, with no account to move to
 	resend     string // what it is sent once it switches at its account's limit
 	drafted    bool   // Claude's input may hold text the user typed
 	stashed    bool   // Claude holds a draft put aside with Ctrl+S
@@ -104,7 +106,7 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 	if h != nil {
 		pr.a = h.a
 		pr.previous = h.saved.Previous
-		pr.picked = h.saved.AccountPicked
+		pr.picked, pr.left = h.saved.AccountPicked, h.saved.Left
 		pr.handoffEpoch = pr.a.Timeline.HandoffEpoch()
 		if pr.a.Provider() != provider {
 			pr.a.ChangeProvider(provider, h.saved.Launch.Model, h.saved.Account)
@@ -226,7 +228,13 @@ func (d *Daemon) cleared(pr *presence) {
 func (d *Daemon) turnEnded(pr *presence, failed bool) {
 	pr.a.TurnEnded(failed)
 	d.place(pr)
-	go d.switchPending(pr)
+	if !failed {
+		pr.kept()
+	}
+	go func() {
+		d.unstick(pr)
+		d.switchPending(pr)
+	}()
 }
 
 // StopSettle is how long Claude has to mark a stop in its transcript.
@@ -453,7 +461,7 @@ func (pr *presence) save(e *state.Terminal) {
 	}
 	pr.mu.Lock()
 	launch := pr.launch
-	e.AccountPicked = pr.picked
+	e.AccountPicked, e.Left = pr.picked, pr.left
 	e.TranscriptPath = pr.transcript
 	pr.mu.Unlock()
 	if e.Sleeping {
@@ -615,6 +623,7 @@ func (pr *presence) switched(model, effort string) {
 	pr.mu.Lock()
 	if model != "" {
 		pr.launch.Model = model
+		pr.left = nil
 	}
 	if effort != "" {
 		pr.launch.Effort = effort

@@ -112,7 +112,7 @@ func TestOneEmailInTwoOrganizationsIsTwoLogins(t *testing.T) {
 	if a, _ := find(s.List(none), id); !a.SignedIn || a.Same != "" {
 		t.Fatalf("%+v", a)
 	}
-	if best, ok := s.Best("claude", BuiltIn); !ok || best != id {
+	if best, ok := s.Best("claude", BuiltIn, ""); !ok || best != id {
 		t.Fatalf("switching doesn't reach it: %q %v", best, ok)
 	}
 	third, _ := s.Add("claude")

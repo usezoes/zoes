@@ -121,7 +121,7 @@ func TestWithEveryAccountAtItsLimitTheChoiceStands(t *testing.T) {
 	if got := pick(t, s, "", ""); got != BuiltIn {
 		t.Fatalf("%q", got)
 	}
-	if _, ok := s.Best("claude", BuiltIn); ok {
+	if _, ok := s.Best("claude", BuiltIn, ""); ok {
 		t.Fatal("found an account with something left")
 	}
 }
@@ -157,7 +157,7 @@ func TestAnAccountWhoseUsageWasNeverReadComesAfterOneWithRoomLeft(t *testing.T) 
 	work := add(t, s, "claude", "me@work.dev")
 	add(t, s, "claude", "me@acme.dev")
 	used(s, "claude", work, 40, 60)
-	if got, _ := s.Best("claude", BuiltIn); got != work {
+	if got, _ := s.Best("claude", BuiltIn, ""); got != work {
 		t.Fatalf("best %q", got)
 	}
 }
@@ -176,7 +176,7 @@ func TestAnAccountSignedInAsTheBuiltInLoginIsListedAsItsDuplicateAndNeverMovedTo
 		t.Fatalf("same %v", same)
 	}
 	used(s, "claude", work, 10, 10)
-	if got, _ := s.Best("claude", acme); got != BuiltIn {
+	if got, _ := s.Best("claude", acme, ""); got != BuiltIn {
 		t.Fatalf("best %q", got)
 	}
 }
@@ -191,16 +191,16 @@ func TestAnAccountThatRefusedATurnAtALimitIsSkippedUntilItsWindowResets(t *testi
 	s.usage["claude/"+BuiltIn] = Usage{Session: &Window{Percent: 84, ResetsAt: time.Now().Add(time.Second).UnixMilli()}}
 	s.mu.Unlock()
 
-	s.Hit("claude", BuiltIn)
+	s.Hit("claude", BuiltIn, Limit{})
 
-	if got, _ := s.Best("claude", acme); got != work {
+	if got, _ := s.Best("claude", acme, ""); got != work {
 		t.Fatalf("best %q", got)
 	}
 	if got := pick(t, s, BuiltIn, ""); got != work {
 		t.Fatalf("picked %q", got)
 	}
 	time.Sleep(1100 * time.Millisecond)
-	if got, _ := s.Best("claude", acme); got != BuiltIn {
+	if got, _ := s.Best("claude", acme, ""); got != BuiltIn {
 		t.Fatalf("best after the reset %q", got)
 	}
 }

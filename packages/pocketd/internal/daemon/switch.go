@@ -53,14 +53,15 @@ func (d *Daemon) Switch(agentID, account string) error {
 }
 
 // limitHit moves pr, whose turn its account's limit ended, to the signed-in
-// account with the most left, and continues its turn there. With
-// switching at a limit off, or every account at one, the agent's own error stands.
+// account with the most left, and continues its turn there; with every account
+// at one, to a backup model. With switching off or no backup, the agent's own
+// error stands.
 func (d *Daemon) limitHit(pr *presence) {
 	if d.Accounts == nil || pr.provider == providers.Claude.ID && !d.canReportClaudeUsage(pr.env) {
 		return
 	}
 	// Before the refresh, which a move may outlast: the account is the one that refused.
-	d.Accounts.Hit(pr.provider, storeAccount(pr.a.Summary().Account))
+	d.Accounts.Hit(pr.provider, storeAccount(pr.a.Summary().Account), pr.limit())
 	if pr.typed || d.Resume == nil || !d.Accounts.AutoSwitch() {
 		return
 	}
@@ -69,7 +70,11 @@ func (d *Daemon) limitHit(pr *presence) {
 	if best == "" {
 		d.readAccounts(pr.ctx, pr)
 		var ok bool
-		if best, ok = d.Accounts.Best(pr.provider, storeAccount(s.Account)); !ok {
+		if best, ok = d.Accounts.Best(pr.provider, storeAccount(s.Account), s.Model); !ok {
+			pr.mu.Lock()
+			pr.stuck = true
+			pr.mu.Unlock()
+			d.unstick(pr)
 			return
 		}
 	}
@@ -97,31 +102,50 @@ func (d *Daemon) readAccounts(ctx context.Context, pr *presence) {
 	d.Accounts.ReadAll(ctx, pr.provider, storeAccount(pr.a.Summary().Account))
 }
 
-// Route moves agent id, about to be sent a message, off an account near its
-// limit. It returns once the agent takes prompts again; one that can't move
-// stays where it is.
-func (d *Daemon) Route(ctx context.Context, id string) {
+// Route puts agent id, about to be sent text, where its next turn should run:
+// back on the model it left at a limit, on another account when its own is
+// near one, or on a backup. It returns once the agent takes prompts again; an
+// agent that can't move stays. sent is whether text went to another agent,
+// which start, when given, is called before.
+func (d *Daemon) Route(ctx context.Context, id, text string, start func()) (sent bool, err error) {
 	pr := d.presenceOf(id)
 	if pr == nil || pr.typed || d.Resume == nil || d.Accounts == nil || !d.Accounts.AutoSwitch() ||
 		pr.provider == providers.Claude.ID && !d.canReportClaudeUsage(pr.env) || !d.between(pr) {
-		return
+		return false, nil
 	}
-	account := storeAccount(pr.a.Summary().Account)
-	u := d.Accounts.UsageOf(pr.provider, account)
+	if _, _, ok := slashCommand(text); ok {
+		start = nil
+	}
 	pr.mu.Lock()
-	picked := pr.picked
+	picked, left := pr.picked, pr.left
+	pr.stuck = false
 	pr.mu.Unlock()
-	if !u.Near() || picked && !u.Limited() {
-		return
+	if left != nil && due(*left, d.Accounts.Standing(left.Provider, left.Account, left.Model), time.Now().UnixMilli()) {
+		if back, sent, err := d.goBack(ctx, pr, *left, text, start); back {
+			return sent, err
+		}
+		if pr = d.presenceOf(id); pr == nil {
+			return false, nil
+		}
+	}
+	s := pr.a.Summary()
+	account := storeAccount(s.Account)
+	u := d.Accounts.UsageOf(pr.provider, account)
+	full := u.Limited() || u.ModelFull(s.Model)
+	if !full && (picked || !u.Near()) {
+		return false, nil
 	}
 	d.readAccounts(ctx, pr)
 	choose := d.Accounts.Roomy
-	if u.Limited() {
+	if full {
 		choose = d.Accounts.Best
 	}
-	if to, ok := choose(pr.provider, account); ok {
+	if to, ok := choose(pr.provider, account, s.Model); ok {
 		d.moveNow(pr, to)
+	} else if full {
+		_, sent, err = d.toBackup(ctx, pr, text, start)
 	}
+	return sent, err
 }
 
 // between is whether pr can restart before its next turn with nothing lost:
@@ -131,25 +155,28 @@ func (d *Daemon) between(pr *presence) bool {
 	return d.settled(pr) && restartable(s) && s.Switching == "" && !s.Compacting && len(pr.a.Timeline.Lasting()) == 0 && d.resumable(pr)
 }
 
-// moveNow moves pr to account id and waits until it has settled there, or is back where it was.
+// moveNow moves pr to account id and waits until it has settled there.
 func (d *Daemon) moveNow(pr *presence, id string) {
+	want := summaryAccount(id)
+	if err := d.replaceNow(pr, func(e *state.Terminal) {
+		d.shareHistory(pr, *e)
+		e.Account, e.AccountPicked = want, false
+	}, func(s proto.AgentSummary) bool { return movable(s, want) }); err != nil {
+		log.Printf("switch %s: on %s: %v", pr.a.ID(), id, err)
+	}
+}
+
+// replaceNow restarts pr as edit leaves it and waits until it has settled, or is back as it was.
+func (d *Daemon) replaceNow(pr *presence, edit func(*state.Terminal), ok func(proto.AgentSummary) bool) error {
 	source := terminalEntry(pr.t.Info())
 	pr.save(&source)
-	pr.mu.Lock()
-	picked := pr.picked
-	pr.picked = false
-	pr.mu.Unlock()
-	if !d.move(pr, summaryAccount(id), "") {
-		pr.mu.Lock()
-		pr.picked = picked
-		pr.mu.Unlock()
-		return
+	if !d.restart(pr, edit, ok, "") {
+		return errors.New("Couldn't restart the agent")
 	}
 	err := d.settleContext(pr)
 	if err == nil {
-		return
+		return nil
 	}
-	log.Printf("switch %s: on %s: %v; going back", source.AgentID, id, err)
 	old := pr
 	if current := d.presenceOf(source.AgentID); current != nil {
 		old = current
@@ -157,6 +184,7 @@ func (d *Daemon) moveNow(pr *presence, id string) {
 	if d.restartSaved(old, source, func(s proto.AgentSummary) bool { return !midTurn(s.Status) }, "", true) {
 		d.settleContext(pr)
 	}
+	return err
 }
 
 // switchPending moves pr to the account it is switching to, once it is
@@ -236,14 +264,19 @@ func restartable(s proto.AgentSummary) bool {
 // restart does.
 func (d *Daemon) move(pr *presence, want, resend string) bool {
 	return d.restart(pr, func(e *state.Terminal) {
-		if e.Account != "" && d.Accounts != nil {
-			// Its history must be reachable from the account it moves to.
-			if err := d.Accounts.Share(pr.provider, e.Account); err != nil {
-				log.Printf("switch %s: sharing %s: %v", e.AgentID, e.Account, err)
-			}
-		}
+		d.shareHistory(pr, *e)
 		e.Account = want
 	}, func(s proto.AgentSummary) bool { return movable(s, want) }, resend)
+}
+
+// shareHistory makes the history of e reachable from the account it moves to.
+func (d *Daemon) shareHistory(pr *presence, e state.Terminal) {
+	if e.Account == "" || d.Accounts == nil {
+		return
+	}
+	if err := d.Accounts.Share(pr.provider, e.Account); err != nil {
+		log.Printf("switch %s: sharing %s: %v", e.AgentID, e.Account, err)
+	}
 }
 
 // restart replaces pr's process with its provider resumed from its saved

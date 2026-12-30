@@ -316,6 +316,7 @@ func (c *chatter) limited(model string) bool {
 	c.send(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "rejected", "rateLimitType": kind, "resetsAt": reset, "utilization": 1}})
 	a := assistant(map[string]any{"type": "text", "text": "You've hit your limit"})
 	a["isApiErrorMessage"], a["error"] = true, "rate_limit"
+	a["message"].(map[string]any)["model"] = "<synthetic>"
 	c.s.write(a)
 	c.send(map[string]any{"type": "assistant", "message": a["message"], "session_id": c.s.id})
 	note("at a limit: %s", kind)

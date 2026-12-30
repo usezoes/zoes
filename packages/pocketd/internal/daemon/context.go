@@ -40,7 +40,7 @@ func (c pipeDriver) PreviewContext(provider, model string) (proto.ContextPreview
 }
 
 func (c pipeDriver) Handoff(ctx context.Context, h proto.ChatHandoff, text string, start func()) error {
-	return c.d.transferContext(ctx, c.pr, h, text, start)
+	return c.d.transferContext(ctx, c.pr, h, text, start, nil)
 }
 
 var errWrongSession = errors.New("The selected conversation is unavailable")
@@ -134,13 +134,14 @@ func (d *Daemon) contextFrom(a *agent.Agent, source state.Terminal, provider, mo
 }
 
 func (c streamDriver) Handoff(ctx context.Context, h proto.ChatHandoff, text string, start func()) error {
-	return c.d.transferContext(ctx, c.pr, h, text, start)
+	return c.d.transferContext(ctx, c.pr, h, text, start, nil)
 }
 func (c codexChatDriver) Handoff(ctx context.Context, h proto.ChatHandoff, text string, start func()) error {
-	return c.d.transferContext(ctx, c.pr, h, text, start)
+	return c.d.transferContext(ctx, c.pr, h, text, start, nil)
 }
 
-func (d *Daemon) transferContext(ctx context.Context, pr *presence, h proto.ChatHandoff, text string, start func()) error {
+// transferContext takes edit, when it has one, for what the destination is saved with.
+func (d *Daemon) transferContext(ctx context.Context, pr *presence, h proto.ChatHandoff, text string, start func(), edit func(*state.Terminal)) error {
 	if _, _, ok := slashCommand(text); ok {
 		return errors.New("Send a message first, then run the command on the new provider")
 	}
@@ -164,6 +165,10 @@ func (d *Daemon) transferContext(ctx context.Context, pr *presence, h proto.Chat
 		e.SwitchingProvider = true
 		e.Provider, e.Account, e.Launch = dst.Provider, dst.Account, dst.Launch
 		e.ConversationID, e.TranscriptPath, e.Fresh, e.Previous = dst.ConversationID, dst.TranscriptPath, dst.Fresh, dst.Previous
+		e.AccountPicked, e.Left = false, nil
+		if edit != nil {
+			edit(e)
+		}
 	}, func(now proto.AgentSummary) bool {
 		return restartable(now) && now.ProviderSessionID == s.ProviderSessionID && now.Resets == s.Resets && now.MaxSeq == dst.Previous[s.Provider].After && now.Account == s.Account && now.Access == s.Access && now.Switching == ""
 	}, "")

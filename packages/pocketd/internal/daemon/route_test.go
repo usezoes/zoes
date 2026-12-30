@@ -25,7 +25,7 @@ func (s switchable) route(t *testing.T) <-chan struct{} {
 	t.Helper()
 	done := make(chan struct{})
 	go func() {
-		s.d.Route(t.Context(), "a-1")
+		s.d.Route(t.Context(), "a-1", "hi", func() {})
 		close(done)
 	}()
 	return done

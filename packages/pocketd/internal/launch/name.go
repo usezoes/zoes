@@ -138,11 +138,11 @@ func (l *Launcher) moveOff(j *job) bool {
 	if from == "" {
 		from = accounts.BuiltIn
 	}
-	s.Hit(j.provider, from)
+	s.Hit(j.provider, from, accounts.Limit{})
 	if !s.AutoSwitch() {
 		return false
 	}
-	to, ok := s.Best(j.provider, from)
+	to, ok := s.Best(j.provider, from, "")
 	if !ok {
 		return false
 	}
