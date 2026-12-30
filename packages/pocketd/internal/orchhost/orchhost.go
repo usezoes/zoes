@@ -159,10 +159,8 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 				return nil, err
 			}
 		}
-		if d, ok := a.Driver().(interface{ Wake() error }); ok {
-			if err := d.Wake(); err != nil {
-				return nil, err
-			}
+		if err := a.Wake(); err != nil {
+			return nil, err
 		}
 		if p.Handoff != nil {
 			driver, ok := a.Driver().(interface {

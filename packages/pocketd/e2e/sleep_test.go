@@ -203,3 +203,48 @@ func TestSleepingChatSwitchesProvidersOnTheNextPrompt(t *testing.T) {
 		t.Fatal(a)
 	}
 }
+
+func TestSleepingChatWakesForRewindButNotItsPreview(t *testing.T) {
+	h, p, term, id := chatClaude(t)
+	p = restoreAsleep(t, h, p, id)
+	turns := turnsOf(t, p, id)
+	if len(turns) != 1 {
+		t.Fatal(turns)
+	}
+	seq := turns[0].ItemSeq
+	previewOf(t, p, id, seq)
+	if strings.Contains(h.Screen(term), "fake claude ready") {
+		t.Fatal("preview started Claude")
+	}
+	if got := rewind(t, p, id, seq, false); got.Prompt != "first" {
+		t.Fatal(got)
+	}
+	p.Prompt(id, "edited")
+	p.WaitAll("edited prompt", streamOf(id, "assistant", "echo: edited"), statusOf(id, "done"), recorded(id))
+	if items := timelineOf(p, id); countOf(items, "user first") != 0 || countOf(items, "user edited") != 1 {
+		t.Fatal(items)
+	}
+}
+
+func TestSleepingChatWakesForExplicitActions(t *testing.T) {
+	for _, tc := range []struct {
+		verb  string
+		args  map[string]any
+		reply string
+	}{
+		{"agent.compact", map[string]any{}, "ack"},
+		{"agent.btw", map[string]any{"text": "question"}, "agent.btw"},
+		{"agent.mcp", map[string]any{"action": "reconnect", "server": "fff"}, "agent.mcp"},
+		{"agent.remote_control", map[string]any{"enabled": true}, "agent.remote_control"},
+	} {
+		t.Run(tc.verb, func(t *testing.T) {
+			h, p, _, id := chatClaude(t)
+			p = restoreAsleep(t, h, p, id)
+			tc.args["type"], tc.args["id"], tc.args["agentId"] = tc.verb, "action", id
+			p.Send(tc.args)
+			if m := p.WaitFor(tc.verb, func(m Message) bool { return m.ID == "action" }); m.Type != tc.reply {
+				t.Fatal(m.Raw)
+			}
+		})
+	}
+}

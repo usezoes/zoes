@@ -396,6 +396,14 @@ func (a *Agent) Driver() Driver {
 	return a.driver.Driver
 }
 
+// Wake resumes a sleeping chat. Read the driver again after it wakes.
+func (a *Agent) Wake() error {
+	if d, ok := a.Driver().(interface{ Wake() error }); ok {
+		return d.Wake()
+	}
+	return nil
+}
+
 // SetDriver installs a new process.
 func (a *Agent) SetDriver(d Driver) {
 	a.setDriver(d, "")

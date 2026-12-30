@@ -921,6 +921,29 @@ func TestAnObserverListsMcpServersButCantActOnThem(t *testing.T) {
 	}
 }
 
+type sleepingDriver struct{ agent.Driver }
+
+func (sleepingDriver) Wake() error { return agent.ErrResuming }
+
+func TestListingMcpServersOnlyWakesAChatWithDriveAccess(t *testing.T) {
+	for _, tc := range []struct {
+		scopes []peer.Scope
+		want   string
+	}{
+		{[]peer.Scope{peer.Observe}, "This agent can't list its MCP servers"},
+		{[]peer.Scope{peer.Observe, peer.Drive}, agent.ErrResuming.Error()},
+	} {
+		reg, d, p := local(t, peer.Principal{Kind: peer.Device, Scopes: tc.scopes})
+		a, _ := reg.Get("a1")
+		a.SetDriver(sleepingDriver{d})
+		helloAs(p)
+		p.send(`{"type":"agent.mcp","id":"m1","agentId":"a1"}`)
+		if m := p.recv(); m["type"] != "error" || m["message"] != tc.want {
+			t.Fatalf("%v: %v", tc.scopes, m)
+		}
+	}
+}
+
 func TestAPtyPeerCanReadAgentsButNotDriveThem(t *testing.T) {
 	_, d, p := local(t, peer.Principal{Kind: peer.PTY, Terminal: "t1", Scopes: peer.PTYScopes})
 	helloAs(p)
