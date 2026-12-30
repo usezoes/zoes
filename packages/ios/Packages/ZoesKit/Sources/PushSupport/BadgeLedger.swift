@@ -12,7 +12,7 @@ public struct BadgeLedger: @unchecked Sendable {
     /// Records a Mac's count and returns the sum across Macs.
     public func record(mac: String, count: Int) -> Int {
         var counts = defaults.dictionary(forKey: Self.key) as? [String: Int] ?? [:]
-        counts[mac] = max(count, 0)
+        counts[mac] = min(max(count, 0), 9999)
         defaults.set(counts, forKey: Self.key)
         return counts.values.reduce(0, +)
     }

@@ -24,7 +24,7 @@ enum DataImages {
     static func image(_ source: String) -> PlatformImage? {
         guard source.hasPrefix("data:") else { return nil }
         if let hit = cache.object(forKey: source as NSString) { return hit }
-        guard let data = dataURLBytes(source), let image = PlatformImage(data: data) else { return nil }
+        guard let data = dataURLBytes(source), let image = PlatformImage(drawing: data) else { return nil }
         cache.setObject(image, forKey: source as NSString)
         return image
     }
@@ -141,12 +141,23 @@ struct MarkdownImage: View {
     extension Image {
         init(platformImage: UIImage) { self.init(uiImage: platformImage) }
     }
+    extension UIImage {
+        convenience init?(drawing data: Data) {
+            guard let image = ZoomableImage.decode(data, maxPixels: ZoomableImage.maxPixels) else { return nil }
+            self.init(cgImage: image)
+        }
+    }
 #else
     typealias PlatformImage = NSImage
     extension Image {
         init(platformImage: NSImage) { self.init(nsImage: platformImage) }
     }
     extension NSImage {
+        convenience init?(drawing data: Data) {
+            guard let image = ZoomableImage.decode(data, maxPixels: ZoomableImage.maxPixels) else { return nil }
+            self.init(cgImage: image, size: .zero)
+        }
+
         var cgImage: CGImage? { cgImage(forProposedRect: nil, context: nil, hints: nil) }
     }
 #endif

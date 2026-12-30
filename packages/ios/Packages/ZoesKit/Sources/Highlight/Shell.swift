@@ -60,7 +60,7 @@ extension Lexer {
             case UInt8(ascii: "`"):
                 i += 1
                 var inner = ShellState()
-                shellCode(flavor, &inner, until: UInt8(ascii: "`"))
+                nested { $0.shellCode(flavor, &inner, until: UInt8(ascii: "`")) }
                 if i < end { i += 1 }
                 s.command = false
             case UInt8(ascii: "<") where at(i + 1) == UInt8(ascii: "<") && at(i + 2) != UInt8(ascii: "<"):
@@ -199,7 +199,7 @@ extension Lexer {
         } else if next == UInt8(ascii: "(") && flavor != .makefile {
             i += 2
             var inner = ShellState()
-            shellCode(flavor, &inner, until: UInt8(ascii: ")"))
+            nested { $0.shellCode(flavor, &inner, until: UInt8(ascii: ")")) }
             if i < end { i += 1 }
         } else if next == UInt8(ascii: "{") || next == UInt8(ascii: "(") {
             let close = next == UInt8(ascii: "{") ? UInt8(ascii: "}") : UInt8(ascii: ")")
@@ -249,7 +249,7 @@ extension Lexer {
                 emit(.string, from, i)
                 i += 1
                 var inner = ShellState()
-                shellCode(flavor, &inner, until: UInt8(ascii: "`"))
+                nested { $0.shellCode(flavor, &inner, until: UInt8(ascii: "`")) }
                 if i < end { i += 1 }
                 from = i
                 continue

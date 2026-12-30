@@ -122,11 +122,11 @@ func parent(_ item: TimelineItem) -> String? {
     return p
 }
 
-func foldLevel(_ items: [TimelineItem], _ children: inout [String: [TimelineItem]]) -> Transcript {
+func foldLevel(_ items: [TimelineItem], _ children: inout [String: [TimelineItem]], depth: Int = 0) -> Transcript {
     var t = Transcript()
     var tools: [String: (Int, Int)] = [:]
     for item in items { step(&t, &tools, item) }
-    claim(&t.turns, from: 0, &children)
+    claim(&t.turns, from: 0, &children, depth: depth)
     return t
 }
 
@@ -166,15 +166,17 @@ func toolId(_ item: TimelineItem, _ call: Wire.ToolCall) -> String {
     call.toolUseId.isEmpty ? item.id : call.toolUseId
 }
 
-/// Each sub-agent call takes its items out of `children` as it folds them, so a parent cycle can't recurse forever.
-func claim(_ turns: inout [Turn], from: Int, _ children: inout [String: [TimelineItem]]) {
-    if children.isEmpty { return }
+/// Each sub-agent call takes its items out of `children` as it folds them, so a parent cycle can't recurse forever. A
+/// sub-agent nested past `deepest` stays empty: a long chain overflows the stack.
+func claim(_ turns: inout [Turn], from: Int, _ children: inout [String: [TimelineItem]], depth: Int = 0) {
+    let deepest = 64
+    if children.isEmpty || depth >= deepest { return }
     for t in from..<turns.count {
         for b in turns[t].blocks.indices {
             guard case .tool(var call) = turns[t].blocks[b], case .agent(var sub) = call.kind,
                 let kids = children.removeValue(forKey: call.id)
             else { continue }
-            sub.transcript = foldLevel(kids, &children)
+            sub.transcript = foldLevel(kids, &children, depth: depth + 1)
             call.kind = .agent(sub)
             turns[t].blocks[b] = .tool(call)
         }

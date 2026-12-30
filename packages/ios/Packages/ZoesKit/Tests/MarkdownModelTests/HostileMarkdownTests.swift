@@ -1,0 +1,59 @@
+import Testing
+@testable import MarkdownModel
+
+/// Exit tests run off the main thread, on the 512 KB stack a background parse gets.
+struct HostileMarkdownTests {
+    @Test("nesting far past what anyone writes reads as text instead of overflowing the stack", arguments: [
+        String(repeating: ">", count: 5000) + " a",
+        String(repeating: "*a **b ", count: 3000) + String(repeating: "** *", count: 3000),
+        String(repeating: "<div>", count: 5000) + "a",
+        "a " + String(repeating: "<b>", count: 5000) + "b" + String(repeating: "</b>", count: 5000),
+    ])
+    func deepNestingParses(_ source: String) async {
+        await #expect(processExitsWith: .success) { [source] in _ = Markdown.parse(source).blocks.map(\.block).hashValue }
+    }
+
+    @Test("text nested past the limit is still there")
+    func deepTextIsKept() {
+        #expect("\(Markdown.parse(String(repeating: ">", count: 200) + " kept").blocks)".contains("kept"))
+        #expect("\(Markdown.parse(String(repeating: "<div>", count: 200) + "kept").blocks)".contains("kept"))
+    }
+
+    @Test("an HTML list starts at a number that can be counted from")
+    func hugeListStart() throws {
+        guard case .list(let list) = try #require(Markdown.parse("<ol start=\"9223372036854775807\"><li>a<li>b</ol>").blocks.first).block else {
+            Issue.record("not a list")
+            return
+        }
+        #expect(list.start == 999_999_999)
+    }
+
+    @Test("an image size that isn't a length is ignored", arguments: ["nan", "inf", "-1", "1e308"])
+    func oddImageSize(_ size: String) {
+        let image = HTML.image(HTML.Tag(name: "img", attributes: ["src": "a.png", "width": size, "height": "20px"], closing: false, selfClosing: false))
+        #expect(image?.width == nil)
+        #expect(image?.height == 20)
+    }
+
+    @Test("a table as wide as a file keeps only the columns that can be drawn")
+    func wideTable() throws {
+        let row = { (cell: String) in String(repeating: "|" + cell, count: 3000) + "|\n" }
+        guard case .table(let table) = try #require(Markdown.parse(row("a") + row("-") + row("b")).blocks.first).block else {
+            Issue.record("not a table")
+            return
+        }
+        #expect(table.alignments.count == HTML.maxColumns)
+        #expect(([table.header] + table.rows).allSatisfy { $0.count == HTML.maxColumns })
+    }
+
+    @Test("one wide row doesn't widen every row of an HTML table without limit")
+    func wideHTMLTable() throws {
+        let html = "<table><tr>" + String(repeating: "<td>a</td>", count: 5000) + "</tr>" + String(repeating: "<tr><td>b</td></tr>", count: 10) + "</table>"
+        guard case .table(let table) = try #require(Markdown.parse(html).blocks.first).block else {
+            Issue.record("not a table")
+            return
+        }
+        #expect(table.header.count == HTML.maxColumns)
+        #expect(table.rows.allSatisfy { $0.count == HTML.maxColumns })
+    }
+}

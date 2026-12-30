@@ -52,6 +52,10 @@ enum Parser {
 
 /// Walks cmark's tree into blocks and inlines.
 struct Reader {
+    /// Deeper nesting reads as text: a few hundred levels overflow the stack here, and again when drawn.
+    static let maxDepth = 32
+    private var depth = 0
+    private var inlineDepth = 0
     /// References to each footnote number seen so far.
     var references: [Int: Int] = [:]
     var originals: Math.Originals = [:]
@@ -67,6 +71,12 @@ struct Reader {
     }
 
     mutating func blocks(_ node: CNode) -> [MDBlock] {
+        guard depth < Self.maxDepth else {
+            let text = plain(node)
+            return text.isEmpty ? [] : [.paragraph([.text(text)])]
+        }
+        depth += 1
+        defer { depth -= 1 }
         switch cmark_node_get_type(node) {
         case CMARK_NODE_PARAGRAPH:
             let content = inlines(of: node)
@@ -137,7 +147,7 @@ struct Reader {
     }
 
     mutating func table(_ node: CNode) -> MDBlock {
-        let columns = Int(cmark_gfm_extensions_get_table_columns(node))
+        let columns = min(Int(cmark_gfm_extensions_get_table_columns(node)), HTML.maxColumns)
         let aligns = cmark_gfm_extensions_get_table_alignments(node)
         let alignments: [MDAlignment] = (0..<columns).map { i in
             switch aligns?[i] {
@@ -153,7 +163,7 @@ struct Reader {
         while let r = row {
             var cells: [[MDInline]] = []
             var cell = cmark_node_first_child(r)
-            while let c = cell {
+            while let c = cell, cells.count < columns {
                 cells.append(inlines(of: c))
                 cell = cmark_node_next(c)
             }
@@ -173,6 +183,9 @@ struct Reader {
     }
 
     mutating func inlines(of node: CNode) -> [MDInline] {
+        guard inlineDepth < Self.maxDepth else { return [.text(plain(node))] }
+        inlineDepth += 1
+        defer { inlineDepth -= 1 }
         var out: [MDInline] = []
         var open: [Open] = []
         func push(_ inline: MDInline) {
@@ -201,7 +214,7 @@ struct Reader {
             case "br": push(.hardBreak)
             case "img": HTML.image(tag).map { push(.image($0)) }
             default:
-                if !tag.selfClosing, !HTML.void.contains(tag.name) { open.append(Open(tag: tag)) }
+                if !tag.selfClosing, !HTML.void.contains(tag.name), open.count < Self.maxDepth { open.append(Open(tag: tag)) }
             }
         }
         while let unclosed = open.popLast() { unclosed.content.forEach(push) }
@@ -247,6 +260,22 @@ struct Reader {
         default:
             return typeString(node) == "strikethrough" ? .strikethrough(inlines(of: node)) : nil
         }
+    }
+
+    /// The text under `node`, walked without recursion: it can nest too deep for the stack.
+    func plain(_ node: CNode) -> String {
+        guard let walk = cmark_iter_new(node) else { return "" }
+        defer { cmark_iter_free(walk) }
+        var out = ""
+        while case let event = cmark_iter_next(walk), event != CMARK_EVENT_DONE {
+            guard event == CMARK_EVENT_ENTER, let at = cmark_iter_get_node(walk) else { continue }
+            switch cmark_node_get_type(at) {
+            case CMARK_NODE_TEXT, CMARK_NODE_CODE, CMARK_NODE_CODE_BLOCK: out += string(cmark_node_get_literal(at))
+            case CMARK_NODE_SOFTBREAK, CMARK_NODE_LINEBREAK: out += " "
+            default: break
+            }
+        }
+        return out
     }
 
     func typeString(_ node: CNode) -> String {

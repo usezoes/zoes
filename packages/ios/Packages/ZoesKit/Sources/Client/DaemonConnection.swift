@@ -443,7 +443,7 @@ public actor DaemonConnection {
     private func keepFresh(_ token: AccessToken) {
         guard let direct = config.direct else { return }
         refresher = Task { [weak self] in
-            await Self.renew(token, now: { Date() }, sleep: { try await Task.sleep(for: .seconds($0)) }) { [weak self] in
+            await Self.renew(token, now: { Date() }, sleep: { try await Task.sleep(for: .seconds(min($0, 86_400))) }) { [weak self] in
                 let fresh = try await direct.token()
                 guard let self else { throw CancellationError() }
                 _ = try await self.request(.cloudToken(.init(token: fresh.value)))
