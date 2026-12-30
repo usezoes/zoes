@@ -58,6 +58,7 @@ extension Lexer {
                 expansion(flavor)
                 if at(start - 1) != UInt8(ascii: "=") { s.command = false }
             case UInt8(ascii: "`"):
+                if c == close { return }
                 i += 1
                 var inner = ShellState()
                 nested { $0.shellCode(flavor, &inner, until: UInt8(ascii: "`")) }

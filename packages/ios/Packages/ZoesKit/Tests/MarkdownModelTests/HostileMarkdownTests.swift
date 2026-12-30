@@ -20,6 +20,12 @@ struct HostileMarkdownTests {
         #expect("\(Markdown.parse(String(repeating: ">", count: 200) + " <div>kept</div>").blocks)".contains("kept"))
     }
 
+    @Test("paragraphs nested past the limit stay apart")
+    func deepParagraphs() {
+        let quotes = String(repeating: ">", count: 200)
+        #expect("\(Markdown.parse("\(quotes) one\n\(quotes)\n\(quotes) two").blocks)".contains("one\\ntwo"))
+    }
+
     @Test("a list or table at the HTML limit keeps its text", arguments: 26...36)
     func deepHTMLStructure(_ depth: Int) {
         let divs = String(repeating: "<div>", count: depth)

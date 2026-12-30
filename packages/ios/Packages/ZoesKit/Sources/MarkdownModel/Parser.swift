@@ -273,6 +273,7 @@ struct Reader {
             switch cmark_node_get_type(at) {
             case CMARK_NODE_TEXT, CMARK_NODE_CODE, CMARK_NODE_CODE_BLOCK, CMARK_NODE_HTML_BLOCK: out += string(cmark_node_get_literal(at))
             case CMARK_NODE_SOFTBREAK, CMARK_NODE_LINEBREAK: out += " "
+            case CMARK_NODE_PARAGRAPH, CMARK_NODE_HEADING: if !out.isEmpty { out += "\n" }
             default: break
             }
         }
