@@ -11,6 +11,8 @@ struct WebImage<Content: View>: View {
         content(phase).task(id: url) {
             do {
                 let image = try await WebImageCache.load(url)
+                // Decoding doesn't stop when cancelled, and a late one would replace the next URL's image.
+                try Task.checkCancellation()
                 withAnimation(.easeOut(duration: 0.2)) { phase = .success(Image(platformImage: image)) }
             } catch {
                 // Scrolled away: it loads when it's back.
