@@ -50,7 +50,7 @@ func usage(w *accounts.Window) *proto.Usage {
 }
 
 // UsageTTL is how old usage may be before account.list fetches it again.
-const UsageTTL = time.Minute
+const UsageTTL = 8 * time.Minute
 
 // AccountList answers account.list from the accounts store.
 type AccountList struct {

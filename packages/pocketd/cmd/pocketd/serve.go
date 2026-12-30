@@ -284,9 +284,6 @@ func serve(sock, handed string) error {
 	}
 	userHome, _ := os.UserHomeDir()
 	d.Accounts = &accounts.Store{Root: config.AccountsDir(), Home: userHome, ClaudeTokenFile: d.ClaudeTokenFile()}
-	if runtime.GOOS == "darwin" {
-		d.Accounts.Secret = accounts.Keychain
-	}
 	cloudStore := cloud.NewStore(db)
 	cloudName := func() string { return computerName(hostname) }
 	var live atomic.Pointer[reach.Listener]

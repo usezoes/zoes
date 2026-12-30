@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,13 +30,13 @@ type Usage struct {
 
 var client = &http.Client{Timeout: 10 * time.Second}
 
-// Refresh fetches the usage of every signed-in account, or only id's when set.
-// It reads tokens and never refreshes them: the CLI that owns a token does that.
+// Refresh checks Codex and Antigravity, optionally limited to id. Claude Code
+// reports its own usage with replies.
 func (s *Store) Refresh(ctx context.Context, id string) {
 	var wg sync.WaitGroup
 	// Antigravity's built-in row, and any sign-in agy refused, are known only from a probe.
 	for _, a := range s.list(func(string, string) int { return 0 }, true) {
-		if a.Pending || !a.SignedIn && a.Provider != providers.Antigravity.ID || id != "" && a.ID != id || s.sent(a.Provider, a.ID) {
+		if a.Pending || !a.SignedIn && a.Provider != providers.Antigravity.ID || id != "" && a.ID != id {
 			continue
 		}
 		wg.Go(func() {
@@ -58,13 +60,39 @@ func (s *Store) Refresh(ctx context.Context, id string) {
 	wg.Wait()
 }
 
-// Report keeps the usage a turn on account id gave, for a login that can't be asked for it.
+func (s *Store) ClaudeUsage() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.load().ClaudeUsage
+}
+
+func (s *Store) SetClaudeUsage(on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	x := s.load()
+	x.ClaudeUsage = on
+	if err := s.save(x); err != nil {
+		return err
+	}
+	if !on {
+		maps.DeleteFunc(s.usage, func(key string, _ Usage) bool { return strings.HasPrefix(key, providers.Claude.ID+"/") })
+	}
+	return nil
+}
+
+// Report keeps limits from Claude Code replies for signed-in accounts with usage access.
 func (s *Store) Report(provider, id string, u Usage) {
-	if !s.sent(provider, id) {
+	if provider != providers.Claude.ID {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.load().ClaudeUsage {
+		return
+	}
+	if _, _, in := s.claudeLogin(id); !in {
+		return
+	}
 	if s.usage == nil {
 		s.usage = map[string]Usage{}
 	}

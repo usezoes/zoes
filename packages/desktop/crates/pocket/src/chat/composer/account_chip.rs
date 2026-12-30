@@ -47,6 +47,7 @@ pub(crate) struct Chip {
     who: String,
     switch: bool,
     checking: bool,
+    claude_usage: Option<bool>,
     machine: String,
     more: usize,
     rows: Vec<Account>,
@@ -54,6 +55,7 @@ pub(crate) struct Chip {
 
 pub(crate) enum Ask {
     Check(Host),
+    AllowClaudeUsage(Host),
     Switch { host: Host, provider: String, id: String, session: String },
     Manage,
 }
@@ -76,6 +78,7 @@ impl Desktop {
         Some(Chip {
             agent: agent.clone(),
             checking: self.accounts.checking.contains(&host),
+            claude_usage: self.accounts.claude_access(&host, &agent.provider),
             machine: self.machine_name(&host),
             who: if unnamed { provider_name(&agent.provider).to_string() } else { a.label.clone() },
             account: a.clone(),
@@ -89,6 +92,7 @@ impl Desktop {
     pub(super) fn on_account_ask(&mut self, ask: &Ask, window: &mut Window, cx: &mut Context<Self>) {
         match ask {
             Ask::Check(host) => self.check_accounts(host.clone(), true, cx),
+            Ask::AllowClaudeUsage(host) => self.account_op(host.clone(), accounts::claude_usage_op(true), cx),
             Ask::Switch { host, provider, id, session } => {
                 self.account_op(host.clone(), serde_json::json!({"op": "accounts.switch", "key": provider, "id": id, "text": session}), cx)
             }

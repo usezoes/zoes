@@ -56,11 +56,11 @@ func TestASignedOutChoiceFallsBackToTheDefaultThenTheBuiltInLogin(t *testing.T) 
 	work := add(t, s, "claude", "me@work.dev")
 	acme := add(t, s, "claude", "me@acme.dev")
 	s.SetDefault("claude", work)
-	os.Remove(s.Dir("claude", acme) + "/.credentials.json")
+	os.Remove(s.Dir("claude", acme) + "/.claude.json")
 	if got := pick(t, s, "", acme); got != work {
 		t.Fatalf("to the default: %q", got)
 	}
-	os.Remove(s.Dir("claude", work) + "/.credentials.json")
+	os.Remove(s.Dir("claude", work) + "/.claude.json")
 	if got := pick(t, s, "", acme); got != BuiltIn {
 		t.Fatalf("to the built-in login: %q", got)
 	}
@@ -85,7 +85,7 @@ func TestWithTheDefaultSignedOutANewSessionTakesAnAccountThatIsSignedIn(t *testi
 	}
 	acme := add(t, s, "claude", "me@acme.dev")
 	s.SetDefault("claude", acme)
-	os.Remove(s.Dir("claude", acme) + "/.credentials.json")
+	os.Remove(s.Dir("claude", acme) + "/.claude.json")
 	if got := pick(t, s, "", ""); got != work {
 		t.Fatalf("the default signed out: %q", got)
 	}

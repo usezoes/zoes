@@ -36,6 +36,8 @@ func (l *Launcher) Accounts(ctx context.Context, m ops.Msg) ops.Msg {
 		err = s.SetDefault(m.Key, m.ID)
 	case "accounts.switch":
 		err = l.d.Switch(m.Text, m.ID)
+	case "accounts.claudeusage":
+		err = s.SetClaudeUsage(m.Text == "on")
 	case "accounts.autoswitch":
 		err = s.SetAutoSwitch(m.Text == "on")
 	case "accounts.signout":
@@ -51,8 +53,8 @@ func (l *Launcher) Accounts(ctx context.Context, m ops.Msg) ops.Msg {
 	if err != nil {
 		return ops.Msg{Ev: "error", Error: err.Error()}
 	}
-	auto := s.AutoSwitch()
-	return ops.Msg{Ev: "accounts", Accounts: s.List(l.d.Running), AutoSwitch: &auto}
+	auto, claude := s.AutoSwitch(), s.ClaudeUsage()
+	return ops.Msg{Ev: "accounts", Accounts: s.List(l.d.Running), AutoSwitch: &auto, ClaudeUsage: &claude}
 }
 
 // Projectless says project stands for a session with no project yet, whose new

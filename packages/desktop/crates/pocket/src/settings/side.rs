@@ -214,6 +214,7 @@ pub(crate) struct MachineSide {
     pub(crate) title: String,
     pub(crate) name: String,
     pub(crate) auto_switch: Option<bool>,
+    pub(crate) claude_usage: Option<bool>,
     pub(crate) list: Vec<daemon::Account>,
     pub(crate) signins: Vec<SignInSide>,
 }
@@ -438,6 +439,7 @@ impl Desktop {
                 title: host.as_deref().map_or_else(|| channel::this_machine!().into(), |id| self.host_name(id)),
                 name: self.machine_name(&host),
                 auto_switch: accounts.auto_switch.get(&host).copied(),
+                claude_usage: accounts.claude_usage.get(&host).copied(),
                 list: accounts.list(&host).to_vec(),
                 signins: accounts.signins.iter().filter(|s| s.key.host == host).map(|s| self.sign_in_side(s, cx)).collect(),
                 host,

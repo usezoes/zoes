@@ -8,6 +8,7 @@ import (
 
 	"pocketd/internal/accounts"
 	"pocketd/internal/proto"
+	"pocketd/internal/providers"
 	"pocketd/internal/state"
 	"pocketd/internal/terminal"
 )
@@ -63,9 +64,11 @@ func (d *Daemon) limitHit(pr *presence) {
 	if pr.typed || d.Resume == nil || !d.Accounts.AutoSwitch() {
 		return
 	}
-	ctx, cancel := context.WithTimeout(pr.ctx, LimitRefresh)
-	d.Accounts.Refresh(ctx, "")
-	cancel()
+	if pr.provider != providers.Claude.ID {
+		ctx, cancel := context.WithTimeout(pr.ctx, LimitRefresh)
+		d.Accounts.Refresh(ctx, "")
+		cancel()
+	}
 	s := pr.a.Summary()
 	best := s.Switching
 	if best == "" {

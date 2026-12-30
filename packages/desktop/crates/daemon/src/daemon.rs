@@ -49,6 +49,8 @@ pub struct Msg {
     /// Whether an agent at its account's limit moves to another; absent from a pocketd too old to.
     #[serde(rename = "autoSwitch")]
     pub auto_switch: Option<bool>,
+    #[serde(rename = "claudeUsage")]
+    pub claude_usage: Option<bool>,
     pub unchanged: bool,
     /// What `env.get` found of the names it was asked.
     pub values: std::collections::BTreeMap<String, String>,

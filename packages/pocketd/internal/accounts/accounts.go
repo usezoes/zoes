@@ -6,13 +6,10 @@ package accounts
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
-	"os/user"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -135,7 +132,8 @@ type index struct {
 	Accounts []entry           `json:"accounts"`
 	Defaults map[string]string `json:"defaults,omitempty"`
 	// AutoSwitch is nil until the user turns switching at a limit off or on again.
-	AutoSwitch *bool `json:"autoSwitch,omitempty"`
+	AutoSwitch  *bool `json:"autoSwitch,omitempty"`
+	ClaudeUsage bool  `json:"claudeUsage,omitempty"`
 }
 
 type Store struct {
@@ -145,8 +143,6 @@ type Store struct {
 	Home string
 	// ClaudeTokenFile holds the Claude login sent to a sandbox; on any other machine it isn't there.
 	ClaudeTokenFile string
-	// Secret reads a Keychain item's password; nil reads Claude's credentials file.
-	Secret func(service string) (string, bool)
 	// Agy finds Antigravity's CLI as a launch would: its path and the login
 	// env. false when it isn't installed or is a shell function.
 	Agy func() (exe string, env []string, ok bool)
@@ -155,10 +151,11 @@ type Store struct {
 	agy    agyProbe // the built-in login's
 	agys   sync.Map // each account's *agyProbe, by id
 
-	mu      sync.Mutex
-	share   sync.Mutex // one Share at a time: launches and moves can overlap
-	usage   map[string]Usage
-	pending map[string]pending
+	mu           sync.Mutex
+	share        sync.Mutex // one Share at a time: launches and moves can overlap
+	usage        map[string]Usage
+	claudeLogins map[string]string
+	pending      map[string]pending
 	// hits holds, by provider/id, until when an account that refused a turn at a limit counts as at one (unix ms).
 	hits map[string]int64
 }
@@ -239,37 +236,52 @@ func (s *Store) Resolve(provider, id string) (string, error) {
 // List is every account, built-in first, and Antigravity's only once its
 // probe found agy or one was added. running counts the sessions on one.
 func (s *Store) List(running func(provider, id string) int) []Account {
-	return s.list(running, s.agy.installed())
+	return s.list(running, false)
 }
 
-func (s *Store) list(running func(provider, id string) int, agy bool) []Account {
+func (s *Store) list(running func(provider, id string) int, refresh bool) []Account {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	x := s.load()
 	var out []Account
 	for _, p := range Providers {
-		if p == providers.Antigravity.ID && !agy && !s.added(x, p) {
+		if refresh && p == providers.Claude.ID {
+			continue
+		}
+		if p == providers.Antigravity.ID && !refresh && !s.agy.installed() && !s.added(x, p) {
 			continue
 		}
 		def := x.Defaults[p]
 		if !slices.ContainsFunc(x.Accounts, func(e entry) bool { return e.ID == def && e.Provider == p }) {
 			def = BuiltIn
 		}
-		email, plan := s.identity(p, BuiltIn)
-		rows := []entry{{ID: BuiltIn, Provider: p, Email: email, Plan: plan}}
+		rows := []entry{{ID: BuiltIn, Provider: p}}
 		for _, e := range x.Accounts {
 			if e.Provider == p {
 				rows = append(rows, e)
 			}
 		}
-		for i, e := range rows {
-			in, expired := loginOf(p).status(s, e.ID)
+		for i := range rows {
+			e := &rows[i]
+			var in, expired bool
+			if p == providers.Claude.ID {
+				var email, plan string
+				email, plan, in = s.claudeLogin(e.ID)
+				if email != "" {
+					e.Email, e.Plan = email, plan
+				}
+			} else {
+				if e.ID == BuiltIn {
+					e.Email, e.Plan = s.identity(p, BuiltIn)
+				}
+				in, expired = loginOf(p).status(s, e.ID)
+			}
 			a := Account{ID: e.ID, Provider: p, Label: e.Label, Email: e.Email, Plan: e.Plan, SignedIn: in, Expired: in && expired, Default: e.ID == def, Running: running(p, e.ID)}
 			if j := slices.IndexFunc(rows[:i], func(o entry) bool { return e.Email != "" && o.Email == e.Email }); j >= 0 {
 				a.Same = rows[j].ID
 			}
 			if u, ok := s.usage[p+"/"+e.ID]; ok {
-				if s.sent(p, e.ID) {
+				if p == providers.Claude.ID {
 					u = u.open(time.Now().UnixMilli())
 				}
 				a.Usage = &u
@@ -440,8 +452,7 @@ func (s *Store) Remove(provider, id string, running int, signOut func()) error {
 		if x.Defaults[provider] == id {
 			delete(x.Defaults, provider)
 		}
-		delete(s.usage, provider+"/"+id)
-		delete(s.hits, provider+"/"+id)
+		s.forgetLimits(provider, id)
 		return os.RemoveAll(s.Dir(provider, id))
 	})
 }
@@ -488,8 +499,21 @@ func title(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
+func (s *Store) forgetLimits(provider, id string) {
+	delete(s.usage, provider+"/"+id)
+	delete(s.hits, provider+"/"+id)
+	if provider == providers.Claude.ID {
+		delete(s.claudeLogins, id)
+	}
+}
+
 // SignedOut notes that provider's own logout ran on account id.
 func (s *Store) SignedOut(provider, id string) {
+	if provider == providers.Claude.ID {
+		s.mu.Lock()
+		s.forgetLimits(provider, id)
+		s.mu.Unlock()
+	}
 	if provider == providers.Antigravity.ID {
 		s.agyOf(id).markSignedOut()
 	}
@@ -499,42 +523,4 @@ func (s *Store) SignedOut(provider, id string) {
 func (s *Store) SignedIn(provider, id string) bool {
 	in, _ := loginOf(provider).status(s, id)
 	return in
-}
-
-// Keychain reads a macOS Keychain item's password with the security tool,
-// which the items Claude Code writes trust.
-func Keychain(service string) (string, bool) {
-	return findPassword(service, keychainAccount())
-}
-
-// findPassword reads the item for service under account, in keychains or
-// else the user's search list. Without the account, security returns
-// whichever item with that service it finds first, which may be a stale one
-// that holds no login.
-func findPassword(service, account string, keychains ...string) (string, bool) {
-	args := append([]string{"find-generic-password", "-s", service, "-a", account, "-w"}, keychains...)
-	out, err := exec.Command("/usr/bin/security", args...).Output()
-	return strings.TrimSpace(string(out)), err == nil
-}
-
-// keychainAccount is the account Claude Code files its credentials under: the user's name.
-func keychainAccount() string {
-	if name := os.Getenv("USER"); name != "" {
-		return name
-	}
-	u, err := user.Current()
-	if err != nil {
-		return ""
-	}
-	return u.Username
-}
-
-// KeychainService mirrors Claude Code 2.1.296: a CLAUDE_CONFIG_DIR adds the
-// first 8 hex of its path's sha256.
-func KeychainService(dir string, builtIn bool) string {
-	if builtIn {
-		return "Claude Code-credentials"
-	}
-	sum := sha256.Sum256([]byte(dir))
-	return "Claude Code-credentials-" + hex.EncodeToString(sum[:])[:8]
 }

@@ -53,10 +53,11 @@ pub(crate) struct Accounts {
     pub(crate) lists: HashMap<Host, Vec<Account>>,
     /// Whether each machine moves an agent at its account's limit to another; one too old to isn't listed.
     pub(crate) auto_switch: HashMap<Host, bool>,
+    pub(crate) claude_usage: HashMap<Host, bool>,
     /// Machines whose list or usage is being read.
     pub(crate) checking: HashSet<Host>,
     /// Machines to read again once their read in flight ends.
-    again: HashSet<Host>,
+    again: HashMap<Host, bool>,
     /// When usage was last read, in ms.
     pub(crate) checked_at: i64,
     /// The account whose ⋯ menu is open.
@@ -139,9 +140,12 @@ impl Accounts {
     fn take(&mut self, host: &Host, m: Msg) {
         self.flash.seen(host, &m.accounts, Instant::now());
         self.lists.insert(host.clone(), m.accounts);
-        match m.auto_switch {
-            Some(on) => _ = self.auto_switch.insert(host.clone(), on),
-            None => _ = self.auto_switch.remove(host),
+        for (settings, value) in [(&mut self.auto_switch, m.auto_switch), (&mut self.claude_usage, m.claude_usage)] {
+            if let Some(on) = value {
+                settings.insert(host.clone(), on);
+            } else {
+                settings.remove(host);
+            }
         }
     }
 
@@ -151,14 +155,17 @@ impl Accounts {
         session_label(self.list(&host), provider, account)
     }
 
-    /// The account an agent's composer shows, and whether it can switch to another; none until it has usage to show or another to switch to.
-    /// In a `sandbox` usage comes only with a reply, so there a signed-in one shows without it.
+    pub(crate) fn claude_access(&self, host: &Host, provider: &str) -> Option<bool> {
+        if provider == "claude" { self.claude_usage.get(host).copied() } else { None }
+    }
+
+    /// A single Claude login can grant usage access from its chip before it has any limits to show.
     pub(crate) fn chip(&self, host: &Host, provider: &str, account: &str, sandbox: bool) -> Option<(&Account, bool)> {
         let list = self.list(host);
         let a = in_use(list, provider, account)?;
         // A pocketd that names no switching at a limit is too old to switch by hand either.
         let switch = shared(list, provider) && self.auto_switch.contains_key(host);
-        (switch || a.usage.is_some() || sandbox && a.signed_in).then_some((a, switch))
+        (switch || a.usage.is_some() || a.signed_in && (sandbox || self.claude_access(host, provider).is_some())).then_some((a, switch))
     }
 
     /// Drops a create's account unless its machine lists it: an older pocketd refuses keys it doesn't know.
@@ -171,6 +178,10 @@ impl Accounts {
             spec.remove("account");
         }
     }
+}
+
+pub(crate) fn claude_usage_op(on: bool) -> Value {
+    json!({"op": "accounts.claudeusage", "text": if on { "on" } else { "off" }})
 }
 
 pub(crate) fn host_of(project: Option<&str>) -> Host {
@@ -421,7 +432,7 @@ impl Desktop {
     pub(crate) fn check_accounts(&mut self, host: Host, usage: bool, cx: &mut Context<Self>) {
         let Ok(client) = self.start_client(host.as_deref()) else { return };
         if !self.accounts.checking.insert(host.clone()) {
-            self.accounts.again.insert(host);
+            *self.accounts.again.entry(host).or_default() |= usage;
             return;
         }
         let bg = cx.background_executor().clone();
@@ -436,12 +447,13 @@ impl Desktop {
         };
         cx.spawn(async move |this, cx| {
             let listed = ask("accounts").await;
-            let ok = listed.is_ok();
+            // Older daemons would also poll Claude Code on an accounts.usage request.
+            let can_refresh = listed.as_ref().is_ok_and(|m| m.claude_usage.is_some());
             _ = this.update(cx, |d, cx| {
                 take(&host, listed, d);
                 cx.notify();
             });
-            if usage && ok {
+            if usage && can_refresh {
                 let fetched = ask("accounts.usage").await;
                 _ = this.update(cx, |d, _| {
                     if fetched.is_ok() {
@@ -452,8 +464,8 @@ impl Desktop {
             }
             _ = this.update(cx, |d, cx| {
                 d.accounts.checking.remove(&host);
-                if d.accounts.again.remove(&host) {
-                    d.check_accounts(host, true, cx);
+                if let Some(usage) = d.accounts.again.remove(&host) {
+                    d.check_accounts(host, usage, cx);
                 }
                 cx.notify();
             });
@@ -664,6 +676,22 @@ mod tests {
 
     fn window(percent: f64, resets_at: i64) -> Option<Window> {
         Some(Window { percent, resets_at })
+    }
+
+    #[test]
+    fn claude_usage_access_is_per_machine_and_absent_on_old_daemons() {
+        let mut accounts = Accounts::default();
+        let remote = Some("other".to_owned());
+        accounts.take(&None, serde_json::from_value(json!({"claudeUsage":false})).unwrap());
+        accounts.take(&remote, serde_json::from_value(json!({"claudeUsage":true})).unwrap());
+        assert!(!accounts.claude_usage[&None]);
+        assert!(accounts.claude_usage[&remote]);
+        accounts.lists.insert(None, vec![account("claude", BUILT_IN)]);
+        assert!(accounts.chip(&None, "claude", "", false).is_some());
+        accounts.lists.insert(None, vec![account("codex", BUILT_IN)]);
+        assert!(accounts.chip(&None, "codex", "", false).is_none());
+        accounts.take(&remote, daemon::Msg::default());
+        assert!(!accounts.claude_usage.contains_key(&remote));
     }
 
     #[test]

@@ -1,23 +1,17 @@
 package accounts
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
-	"time"
 
 	"pocketd/internal/atomicfile"
 	"pocketd/internal/providers"
 )
 
-// ClaudeUsageURL is Anthropic's usage endpoint; tests point it elsewhere.
-var ClaudeUsageURL = "https://api.anthropic.com/api/oauth/usage"
-
-type claude struct{}
+type claude struct{ noLogin }
 
 func (claude) envKey() string { return "CLAUDE_CONFIG_DIR" }
 
@@ -41,25 +35,35 @@ func (claude) identity(s *Store, id string) (email, plan string) {
 	return cfg.OAuth.Email, title(strings.TrimPrefix(cfg.OAuth.Org, "claude_"))
 }
 
-func (claude) status(s *Store, id string) (bool, bool) {
-	t := s.claudeToken(id)
-	return t.AccessToken != "" || s.sent(providers.Claude.ID, id), t.expired(time.Now())
+func (c claude) status(s *Store, id string) (bool, bool) {
+	email, _ := c.identity(s, id)
+	return s.claudeSignedIn(id, email), false
 }
 
-func (claude) usage(ctx context.Context, s *Store, id string) (Usage, error) {
-	now := time.Now()
-	t := s.claudeToken(id)
-	if t.expired(now) {
-		return Usage{}, fmt.Errorf("token expired")
+// The CLI can change the login in place between replies, without a Zoes sign-out.
+// Call with s.mu held before reading or recording its limits.
+func (s *Store) claudeLogin(id string) (email, plan string, signedIn bool) {
+	email, plan = s.identity(providers.Claude.ID, id)
+	signedIn = s.claudeSignedIn(id, email)
+	if prev, ok := s.claudeLogins[id]; ok && (!signedIn || prev != email) {
+		s.forgetLimits(providers.Claude.ID, id)
 	}
-	var raw struct {
-		FiveHour *claudeWindow `json:"five_hour"`
-		SevenDay *claudeWindow `json:"seven_day"`
+	if s.claudeLogins == nil {
+		s.claudeLogins = map[string]string{}
 	}
-	if err := get(ctx, ClaudeUsageURL, map[string]string{"Authorization": "Bearer " + t.AccessToken, "anthropic-beta": "oauth-2025-04-20"}, &raw); err != nil {
-		return Usage{}, err
+	s.claudeLogins[id] = email
+	return email, plan, signedIn
+}
+
+func (s *Store) claudeSignedIn(id, email string) bool {
+	if email != "" {
+		return true
 	}
-	return Usage{Session: raw.FiveHour.window(), Week: raw.SevenDay.window(), At: now.UnixMilli()}, nil
+	if id != BuiltIn || s.ClaudeTokenFile == "" {
+		return false
+	}
+	_, err := os.Stat(s.ClaudeTokenFile)
+	return err == nil
 }
 
 // projects is there so a session can resume on another account.
@@ -68,59 +72,6 @@ func (claude) shared() []string {
 }
 
 func (claude) history() []string { return []string{"projects"} }
-
-type claudeWindow struct {
-	Utilization float64   `json:"utilization"`
-	ResetsAt    time.Time `json:"resets_at"`
-}
-
-func (w *claudeWindow) window() *Window {
-	if w == nil {
-		return nil
-	}
-	at := int64(0)
-	if !w.ResetsAt.IsZero() {
-		at = w.ResetsAt.UnixMilli()
-	}
-	return &Window{Percent: w.Utilization, ResetsAt: at}
-}
-
-type claudeOAuth struct {
-	AccessToken string `json:"accessToken"`
-	ExpiresAt   int64  `json:"expiresAt"`
-}
-
-func (t claudeOAuth) expired(now time.Time) bool {
-	return t.ExpiresAt > 0 && t.ExpiresAt < now.UnixMilli()
-}
-
-// sent is whether id runs on the login sent to a sandbox, whose token can't read usage.
-func (s *Store) sent(provider, id string) bool {
-	if provider != providers.Claude.ID || id != BuiltIn {
-		return false
-	}
-	_, err := os.Stat(s.ClaudeTokenFile)
-	return err == nil && s.claudeToken(id).AccessToken == ""
-}
-
-// claudeToken is Claude Code's OAuth token for account id: in the Keychain
-// item named after its folder on macOS, else in .credentials.json, where
-// Claude Code keeps it when it has no Keychain.
-func (s *Store) claudeToken(id string) claudeOAuth {
-	var raw []byte
-	if s.Secret != nil {
-		v, _ := s.Secret(KeychainService(s.Dir(providers.Claude.ID, id), id == BuiltIn))
-		raw = []byte(v)
-	}
-	if len(raw) == 0 {
-		raw, _ = os.ReadFile(filepath.Join(s.Dir(providers.Claude.ID, id), ".credentials.json"))
-	}
-	var c struct {
-		OAuth claudeOAuth `json:"claudeAiOauth"`
-	}
-	json.Unmarshal(raw, &c)
-	return c.OAuth
-}
 
 // claudeJSONShared are the keys of ~/.claude.json that hold the user's config.
 // The rest names the login or caches what it entitles, which stay per account.

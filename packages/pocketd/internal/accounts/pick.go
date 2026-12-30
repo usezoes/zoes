@@ -103,6 +103,9 @@ func (s *Store) Hit(provider, id string) {
 	until := now.Add(5 * time.Hour).UnixMilli()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if provider == providers.Claude.ID {
+		s.claudeLogin(id)
+	}
 	key := provider + "/" + id
 	if u, ok := s.usage[key]; ok && u.Session != nil && u.Session.ResetsAt > now.UnixMilli() {
 		until = u.Session.ResetsAt

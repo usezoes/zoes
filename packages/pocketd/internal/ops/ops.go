@@ -101,7 +101,8 @@ type Msg struct {
 	Token    string             `json:"token,omitempty"`
 	Accounts []accounts.Account `json:"accounts,omitempty"`
 	// AutoSwitch is whether an agent at its account's limit moves to another, on an accounts reply.
-	AutoSwitch *bool `json:"autoSwitch,omitempty"`
+	AutoSwitch  *bool `json:"autoSwitch,omitempty"`
+	ClaudeUsage *bool `json:"claudeUsage,omitempty"`
 	// Trees answers worktree.subagents.
 	Trees []Tree `json:"trees,omitempty"`
 	// Cached: the client holds this conn's last reply to the same request.
@@ -450,7 +451,7 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 			}
 			c.Send(Msg{Ev: "ok"})
 			continue
-		case "accounts", "accounts.usage", "accounts.signin", "accounts.rename", "accounts.default", "accounts.signout", "accounts.remove", "accounts.switch", "accounts.autoswitch":
+		case "accounts", "accounts.usage", "accounts.signin", "accounts.rename", "accounts.default", "accounts.signout", "accounts.remove", "accounts.switch", "accounts.autoswitch", "accounts.claudeusage":
 			if s.Accounts == nil {
 				c.Send(Msg{Ev: "error", Error: "accounts unsupported"})
 				continue

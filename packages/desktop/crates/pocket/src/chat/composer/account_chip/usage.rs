@@ -5,6 +5,7 @@ use crate::composer::Menu;
 use crate::util::now_ms;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::{t, tf};
 use theme::*;
 
 /// A usage window: how much is used, the bar, what's left and when it resets.
@@ -31,7 +32,14 @@ impl ComposerState {
     pub(super) fn account_usage(&self, chip: &Chip, cx: &mut Context<Self>) -> Div {
         let Chip { agent, host, account: a, switch, checking, more, .. } = chip;
         let now = now_ms();
-        let reload = if *checking {
+        let action = if chip.claude_usage == Some(false) {
+            let host = host.clone();
+            ui::button("chat-account-allow", ui::Variant::Primary, None, t("Allow"))
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatBoxEvent::Account(Ask::AllowClaudeUsage(host.clone())))))
+                .into_any_element()
+        } else if chip.claude_usage == Some(true) {
+            div().into_any_element()
+        } else if *checking {
             div().size(px(26.)).flex().items_center().justify_center().child(spinner("chat-account-checking", 13., TEXT_3)).into_any_element()
         } else {
             let host = host.clone();
@@ -39,7 +47,11 @@ impl ComposerState {
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatBoxEvent::Account(Ask::Check(host.clone())))))
                 .into_any_element()
         };
-        let checked = accounts::checked(*checking, a.usage.as_ref().map_or(0, |u| u.at), now);
+        let checked = match chip.claude_usage {
+            Some(false) => tf("Show usage on {}?", &[&chip.machine]),
+            Some(true) if a.usage.is_none() => t("No limits reported yet").to_string(),
+            _ => accounts::checked(*checking, a.usage.as_ref().map_or(0, |u| u.at), now),
+        };
         let head = div()
             .px(px(14.))
             .pt(px(14.))
@@ -61,7 +73,7 @@ impl ComposerState {
                     )
                     .child(div().text_size(px(12.)).text_color(TEXT_3).child(checked)),
             )
-            .child(reload);
+            .child(action);
         let label = match (accounts::alias(a), a.email.is_empty()) {
             (None, true) => format!("In use: {}", provider_name(&agent.provider)),
             (None, false) => "In use:".to_string(),
