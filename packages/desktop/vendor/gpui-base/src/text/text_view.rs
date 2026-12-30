@@ -4,8 +4,9 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, Bounds, ClickEvent, ContentMask, Element, ElementId, Entity, Global,
     GlobalElementId, Hitbox, HitboxBehavior, Img, InspectorElementId, InteractiveElement,
-    IntoElement, LayoutId, MouseButton, ParentElement, Pixels, Refineable as _, SharedString,
-    Stateful, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div, point, px,
+    IntoElement, LayoutId, MouseButton, MouseUpEvent, ParentElement, Pixels, Point,
+    Refineable as _, SharedString, Stateful, StatefulInteractiveElement as _, StyleRefinement,
+    Styled, Window, div, point, px,
 };
 
 use crate::StyledExt;
@@ -255,11 +256,13 @@ pub(super) fn linked_image(
 /// The farthest a press slips before its release and still clicks a link, even over a letter.
 const CLICK_SLIP: f64 = 4.;
 
-/// Ends the press released on a link of `view`, and says whether it clicked
-/// the link rather than selected text, by a drag or several clicks.
+/// Ends the press that `up` released on a link of `view`, and says whether it
+/// clicked the link rather than selected text, by a drag, a shift-click or
+/// several clicks. `on_link` tells whether a point is on that link.
 pub(crate) fn end_link_press(
     view: Option<&Entity<TextViewState>>,
-    button: MouseButton,
+    up: &MouseUpEvent,
+    on_link: impl Fn(Point<Pixels>) -> bool,
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
@@ -267,12 +270,15 @@ pub(crate) fn end_link_press(
         let view = view.read(cx);
         (view.has_view_selection(), view.selection_points(cx))
     });
-    let dragged = points.is_some_and(|(from, to)| (to - from).magnitude() > CLICK_SLIP)
-        && !TextSelection::selected_text(window, cx).trim().is_empty();
-    if multi_click || dragged {
+    let selected = points.is_some_and(|(from, to)| {
+        up.modifiers.shift
+            || (to - from).magnitude() > CLICK_SLIP
+                && (!on_link(from) || !TextSelection::selected_text(window, cx).trim().is_empty())
+    });
+    if multi_click || selected {
         return false;
     }
-    if button == MouseButton::Left {
+    if up.button == MouseButton::Left {
         TextSelection::collapse(window, cx);
     } else {
         TextSelection::end(window, cx);
@@ -5445,6 +5451,27 @@ mod tests {
                 });
             }
         }
+    }
+
+    #[gpui::test]
+    fn a_shift_click_beside_the_last_click_on_a_link_selects(cx: &mut TestAppContext) {
+        for from in 10..18 {
+            let (root, cx, bounds) = link_clicks("[example](https://example.com)", cx);
+            let at = point(bounds.left() + px(from as f32), bounds.center().y);
+            cx.simulate_click(at, Modifiers::default());
+            cx.simulate_click(at + point(px(4.), px(0.)), Modifiers::shift());
+            root.read_with(cx, |root, _| {
+                assert_eq!(root.clicks, 1, "pressed at {from}")
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn a_drag_from_beside_a_link_does_not_open_it(cx: &mut TestAppContext) {
+        let (root, cx, bounds) = link_clicks("[example](https://example.com)", cx);
+        let beside = point(bounds.right() + px(30.), bounds.center().y);
+        slipped_click(beside, (-31., 0.), cx);
+        root.read_with(cx, |root, _| assert_eq!(root.clicks, 0));
     }
 
     #[gpui::test]

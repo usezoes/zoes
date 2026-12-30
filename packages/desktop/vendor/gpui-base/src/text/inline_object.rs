@@ -391,7 +391,8 @@ impl Element for InlineObject {
                     || !link_hitbox.is_hovered(window)
                     || !super::text_view::end_link_press(
                         link_view.as_ref(),
-                        event.button,
+                        event,
+                        |at| link_hitbox.bounds.contains(&at),
                         window,
                         cx,
                     )

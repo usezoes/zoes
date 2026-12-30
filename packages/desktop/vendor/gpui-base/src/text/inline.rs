@@ -1978,7 +1978,11 @@ impl Element for Inline {
                             TextSelection::end(window, cx);
                         } else if !end_link_press(
                             text_view_state.as_ref(),
-                            event.button,
+                            event,
+                            |at| {
+                                Self::link_for_position(&text_layout, &links, at)
+                                    .is_some_and(|pressed| pressed.url == link.url)
+                            },
                             window,
                             cx,
                         ) {
