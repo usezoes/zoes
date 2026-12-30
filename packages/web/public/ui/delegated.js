@@ -14,17 +14,18 @@ const heading = (name, n, color = "text-3") => `<div class="z-dsec" style="color
  * One delegated session: its agent's mark, the title, then "Working · 0:48" (status in its colour, elapsed in the code font), and its glyph.
  * `selected` marks the row whose chat is open.
  */
-export const delegatedRow = ({ title, provider = "claude", phase = "working", elapsed = "0:00", selected = false }) =>
-	`<div class="${cls("z-drow", selected && "z-on")}"><span class="z-dmark">${providerIcon(provider, 14, "text")}</span><div class="z-grow"><div class="z-dtitle z-truncate">${esc(title)}</div><div class="z-dsub"><span style="color:var(--z-${LOOK[phase][1]})">${LOOK[phase][0]}</span>·<span class="z-mono">${esc(elapsed)}</span></div></div><span class="z-dend">${mark(phase)}</span></div>`;
+export const delegatedRow = ({ title, provider = "claude", phase = "working", elapsed = "0:00", selected = false, t = String }) =>
+	`<div class="${cls("z-drow", selected && "z-on")}"><span class="z-dmark">${providerIcon(provider, 14, "text")}</span><div class="z-grow"><div class="z-dtitle z-truncate">${esc(title)}</div><div class="z-dsub"><span style="color:var(--z-${LOOK[phase][1]})">${esc(t(LOOK[phase][0]))}</span>·<span class="z-mono">${esc(elapsed)}</span></div></div><span class="z-dend">${mark(phase)}</span></div>`;
 
 /** draw_full: "Session / Delegated N", the Working group, then Ended. */
-export const delegatedPanel = ({ rows = [] } = {}) => {
+export const delegatedPanel = ({ rows = [], t = String } = {}) => {
+	const row = (r) => delegatedRow({ ...r, t });
 	const running = rows.filter((r) => !["done", "failed"].includes(r.phase));
 	const ended = rows.filter((r) => ["done", "failed"].includes(r.phase));
-	return `<div class="z-ui z-delegated"><div class="z-dhead"><span class="z-dback">${icon("back", 12, "text-3")}Session</span><i>/</i><b>Delegated</b>${rows.length ? `<span class="z-dcount">${rows.length}</span>` : ""}</div>${
+	return `<div class="z-ui z-delegated"><div class="z-dhead"><span class="z-dback">${icon("back", 12, "text-3")}${esc(t("Session"))}</span><i>/</i><b>${esc(t("Delegated"))}</b>${rows.length ? `<span class="z-dcount">${rows.length}</span>` : ""}</div>${
 		rows.length
-			? `${running.length ? heading("Working", running.length) + running.map(delegatedRow).join("") : ""}${ended.length ? heading("Ended", ended.length) + ended.map(delegatedRow).join("") : ""}`
-			: '<p class="z-dempty">No sessions delegated from this chat.</p>'
+			? `${running.length ? heading(esc(t("Working")), running.length) + running.map(row).join("") : ""}${ended.length ? heading(esc(t("Ended")), ended.length) + ended.map(row).join("") : ""}`
+			: `<p class="z-dempty">${esc(t("No sessions delegated from this chat."))}</p>`
 	}</div>`;
 };
 

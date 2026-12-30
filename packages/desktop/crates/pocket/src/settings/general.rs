@@ -30,9 +30,9 @@ fn cli_status(available: bool, installed: bool) -> &'static str {
 
 const STAR_HINT: &str = "A star helps others find Zoes.";
 
-const LANGUAGES: [&str; 3] = {
-    let [a, b, c] = i18n::Language::ALL;
-    [a.native_name(), b.native_name(), c.native_name()]
+const LANGUAGES: [&str; 4] = {
+    let [system, english, chinese, korean] = i18n::Language::ALL;
+    [system.native_name(), english.native_name(), chinese.native_name(), korean.native_name()]
 };
 const CHECK_HOURS: [u32; 4] = [1, 6, 24, 168];
 const LAUNCH_LAYOUTS: [Option<Layout>; 3] = [None, Some(Layout::Sidebars), Some(Layout::Focus)];

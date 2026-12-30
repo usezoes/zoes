@@ -1,21 +1,24 @@
 ---
 import { features } from "../data/features";
 import { icon } from "../lib/ui.js";
+import type { Translate } from "../data/home";
 
+type Props = { t?: Translate; home?: string };
+const { t = String, home = "/" } = Astro.props;
 const path = Astro.routePattern;
 ---
 <details id="feature-menu">
-	<summary>Features <Fragment set:html={icon("chevron-down", 15)} /></summary>
+	<summary>{t("Features")} <Fragment set:html={icon("chevron-down", 15)} /></summary>
 	<div class="panel">
 		<div class="links">
 			{features.map(feature => (
 				<a href={feature.href} aria-current={path === feature.href ? "page" : undefined} style={{ "--color": feature.color }}>
 					<span class="stamp" set:html={icon(feature.icon, 21)} />
-					<span>{feature.name}<small>{feature.hint}</small></span>
+					<span>{t(feature.name)}<small>{t(feature.hint)}</small></span>
 				</a>
 			))}
-			<a class="all" href="/#features">
-				All features <Fragment set:html={icon("arrow-right", 17)} />
+			<a class="all" href={`${home}#features`}>
+				{t("All features")} <Fragment set:html={icon("arrow-right", 17)} />
 				<span class="crew" aria-hidden="true">
 					{["research-208", "plan", "build"].map(name => <img width="40" height="40" src={`/orbit/paper/${name}.webp`} alt="">)}
 				</span>
@@ -25,8 +28,10 @@ const path = Astro.routePattern;
 </details>
 
 <script>
+	import { dismissOnExit } from "../lib/menu";
+
 	const menu = document.querySelector<HTMLDetailsElement>("#feature-menu")!;
-	const trigger = menu.querySelector("summary")!;
+	const trigger = dismissOnExit(menu);
 	const compact = matchMedia("(max-width: 760px)");
 	let timer: number;
 	let hovering = false;
@@ -47,17 +52,6 @@ const path = Astro.routePattern;
 		if (hovering && menu.open && event.detail) event.preventDefault();
 		hovering = false;
 	});
-	function closeOutside(event: Event) {
-		if (!menu.contains(event.target as Node)) menu.open = false;
-	}
-	document.addEventListener("focusin", closeOutside);
-	document.addEventListener("pointerdown", closeOutside);
-	document.addEventListener("keydown", event => {
-		if (event.key !== "Escape" || !menu.open) return;
-		event.preventDefault();
-		if (menu.contains(document.activeElement)) trigger.focus();
-		menu.open = false;
-	}, true);
 	menu.querySelector(".links")!.addEventListener("click", event => {
 		if ((event.target as Element).closest("a")) menu.open = false;
 	});

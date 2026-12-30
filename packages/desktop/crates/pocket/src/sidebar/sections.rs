@@ -6,7 +6,7 @@ use crate::sidebar::aside::{
 use crate::sidebar::filter::FIELD_H;
 use crate::sidebar::fold::Fold;
 use crate::sidebar::header::{HeaderFrame, ProjectsHeader};
-use crate::sidebar::more::{More, Part, ShelfFrame, Shelved};
+use crate::sidebar::more::{QuietRows, ShelfFrame, Shelved};
 use crate::sidebar::quiet::Stand;
 use crate::sidebar::recency::{Key, made_ms};
 use crate::sidebar::rename::rename_field;
@@ -561,15 +561,16 @@ impl Desktop {
         let frames = |rows: &[(String, TreeRow)]| rows.iter().map(|(c, row)| self.tree_frame(c, row, current.as_deref(), &setups, None, cx)).collect();
         let mut listed = if drawn || preview { self.listed_rows(p, cx) } else { vec![] };
         listed.retain(|(c, r)| only.is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(c, &r.key));
-        let mut more = More::default();
-        if drawn && !shelved {
-            let mut part = |stand: Stand, fold: Fold| {
-                let rows: Vec<_> = listed.extract_if(.., |(_, r)| sidebar.quiet.stand(&Key::Tree(r.key.clone())) == stand).collect();
+        let quiet = if drawn && !shelved {
+            let rows: Vec<_> = listed.extract_if(.., |(_, r)| sidebar.quiet.stand(&Key::Tree(r.key.clone())) == Stand::Quiet).collect();
+            (!rows.is_empty()).then(|| {
+                let fold = Fold::Quiet(p.to_string());
                 let open = sidebar.quiet.is_open(&fold);
-                Part { count: rows.len(), open, rows: if sidebar.closing.drawn(&fold, open) { frames(&rows) } else { vec![] } }
-            };
-            more = More { working: part(Stand::Working, Fold::Working(p.to_string())), quiet: part(Stand::Quiet, Fold::Quiet(p.to_string())) };
-        }
+                QuietRows { open, rows: if sidebar.closing.drawn(&fold, open) { frames(&rows) } else { vec![] } }
+            })
+        } else {
+            None
+        };
         ProjectFrame {
             ix,
             path: p.to_string(),
@@ -587,7 +588,7 @@ impl Desktop {
             section,
             manual: self.store.sections.sort == Sort::Manual,
             rows: frames(&listed),
-            more,
+            quiet,
         }
     }
 

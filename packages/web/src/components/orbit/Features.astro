@@ -1,15 +1,21 @@
 ---
 import { icon, metaDiff, providerIcon, toggle, button } from "../../lib/ui.js";
 import CloudMachines from "../CloudMachines.astro";
-import { delegated, hosts, automation, mobile } from "./examples.js";
+import { examples } from "./examples.js";
+import type { Translate } from "../../data/home";
 import { avatarSrcset } from "./launch.js";
+
+type Props = { t: Translate };
+const { t } = Astro.props;
+const { delegated, hosts, automation, mobile } = examples(t);
+const [beforeMove, afterMove] = t("Connect a Mac, Linux server, or Windows PC. Run builds there or {} with its chat, branch, and uncommitted changes.").split("{}");
 ---
-<section class="tools" aria-label="Workspace features">
+<section class="tools" aria-label={t("Workspace features")}>
 	<div class="orchestrator" id="orchestrator">
 		<div class="copy">
-			<h2>Zoes <span>Orchestrator</span></h2>
-			<p>Ask Claude Code to coordinate the fix. Codex can patch the bug while Cursor writes a test. Both report back to the same chat.</p>
-			<a href="/features/orchestrator">See how agents delegate <Fragment set:html={icon("arrow-right")} /></a>
+			<h2>Zoes <span>{t("Orchestrator")}</span></h2>
+			<p>{t("Ask Claude Code to coordinate the fix. Codex can patch the bug while Cursor writes a test. Both report back to the same chat.")}</p>
+			<a href="/features/orchestrator">{t("See how agents delegate")} <Fragment set:html={icon("arrow-right")} /></a>
 		</div>
 		<div class="flow" aria-hidden="true">
 			<svg viewBox="0 0 248 300" fill="none">
@@ -28,32 +34,32 @@ import { avatarSrcset } from "./launch.js";
 	</div>
 	<div id="sandboxes">
 		<div class="copy">
-			<h2>Cloud <span>Sandboxes</span></h2>
-			<p>Run Claude Code or Codex on Instabox while your laptop sleeps. Let Zoes pick a Linux machine, or choose Linux with a GPU, macOS, or Windows.</p>
-			<a href="/features/sandboxes">Explore cloud sandboxes <Fragment set:html={icon("arrow-right")} /></a>
+			<h2>{t("Cloud")} <span>{t("Sandboxes")}</span></h2>
+			<p>{t("Run Claude Code or Codex on Instabox while your laptop sleeps. Let Zoes pick a Linux machine, or choose Linux with a GPU, macOS, or Windows.")}</p>
+			<a href="/features/sandboxes">{t("Explore cloud sandboxes")} <Fragment set:html={icon("arrow-right")} /></a>
 		</div>
-		<CloudMachines />
+		<CloudMachines t={t} />
 	</div>
 	<div class="grid">
 		<article id="hosts" style="--corner:0 auto auto 0">
-			<h3 id="machines"><a href="/features/hosts">Machines over SSH <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
-			<p>Connect a Mac, Linux server, or Windows PC. Run builds there or <a href="/docs/move">move a session</a> with its chat, branch, and uncommitted changes.</p>
+			<h3 id="machines"><a href="/features/hosts">{t("Machines over SSH")} <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
+			<p>{beforeMove}<a href="/docs/move">{t("move a session")}</a>{afterMove}</p>
 			<div class="visual" aria-hidden="true">
 				<img class="scene" src="/orbit/paper/landscapes.webp" loading="lazy" width="1586" height="992" alt="">
 				<div class="window" set:html={hosts} />
 			</div>
 		</article>
 		<article id="accounts" style="--corner:0 0 auto auto">
-			<h3><a href="/features/accounts">Auto-switch accounts <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
-			<p>When Claude Code or Codex hits a usage limit, Zoes can continue the turn on another account for that agent.</p>
+			<h3><a href="/features/accounts">{t("Auto-switch accounts")} <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
+			<p>{t("When Claude Code or Codex hits a usage limit, Zoes can continue the turn on another account for that agent.")}</p>
 			<div class="visual" aria-hidden="true">
 				<img class="scene" src="/orbit/paper/landscapes.webp" loading="lazy" width="1586" height="992" alt="">
 				<div class="window accounts z-ui">
-					<strong>Switch at limit <Fragment set:html={toggle(true)} /></strong>
-					{["Work", "Personal"].map((name, i) => (
+					<strong>{t("Switch at limit")} <Fragment set:html={toggle(true)} /></strong>
+					{[t("Work"), t("Personal")].map((name, i) => (
 						<div class="usage">
 							<Fragment set:html={providerIcon("claude", 19)} />
-							<b>{name}</b><span>{i ? "In use" : "Limit reached"}</span>
+							<b>{name}</b><span>{i ? t("In use") : t("Limit reached")}</span>
 							<div class="meter"><div style={i ? "width:26%" : "width:100%"}></div></div>
 							<small>{i ? "26%" : "100%"}</small>
 						</div>
@@ -62,21 +68,21 @@ import { avatarSrcset } from "./launch.js";
 			</div>
 		</article>
 		<article id="checkpoints" style="--corner:auto auto 0 0">
-			<h3><a href="/features/checkpoints">Checkpoints <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
-			<p>Inspect what changed after a prompt. Go back to that point in the chat and choose whether to restore the files too.</p>
+			<h3><a href="/features/checkpoints">{t("Checkpoints")} <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
+			<p>{t("Inspect what changed after a prompt. Go back to that point in the chat and choose whether to restore the files too.")}</p>
 			<div class="visual" aria-hidden="true">
 				<img class="scene" src="/orbit/paper/landscapes.webp" loading="lazy" width="1586" height="992" alt="">
 				<div class="window rewind z-ui">
-					<strong><Fragment set:html={icon("undo")} /> Edit from here</strong>
-					<div>Restore sessions after a restart</div>
-					<div class="stats">2 files <Fragment set:html={metaDiff(9, 1)} /></div>
-					<Fragment set:html={button("Rewind chat and files", { variant: "primary" }) + button("Rewind chat only")} />
+					<strong><Fragment set:html={icon("undo")} /> {t("Edit from here")}</strong>
+					<div>{t("Restore sessions after a restart")}</div>
+					<div class="stats">{t("2 files")} <Fragment set:html={metaDiff(9, 1)} /></div>
+					<Fragment set:html={button(t("Rewind chat and files"), { variant: "primary" }) + button(t("Rewind chat only"))} />
 				</div>
 			</div>
 		</article>
 		<article id="automations" style="--corner:auto 0 0 auto">
-			<h3><a href="/features/automations">Automations <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
-			<p>Run the session restore tests every morning. Each run gets its own session, even with the app closed.</p>
+			<h3><a href="/features/automations">{t("Automations")} <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
+			<p>{t("Run the session restore tests every morning. Each run gets its own session, even with the app closed.")}</p>
 			<div class="visual" aria-hidden="true">
 				<img class="scene" src="/orbit/paper/landscapes.webp" loading="lazy" width="1586" height="992" alt="">
 				<div class="window" set:html={automation} />
@@ -87,10 +93,10 @@ import { avatarSrcset } from "./launch.js";
 <section id="mobile">
 	<img class="scene" src="/orbit/paper/night.webp" loading="lazy" width="2098" height="749" alt="">
 	<div class="copy">
-		<h2>Zoes <span>Mobile</span></h2>
-		<p>Get a push notification when an agent needs you. Read the diff, approve a command, or reply from your iPhone.</p>
-		<a class="app-store" href="/download/ios"><Fragment set:html={icon("apple", 19)} />Get on the App Store</a>
-		<a href="/phone">Explore the app <Fragment set:html={icon("arrow-right")} /></a>
+		<h2>Zoes <span>{t("Mobile")}</span></h2>
+		<p>{t("Get a push notification when an agent needs you. Read the diff, approve a command, or reply from your iPhone.")}</p>
+		<a class="app-store" href="/download/ios"><Fragment set:html={icon("apple", 19)} />{t("Get on the App Store")}</a>
+		<a href="/phone">{t("Explore the app")} <Fragment set:html={icon("arrow-right")} /></a>
 	</div>
 	<div class="mobile-art" aria-hidden="true">
 		<div class="phone" set:html={mobile} />
@@ -124,6 +130,8 @@ import { avatarSrcset } from "./launch.js";
 	#sandboxes :global(.form) { width: min(368px, 100% - 32px); margin: 44px 0; }
 	h2, h3 { margin: 0; font-weight: 700; line-height: 1.05; letter-spacing: -.045em; }
 	h2 { font-size: clamp(46px, 5.5vw, 76px); text-shadow: var(--type-shadow); }
+	h2:lang(ko), h2:lang(zh) { line-height: 1.2; }
+	#orchestrator h2:lang(ko) { font-size: clamp(29px, 4.4vw, 62px); }
 	.tools h2 span { display: block; color: var(--rust); }
 	.tools .copy a { color: var(--link); }
 	p { color: var(--copy); font-size: 18px; line-height: 1.55; letter-spacing: -.014em; margin: 20px 0 28px; text-wrap: pretty; }

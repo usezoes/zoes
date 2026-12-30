@@ -18,16 +18,15 @@ click #settings-back
 move 900 400
 wait 600
 shot active
+move #aside-tree:*storefront-s2
+move #aside-tree:*storefront-s3
 click #aside-more-quiet:*/storefront
 move 900 400
 wait 800
 shot quiet-open
 click #aside-more-quiet:*/storefront
-click #aside-more-working:*/storefront
-move 900 400
-wait 800
-shot working-open
-click #aside-more-working:*/storefront
+click #aside-group-1
+wait 600
 click #aside-shelf
 move 900 400
 wait 800
@@ -38,6 +37,8 @@ wait 500
 shot quiet-after
 key escape
 click #aside-shelf
+click #aside-group-1
+wait 600
 click #aside-more-quiet:*/mobile
 wait 600
 right-click #aside-tree:*mobile-s2

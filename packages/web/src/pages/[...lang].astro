@@ -1,4 +1,6 @@
 ---
+import { homes, translator, type Home } from "../data/home";
+import LanguageMenu from "../components/LanguageMenu.astro";
 import Head from "../components/Head.astro";
 import FeatureMenu from "../components/FeatureMenu.astro";
 import GitHubLink from "../components/GitHubLink.astro";
@@ -9,13 +11,24 @@ import Features from "../components/orbit/Features.astro";
 import { icon } from "../lib/ui.js";
 import { repo } from "../data/github";
 
+export function getStaticPaths() {
+	return homes.map(home => ({ params: { lang: home.path.slice(1) || undefined }, props: home }));
+}
+
+type Props = Home;
+const { lang, path, locale } = Astro.props;
+const t = translator(lang);
+const [beforeLicense, afterLicense] = t("Free for personal and internal business use under the {}.").split("{}");
+const [beforeZoes, afterZoes] = t("Get {}").split("{}");
 const film = "https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4";
 ---
 <!doctype html>
-<html lang="en">
+<html lang={lang}>
 <head>
-	<Head title="Zoes – Run coding agents in parallel" path="/" themeColor="#fff0d9" paper rss
-		description="Run Claude Code, Codex, and more in one desktop workspace. Give each coding agent a Git worktree, answer requests, and review changes alongside the chat.">
+	<Head title={t("Zoes – Run coding agents in parallel")} path={path} locale={locale} t={t} themeColor="#fff0d9" paper rss
+		description={t("Run Claude Code, Codex, and more in one desktop workspace. Give each coding agent a Git worktree, answer requests, and review changes alongside the chat.")}>
+		{homes.map(home => <link rel="alternate" hreflang={home.lang} href={new URL(home.path, Astro.site).href} />)}
+		<link rel="alternate" hreflang="x-default" href={Astro.site!.href}>
 		<link rel="stylesheet" href="/site.css">
 		{["base", "status", "window", "sidebar", "chat", "composer", "changes", "delegated", "automations", "phone"].map(name => (
 			<link rel="stylesheet" href={`/ui/${name}.css`}>
@@ -23,23 +36,26 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4";
 	</Head>
 </head>
 <body>
-	<a class="s-skip" href="#main">Skip to content</a>
+	<a class="s-skip" href="#main">{t("Skip to content")}</a>
 	<main>
 		<section class="hero" aria-labelledby="title">
 			<header>
-				<a class="logo" href="/"><img src="/assets/icon-144.webp" width="39" height="39" alt="">Zoes</a>
-				<nav aria-label="Main">
-					<FeatureMenu />
-					<a href="#download">Download</a>
-					<a href="/docs/">Docs</a>
-					<a href="/blog/">Blog</a>
-					<a href="/changelog">Changelog</a>
+				<a class="logo" href={path}><img src="/assets/icon-144.webp" width="39" height="39" alt="">Zoes</a>
+				<nav aria-label={t("Main")}>
+					<FeatureMenu t={t} home={path} />
+					<a href="#download">{t("Download")}</a>
+					<a href="/docs/">{t("Docs")}</a>
+					<a href="/blog/">{t("Blog")}</a>
+					<a href="/changelog">{t("Changelog")}</a>
 				</nav>
-				<GitHubLink class="pill github" />
+				<div class="utilities">
+					<LanguageMenu current={lang} label={t("Language")} />
+					<GitHubLink class="pill github" t={t} />
+				</div>
 			</header>
 			<div class="intro" id="main">
 				<div class="sky">
-					<button id="shift" type="button" aria-label="Dark mode" aria-pressed="false" title="Switch between day and night">
+					<button id="shift" type="button" aria-label={t("Dark mode")} aria-pressed="false" title={t("Switch to dark mode")}>
 						<img src="/orbit/sun.webp" srcset="/orbit/sun-224.webp 224w, /orbit/sun.webp 416w" sizes="(max-width: 760px) 18vw, 220px" width="416" height="416" fetchpriority="low" alt="">
 					</button>
 					<svg viewBox="0 0 164 168" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="5 8" aria-hidden="true">
@@ -47,40 +63,41 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4";
 					</svg>
 					<img class="shuttle" src="/orbit/paper-shuttle.webp" srcset="/orbit/paper-shuttle-224.webp 224w, /orbit/paper-shuttle.webp 420w" sizes="(max-width: 760px) 18vw, 220px" width="420" height="218" fetchpriority="low" alt="">
 				</div>
-				<h1 id="title">Your agents. <span>One workspace.</span></h1>
-				<p>Run Claude Code, Codex, and more coding agents in parallel.</p>
+				<h1 id="title">{t("Your agents.")} <span>{t("One workspace.")}</span></h1>
+				<p>{t("Run Claude Code, Codex, and more coding agents in parallel.")}</p>
 				<div class="actions">
-					<a class="pill primary" id="get" href="#download">
+					<a class="pill primary" id="get" href="#download"
+						data-mac={t("Download for {}").replace("{}", "Mac")} data-windows={t("Download for {}").replace("{}", "Windows")} data-linux={t("Download for {}").replace("{}", "Linux")}>
 						<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 							<path d="M12 3v12m-5-5 5 5 5-5M4 16v3q0 2 2 2h12q2 0 2-2v-3"/>
 						</svg>
-						<Fragment set:html={icon("apple", 21)} /><span>Download Zoes</span>
+						<Fragment set:html={icon("apple", 21)} /><span>{t("Download Zoes")}</span>
 					</a>
-					<button class="pill" id="watch" aria-haspopup="dialog"><Fragment set:html={icon("play", 20)} />Watch video</button>
+					<button class="pill" id="watch" aria-haspopup="dialog"><Fragment set:html={icon("play", 20)} />{t("Watch video")}</button>
 				</div>
 			</div>
-			<World />
+			<World t={t} />
 		</section>
-		<Launch />
-		<Features />
+		<Launch t={t} />
+		<Features t={t} />
 		<section id="download">
 			<div>
-				<h2>Get <span>Zoes.</span></h2>
-				<p>Free for personal and internal business use under the <a href={`${repo}/blob/main/LICENSE`}>Sustainable Use License</a>.</p>
+				<h2>{beforeZoes}<span>Zoes{lang === "en" && "."}</span>{afterZoes}</h2>
+				<p>{beforeLicense}<a href={`${repo}/blob/main/LICENSE`}>Sustainable Use License</a>{afterLicense}</p>
 				<div class="actions">
 					<a class="pill primary" href="/download/mac"><Fragment set:html={icon("apple", 20)} />macOS</a>
 					<a class="pill" href="/download/windows">Windows</a>
 					<a class="pill" href="/download/linux">Linux</a>
 				</div>
-				<a href="/docs/install">Installation guide →</a>
+				<a href="/docs/install">{t("Installation guide →")}</a>
 			</div>
 			<img src="/orbit/paper/departure.webp" loading="lazy" width="1184" height="719" alt="">
 		</section>
 	</main>
-	<SiteFooter />
-	<dialog aria-label="Meet Zoes" closedby="any">
-		<form method="dialog"><button class="pill" aria-label="Close video"><Fragment set:html={icon("x", 20)} /></button></form>
-		<video controls playsinline src={film} preload="none" aria-label="Meet Zoes, a nine-second introduction to running coding agents in parallel"></video>
+	<SiteFooter home={path} t={t} />
+	<dialog aria-label={t("Meet Zoes")} closedby="any">
+		<form method="dialog"><button class="pill" aria-label={t("Close video")}><Fragment set:html={icon("x", 20)} /></button></form>
+		<video controls playsinline src={film} preload="none" aria-label={t("Meet Zoes, a nine-second introduction to running coding agents in parallel")}></video>
 	</dialog>
 </body>
 </html>
@@ -94,7 +111,7 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4";
 		: /Macintosh/.test(ua) && navigator.maxTouchPoints < 2 ? "mac" : null;
 	if (os) {
 		get.href = "/download/" + os;
-		get.querySelector("span:last-child")!.textContent = "Download for " + { mac: "Mac", windows: "Windows", linux: "Linux" }[os];
+		get.querySelector("span:last-child")!.textContent = get.dataset[os]!;
 	}
 	const dialog = document.querySelector("dialog")!;
 	const video = dialog.querySelector("video")!;
@@ -160,7 +177,7 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4";
 	}
 	.night main { color: #fff4e1; }
 	.night :is(.hero, #download) { --site-focus: #fff4e1; --site-underline: #ffd49a80; }
-	header, nav, .logo, .actions, .pill { display: flex; align-items: center; }
+	header, nav, .logo, .actions, .pill, .utilities { display: flex; align-items: center; }
 	header {
 		position: relative;
 		z-index: 2;
@@ -170,11 +187,17 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4";
 		margin-inline: auto;
 	}
 	header a { text-decoration: none; }
+	.utilities { gap: 18px; }
+	html:lang(ko) { word-break: keep-all; }
+	html:lang(zh) :is(h1, h2) { letter-spacing: 0; }
+	html:lang(ko) h1 { font-size: clamp(42px, min(6.8vw, 9.3svh), 110px); }
+	html:not(:lang(en)) h1 { line-height: 1.15; }
+	html:not(:lang(en)) #download h2 { font-size: clamp(42px, 5.6vw, 80px); line-height: 1.2; }
 	.logo { gap: 7px; font-size: 30px; font-weight: 620; letter-spacing: -.055em; }
 	.logo img { filter: drop-shadow(1px 2px 1px #3612233c); }
 	nav { gap: clamp(24px, 3vw, 48px); font-size: 15px; font-weight: 550; }
 	@media (min-width: 761px) {
-		nav { position: absolute; left: 50%; translate: -50%; }
+		nav { margin-inline: auto; }
 	}
 	nav a { padding-block: 10px; transition: color 160ms ease; }
 	.intro {
@@ -359,6 +382,11 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4";
 		#download .pill { font-size: 15px; padding-inline: clamp(10px, 4vw, 16px); gap: 6px; }
 		#download h2 { font-size: min(17vw, 72px); }
 	}
+	@media (max-width: 1000px) {
+		header { width: 94%; }
+		.utilities { gap: 8px; }
+		nav { gap: 16px; }
+	}
 	@media (max-width: 760px) {
 		header { height: 78px; }
 		.logo { font-size: 25px; gap: 6px; }
@@ -367,6 +395,8 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4";
 		nav a:not([href="/docs/"]) { display: none; }
 		.github { height: 38px; padding-inline: 13px; }
 		h1 { font-size: 12vw; }
+		html:lang(ko) h1 { font-size: 11.5vw; }
+		html:lang(zh) h1 { font-size: 13vw; }
 		.intro { padding-block: 3svh 23vw; }
 		.sky { --size: 18vw; inset: auto 0 2vw; height: 18vw; }
 		#shift { top: 0; }
@@ -384,6 +414,9 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4";
 		nav { gap: 12px; margin-right: 14px; }
 		.intro .actions { flex-direction: column; }
 		.intro .pill { min-width: 218px; font-size: 16px; }
+	}
+	@media (max-width: 374px) {
+		.logo { gap: 0; font-size: 0; }
 	}
 	@media (max-width: 480px) and (max-resolution: 2x) {
 		.sky::before, .sky::after { background-image: url("/orbit/clouds-424.webp"); }

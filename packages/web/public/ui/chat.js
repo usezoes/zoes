@@ -74,12 +74,12 @@ export const endRow = ({ files = 1, added = 0, removed = 0, worked = 64, time = 
  * todos.rs: the Tasks card. Done items get the seal and a strike, the active one the spinner in MENTION, pending ones a ring.
  * @example tasksCard([{ label: "Load today's data", state: "done" }, { label: "Train 3 epochs", state: "active" }, { label: "Report the eval loss" }])
  */
-export const tasksCard = (items) => {
-	const done = items.filter((t) => t.state === "done").length;
-	const count = done === items.length ? "Complete" : `${done} of ${items.length}`;
+export const tasksCard = (items, t = String) => {
+	const done = items.filter((task) => task.state === "done").length;
+	const count = done === items.length ? t("Complete") : t("{} of {}").replace("{}", done).replace("{}", items.length);
 	const mark = (s) => (s === "done" ? seal(16) : s === "active" ? spinner(14, "mention") : '<span class="z-ring"></span>');
-	return `<div class="z-tasks"><div class="z-tasks-head">${icon("list", 15, "text-4")}<span class="z-grow">Tasks</span><span class="z-pill">${count}</span></div>${items
-		.map((t) => `<div class="${cls("z-task", t.state && `z-${t.state}`)}">${mark(t.state)}<span>${esc(t.label)}</span></div>`)
+	return `<div class="z-tasks"><div class="z-tasks-head">${icon("list", 15, "text-4")}<span class="z-grow">${esc(t("Tasks"))}</span><span class="z-pill">${esc(count)}</span></div>${items
+		.map((task) => `<div class="${cls("z-task", task.state && `z-${task.state}`)}">${mark(task.state)}<span>${esc(task.label)}</span></div>`)
 		.join("")}</div>`;
 };
 
@@ -111,7 +111,7 @@ const GAP = { user: 14, phase: 0, working: 0, settled: 0, tasks: 12, permission:
  * user, text, phase, tool, working, settled, end, tasks, permission or html.
  * @example transcript([{ kind: "user", text: "Fix the stale terminal" }, { kind: "phase", title: "Explored the project", glyph: "search" }, { kind: "working", model: "Opus 5.5", secs: 12 }])
  */
-export const transcript = (items, { width = 880 } = {}) =>
+export const transcript = (items, { width = 880, t = String } = {}) =>
 	`<div class="z-ui z-transcript" style="--cw:${width}px">${items
 		.map((it, i) => {
 			const body =
@@ -122,7 +122,7 @@ export const transcript = (items, { width = 880 } = {}) =>
 				: it.kind === "working" ? workingRow(it)
 				: it.kind === "settled" ? settledRow(it)
 				: it.kind === "end" ? endRow(it)
-				: it.kind === "tasks" ? tasksCard(it.items)
+				: it.kind === "tasks" ? tasksCard(it.items, t)
 				: it.kind === "permission" ? permissionCard(it)
 				: it.html;
 			return `<div class="z-turn-row" style="padding-top:${i === 0 ? 16 : GAP[it.kind] ?? 6}px"><div class="z-turn-inner">${body}</div></div>`;

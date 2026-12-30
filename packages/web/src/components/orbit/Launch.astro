@@ -1,20 +1,24 @@
 ---
 import { avatarSrcset, desktop, sessions } from "./launch.js";
+import type { Translate } from "../../data/home";
+
+type Props = { t: Translate };
+const { t } = Astro.props;
 ---
 <section id="features" aria-labelledby="launch">
-	<h2 id="launch">Four agents. <span>One fix.</span></h2>
-	<p>Give each agent its own Git worktree so they can edit the same repo without overwriting each other’s changes.</p>
-	<div class="tasks" role="group" aria-label="Preview a session">
+	<h2 id="launch">{t("Four agents.")} <span>{t("One fix.")}</span></h2>
+	<p>{t("Give each agent its own Git worktree so they can edit the same repo without overwriting each other’s changes.")}</p>
+	<div class="tasks" role="group" aria-label={t("Preview a session")}>
 		{sessions.map(({ label, avatar, color, title }, i) => (
-			<button aria-pressed={i === 0} data-title={title} data-avatar={avatar} style={`--color:${color}`}>
-				<img loading="lazy" width="46" height="46" src={`/orbit/paper/${avatar}.webp`} srcset={avatarSrcset(avatar)} sizes="46px" alt="">{label}
+			<button aria-pressed={i === 0} data-title={t(title)} data-avatar={avatar} style={`--color:${color}`}>
+				<img loading="lazy" width="46" height="46" src={`/orbit/paper/${avatar}.webp`} srcset={avatarSrcset(avatar)} sizes="46px" alt="">{t(label)}
 			</button>
 		))}
 	</div>
-	<div class="desktop" aria-live="polite" set:html={desktop} />
+	<div class="desktop" aria-live="polite" data-label={t("Session chat")} data-chat={t("Chat")} set:html={desktop(t)} />
 	<div class="links">
-		<a href="/features/parallel-agents">Explore parallel agents →</a>
-		<a href="/docs/agents">See all 14 supported agents →</a>
+		<a href="/features/parallel-agents">{t("Explore parallel agents →")}</a>
+		<a href="/docs/agents">{t("See all 14 supported agents →")}</a>
 	</div>
 </section>
 
@@ -25,7 +29,9 @@ import { avatarSrcset, desktop, sessions } from "./launch.js";
 	const rows = section.querySelectorAll(".z-wt");
 	const tabs = section.querySelectorAll<HTMLButtonElement>(".z-tab");
 	const review = tasks.length - 1;
-	tabs[0].setAttribute("aria-label", "Session chat");
+	const demo = section.querySelector<HTMLElement>(".desktop")!;
+	tabs[0].setAttribute("aria-label", demo.dataset.label!);
+	tabs[0].dataset.chat = demo.dataset.chat;
 	let active = 0;
 	function show(task: number, tab: number) {
 		active = task;
@@ -67,6 +73,8 @@ import { avatarSrcset, desktop, sessions } from "./launch.js";
 	:global(.night) :is(button, a):focus-visible { outline-color: #fff4e1; }
 	h2 { margin: 0; font-size: clamp(44px, 5vw, 80px); line-height: 1.02; font-weight: 700; letter-spacing: -.05em; text-wrap: balance; text-shadow: var(--type-shadow); }
 	h2 span { color: var(--rust); }
+	h2:lang(ko), h2:lang(zh) { line-height: 1.2; }
+	h2:lang(ko) { font-size: clamp(30px, 4.2vw, 62px); }
 	p { max-width: 590px; font-size: 19px; letter-spacing: -.015em; line-height: 1.5; margin: 22px auto 36px; text-wrap: balance; color: var(--copy); }
 	.tasks { display: flex; justify-content: center; gap: 12px; }
 	button {
@@ -175,7 +183,7 @@ import { avatarSrcset, desktop, sessions } from "./launch.js";
 		.tasks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 		button { flex-direction: column; padding: 8px 0 10px; border-radius: 16px; gap: 6px; font-size: clamp(11px, 3.2vw, 15px); }
 		.desktop :global(.z-tab:first-child .z-truncate) { display: none; }
-		.desktop :global(.z-tab:first-child)::after { content: "Chat"; }
+		.desktop :global(.z-tab:first-child)::after { content: attr(data-chat); }
 		.desktop :global(.z-tab) { flex: auto; justify-content: center; padding-inline: 6px; }
 		.desktop :global(.z-ln) { width: 24px; }
 		.desktop :global(.z-diff-dir) { display: none; }
