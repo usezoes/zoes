@@ -205,6 +205,7 @@ const RESTORED: Record<string, string> = { fix: "resumed", crash: "interrupted",
 const ACTIVITY_DIFF: [string, number, number][] = [["components/terminal-view.tsx", 25, 9], ["hooks/index.ts", 17, 6], ["hooks/use-restore-preview.ts", 8, 3]];
 const DOING: Record<string, string> = { split: "Editing src/hooks/use-restore.ts", migrate: "Reading src/hooks/legacy.ts", hook: "Running pnpm test --filter webhooks", mkt: "Drafting the launch post" };
 SCENARIOS.activity = { ...SCENARIOS.sessions, agents: SCENARIOS.sessions.agents.map((a) => ({ ...a, ...(a.id === "fix" && { diff: ACTIVITY_DIFF }), ...(DOING[a.id] && { activity: DOING[a.id] }) })) };
+SCENARIOS.empty = { ...SCENARIOS.sessions, agents: [] };
 SCENARIOS.restored = { ...SCENARIOS.sessions, agents: SCENARIOS.sessions.agents.map((a) => ({ ...a, restore: RESTORED[a.id] })) };
 
 Object.assign(SCENARIOS, QUIET);

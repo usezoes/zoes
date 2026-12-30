@@ -58,7 +58,8 @@ impl Activity {
             })
             .collect();
         let popup = popup_closing("activity-filter-menu", 260., cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(ActivityEvent::CloseMenus)));
-        ui::dropdown_right(36., ui::menu_in("activity-filter-in", popup.children(rows)))
+        let none = rows.is_empty().then(|| div().px(px(8.)).py(px(6.)).text_size(px(12.)).text_color(TEXT_3).child(menu.empty()));
+        ui::dropdown_right(36., ui::menu_in("activity-filter-in", popup.children(rows).children(none)))
     }
 
     fn name_of(&self, value: &str) -> String {

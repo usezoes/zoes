@@ -1624,6 +1624,7 @@ impl Desktop {
 
     pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
         self.screen = self.settings.read(cx).back_to();
+        self.activity_changed(cx);
         cx.notify();
     }
 
