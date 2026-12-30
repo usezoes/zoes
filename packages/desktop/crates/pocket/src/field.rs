@@ -78,7 +78,6 @@ impl Field {
                 if image.is_none() {
                     draw_picture(&picture, dots, page, cx);
                 }
-                let lit = if image.is_some() { lens.cells(bounds.origin, cols, rows) } else { (0..cols, 0..rows) };
                 let mut levels = levels.borrow_mut();
                 let map = levels.sized(cols, rows);
                 let (soft, strong) = (Hsla::from(TEXT_5), Hsla::from(TEXT_2));
@@ -88,16 +87,19 @@ impl Field {
                     // The marks never overlap, so they share one layer's order: painted alone, each searched the scene's
                     // bounds tree for its own, half of a frame's draw.
                     window.paint_layer(bounds, |window| {
-                        if let Some(image) = image {
+                        let lit = lens.cells(bounds.origin, cols, rows);
+                        // A page wider than the largest texture has a picture but can't paint it.
+                        let painted = image.is_some_and(|image| {
                             // Its own pixels, or a fractional scale would resample it.
                             let whole = Bounds::new(bounds.origin, image.size(0).map(|side| px(side.0 as f32 / dots.scale)));
-                            for part in around(&lit, cols, rows) {
-                                let bounds = cell_bounds(bounds.origin, &part);
+                            around(&lit, cols, rows).iter().all(|part| {
+                                let bounds = cell_bounds(bounds.origin, part);
                                 window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                                    window.paint_image(whole, whole, Corners::default(), image.clone(), 0, false).ok();
-                                });
-                            }
-                        }
+                                    window.paint_image(whole, whole, Corners::default(), image.clone(), 0, false).is_ok()
+                                })
+                            })
+                        });
+                        let lit = if painted { lit } else { (0..cols, 0..rows) };
                         for row in lit.1 {
                             for col in lit.0.clone() {
                                 let (left, top) = center(col, row);

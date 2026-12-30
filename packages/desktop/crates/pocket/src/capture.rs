@@ -2068,7 +2068,7 @@ const INPUT_STEPS: &[(&str, Step)] = &[
     }),
 ];
 
-/// Does `command`, other than the runner's own `wait`, `shot` and `quit`.
+/// Does `command`, other than the runner's own `bench-type`, `wait`, `shot` and `quit`.
 fn perform(command: &Action, d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) -> Result<(), String> {
     let modifiers = Modifiers::default();
     match command {
@@ -2080,10 +2080,6 @@ fn perform(command: &Action, d: &mut Desktop, window: &mut Window, cx: &mut Cont
                 window.dispatch_keystroke(k.clone(), cx);
                 window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: k }), cx);
             });
-        }
-        Action::Type { text, bench: true } => {
-            let text = text.clone();
-            window.defer(cx, move |window, cx| bench_type(window, cx, &text));
         }
         Action::Type { text, bench: false } => {
             let text = text.clone();
@@ -2201,7 +2197,7 @@ fn perform(command: &Action, d: &mut Desktop, window: &mut Window, cx: &mut Cont
                 window.dispatch_event(PlatformInput::Pinch(PinchEvent { position: at, delta, modifiers, phase: TouchPhase::Moved }), cx);
             });
         }
-        Action::Wait(_) | Action::Shot(_) | Action::Quit => {}
+        Action::Type { bench: true, .. } | Action::Wait(_) | Action::Shot(_) | Action::Quit => {}
     }
     Ok(())
 }
@@ -2210,28 +2206,20 @@ fn typed_keys(text: &str) -> impl Iterator<Item = Keystroke> {
     text.chars().filter_map(|c| Keystroke::parse_with_os(&if c == ' ' { "space".to_string() } else { c.to_string() }, keys::OS).ok())
 }
 
-/// Types `text`, a frame per key without `draw`'s refresh, and prints the keys' spread.
-fn bench_type(window: &mut Window, cx: &mut App, text: &str) {
-    let mut took: Vec<(Duration, Duration)> = typed_keys(text)
-        .map(|k| {
-            let t = Instant::now();
-            window.dispatch_keystroke(k, cx);
-            let handled = t.elapsed();
-            window.draw(cx).clear(cx);
-            (handled, t.elapsed())
-        })
-        .collect();
-    let ms = |d: Duration| d.as_secs_f64() * 1e3;
-    let n = took.len();
+/// Types `text` and prints the keys' spread, each timed until its frame is drawn: under `test-support` an update draws the
+/// window it changed as it ends. A frame's wait after each lets what the key started land, as a typist's does.
+async fn bench_type(cx: &mut AsyncApp, window: AnyWindowHandle, text: &str) -> Result<(), String> {
+    let mut took: Vec<Duration> = Vec::new();
+    for k in typed_keys(text) {
+        let t = Instant::now();
+        cx.update_window(window, |_, window, cx| window.dispatch_keystroke(k, cx)).map_err(|e| e.to_string())?;
+        took.push(t.elapsed());
+        cx.background_executor().timer(Duration::from_millis(16)).await;
+    }
     took.sort();
-    let handled = ms(took[n / 2].0);
-    took.sort_by_key(|t| t.1);
-    eprintln!(
-        "[bench-type] keys={n} handled-p50={handled:.2}ms p50={:.2}ms p90={:.2}ms max={:.2}ms",
-        ms(took[n / 2].1),
-        ms(took[n * 9 / 10].1),
-        ms(took[n - 1].1)
-    );
+    let (keys, ms) = (took.len(), |d: Duration| d.as_secs_f64() * 1e3);
+    eprintln!("[bench-type] keys={keys} p50={:.2}ms p90={:.2}ms max={:.2}ms", ms(took[keys / 2]), ms(took[keys * 9 / 10]), ms(took[keys - 1]));
+    Ok(())
 }
 
 /// Scrolls by `by` 300 times, a frame each, and prints the frames' spread.
@@ -2767,6 +2755,11 @@ async fn exec(cx: &mut AsyncApp, window: AnyWindowHandle, desktop: &Entity<Deskt
                 })
                 .map_err(|e| e.to_string())??;
             Ok(Done::Shot(Shot { name: name.clone(), png, layout }))
+        }
+        Action::Type { text, bench: true } => {
+            bench_type(cx, window, text).await?;
+            settle(cx, window, desktop, 300).await;
+            Ok(Done::Ran)
         }
         command => {
             cx.update_window(window, |_, window, cx| desktop.update(cx, |d, cx| perform(command, d, window, cx))).map_err(|e| e.to_string())??;
