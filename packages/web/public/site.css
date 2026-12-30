@@ -23,7 +23,7 @@ time { font-variant-numeric: tabular-nums; }
 .s-container { width: 100%; max-width: calc(var(--site-max) + 2 * var(--site-gutter)); margin-inline: auto; padding-inline: var(--site-gutter); }
 .s-section { padding-block: var(--site-section); }
 
-/* Type: Geist throughout, heads one weight and one colour; mono only for code and commands */
+/* Type: Geist, or Allo on the paper pages; heads one weight and one colour; mono only for code and commands */
 .s-h1, .s-h2, .s-h3 { margin: 0; color: var(--site-ink); font-weight: 600; overflow-wrap: break-word; min-width: 0; text-wrap: balance; }
 .s-h1 { font-size: var(--site-h1); line-height: 0.98; letter-spacing: var(--site-display-track); }
 .s-h2 { font-size: var(--site-h2); line-height: 1.04; letter-spacing: var(--site-head-track); }
