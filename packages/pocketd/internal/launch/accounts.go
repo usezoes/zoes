@@ -135,7 +135,7 @@ func (l *Launcher) signIn(provider, id string) ops.Msg {
 	if added {
 		id, err = s.Add(provider)
 	} else {
-		_, err = s.Resolve(provider, id)
+		err = s.Renew(provider, id, l.d.Running(provider, id))
 	}
 	if err != nil {
 		return ops.Msg{Ev: "error", Error: err.Error()}

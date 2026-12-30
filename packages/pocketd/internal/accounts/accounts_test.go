@@ -346,8 +346,8 @@ func TestAProviderWithoutAccountsRunsOnItsOwnLoginOnly(t *testing.T) {
 		if got := s.Of(p.ID, []string{"CLAUDE_CONFIG_DIR=" + filepath.Join(s.Root, p.ID, "abc123")}); got != "" {
 			t.Errorf("%s: runs on account %q", p.ID, got)
 		}
-		if email, plan := s.identity(p.ID, BuiltIn); email != "" || plan != "" || s.SignedIn(p.ID, BuiltIn) {
-			t.Errorf("%s: read as signed in as %q", p.ID, email)
+		if who := s.identity(p.ID, BuiltIn); who != (person{}) || s.SignedIn(p.ID, BuiltIn) {
+			t.Errorf("%s: %+v", p.ID, who)
 		}
 		if id, err := s.Resolve(p.ID, ""); err != nil || id != BuiltIn {
 			t.Errorf("%s: resolves to %q, %v", p.ID, id, err)

@@ -132,7 +132,7 @@ func (s *Store) RefreshClaude(parent context.Context, id string, manual bool) {
 	if !s.load().ClaudeUsage {
 		return
 	}
-	if _, _, signedIn := s.claudeLogin(id); !signedIn || s.claudeLogins[id].sandbox != nil {
+	if _, signedIn := s.claudeLogin(id); !signedIn || s.claudeLogins[id].sandbox != nil {
 		return
 	}
 	key := providers.Claude.ID + "/" + id
@@ -152,7 +152,7 @@ func (s *Store) RefreshClaude(parent context.Context, id string, manual bool) {
 	raw, err := s.ReadClaudeUsage(ctx, id)
 	u, ok := claudeUsage(raw)
 	s.mu.Lock()
-	if _, _, in := s.claudeLogin(id); !in || s.claudeReads[id] != read {
+	if _, in := s.claudeLogin(id); !in || s.claudeReads[id] != read {
 		return
 	}
 	// A stream can replace just one window while the CLI is answering.

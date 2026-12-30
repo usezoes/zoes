@@ -19,9 +19,9 @@ func (claude) unset() []string {
 	return []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}
 }
 
-func (claude) identity(s *Store, id string) (email, plan string) {
+func (claude) identity(s *Store, id string) person {
 	profile, plan := s.claudeProfile(id)
-	return profile.email, plan
+	return person{profile.email, profile.orgID, plan}
 }
 
 func (s *Store) claudeProfile(id string) (claudeProfile, string) {
@@ -67,7 +67,7 @@ func (claude) status(s *Store, id string) (bool, bool) {
 
 // The CLI can change the login in place between replies, without a Zoes sign-out.
 // Call with s.mu held before reading or recording its limits.
-func (s *Store) claudeLogin(id string) (email, plan string, signedIn bool) {
+func (s *Store) claudeLogin(id string) (who person, signedIn bool) {
 	profile, plan := s.claudeProfile(id)
 	if prev, ok := s.claudeLogins[id]; ok && !prev.same(profile) {
 		s.forgetLimits(providers.Claude.ID, id)
@@ -76,7 +76,7 @@ func (s *Store) claudeLogin(id string) (email, plan string, signedIn bool) {
 		s.claudeLogins = map[string]claudeProfile{}
 	}
 	s.claudeLogins[id] = profile
-	return profile.email, plan, profile.signedIn()
+	return person{profile.email, profile.orgID, plan}, profile.signedIn()
 }
 
 // projects is there so a session can resume on another account.
