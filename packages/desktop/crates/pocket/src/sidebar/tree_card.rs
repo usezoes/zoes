@@ -190,8 +190,8 @@ fn card(title: String, branch: String, card: &CardFrame) -> Div {
 
 /// The card hung right of its `relative` row, past the column's edge, painted above the panes and kept inside the window.
 /// `slide` moves a swapped-in card from the previous row's height to its own.
-pub(crate) fn hung(title: String, branch: String, frame: &CardFrame, fades: bool, slide: Option<(f32, usize)>) -> Div {
-    let card = card(title, branch, frame);
+pub(crate) fn hung(title: String, branch: String, frame: &CardFrame, exact_diff: Option<(usize, usize)>, fades: bool, slide: Option<(f32, usize)>) -> Div {
+    let card = card(title, branch, frame).when_some(exact_diff, |d, (added, removed)| d.child(ui::meta_diff(added, removed, ui::SIDEBAR_META_TEXT).mt(px(6.))));
     let card = match (fades, slide) {
         (true, _) => card
             .with_animation("aside-tree-card-in", Animation::new(Duration::from_millis(140)).with_easing(ease_out_quint()), |c, t| c.opacity(t))

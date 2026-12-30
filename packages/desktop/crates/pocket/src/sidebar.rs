@@ -692,29 +692,21 @@ fn with_sub(label: AnyElement, sub: Option<String>, editing: bool) -> AnyElement
     }
 }
 
-fn with_under(label: AnyElement, under: Option<Under>) -> AnyElement {
-    match under {
-        Some(under) => div()
-            .flex()
-            .flex_col()
-            .min_w_0()
-            .child(div().min_w_0().line_height(px(18.)).truncate().child(label))
-            .child(
-                div()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .line_height(px(15.))
-                    .text_size(px(11.))
-                    .font_weight(FontWeight::NORMAL)
-                    .text_color(TEXT_3)
-                    .children(under.agent.map(|agent| provider_icon(&agent, 11., TEXT_3)))
-                    .child(div().min_w_0().truncate().child(under.text)),
-            )
-            .into_any_element(),
-        None => label,
-    }
+fn with_under(label: AnyElement, under: Under, trail: Option<Div>, diff: Option<AnyElement>) -> AnyElement {
+    let title = div().flex().items_center().h(px(22.)).gap(px(6.)).child(div().flex_1().min_w_0().line_height(px(18.)).truncate().child(label)).children(trail);
+    let details = div()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .line_height(px(15.))
+        .text_size(px(11.))
+        .font_weight(FontWeight::NORMAL)
+        .text_color(TEXT_3)
+        .children(under.agent.map(|agent| provider_icon(&agent, 11., TEXT_3)))
+        .child(div().flex_1().min_w_0().truncate().child(under.text))
+        .children(diff);
+    div().flex().flex_col().min_w_0().child(title).child(details).into_any_element()
 }
 
 #[cfg(test)]
