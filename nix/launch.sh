@@ -48,7 +48,8 @@ if [[ -f $service && ! -L $service ]]; then
             if [[ $version == @version@ && $profile && $profile -ef ${old%/lib/zoes/pocketd}/bin/zoes-desktop ]]; then
                 break
             fi
-            if ! printf "%s\n" "$version" "@version@" | @sort@ -VC; then
+            # A profile can intentionally roll back. A direct store launch cannot.
+            if [[ $command != zoes-desktop ]] && ! printf "%s\n" "$version" "@version@" | @sort@ -VC; then
                 break
             fi
             @sed@ -E -i "s|$pattern|ExecStart=\"$app/pocketd\" serve|" "$service"

@@ -56,11 +56,18 @@ echo "ExecStart=\"${old/0.1.108/999.0.0}/pocketd\" serve" > "$unit"
 (source "$launcher")
 grep -Fx "Exec=$launcher" "$menu"
 grep -F '999.0.0' "$unit"
+test ! -s actions
+
+# A profile rollback deliberately selects the older desktop and daemon.
+(PATH="$PWD/profile:$PATH"; source "$launcher")
+grep -Fx "ExecStart=\"$zoes/lib/zoes/pocketd\" serve" "$unit"
+printf '%s\n' '--user daemon-reload' "--user restart $id.pocketd.service" | diff - actions
+: > actions
 echo 'Exec=/custom/desktop' > "$menu"
 echo 'ExecStart=/custom/pocketd serve' > "$unit"
 (source "$launcher")
 test ! -s actions
 grep -Fx 'Exec=/custom/desktop' "$menu"
 grep -Fx 'ExecStart=/custom/pocketd serve' "$unit"
-test "$(wc -l < handoffs)" = 4
+test "$(wc -l < handoffs)" = 5
 touch "$out"
