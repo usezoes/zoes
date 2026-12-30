@@ -71,6 +71,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Project settings…", "프로젝트 설정…"),
     ("Regenerate title", "제목 다시 생성"),
     ("Remove from Zoes", "Zoes에서 제거"),
+    ("Move up", "위로 이동"),
     ("Remove", "제거"),
     ("Rename…", "이름 변경…"),
     ("Same project as…", "같은 프로젝트로 묶기…"),

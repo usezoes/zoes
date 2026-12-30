@@ -61,6 +61,8 @@ pub(crate) struct Accounts {
     /// Whether each machine moves an agent at its account's limit to another; one too old to isn't listed.
     pub(crate) auto_switch: HashMap<Host, bool>,
     pub(crate) claude_usage: HashMap<Host, bool>,
+    /// Each machine's backup models by agent; one too old to keep any isn't listed.
+    pub(crate) backups: HashMap<Host, BTreeMap<String, Vec<daemon::Backup>>>,
     /// Machines whose list or usage is being read.
     pub(crate) checking: HashSet<Host>,
     /// Machines to read again once their read in flight ends.
@@ -167,6 +169,10 @@ impl Accounts {
     fn take(&mut self, host: &Host, m: Msg) {
         self.flash.seen(host, &m.accounts, Instant::now());
         self.lists.insert(host.clone(), m.accounts);
+        match m.backups {
+            Some(backups) => _ = self.backups.insert(host.clone(), backups),
+            None => _ = self.backups.remove(host),
+        }
         for (settings, value) in [(&mut self.auto_switch, m.auto_switch), (&mut self.claude_usage, m.claude_usage)] {
             if let Some(on) = value {
                 settings.insert(host.clone(), on);

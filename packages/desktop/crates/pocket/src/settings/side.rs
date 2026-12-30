@@ -15,6 +15,7 @@ use gpui_kit::Div;
 use gpui_kit::SharedString;
 use gpui_kit::{Entity, component::input::InputState};
 use hosts::checklist::Checklist;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -215,6 +216,7 @@ pub(crate) struct MachineSide {
     pub(crate) name: String,
     pub(crate) auto_switch: Option<bool>,
     pub(crate) claude_usage: Option<bool>,
+    pub(crate) backups: Option<BTreeMap<String, Vec<daemon::Backup>>>,
     pub(crate) list: Vec<daemon::Account>,
     pub(crate) signins: Vec<SignInSide>,
 }
@@ -440,6 +442,7 @@ impl Desktop {
                 name: self.machine_name(&host),
                 auto_switch: accounts.auto_switch.get(&host).copied(),
                 claude_usage: accounts.claude_usage.get(&host).copied(),
+                backups: accounts.backups.get(&host).cloned(),
                 list: accounts.list(&host).to_vec(),
                 signins: accounts.signins.iter().filter(|s| s.key.host == host).map(|s| self.sign_in_side(s, cx)).collect(),
                 host,

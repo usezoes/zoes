@@ -103,8 +103,8 @@ type Msg struct {
 	// AutoSwitch is whether an agent at its account's limit moves to another, on an accounts reply.
 	AutoSwitch  *bool `json:"autoSwitch,omitempty"`
 	ClaudeUsage *bool `json:"claudeUsage,omitempty"`
-	// Backups are each agent's backup models, by its id: all of them on an accounts reply, Key's in accounts.backups.
-	Backups map[string][]accounts.Backup `json:"backups,omitempty"`
+	// Backups are each agent's backup models, by its id: all of them on an accounts reply, where none is {}, and Key's in accounts.backups.
+	Backups map[string][]accounts.Backup `json:"backups,omitzero"`
 	// Trees answers worktree.subagents.
 	Trees []Tree `json:"trees,omitempty"`
 	// Cached: the client holds this conn's last reply to the same request.

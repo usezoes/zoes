@@ -1,6 +1,6 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 #[cfg(unix)]
@@ -51,6 +51,8 @@ pub struct Msg {
     pub auto_switch: Option<bool>,
     #[serde(rename = "claudeUsage")]
     pub claude_usage: Option<bool>,
+    /// Each agent's backup models, by its id; absent from a pocketd too old to keep any.
+    pub backups: Option<std::collections::BTreeMap<String, Vec<Backup>>>,
     pub unchanged: bool,
     /// What `env.get` found of the names it was asked.
     pub values: std::collections::BTreeMap<String, String>,
@@ -107,6 +109,16 @@ pub struct Account {
     pub error: String,
     /// The account listed before it that signs in as the same person.
     pub same: String,
+}
+
+/// A model an agent's sessions continue on once every account is at its limit.
+#[derive(Serialize, Deserialize, Default, Debug, Clone, PartialEq)]
+#[serde(default)]
+pub struct Backup {
+    pub provider: String,
+    pub model: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub effort: String,
 }
 
 /// An account's 5-hour and weekly limits as of `at`; stale ones are the last known.

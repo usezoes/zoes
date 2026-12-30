@@ -68,6 +68,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Project settings…", "项目设置…"),
     ("Regenerate title", "重新生成标题"),
     ("Remove from Zoes", "从 Zoes 中移除"),
+    ("Move up", "上移"),
     ("Remove", "移除"),
     ("Rename…", "重命名…"),
     ("Same project as…", "与…同一项目"),

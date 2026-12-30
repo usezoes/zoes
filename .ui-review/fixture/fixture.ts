@@ -1283,6 +1283,7 @@ let spawned = 0;
 let claudeUsage = !process.env.FIXTURE_CLAUDE_USAGE_OFF;
 const reports = new Map<string, object | undefined>(claudeUsage ? ACCOUNTS.filter(a => a.provider === "claude").map(a => [a.id, "usage" in a ? a.usage : undefined] as const) : []);
 const limits = (session: number, week: number) => ({ ...usage(session, week), models: [{ name: "Sonnet", percent: 32, resetsAt: now + 4 * 1440 * MIN }], extraAvailable: true });
+const backups: Record<string, { provider: string; model: string; effort?: string }[]> = {};
 let accountsFails = Number(process.env.FIXTURE_ACCOUNTS_FAILS ?? 0);
 const ops = (c: Socket, first: Buffer) => {
   conns.add(c);
@@ -1300,14 +1301,15 @@ const ops = (c: Socket, first: Buffer) => {
       if (op.op === "status") reply({ ev: "status", status: { hostId: CLOUD_SESSIONS ? "fixture" : undefined, os: "darwin", caps: ["stats.v1"] } });
       if (op.op === "stats") reply({ ev: "stats", id: op.id, stats: statsReading("here", !!op.procs) });
       if (op.op === "accounts" && accountsFails-- > 0) reply({ ev: "error", error: "pocketd is starting" });
-      else if (["accounts", "accounts.usage", "accounts.claudeusage"].includes(op.op)) {
+      else if (["accounts", "accounts.usage", "accounts.claudeusage", "accounts.backups"].includes(op.op)) {
+        if (op.op === "accounts.backups") Object.assign(backups, op.backups);
         if (op.op === "accounts.claudeusage") {
           claudeUsage = op.text === "on";
           if (!claudeUsage) reports.clear();
           else reports.set(op.id || "builtin", limits(23, 51));
         }
         const accounts = ACCOUNTS.map(a => a.provider !== "claude" ? a : { ...a, usage: reports.get(a.id) });
-        reply({ ev: "accounts", accounts, autoSwitch: true, claudeUsage });
+        reply({ ev: "accounts", accounts, autoSwitch: true, claudeUsage, backups });
       }
       if (op.op === "attach") reply({ ev: "snapshot", id: op.id, cols: 140, rows: ROWS, data: Buffer.from(screen(op.id)).toString("base64") });
       if (op.op === "accounts.signin") {
@@ -1326,7 +1328,7 @@ const ops = (c: Socket, first: Buffer) => {
         else if (op.op === "voice.stop") reply({ ev: "ok", text: process.env.FIXTURE_VOICE_TEXT ?? "Refactor the login handler to use OAuth" });
         else reply({ ev: "ok" });
       }
-      if (process.env.FIXTURE_LOG && ["input", "resize", "spawn", "close", "accounts.signin", "accounts", "accounts.usage", "accounts.claudeusage"].includes(op.op))
+      if (process.env.FIXTURE_LOG && ["input", "resize", "spawn", "close", "accounts.signin", "accounts", "accounts.usage", "accounts.claudeusage", "accounts.backups"].includes(op.op))
         appendFileSync(process.env.FIXTURE_LOG.replace(/\.jsonl$/, "-terminals.jsonl"), JSON.stringify({ ...op, ...(op.data && { data: Buffer.from(op.data, "base64").toString("latin1") }) }) + "\n");
       // A new terminal (a split, a new tab) is a shell with a prompt; input is echoed back as output.
       if (op.op === "spawn") {

@@ -1609,7 +1609,7 @@ impl Desktop {
         self.fleet.sandboxes.state.just_ready = false;
         match section {
             // Agents counts every installed agent's models.
-            Section::Agents => self.load_models(cx),
+            Section::Agents | Section::Accounts => self.load_models(cx),
             Section::Git => self.load_models_of(&self.store.git.agent.clone(), cx),
             Section::Provider(i) => self.load_models_of(providers::IDS[i], cx),
             _ => {}

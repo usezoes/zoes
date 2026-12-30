@@ -18,6 +18,7 @@ use store::LaunchPick;
 use theme::*;
 use ui::{StatusMark, Variant, status_pill};
 
+mod backups;
 mod list;
 mod sheet;
 
@@ -31,6 +32,8 @@ pub(crate) const MACHINE_MENU: &str = "accounts-machine";
 pub(crate) struct View {
     pub(crate) filter: Entity<InputState>,
     pub(crate) scope: Scope,
+    /// What the open backup menu edits.
+    pub(crate) backup: Option<backups::Slot>,
     hint: String,
 }
 
@@ -42,7 +45,7 @@ impl View {
                 cx.notify();
             }
         });
-        (Self { filter, scope: Scope::default(), hint: String::new() }, sub)
+        (Self { filter, scope: Scope::default(), backup: None, hint: String::new() }, sub)
     }
 }
 
@@ -305,6 +308,7 @@ impl Settings {
         for m in self.side.accounts.machines.iter().filter(|m| scope.includes(&m.host)) {
             if m.auto_switch.is_some() {
                 policies.push(self.auto_switch_row(m, all, cx));
+                policies.extend(self.backup_rows(m, all, cx));
             }
             if let Some(on) = m.claude_usage {
                 policies.push(self.claude_usage_row(m, all, on, cx));
@@ -370,7 +374,7 @@ impl Settings {
         let many = LaunchPick::PROVIDERS.into_iter().any(|p| accounts::shared(list, p));
         let on = many && m.auto_switch == Some(true);
         let hint = if many {
-            t("A session that hits its limit resumes on the account with the most left")
+            t("A session near its limit continues on the account with the most left. If you picked its account, it moves only at the limit.")
         } else {
             t("Add a second account of the same agent to switch between them")
         };
@@ -381,7 +385,7 @@ impl Settings {
             d.cursor_pointer()
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Accounts(AccountsAct::SetAuto { host: host.clone(), on: !on }))))
         });
-        let title = self.policy_title(m, named, t("Switch accounts at a limit"));
+        let title = self.policy_title(m, named, t("Switch accounts near a limit"));
         row(title, Some(hint), toggle).min_h(px(57.5))
     }
 
@@ -398,7 +402,7 @@ impl Settings {
         row(title, Some(t("Ask Claude Code for limits without sending a prompt. Turning this off clears the meters.")), toggle).min_h(px(57.5))
     }
 
-    fn policy_title(&self, m: &MachineSide, named: bool, title: &'static str) -> AnyElement {
+    fn policy_title(&self, m: &MachineSide, named: bool, title: impl IntoElement) -> AnyElement {
         if named {
             div()
                 .flex()

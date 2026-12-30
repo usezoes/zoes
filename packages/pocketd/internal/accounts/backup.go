@@ -20,7 +20,10 @@ const MaxBackups = 8
 func (s *Store) Backups() map[string][]Backup {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.load().Backups
+	if b := s.load().Backups; b != nil {
+		return b
+	}
+	return map[string][]Backup{}
 }
 
 func (s *Store) SetBackups(provider string, list []Backup) error {
