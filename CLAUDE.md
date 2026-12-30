@@ -58,5 +58,6 @@ Baselines to beat:
 | Click file → diff shown | 490ms | ~100ms |
 | Chat with 1200 items scrolled back over, frames over 8.3ms of CPU (of 300) | 139 | 2 |
 | Chat with 1200 items scrolling, one frame's draw (p50) | ~5.5ms | ~3.8ms |
+| New session page at 2560×1440, one key typed (p50, capture `bench-type` with `CAPTURE_WINDOW=2560x1440 CAPTURE_CACHED=1`) | 18.6ms | ~1.2ms |
 | 66 sessions and 1200 changed files, one frame's draw (p50, capture `bench` with `FIXTURE_SESSIONS=60 FIXTURE_CHANGED=1200`) | 10–14ms | 5–7ms |
 | Same fixture left idle, CPU of the git processes refresh starts (% of one core; Linux, then an M-series Mac mini) | 21–24%, 72–75% | 0%, ~0.3% |

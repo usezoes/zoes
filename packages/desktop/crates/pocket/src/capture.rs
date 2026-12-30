@@ -2081,14 +2081,15 @@ fn perform(command: &Action, d: &mut Desktop, window: &mut Window, cx: &mut Cont
                 window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: k }), cx);
             });
         }
-        Action::Type(text) => {
+        Action::Type { text, bench: true } => {
+            let text = text.clone();
+            window.defer(cx, move |window, cx| bench_type(window, cx, &text));
+        }
+        Action::Type { text, bench: false } => {
             let text = text.clone();
             window.defer(cx, move |window, cx| {
-                for c in text.chars() {
-                    let key = if c == ' ' { "space".to_string() } else { c.to_string() };
-                    if let Ok(k) = Keystroke::parse_with_os(&key, keys::OS) {
-                        window.dispatch_keystroke(k, cx);
-                    }
+                for k in typed_keys(&text) {
+                    window.dispatch_keystroke(k, cx);
                 }
             });
         }
@@ -2203,6 +2204,34 @@ fn perform(command: &Action, d: &mut Desktop, window: &mut Window, cx: &mut Cont
         Action::Wait(_) | Action::Shot(_) | Action::Quit => {}
     }
     Ok(())
+}
+
+fn typed_keys(text: &str) -> impl Iterator<Item = Keystroke> {
+    text.chars().filter_map(|c| Keystroke::parse_with_os(&if c == ' ' { "space".to_string() } else { c.to_string() }, keys::OS).ok())
+}
+
+/// Types `text`, a frame per key without `draw`'s refresh, and prints the keys' spread.
+fn bench_type(window: &mut Window, cx: &mut App, text: &str) {
+    let mut took: Vec<(Duration, Duration)> = typed_keys(text)
+        .map(|k| {
+            let t = Instant::now();
+            window.dispatch_keystroke(k, cx);
+            let handled = t.elapsed();
+            window.draw(cx).clear(cx);
+            (handled, t.elapsed())
+        })
+        .collect();
+    let ms = |d: Duration| d.as_secs_f64() * 1e3;
+    let n = took.len();
+    took.sort();
+    let handled = ms(took[n / 2].0);
+    took.sort_by_key(|t| t.1);
+    eprintln!(
+        "[bench-type] keys={n} handled-p50={handled:.2}ms p50={:.2}ms p90={:.2}ms max={:.2}ms",
+        ms(took[n / 2].1),
+        ms(took[n * 9 / 10].1),
+        ms(took[n - 1].1)
+    );
 }
 
 /// Scrolls by `by` 300 times, a frame each, and prints the frames' spread.
@@ -2644,7 +2673,13 @@ impl Capture {
 
     /// Never ordered on screen; parked far away too, so the real cursor can't trigger hover styles.
     /// With `CAPTURE_HOLD` set it is shown instead, still unfocused, so it can be measured and driven from outside.
+    /// `CAPTURE_WINDOW=<w>x<h>` sizes it, in points.
     pub fn hide(opts: &mut WindowOptions) {
+        let asked =
+            std::env::var("CAPTURE_WINDOW").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some(size(px(w.parse().ok()?), px(h.parse().ok()?)))));
+        if let (Some(asked), Some(WindowBounds::Windowed(bounds))) = (asked, &mut opts.window_bounds) {
+            bounds.size = asked;
+        }
         if holding() {
             opts.focus = false;
             return;
@@ -3118,6 +3153,7 @@ mod tests {
         let commands = [
             "key",
             "type",
+            "bench-type",
             "click",
             "right-click",
             "hand-click",
