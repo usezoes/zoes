@@ -3,6 +3,7 @@ package daemon
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log"
 	"slices"
 	"time"
@@ -134,6 +135,31 @@ func (p sleeping) Prompt(text string) error {
 		return err
 	}
 	return p.h.a.Driver().Prompt(text)
+}
+
+func (p sleeping) Settings(model, effort string) error {
+	if err := p.Wake(); err != nil {
+		return err
+	}
+	return p.h.a.Driver().Settings(model, effort)
+}
+
+func (p sleeping) Access(access string) error {
+	if err := p.Wake(); err != nil {
+		return err
+	}
+	return p.h.a.Driver().Access(access)
+}
+
+func (p sleeping) SetOptions(options map[string]string) error {
+	if err := p.Wake(); err != nil {
+		return err
+	}
+	driver, ok := p.h.a.Driver().(agent.Optioner)
+	if !ok {
+		return errors.New("This agent takes no model options")
+	}
+	return driver.SetOptions(options)
 }
 
 func (p sleeping) Wake() error {

@@ -158,6 +158,13 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 			if err := launch.ValidSwitch(p.Handoff.Provider, p.Handoff.Model, ""); err != nil {
 				return nil, err
 			}
+		}
+		if d, ok := a.Driver().(interface{ Wake() error }); ok {
+			if err := d.Wake(); err != nil {
+				return nil, err
+			}
+		}
+		if p.Handoff != nil {
 			driver, ok := a.Driver().(interface {
 				Handoff(context.Context, proto.ChatHandoff, string, func()) error
 			})
@@ -172,11 +179,6 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 			}
 			began(ctx, a, starts)
 			return map[string]any{"started": true}, nil
-		}
-		if d, ok := a.Driver().(interface{ Wake() error }); ok {
-			if err := d.Wake(); err != nil {
-				return nil, err
-			}
 		}
 		if !turnless(a, p.Text) {
 			h.Checkpoints.Start(ctx, a)

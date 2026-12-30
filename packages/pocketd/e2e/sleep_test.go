@@ -14,6 +14,7 @@ import (
 
 	"pocketd/internal/proc"
 	"pocketd/internal/proto"
+	"pocketd/internal/state"
 )
 
 func TestAnIdleChatSleepsUntilTheDesktopOrPhoneSendsAnotherPrompt(t *testing.T) {
@@ -139,4 +140,66 @@ exec '%s' "$@"
 	asleep(h.Owner(), mobile, "phone")
 	h.Restart()
 	wake(h.Paired(proto.CapDelivery), mobile, "phone")
+}
+
+func restoreAsleep(t *testing.T, h *Harness, p *Phone, id string) *Phone {
+	t.Helper()
+	p.Prompt(id, "first")
+	p.WaitAll("first turn", statusOf(id, "done"), recorded(id))
+	a, _ := h.listed(id)
+	h.Shutdown()
+	path := state.Path(h.Home)
+	f, err := state.Load(path)
+	if err != nil || len(f.Terminals) != 1 || f.Terminals[0].AgentID != id || f.Terminals[0].Launch == nil {
+		t.Fatalf("saved chat: %+v, %v", f, err)
+	}
+	e := &f.Terminals[0]
+	e.Sleeping, e.Status = true, "idle"
+	e.Launch.Model, e.Launch.Effort = a.Model, a.Effort
+	if err := state.Save(path, f); err != nil {
+		t.Fatal(err)
+	}
+	h.up()
+	return h.Owner(proto.CapContext, proto.CapDelivery)
+}
+
+func TestSleepingChatAcceptsSettingsBeforeTheNextPrompt(t *testing.T) {
+	h, p, _, id := chatClaude(t)
+	p = restoreAsleep(t, h, p, id)
+	p.Send(map[string]any{"type": "agent.settings", "agentId": id, "id": "settings", "model": "opus", "effort": "high", "access": "full"})
+	if m := p.WaitFor("settings", func(m Message) bool { return m.ID == "settings" }); m.Type != "ack" {
+		t.Fatal(m.Raw)
+	}
+	h.eventually("the new settings", func() bool {
+		a, _ := h.listed(id)
+		return a.Model == "opus" && a.Effort == "high" && a.Access == "full"
+	})
+	if items := timelineOf(p, id); countOf(items, "user first") != 1 || countOf(items, "result") != 1 {
+		t.Fatal(items)
+	}
+}
+
+func TestSleepingChatAcceptsProviderOptionsBeforeTheNextPrompt(t *testing.T) {
+	h, p, term, id := chatPi(t, "omp", nil)
+	p = restoreAsleep(t, h, p, id)
+	p.Send(map[string]any{"type": "agent.settings", "agentId": id, "id": "option", "options": map[string]string{"fast": "true"}})
+	if m := p.WaitFor("option", func(m Message) bool { return m.ID == "option" }); m.Type != "ack" {
+		t.Fatal(m.Raw)
+	}
+	h.WaitScreen(term, "set_fast_mode: true")
+}
+
+func TestSleepingChatSwitchesProvidersOnTheNextPrompt(t *testing.T) {
+	h, p, _, id := chatClaude(t)
+	p = restoreAsleep(t, h, p, id)
+	prev := previewChat(t, p, id, "codex", "gpt-5")
+	if !strings.Contains(prev.Context, "first") {
+		t.Fatal(prev)
+	}
+	p.Send(map[string]any{"type": "agent.handoff", "agentId": id, "id": "switch", "provider": "codex", "model": "gpt-5", "text": "second", "contextText": prev.Context, "revision": prev.Revision})
+	waking := func(m Message) bool { return m.Type == "agent.update" && m.Agent.ID == id && m.Agent.Waking }
+	p.WaitAll("the next provider", waking, deliveryOf("switch", "started"), streamOf(id, "user", "second"), statusOf(id, "done"))
+	if a, _ := h.listed(id); a.Provider != "codex" {
+		t.Fatal(a)
+	}
 }

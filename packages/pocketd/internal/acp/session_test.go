@@ -3191,3 +3191,26 @@ func TestSleepNeverPromptsAMissingSessionOrOneThatRejectedEffort(t *testing.T) {
 		}
 	}
 }
+
+func TestSleepRequiresAnACPSessionToAcceptItsLaunchSettings(t *testing.T) {
+	for _, reject := range []string{"", "session/set_mode", "session/set_model", "effort"} {
+		l := state.Launch{Access: "ask", Model: "moa:default"}
+		if reject == "effort" {
+			l.Effort = "high"
+		}
+		s, _, _, _ := start(t, opts{provider: "hermes", launch: l, answer: func(_ *agent, method string, _ json.RawMessage) string {
+			switch method {
+			case "initialize":
+				return `{"agentCapabilities":{"loadSession":true}}`
+			case "session/new":
+				return hermesNew
+			case reject:
+				return `!{"code":-32602,"message":"rejected"}`
+			}
+			return `{}`
+		}})
+		if s.CanSleep() != (reject == "") {
+			t.Errorf("rejected %q, can sleep %v", reject, s.CanSleep())
+		}
+	}
+}

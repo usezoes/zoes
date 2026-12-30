@@ -95,10 +95,10 @@ type Session struct {
 	opening bool   // the call that opens it is out, so what the agent says is the session's history
 	saved   string // the session a load is out for
 	// replay holds that history until the agent has loaded it whole: a load that fails shows none of it.
-	replay   []timeline.Event
-	ready    bool // it is open and set to its launch: turns may start
-	loadable bool
-	launch   state.Launch
+	replay    []timeline.Event
+	ready     bool // it is open and set to its launch: turns may start
+	resumable bool
+	launch    state.Launch
 	// startedOn is the access whose _meta session/new took, which the session keeps.
 	startedOn string
 	// openedWith holds the session parameters, which a restart's new session takes too.
@@ -347,7 +347,7 @@ func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) 
 	}
 	json.Unmarshal(init, &capabilities)
 	s.mu.Lock()
-	s.loadable = capabilities.AgentCapabilities.LoadSession
+	s.resumable = capabilities.AgentCapabilities.LoadSession
 	s.steers = steers(init)
 	s.mu.Unlock()
 	params := s.sessionParams(init, cwd)
@@ -507,6 +507,12 @@ func (s *Session) request(method string, params map[string]any) (json.RawMessage
 	return s.call(c, CallWait, method, params)
 }
 
+func (s *Session) rejectedLaunchSetting() {
+	s.mu.Lock()
+	s.resumable = false
+	s.mu.Unlock()
+}
+
 // A handoff must use the reviewed access and model before any prompt is sent.
 // Ordinary launches keep running on the settings the provider accepted.
 func (s *Session) apply(l state.Launch, model string, handoff bool) error {
@@ -515,6 +521,7 @@ func (s *Session) apply(l state.Launch, model string, handoff bool) error {
 			if handoff {
 				return fmt.Errorf("couldn't set access mode %s: %w", mode, err)
 			}
+			s.rejectedLaunchSetting()
 			log.Printf("acp %s: mode %s: %v", s.agentID, mode, err)
 		}
 	}
@@ -523,6 +530,7 @@ func (s *Session) apply(l state.Launch, model string, handoff bool) error {
 			if handoff {
 				return err
 			}
+			s.rejectedLaunchSetting()
 			s.notice(fmt.Sprintf("%s couldn't switch to %s: %v", s.name, l.Model, err))
 		} else {
 			model = l.Model
@@ -536,6 +544,7 @@ func (s *Session) apply(l state.Launch, model string, handoff bool) error {
 			if handoff {
 				return err
 			}
+			s.rejectedLaunchSetting()
 			s.notice(fmt.Sprintf("%s couldn't set effort to %s: %v", s.name, l.Effort, err))
 		}
 	}
@@ -1789,6 +1798,6 @@ func (s *Session) Restart(carry string) error {
 func (s *Session) CanSleep() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.loadable && s.ready && !s.running && !s.stopping && s.carry == "" &&
+	return s.resumable && s.ready && !s.running && !s.stopping && s.carry == "" &&
 		len(s.asks)+len(s.queue)+len(s.steered)+s.out == 0
 }

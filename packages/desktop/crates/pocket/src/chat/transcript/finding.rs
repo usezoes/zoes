@@ -295,6 +295,7 @@ mod tests {
         let mut session = chat::Session::default();
         let mut live = Finding::default();
         let item = |seq, kind: &str, text: &str| Item { seq, id: format!("i{seq}"), kind: kind.into(), text: text.into(), ..Default::default() };
+        let agent = agents::Summary { id: "a".into(), provider: "claude".into(), ..Default::default() };
         let batch = |items| Event::Items("a".into(), items);
         let page = |items| Event::Page { agent: "a".into(), items, max_seq: 4 };
         live.scan(&session.transcript, &session.rows, 0, Some("key"));
@@ -314,7 +315,7 @@ mod tests {
                 assert_eq!(super::searched(&session.transcript, row).as_deref(), Some("new key"));
             }
             agents.apply(event);
-            if let Some((changed, _, _)) = session.update_agent(&agents, "a", "claude", true, 0) {
+            if let Some((changed, _, _)) = session.update_agent(&agents, &agent, true, 0) {
                 live.scan(&session.transcript, &session.rows, changed.start, None);
             }
             let mut full = Finding::default();
