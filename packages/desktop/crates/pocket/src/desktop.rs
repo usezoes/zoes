@@ -981,7 +981,10 @@ impl Render for Desktop {
             // Bound shortcuts run before `capture_key_down`, so under the welcome the app's own have no handler.
             .when(shown, |root| {
                 root.on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                    if this.screen_key(&ev.keystroke, window, cx) || this.type_into_chat(&ev.keystroke, window, cx) {
+                    if this.screen_key(&ev.keystroke, window, cx)
+                        || this.type_into_chat(&ev.keystroke, window, cx)
+                        || this.paste_into_chat(&ev.keystroke, window, cx)
+                    {
                         cx.stop_propagation();
                     }
                 }))
