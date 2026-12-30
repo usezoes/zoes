@@ -107,7 +107,7 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 	if h != nil {
 		pr.a = h.a
 		pr.previous = h.saved.Previous
-		pr.picked, pr.left = h.saved.AccountPicked, h.saved.Left
+		pr.picked, pr.left, pr.woken = h.saved.AccountPicked, h.saved.Left, h.woken
 		pr.handoffEpoch = pr.a.Timeline.HandoffEpoch()
 		if pr.a.Provider() != provider {
 			pr.a.ChangeProvider(provider, h.saved.Launch.Model, h.saved.Account)

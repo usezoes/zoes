@@ -50,6 +50,7 @@ type hint struct {
 	remoteURL string
 	moved     bool   // a switch restarted the agent on another account; it stayed listed throughout
 	resend    string // the prompt a moved agent sends once it settles
+	woken     bool   // the presence it replaces was
 
 	wrongSession  bool // the provider could not resume the saved conversation
 	providerReady chan struct{}

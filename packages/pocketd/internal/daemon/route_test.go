@@ -87,6 +87,25 @@ func TestTwoAccountsNearTheirLimitsDontPassASessionBackAndForth(t *testing.T) {
 	s.stays(t, asks, "moved back to an account near its limit")
 }
 
+func TestAWakesTurnIsStillAWakesOnTheAccountItMovesTo(t *testing.T) {
+	s := onBuiltIn(t)
+	s.used(t, accounts.BuiltIn, 90, 0)
+	s.used(t, "work", 30, 0)
+	asks := asking(s, settleOn(fakeAgent(t, "claude"), s.work, "--resume", "c1"))
+	done := make(chan struct{})
+	go func() {
+		s.d.Route(t.Context(), "a-1", "wake up", nil)
+		close(done)
+	}()
+	<-asks
+	next := s.next(t, s.pr)
+	s.settle(t, next)
+	<-done
+	if !next.woken {
+		t.Fatal("its turn could go to another agent")
+	}
+}
+
 func TestAnAccountNeverReadIsntWorthLeavingEarlyFor(t *testing.T) {
 	s := onBuiltIn(t)
 	s.used(t, accounts.BuiltIn, 90, 0)

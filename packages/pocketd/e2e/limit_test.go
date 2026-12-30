@@ -262,9 +262,10 @@ func TestAPromptQueuedBehindTheTurnThatHitTheLimitEndsOnTheBackupToo(t *testing.
 	phone.Prompt(agent, "go on")
 	phone.Prompt(agent, "queued one")
 	phone.WaitWithin(20*time.Second, "a turn on the backup", all(streamOf(agent, "user", "queued one"), onModel(agent, "claude", "fake-sonnet"), streamOf(agent, "assistant", "echo: continue"), statusOf(agent, "done")))
-	if got := h.Screen(term); strings.Count(got, "prompt: queued one") != 1 {
-		t.Fatalf("screen:\n%s", got)
-	}
+	h.eventually("both prompts taken once and the last turn through on the backup", func() bool {
+		a, _ := h.listed(agent)
+		return strings.Count(h.Screen(term), "prompt: queued one") == 1 && a.Status == "done" && !a.Failed && a.Model == "fake-sonnet"
+	})
 }
 
 func TestWithNoBackupTheLimitsErrorStands(t *testing.T) {
