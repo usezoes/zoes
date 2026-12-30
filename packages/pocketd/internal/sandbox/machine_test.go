@@ -355,6 +355,50 @@ func TestClosingEverySessionAtOnceLeavesNoMachine(t *testing.T) {
 	}
 }
 
+// vanishing holds each wake as it begins, and each removal once its machine is gone, until another value is taken.
+type vanishing struct {
+	*world
+	waking, removed chan struct{}
+}
+
+func (v vanishing) Rouse(string) error {
+	v.waking <- struct{}{}
+	<-v.waking
+	return nil
+}
+
+func (v vanishing) Remove(id string, forget bool) error {
+	err := v.world.Remove(id, forget)
+	v.removed <- struct{}{}
+	<-v.removed
+	return err
+}
+
+func TestASessionClosingAsItsMachineGoesWithAnotherIsClosedToo(t *testing.T) {
+	w, s, _ := setup(t)
+	v := vanishing{w, make(chan struct{}), make(chan struct{})}
+	s.Machines = v
+	run(t, s)
+	startAll(t, w, s, "r1", "r2")
+	w.link(hosts.StateAsleep)
+	first, last := make(chan error, 1), make(chan error, 1)
+	go func() { first <- deleteSession(s, "r1") }()
+	<-v.waking
+	go func() { last <- deleteSession(s, "r2") }()
+	<-v.removed
+	v.waking <- struct{}{}
+	if err := <-first; err != nil {
+		t.Errorf("r1: %v", err)
+	}
+	v.removed <- struct{}{}
+	if err := <-last; err != nil {
+		t.Errorf("r2: %v", err)
+	}
+	if len(s.List().Sandboxes) != 0 || len(s.MachineList().Machines) != 0 {
+		t.Fatalf("left %+v on %+v", s.List(), s.MachineList())
+	}
+}
+
 func TestDeletingTheSessionThatMadeAMachineLeavesItToTheOtherWaitingForIt(t *testing.T) {
 	w, s, _ := setup(t)
 	w.making = make(chan struct{})
