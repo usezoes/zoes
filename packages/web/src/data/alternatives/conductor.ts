@@ -20,7 +20,7 @@ export default {
 		{ id: "agents", title: "Agents: bundled or your own", html: "<p>Conductor ships Claude Code, Codex and OpenCode bundled, and Cursor sessions use a Cursor API key. That saves setup.</p>\n<p>Zoes bundles nothing. It runs the CLIs on your login PATH, signed in to your own accounts: Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent and Antigravity. You choose the versions, and you get six agents beyond Conductor's four. Claude Code and Codex run in a real terminal or as a chat, and report their status from both. The install and sign-in commands are in <a href=\"/docs/agents\">Supported agents</a>.</p>" },
 		{ id: "closing-the-app", title: "When you close the app", html: "<p>Conductor's Cloud FAQ is direct: \"Local workspace sessions run on your Mac. If you close the app or shut down your Mac, those sessions end.\" Its answer for long runs is Conductor Cloud.</p>\n<p>In Zoes the window is only a client. Sessions keep running after you close the window, and <a href=\"/docs/automations\">automations</a> keep firing on schedule. The details are in <a href=\"/blog/coding-agents-keep-running-after-closing-window\">Keep coding agents running after you close the window</a>.</p>" },
 		{ id: "open-source-and-platforms", title: "Source code, platforms and other machines", html: "<p>Conductor doesn't publish its source, and its desktop app is macOS only. Zoes's code is public at <a href=\"https://github.com/usezoes/zoes\">github.com/usezoes/zoes</a> under the Sustainable Use License 1.0. The Mac app needs macOS 13 or later and is universal, signed, notarized and updates itself. A Linux x86_64 build is published too.</p>\n<p>You can add a Mac, Linux or Windows machine as a <a href=\"/docs/hosts\">host over SSH</a>. Its projects and sessions show in the same sidebar, and you can hand a session to it, code and conversation included.</p>" },
-		{ id: "accounts-and-phone", title: "Accounts and phone", html: "<p>Conductor shipped an iOS app in October 2026. Its experimental remote control works with a paired Mac when both devices are signed in to the same Conductor account.</p>\n<p>Zoes has no account. Its iPhone and iPad app is coming soon: it pairs with your Mac over Tailscale, with push notifications and Live Activities. See <a href=\"/docs/iphone\">Pair an iPhone</a>. The longer write-up of both apps is <a href=\"/blog/conductor-alternative\">Zoes vs Conductor</a> on the blog.</p>" },
+		{ id: "accounts-and-phone", title: "Accounts and phone", html: "<p>Conductor shipped an iOS app in October 2026. Its experimental remote control works with a paired Mac when both devices are signed in to the same Conductor account.</p>\n<p>Zoes has no account. Its iPhone and iPad app is <a href=\"/download/ios\">on the App Store</a>: it pairs with your Mac over Tailscale, with push notifications and Live Activities. See <a href=\"/docs/iphone\">Pair an iPhone</a>. The longer write-up of both apps is <a href=\"/blog/conductor-alternative\">Zoes vs Conductor</a> on the blog.</p>" },
 	],
 	table: [
 		["License", "Sustainable Use License 1.0", "Source not published"],
@@ -34,13 +34,12 @@ export default {
 		["Scheduled prompts", "Automations that fire with the window closed", "Routines appear in the changelog"],
 		["Ticket board", "Board across projects; a started ticket gets a worktree and session", "Not listed"],
 		["Scripting", "<code>zoes</code> CLI and an agent skill", "Conductor API, with Pro"],
-		["Phone", "iPhone and iPad app coming soon, over Tailscale", "iOS app; experimental remote control of a Mac"],
+		["Phone", "iPhone and iPad app on the App Store, iOS 18+, over Tailscale", "iOS app; experimental remote control of a Mac"],
 	],
 	betterPick: [
 		"You want Claude Code, Codex and OpenCode installed for you as a bundle, instead of installing each CLI yourself.",
 		"You want a long-shipped, tightly scoped review and merge workflow on macOS, with workspaces from pull requests and stacks.",
 		"You want cloud workspaces in a managed sandbox, the Conductor API, or shared workspaces.",
-		"You want an iOS app you can install today.",
 		"Your team needs multiplayer and admin features. Zoes doesn't offer these.",
 	],
 	whyZoes: [
