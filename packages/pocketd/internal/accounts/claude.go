@@ -39,7 +39,7 @@ func (s *Store) claudeProfile(id string) (claudeProfile, string) {
 	raw, _ := os.ReadFile(path)
 	json.Unmarshal(raw, &cfg)
 	p := claudeProfile{email: cfg.OAuth.Email, orgID: cfg.OAuth.OrgID, orgType: cfg.OAuth.Org}
-	if p.email == "" && id == BuiltIn && s.ClaudeTokenFile != "" {
+	if id == BuiltIn && s.ClaudeTokenFile != "" {
 		// Sandbox logins are replaced by rename. File identity distinguishes them without reading a token.
 		p.sandbox, _ = os.Stat(s.ClaudeTokenFile)
 	}

@@ -204,3 +204,50 @@ func TestClaudeUsageChangesWhenTheSameEmailSwitchesOrganizations(t *testing.T) {
 		t.Fatalf("inherited previous organization: %+v", a.Usage)
 	}
 }
+
+func TestClaudeUsageQueueDoesNotShortenTheProbeDeadline(t *testing.T) {
+	s := store(t)
+	signInClaude(t, s, BuiltIn, "a@example.com")
+	work := add(t, s, "claude", "work@example.com")
+	enableClaudeUsage(t, s)
+	synctest.Test(t, func(t *testing.T) {
+		started := make(chan struct{})
+		s.ReadClaudeUsage = func(ctx context.Context, id string) (json.RawMessage, error) {
+			if id == BuiltIn {
+				close(started)
+				time.Sleep(9 * time.Second)
+			} else {
+				time.Sleep(2 * time.Second)
+			}
+			return json.RawMessage(claudeLimits), ctx.Err()
+		}
+		go s.RefreshClaude(t.Context(), BuiltIn, false)
+		<-started
+		s.RefreshClaude(t.Context(), work, false)
+		if a, _ := find(s.List(none), work); a.Usage == nil {
+			t.Fatal("queue time consumed the CLI timeout")
+		}
+	})
+}
+
+func TestClaudeUsageSandboxLoginOverridesExistingProfile(t *testing.T) {
+	s := store(t)
+	enableClaudeUsage(t, s)
+	signInClaude(t, s, BuiltIn, "home@example.com")
+	s.ClaudeTokenFile = filepath.Join(s.Home, "claude.token")
+	write(t, s.ClaudeTokenFile, "one")
+	report := s.Reporter("claude", BuiltIn)
+	write(t, s.ClaudeTokenFile+".new", "two")
+	if err := os.Rename(s.ClaudeTokenFile+".new", s.ClaudeTokenFile); err != nil {
+		t.Fatal(err)
+	}
+	report(Usage{Week: &Window{Percent: 82}})
+	if a, _ := find(s.List(none), BuiltIn); a.Usage != nil {
+		t.Error("kept the old login's usage")
+	}
+	s.ReadClaudeUsage = func(context.Context, string) (json.RawMessage, error) {
+		t.Error("probed the profile behind a sandbox login")
+		return nil, context.Canceled
+	}
+	s.RefreshClaude(t.Context(), BuiltIn, true)
+}

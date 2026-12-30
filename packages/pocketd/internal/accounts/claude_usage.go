@@ -109,12 +109,22 @@ func (s *Store) RefreshClaude(parent context.Context, id string, manual bool) {
 	if s.ReadClaudeUsage == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
-	defer cancel()
-	s.claudeProbe.Lock()
-	defer s.claudeProbe.Unlock()
+	s.mu.Lock()
+	if s.claudeProbe == nil {
+		s.claudeProbe = make(chan struct{}, 1)
+	}
+	probe := s.claudeProbe
+	s.mu.Unlock()
+	select {
+	case probe <- struct{}{}:
+		defer func() { <-probe }()
+	case <-parent.Done():
+		return
+	case <-time.After(10 * time.Second):
+		return
+	}
 	id, err := s.Resolve(providers.Claude.ID, id)
-	if err != nil || ctx.Err() != nil {
+	if err != nil || parent.Err() != nil {
 		return
 	}
 	s.mu.Lock()
@@ -122,7 +132,7 @@ func (s *Store) RefreshClaude(parent context.Context, id string, manual bool) {
 	if !s.load().ClaudeUsage {
 		return
 	}
-	if email, _, signedIn := s.claudeLogin(id); !signedIn || email == "" {
+	if _, _, signedIn := s.claudeLogin(id); !signedIn || s.claudeLogins[id].sandbox != nil {
 		return
 	}
 	key := providers.Claude.ID + "/" + id
@@ -137,6 +147,8 @@ func (s *Store) RefreshClaude(parent context.Context, id string, manual bool) {
 	read.last = time.Now()
 	before := s.usage[key]
 	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
 	raw, err := s.ReadClaudeUsage(ctx, id)
 	u, ok := claudeUsage(raw)
 	s.mu.Lock()

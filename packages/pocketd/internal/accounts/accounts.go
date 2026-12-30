@@ -156,7 +156,7 @@ type Store struct {
 	share        sync.Mutex // one Share at a time: launches and moves can overlap
 	usage        map[string]Usage
 	claudeLogins map[string]claudeProfile
-	claudeProbe  sync.Mutex
+	claudeProbe  chan struct{}
 	claudeReads  map[string]*claudeRead
 	pending      map[string]pending
 	// hits holds, by provider/id, until when an account that refused a turn at a limit counts as at one (unix ms).

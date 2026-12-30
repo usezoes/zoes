@@ -149,6 +149,12 @@ impl Accounts {
         self.revision.get(host).copied().unwrap_or_default()
     }
 
+    fn next_revision(&mut self, host: &Host) -> u64 {
+        let revision = self.revision.entry(host.clone()).or_default();
+        *revision += 1;
+        *revision
+    }
+
     fn take_current(&mut self, host: &Host, revision: u64, m: Msg) {
         if self.revision(host) == revision {
             self.take(host, m);
@@ -529,7 +535,7 @@ impl Desktop {
         if refresh && !self.accounts.reading_claude.insert(host.clone()) {
             return;
         }
-        let revision = self.accounts.revision(&host);
+        let revision = if change { self.accounts.next_revision(&host) } else { self.accounts.revision(&host) };
         let reply = cx.background_executor().spawn(async move { daemon::request_to(&endpoint(&reach), &msg, TIMEOUT) });
         cx.spawn(async move |this, cx| {
             let reply = reply.await;
@@ -539,9 +545,10 @@ impl Desktop {
                 }
                 match reply {
                     Ok(m) if change && revision == d.accounts.revision(&host) => {
-                        *d.accounts.revision.entry(host.clone()).or_default() += 1;
+                        d.accounts.next_revision(&host);
                         d.accounts.take(&host, m);
                     }
+                    Ok(_) if change => d.check_accounts(host.clone(), false, cx),
                     Ok(m) => d.accounts.take_current(&host, revision, m),
                     Err(e) => d.fail(e, cx),
                 }
@@ -743,10 +750,14 @@ mod tests {
     fn an_older_read_cannot_restore_revoked_usage() {
         let mut accounts = Accounts::default();
         let before = accounts.revision(&None);
-        accounts.revision.insert(None, before + 1);
-        accounts.take(&None, serde_json::from_value(json!({"claudeUsage":false})).unwrap());
-        let older = serde_json::from_value(json!({"claudeUsage":true,"accounts":[{"id":"builtin","provider":"claude","usage":{"at":1}}]})).unwrap();
-        accounts.take_current(&None, before, older);
+        let enable = accounts.next_revision(&None);
+        let revoke = accounts.next_revision(&None);
+        let older = || serde_json::from_value(json!({"claudeUsage":true,"accounts":[{"id":"builtin","provider":"claude","usage":{"at":1}}]})).unwrap();
+        accounts.take_current(&None, enable, older());
+        assert!(accounts.list(&None).is_empty());
+        accounts.take_current(&None, revoke, serde_json::from_value(json!({"claudeUsage":false})).unwrap());
+        accounts.take_current(&None, enable, older());
+        accounts.take_current(&None, before, older());
         assert!(!accounts.claude_usage[&None]);
         assert!(accounts.list(&None).is_empty());
     }
