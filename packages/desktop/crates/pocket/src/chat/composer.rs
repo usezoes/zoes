@@ -927,11 +927,14 @@ impl Desktop {
         let Some(agent) = self.chat_for_free_keys(window, cx) else { return false };
         let Some(item) = cx.read_from_clipboard() else { return false };
         self.chat_focus_input(&agent, window, cx);
-        let (composer, input) = (self.chats.composer.downgrade(), self.chats.input.clone());
-        let taken = crate::composer::paste_in(&composer, &input, &self.store.home().join("attachments"), &item, window, cx);
-        if let Some(text) = item.text().filter(|_| !taken) {
-            input.update(cx, |s, cx| s.replace(text, window, cx));
-        }
+        let (composer, input, dir) = (self.chats.composer.downgrade(), self.chats.input.clone(), self.store.home().join("attachments"));
+        // Copied files reach the input's drop handler, which updates `Desktop`, as this handler is already doing.
+        window.defer(cx, move |window, cx| {
+            let taken = crate::composer::paste_in(&composer, &input, &dir, &item, window, cx);
+            if let Some(text) = item.text().filter(|_| !taken) {
+                input.update(cx, |s, cx| s.replace(text, window, cx));
+            }
+        });
         true
     }
 
