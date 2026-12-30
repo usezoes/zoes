@@ -16,11 +16,9 @@ A bot is useful while the user is away from the computer, starts work when somet
 | 1 | Small leftovers | Two of them lose or widen something without a word |
 | 2 | iPhone: alerts, then the chat, then groups | Bots already remind and speak up, and nobody away from the desktop sees it |
 | 3 | Work that starts on an event | Ordinary automations have part of it |
-| 4 | Groups: automations, memory, several computers | Only once groups are in daily use |
-| 5 | Mail, calendar, other chat apps | Needs sign-in and a decision on who may ask |
-| 6 | Duplicate, templates, own skills, more agents | Convenience |
+| Later | Nine patches | See "The patches" below |
 
-Steps 4 to 6 wait until the user asks for them. Each step is its own PR.
+Steps 0 to 3 are done on `feat/zoes-bot`.
 
 ## 0. Merge what exists
 
@@ -78,27 +76,29 @@ In the bot's Automations tab, "When" gets the events next to the times.
 
 Done when: a failing check on a thread's pull request wakes the bot once, a restart during the wake doesn't repeat it, and the bot's own push doesn't wake it.
 
-## 4. Groups
+## The patches
 
-- **Automations that post to a group.** The lead takes the turn. The post says which automation it comes from.
-- **Follow-ups and the nightly tidy read group chats.** Each bot keeps only what was said to it or by it in the group, so two bots don't store the same fact twice.
-- **Bots of several computers in one group.** One computer holds the group and its order. The others are reached through the link hosts already have. If one is offline, its bot shows as away and the turn goes to the lead. Access is checked on the computer the bot runs on. This is the largest part; write its own plan first.
+Steps 4 to 6 as first written here, and gaps found later, are nine patches with a plan each. One PR each unless its plan says more. Written 2026-12-30, on top of `feat/zoes-bot`, which has to be merged first.
 
-## 5. Mail, calendar and other chat apps
+| Patch | Plan | Size | Needs |
+|---|---|---|---|
+| 1. Keep going overnight | `2026-12-30-zoes-bot-1-overnight.md` | Medium | |
+| 2. Make and use one quickly | `2026-12-30-zoes-bot-2-quick-start.md` | Medium | |
+| 3. Skills and MCP servers | `2026-12-30-zoes-bot-3-skills-and-tools.md` | Medium | |
+| 4. Telegram | `2026-12-30-zoes-bot-4-telegram.md` | Medium to large | 3 (secret store) |
+| 5. Mail and calendar | `2026-12-30-zoes-bot-5-mail-and-calendar.md` | Large | 3 (secret store) |
+| 6. Groups: schedules and memory | `2026-12-30-zoes-bot-6-group-upkeep.md` | Medium | |
+| 7. Webhooks from the internet | `2026-12-30-zoes-bot-7-public-webhooks.md` | Large | Zoes Cloud |
+| 8. Android | `2026-12-30-zoes-bot-8-android.md` | Large | |
+| 9. Slack, more agents, groups across computers | `2026-12-30-zoes-bot-9-wider.md` | Large | 4 for Slack |
 
-- Read first: mail and calendar are read-only until the user turns on writing, for one bot at a time.
-- Signing in goes through the system's browser. The token stays on the computer the bot runs on and never enters a chat, a log or the database.
-- Mail is written by strangers. What it says is information, and a turn that read it can't send, delete or spend without the user's approval.
-- Slack and Telegram: the user's own account only at first. A message from anyone else is refused, with no answer.
+For all of them:
 
-Open for the user: which of these first, and whether a bot may ever send mail without asking.
+- Migrations take the next free number when the patch starts, not one written here.
+- New words on the desktop are in both catalogs, `zh_hans` and `ko`. `ko` came to `main` after the last rebase, so the words the bots have now need it too.
+- A new message or field goes through the golden tests, TypeScript, Swift, Kotlin and `docs/mobile/protocol.md`.
 
-## 6. Making more bots
-
-- **Duplicate**: copies name, look, purpose, instructions and access. Memory only if ticked. Automations come along switched off.
-- **Templates**: three to five that ship with the app, as text in the repo. No sharing between people yet.
-- **Own skills**: a folder in the bot's home that only this bot reads. A skill the bot writes itself waits for the user's approval.
-- **Other agents**: only one whose adapter can take a system prompt, continue a session and call Zoes' tools. Check each against `Runs` in `internal/bots/home.go` and with the evals before it is offered.
+Open check, before patch 1: since the last rebase a bot has the Board's ticket tools. `delegate_task` and the other tools that start a session refuse a bot's main chat (`errThreads`, `internal/mcp`), and starting a ticket doesn't. Decide whether a bot may start one, and whether it is told how the ticket ended.
 
 ## Not planned
 
