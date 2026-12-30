@@ -4,6 +4,7 @@
   runtimeShell,
   gnused,
   coreutils,
+  util-linux,
   inotify-tools,
   fetchurl,
   autoPatchelfHook,
@@ -91,6 +92,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
       --replace-fail "@store@" "${builtins.storeDir}" \
       --replace-fail "@version@" "${finalAttrs.version}" \
       --replace-fail "@sort@" "${coreutils}/bin/sort" \
+      --replace-fail "@flock@" "${lib.getExe' util-linux "flock"}" \
       --replace-fail "@mkdir@" "${coreutils}/bin/mkdir" \
       --replace-fail "@inotify@" "${inotify-tools}/bin/inotifywait" \
       --replace-fail "@sed@" "${gnused}/bin/sed"

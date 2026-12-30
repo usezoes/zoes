@@ -14,7 +14,19 @@ echo 'Environment="POCKET_HOME=/custom"' >> "$unit"
 
 systemctl() {
     echo "$*" >> actions
+    if [[ $2 == restart && ${pauseRestart:-} ]]; then
+        touch restarting
+        wait_for release || exit 1
+    fi
     [[ $2 != restart || -z ${failRestart:-} ]]
+}
+
+wait_for() {
+    for _ in {1..200}; do
+        [[ -e $1 ]] && return 0
+        sleep 0.02
+    done
+    return 1
 }
 
 # Simulate the release overwriting autostart after the wrapper hands off.
@@ -58,6 +70,21 @@ grep -Fx "Exec=$launcher" "$menu"
 grep -F '999.0.0' "$unit"
 test ! -s actions
 
+# Switch the profile after the launcher has selected its menu command.
+(
+    PATH="$PWD/profile:$PATH"
+    set -T
+    trap 'if [[ ${FUNCNAME[0]:-} == repair_entry ]]; then
+        trap - RETURN
+        ln -sfn /dev/null profile/zoes-desktop
+    fi' RETURN
+    source "$launcher"
+)
+test profile/zoes-desktop -ef /dev/null
+grep -F '999.0.0' "$unit"
+test ! -s actions
+ln -sfn "$launcher" profile/zoes-desktop
+
 # A profile rollback deliberately selects the older desktop and daemon.
 (PATH="$PWD/profile:$PATH"; source "$launcher")
 grep -Fx "ExecStart=\"$zoes/lib/zoes/pocketd\" serve" "$unit"
@@ -69,5 +96,20 @@ echo 'ExecStart=/custom/pocketd serve' > "$unit"
 test ! -s actions
 grep -Fx 'Exec=/custom/desktop' "$menu"
 grep -Fx 'ExecStart=/custom/pocketd serve' "$unit"
-test "$(wc -l < handoffs)" = 5
+test "$(wc -l < handoffs)" = 6
+
+# A second launcher must wait for the failed restart to roll back, then
+# migrate the restored unit itself before handing off to the desktop.
+echo "ExecStart=\"$old/pocketd\" serve" > "$unit"
+(pauseRestart=1; failRestart=1; source "$launcher") &
+first=$!
+wait_for restarting
+(source "$launcher") &
+second=$!
+sleep 0.2
+touch release
+if wait "$first"; then exit 1; fi
+wait "$second"
+grep -Fx "ExecStart=\"$zoes/lib/zoes/pocketd\" serve" "$unit"
+test "$(wc -l < handoffs)" = 7
 touch "$out"

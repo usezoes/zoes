@@ -38,7 +38,11 @@ repair_entry "$autostart"
 
 # The bundled installer only checks for existence. Preserve POCKET_HOME and
 # other unit settings, and restart only when the packaged executable changes.
-if [[ -f $service && ! -L $service ]]; then
+migrate_service() {
+    local pattern line old version
+    # sed replaces the unit inode. Lock a stable sibling through rollback.
+    @flock@ -x 9
+    [[ -f $service && ! -L $service ]] || return 0
     pattern="^ExecStart=\"($store/lib/zoes/pocketd)\" serve$"
     while IFS= read -r line; do
         if [[ $line =~ $pattern && ${BASH_REMATCH[1]} != "$app/pocketd" ]]; then
@@ -49,7 +53,8 @@ if [[ -f $service && ! -L $service ]]; then
                 break
             fi
             # A profile can intentionally roll back. A direct store launch cannot.
-            if [[ $command != zoes-desktop ]] && ! printf "%s\n" "$version" "@version@" | @sort@ -VC; then
+            if [[ $command != zoes-desktop || ! $profile -ef $wrapper ]] &&
+                ! printf "%s\n" "$version" "@version@" | @sort@ -VC; then
                 break
             fi
             @sed@ -E -i "s|$pattern|ExecStart=\"$app/pocketd\" serve|" "$service"
@@ -62,6 +67,9 @@ if [[ -f $service && ! -L $service ]]; then
             break
         fi
     done < "$service"
+}
+if [[ -f $service && ! -L $service ]]; then
+    migrate_service 9>>"$service.lock"
 fi
 
 # The prebuilt desktop writes current_exe again on startup and when the
