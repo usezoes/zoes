@@ -5,8 +5,6 @@ package e2e
 import (
 	"encoding/json"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -83,85 +81,6 @@ func TestACopyOfABotStartsQuietWithAnAddressOfItsOwnAndMemoryOnlyWhenAsked(t *te
 	}
 	if len(h.bots().Bots) != 3 || !h.botAutomations(scout)["Digest"].Enabled {
 		t.Errorf("%+v", h.bots().Bots)
-	}
-}
-
-func TestABotMadeFromAFolderTakesNoLinkOutOfItAndNoEnv(t *testing.T) {
-	h := Start(t, launchReady(""))
-	o := h.Owner(proto.CapBots)
-	dir, ssh := filepath.Join(t.TempDir(), "scout"), filepath.Join(h.Home, ".ssh")
-	for path, text := range map[string]string{
-		filepath.Join(ssh, "id_ed25519"):  "PRIVATE",
-		filepath.Join(ssh, "config.md"):   "PRIVATE",
-		filepath.Join(dir, "SOUL.md"):     "# Scout\n\nYou take bug reports.\n",
-		filepath.Join(dir, "MEMORY.md"):   "- Ship on Fridays\n- The password is hunter2\n",
-		filepath.Join(dir, ".env"):        "TOKEN=PRIVATE\n",
-		filepath.Join(dir, "memory/a.md"): "Tag, then push.\n",
-	} {
-		os.MkdirAll(filepath.Dir(path), 0o755)
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for name, to := range map[string]string{"keys": ssh, "memory/ssh.md": filepath.Join(ssh, "config.md")} {
-		if err := os.Symlink(to, filepath.Join(dir, name)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	o.Send(map[string]any{"type": "bots.folder.read", "id": "read", "path": dir})
-	var seen proto.BotFolder
-	json.Unmarshal([]byte(o.WaitFor("the folder", func(m Message) bool { return m.ID == "read" }).Raw), &seen)
-	left := map[string]string{}
-	for _, l := range seen.LeftOut {
-		left[l.Name] = l.Why
-	}
-	if want := map[string]string{".env": "unread", "keys": "unread", "memory/ssh.md": "link", "MEMORY.md": "key"}; !maps.Equal(left, want) || seen.Lines != 1 || seen.Notes != 1 {
-		t.Fatalf("%+v", seen)
-	}
-
-	ask := map[string]any{"purpose": seen.Soul, "folder": dir, "digest": "stale"}
-	if got := createBot(o, ask); got.Type != "error" || !strings.Contains(got.Message, "changed") || len(h.bots().Bots) != 0 {
-		t.Fatal(got.Raw)
-	}
-	ask["digest"] = seen.Digest
-	startBot(o, ask)
-	if m := memoryOf(o, scout); len(m.Lines) != 1 || m.Lines[0].Text != "Ship on Fridays" || m.Lines[0].By != "user" || strings.Count(m.Soul, "# ") != 1 {
-		t.Errorf("%+v", m)
-	}
-	filepath.WalkDir(filepath.Join(h.Home, "bots"), func(path string, d os.DirEntry, _ error) error {
-		if raw, err := os.ReadFile(path); err == nil && (strings.Contains(string(raw), "PRIVATE") || strings.Contains(string(raw), "hunter2")) {
-			t.Errorf("%s holds what was left out", path)
-		}
-		return nil
-	})
-}
-
-func TestABotOfATemplateAnswersItsFirstMessageWithItsAutomationsOff(t *testing.T) {
-	h := Start(t, launchReady(""))
-	p := h.DialOwner()
-	p.Send(map[string]any{"type": "hello", "id": "h", "clientId": "e2e-desktop", "protocolVersion": 3, "caps": []string{proto.CapBots}})
-	var offered proto.BotTemplates
-	json.Unmarshal([]byte(p.WaitFor("the templates", func(m Message) bool { return m.Type == "bots.templates" }).Raw), &offered)
-	if len(offered.Templates) != 4 {
-		t.Fatalf("%+v", offered)
-	}
-	x := offered.Templates[3]
-	o := h.Owner(proto.CapBots)
-	chat := startBot(o, map[string]any{"name": x.Name, "purpose": x.Soul, "template": x.ID})
-	if said := botSays(o, chat, "hello"); !strings.Contains(said, "hello") {
-		t.Errorf("it said %q", said)
-	}
-	autos := h.botAutomations(scout)
-	if len(autos) != len(x.Automations) {
-		t.Errorf("%+v", autos)
-	}
-	for _, a := range autos {
-		if a.Enabled || a.NextRunAt != 0 {
-			t.Errorf("%+v", a)
-		}
-	}
-	if b := h.bots().Bots[0]; b.Access != "auto" || memoryOf(o, scout).Soul != "# "+x.Name+"\n\n"+x.Soul+"\n" {
-		t.Errorf("%+v", b)
 	}
 }
 

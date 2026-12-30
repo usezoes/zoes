@@ -66,7 +66,6 @@ var Needs = map[string]Scope{
 	"ws:worktree.rename":         Own,
 	"ws:bots.create":             Own,
 	"ws:bots.duplicate":          Own,
-	"ws:bots.folder.read":        Own,
 	"ws:bots.thread.start":       Own,
 	"ws:bots.update":             Own,
 	"ws:bots.pause":              Own,

@@ -183,7 +183,7 @@ fn tag_bot(host: &str, ev: &mut agents::bots::BotEvent) {
             }
         }
         Found { messages, .. } => messages.iter_mut().for_each(|m| tag_message(host, m)),
-        Sent(_) | Unsent { .. } | Steps { .. } | Failed(_) | Templates(_) | Folder { .. } => {}
+        Sent(_) | Unsent { .. } | Steps { .. } | Failed(_) => {}
     }
 }
 

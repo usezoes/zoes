@@ -1,1 +1,0 @@
-{"type":"bots.create","id":"bct","botId":"b1","name":"Bug triage","purpose":"You sort bug reports.","provider":"claude","access":"auto","shape":"cloud","color":"green","template":"bug-triage"}

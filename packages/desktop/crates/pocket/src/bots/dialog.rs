@@ -3,7 +3,6 @@ use super::create::{Draft, clipped};
 use super::group::Making;
 use super::logic::{PULL_EVENTS, WHENS, When};
 use super::menu::{Field, Menu};
-use super::start::Start;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
 use crate::spaces::Space;
@@ -47,7 +46,7 @@ impl Desktop {
     pub(super) fn open_bot_dialog(&mut self, dialog: Dialog, window: &mut Window, cx: &mut Context<Self>) {
         let title = |d: &Self, id: &str| d.thread_now(id).map(|t| t.title()).unwrap_or_default();
         let (name, text, hints) = match &dialog {
-            Dialog::New(d) => (d.name.clone(), d.soul.clone(), ["Name your bot", "Who it is and how it works"]),
+            Dialog::New(d) => (d.name.clone(), String::new(), ["Name your bot", ""]),
             Dialog::Automation { was, .. } => {
                 let (name, text) = was.as_ref().map(|a| (a.name.clone(), a.prompt.clone())).unwrap_or_default();
                 (name, text, ["Morning bug digest", "Read the new bug reports and tell me which ones matter"])
@@ -92,8 +91,7 @@ impl Desktop {
         let (name, text) = (self.bots.fields.name.read(cx).value(), self.bots.fields.text.read(cx).value());
         match &self.bots.dialog {
             Some(Dialog::Automation { .. }) => filled(&text),
-            Some(Dialog::New(d)) => filled(&name) && !matches!(d.start, Start::Reading(_)),
-            Some(Dialog::Folder { .. } | Dialog::Rename(_)) => filled(&name),
+            Some(Dialog::New(_) | Dialog::Folder { .. } | Dialog::Rename(_)) => filled(&name),
             Some(Dialog::Group(g)) => g.ready(),
             Some(Dialog::Delete(_) | Dialog::DeleteThread(_) | Dialog::DeleteGroup(_)) => true,
             None => false,
@@ -155,10 +153,6 @@ impl Desktop {
                     let row = ui::menu_pick(("bot-computer", i), icon(self.space_glyph(&space), 14., TEXT_2), &self.space_name(&space), d.host == host);
                     let pick = move |dialog: &mut Dialog| {
                         if let Dialog::New(d) = dialog {
-                            // Another pocketd may not have the template, and can't read a folder of this computer.
-                            if d.host != host {
-                                (d.start, d.soul) = (Start::Empty, String::new());
-                            }
                             d.host = host.clone();
                         }
                     };

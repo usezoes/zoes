@@ -1,4 +1,3 @@
-use crate::bots::BotEvent;
 use crate::caps::{CAPS, CLOUD_CAP, DELIVERY_CAP, PORTS_CAP, SANDBOX_CAP};
 use crate::event::{Frame, automation_event, board_event, delegation_event, host_event, launch_event, names_event, registry_event};
 use crate::ids::{BOT_REMEMBER, PAIR};
@@ -377,7 +376,6 @@ impl Requests {
                     | "queue.send_now"
                     | "board.comment"
                     | "board.comment.file"
-                    | "bots.folder.read"
                     | "project.setup"
                     | "project.unbundle"
             )
@@ -392,7 +390,7 @@ impl Requests {
             self.0.retain(|m| m["requestId"] != f.request_id.as_str());
             return None;
         }
-        if !matches!(f.kind.as_str(), "ack" | "error" | "bots.folder") {
+        if !matches!(f.kind.as_str(), "ack" | "error") {
             return None;
         }
         let i = self.0.iter().position(|m| m["id"] == f.id.as_str())?;
@@ -425,7 +423,6 @@ pub(super) fn refused(m: &Value, reason: &str) -> Option<Event> {
         "agent.remote_control" => Some(Event::RemoteControl { agent: field("agentId"), url: Err(reason.into()) }),
         "board.save" if prepares_ticket(m) => Some(Event::BoardPrepared { request: field("id"), result: Err(reason.into()) }),
         "board.comment" => Some(Event::BoardMutation { request: field("id"), result: Err(reason.into()) }),
-        "bots.folder.read" => Some(Event::Bot(BotEvent::Folder { path: field("path"), read: Err(reason.into()) })),
         "board.comment.file" => Some(Event::BoardError(reason.into())),
         "project.setup" | "project.unbundle" => {
             Some(Event::Setup(crate::setup::Setup::Failed { request: field("requestId"), step: None, kind: crate::setup::Kind::Other, reason: reason.into() }))
@@ -449,17 +446,6 @@ mod tests {
     use uds_windows::UnixListener;
 
     type Ws = tungstenite::WebSocket<UnixStream>;
-
-    #[test]
-    fn a_folder_being_read_as_its_connection_drops_is_refused_and_one_read_is_not() {
-        let read = json!({"type": "bots.folder.read", "id": "botfolder-/b", "path": "/b"});
-        let mut requests = Requests::default();
-        requests.sent(&read);
-        assert!(matches!(&requests.refuse_all(UNSENT)[..], [Event::Bot(BotEvent::Folder { path, read: Err(_) })] if path == "/b"));
-        requests.sent(&read);
-        requests.answer(&frame(json!({"type": "bots.folder", "id": "botfolder-/b"})));
-        assert!(requests.refuse_all(UNSENT).is_empty());
-    }
 
     #[test]
     fn an_acknowledged_setup_reports_failure_when_its_connection_drops() {

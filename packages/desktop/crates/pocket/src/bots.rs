@@ -6,6 +6,7 @@ mod beside;
 mod chat;
 mod create;
 mod dialog;
+mod duplicate;
 mod face;
 mod find;
 mod fold;
@@ -22,7 +23,6 @@ mod panel;
 mod pictures;
 mod prs;
 mod settings;
-mod start;
 mod threads;
 mod tidied;
 mod work;
@@ -564,7 +564,6 @@ impl Desktop {
                 self.fail(reason, cx);
             }
             BotEvent::Remembered(bot) => self.bot_remembered(&bot, cx),
-            BotEvent::Folder { path, read } => self.bot_folder_read(path, read, window, cx),
             BotEvent::Memory { bot, memory } => _ = self.bots.memory.insert(bot, memory),
             BotEvent::MemoryChanged(bot) => {
                 if self.bots.page == Page::Memory && self.bot_shown().is_some_and(|b| b.id == bot) {
@@ -586,7 +585,6 @@ impl Desktop {
             BotEvent::Unsent { message, reason } => self.settle_held(&message, Some(&reason), cx),
             BotEvent::Found { search, messages, older } => self.found(search, messages, older, cx),
             BotEvent::List { .. }
-            | BotEvent::Templates(_)
             | BotEvent::Waiting(_)
             | BotEvent::Chat { .. }
             | BotEvent::Said { .. }

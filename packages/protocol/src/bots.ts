@@ -1,5 +1,4 @@
 import { Schema } from "effect";
-import { Schedule } from "./automation.js";
 import { PhoneAccess } from "./launch.js";
 import { LocalId } from "./locals.js";
 import { PermissionRequest, TimelineItem } from "./timeline.js";
@@ -230,26 +229,6 @@ export const chatPage = {
   pinned: Schema.optional(Schema.Boolean),
 };
 
-export const BotTemplate = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  line: Schema.String,
-  soul: Schema.String,
-  /** Those it starts with, switched off. */
-  automations: Schema.Array(Schema.Struct({ name: Schema.String, prompt: Schema.String, schedule: Schedule })),
-});
-export type BotTemplate = typeof BotTemplate.Type;
-
-/** A file or, with line, a line of one that isn't taken from a folder. */
-export const LeftOut = Schema.Struct({
-  name: Schema.String,
-  line: Schema.optional(Schema.Int),
-  /** unread is no part of a bot, link is a link, which isn't followed, key looks like a key or a password, long is the rest of
-   * a soul from line on. */
-  why: Schema.Literal("unread", "link", "big", "key", "long"),
-});
-export type LeftOut = typeof LeftOut.Type;
-
 const verb = <T extends string, F extends Schema.Struct.Fields>(type: T, fields: F) =>
   Schema.Struct({ type: Schema.Literal(type), id: Schema.String, botId: LocalId, ...fields });
 
@@ -268,12 +247,6 @@ export const BotsClient = [
     color: Schema.optional(Schema.String),
     /** The language the bot greets its user in, as a BCP 47 tag. Without it the bot waits to be spoken to. */
     greetIn: Schema.optional(Schema.String),
-    /** The BotTemplate whose automations it gets, switched off. */
-    template: Schema.optional(Schema.String),
-    /** The folder its memory comes from, on pocketd's computer; refused when that no longer has the digest. */
-    folder: Schema.optional(Schema.String),
-    /** The one bots.folder gave. */
-    digest: Schema.optional(Schema.String),
   }),
   /** A bot as `from` is, with its automations switched off and without its chats. Answered with bots.created. */
   verb("bots.duplicate", {
@@ -285,8 +258,6 @@ export const BotsClient = [
     memory: Schema.optional(Schema.Boolean),
     greetIn: Schema.optional(Schema.String),
   }),
-  /** Reads a bot kept as plain files, at an absolute path on pocketd's computer. Answered with bots.folder. */
-  Schema.Struct({ type: Schema.Literal("bots.folder.read"), id: Schema.String, path: Schema.NonEmptyString }),
   /** Has the bot work on title in a new thread. The client picks threadId, so a retry starts no second one. */
   verb("bots.thread.start", { threadId: LocalId, title: Schema.NonEmptyString }),
   /** Absent fields stay as they are; an empty project is none. */
@@ -363,23 +334,6 @@ export const BotsServer = [
     botId: Schema.String,
     messageId: Schema.String,
     items: Schema.Array(TimelineItem),
-  }),
-  /** The bots to start from, sent on hello. The words are English. */
-  Schema.Struct({ type: Schema.Literal("bots.templates"), templates: Schema.Array(BotTemplate) }),
-  /** What a bot made from the folder would have. */
-  Schema.Struct({
-    type: Schema.Literal("bots.folder"),
-    id: Schema.String,
-    soul: Schema.String,
-    /** How many lines and notes it remembers. */
-    lines: Schema.Int,
-    notes: Schema.Int,
-    /** How many lines go to a note, as the memory has no room for them. */
-    moved: Schema.optional(Schema.Int),
-    leftOut: Schema.Array(LeftOut),
-    /** How many more were left out than leftOut names. */
-    unnamed: Schema.optional(Schema.Int),
-    digest: Schema.String,
   }),
   Schema.Struct({ type: Schema.Literal("bots.created"), id: Schema.String, botId: Schema.String, agentId: Schema.String }),
   Schema.Struct({

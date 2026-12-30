@@ -5,15 +5,6 @@ import * as mates from "./bots-mates.ts";
 import * as rich from "./bots-rich.ts";
 import * as ship from "./bots-ship.ts";
 import * as worst from "./bots-worst.ts";
-import { readdirSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-
-const FILES = fileURLToPath(new URL("../../packages/pocketd/internal/bots/templates/", import.meta.url));
-/** What pocketd offers a new bot to start from, read from its own files. */
-const TEMPLATES = readdirSync(FILES).sort().map((file) => {
-  const [head, soul] = readFileSync(FILES + file, "utf8").split(/\n---\n([\s\S]*)/);
-  return { id: file.slice(2, -3), soul: soul.trim(), ...JSON.parse(head) };
-});
 
 const WORST = process.env.FIXTURE_BOTS === "worst";
 const RICH = process.env.FIXTURE_BOTS === "rich";
@@ -234,7 +225,6 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
     return m && { id, by: m.from === "user" ? "user" : (m.author ?? bot), text: m.text, image: m.images?.[0] };
   };
   const list = () => ({ type: "bots.list", bots, threads });
-  const offered = () => ({ type: "bots.templates", templates: TEMPLATES });
   /** What agents do as a client connects. */
   const doing = () => (!seeded || BOX || RICH || WORST || SHIP || MATES || GROUPS ? [] : [{ type: "bots.doing", botId: "b1", threadId: "bt-crash", item: ISSUE }]);
   const kept = () => Object.entries(followUps).map(([botId, items]) => ({ type: "bots.followups", botId, items }));
@@ -327,11 +317,6 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
         send(create(made.agentId, botId, f.name));
         return send({ type: "bots.created", id, botId, agentId: made.agentId }), true;
       }
-      case "bots.folder.read":
-        return send({ type: "bots.folder", id: f.id, soul: "# Scout\n\nYou take bug reports from the team channel, find the cause and fix what is small.\n\n- Say what you checked before you say what you think.\n- Ask before you touch the release branch.", lines: 42, notes: 3, moved: 5, digest: "9f86d081", leftOut: [
-          { name: ".env", why: "unread" }, { name: "habits.json", why: "unread" }, { name: "skills/", why: "unread" },
-          { name: "memory/ssh-config.md", why: "link" }, { name: "MEMORY.md", line: 17, why: "key" },
-        ] }), true;
       case "bots.thread.start": {
         if (bots.find((b) => b.id === f.botId)?.paused) return send({ type: "error", id: f.id, message: "This bot is paused" }), true;
         const agentId = `chat-${f.threadId}`;
@@ -450,5 +435,5 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
     }
     return send({ type: "ack", id: f.id }), true;
   };
-  return { list, offered, waits, groups: grouped.list, doing, kept, verb, automations: () => [automations, runs] };
+  return { list, waits, groups: grouped.list, doing, kept, verb, automations: () => [automations, runs] };
 };

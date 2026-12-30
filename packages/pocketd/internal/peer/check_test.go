@@ -47,7 +47,6 @@ func TestEveryVerbAndPrincipalMatchesTheMatrix(t *testing.T) {
 		"ws:worktree.rename":     {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ws:bots.create":         {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ws:bots.duplicate":      {"", "scope_denied", "scope_denied", "scope_denied"},
-		"ws:bots.folder.read":    {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ws:bots.thread.start":   {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ws:bots.update":         {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ws:bots.pause":          {"", "scope_denied", "scope_denied", "scope_denied"},

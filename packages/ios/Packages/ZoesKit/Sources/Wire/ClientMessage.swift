@@ -73,7 +73,6 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case portStop(ClientMessage.PortStop)
     case botCreate(ClientMessage.BotCreate)
     case botDuplicate(ClientMessage.BotDuplicate)
-    case botFolderRead(ClientMessage.BotFolderRead)
     case botUpdate(ClientMessage.BotUpdate)
     case botPause(ClientMessage.BotPause)
     case botDelete(BotRef)
@@ -269,7 +268,6 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "port.stop": self = .portStop(try ClientMessage.PortStop(from: decoder))
         case "bots.create": self = .botCreate(try ClientMessage.BotCreate(from: decoder))
         case "bots.duplicate": self = .botDuplicate(try ClientMessage.BotDuplicate(from: decoder))
-        case "bots.folder.read": self = .botFolderRead(try ClientMessage.BotFolderRead(from: decoder))
         case "bots.update": self = .botUpdate(try ClientMessage.BotUpdate(from: decoder))
         case "bots.pause": self = .botPause(try ClientMessage.BotPause(from: decoder))
         case "bots.delete": self = .botDelete(try BotRef(from: decoder))
@@ -463,7 +461,6 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .portStop(let m): try m.encode(to: encoder)
         case .botCreate(let m): try m.encode(to: encoder)
         case .botDuplicate(let m): try m.encode(to: encoder)
-        case .botFolderRead(let m): try m.encode(to: encoder)
         case .botUpdate(let m): try m.encode(to: encoder)
         case .botPause(let m): try m.encode(to: encoder)
         case .botDelete(let m): try m.encode(to: encoder)
@@ -653,7 +650,6 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .portStop: "port.stop"
         case .botCreate: "bots.create"
         case .botDuplicate: "bots.duplicate"
-        case .botFolderRead: "bots.folder.read"
         case .botUpdate: "bots.update"
         case .botPause: "bots.pause"
         case .botDelete: "bots.delete"

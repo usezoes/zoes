@@ -285,21 +285,13 @@ func (b *Bots) Dir(id string) string { return filepath.Join(b.home, "bots", id) 
 // Create makes bot id and its folder. Its main chat isn't started: Arrived says it has.
 func (b *Bots) Create(id string, n proto.NewBot) (proto.Bot, error) {
 	x := proto.Bot{ID: id, Name: names.Clip(n.Name), Project: n.Project, Provider: n.Provider, Model: n.Model, Effort: n.Effort, Access: n.Access, Shape: n.Shape, Color: n.Color}
-	var m memory
-	if n.Folder != "" {
-		f, err := ReadFolder(n.Folder)
-		if err != nil {
-			return x, err
-		}
-		if f.Digest() != n.Digest {
-			return x, ErrFolderChanged
-		}
-		m.notes = f.Notes
-		for _, l := range f.Lines {
-			m.lines = append(m.lines, proto.MemoryLine{Text: l, By: byUser, At: time.Now().UnixMilli()})
-		}
-	}
-	return b.make(x, n.Purpose, m, "")
+	return b.make(x, n.Purpose, memory{}, "")
+}
+
+// memory is what a bot is made with beside its soul.
+type memory struct {
+	lines []proto.MemoryLine
+	notes map[string]string // by topic
 }
 
 // make adds x with its soul and memory, and with the settings of the bot like if that is given.

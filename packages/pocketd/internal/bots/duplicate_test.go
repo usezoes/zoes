@@ -66,26 +66,6 @@ func TestACopyOfABotHasItsSoulAndSettingsButNoneOfItsPast(t *testing.T) {
 	}
 }
 
-func TestEveryTemplateHasASoulAndAutomationsAnAgentCanRun(t *testing.T) {
-	if len(Templates()) != 4 {
-		t.Fatalf("%d templates", len(Templates()))
-	}
-	for _, x := range Templates() {
-		autos := TemplateAutomations(x.ID, "codex")
-		if x.ID == "" || x.Name == "" || x.Line == "" || x.Soul == "" || len(x.Soul) > proto.MaxSoul || len(autos) == 0 {
-			t.Errorf("%+v", x)
-		}
-		for _, a := range autos {
-			if a.ID, a.BotID = "a", "b"; !a.Valid() || a.Enabled {
-				t.Errorf("%s: %+v", x.ID, a)
-			}
-		}
-	}
-	if TemplateAutomations("", "claude") != nil {
-		t.Error("an empty form has automations")
-	}
-}
-
 func TestTheUserStartsAThreadOnceAndItsAnswerShowsInTheMainChat(t *testing.T) {
 	a, bot, _ := scoutAtWork(t)
 	asked := make(chan error)

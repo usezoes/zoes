@@ -266,7 +266,7 @@ impl Desktop {
             )
         });
         let from = own();
-        let duplicate = (!is_group && self.duplicates(bot)).then(|| {
+        let duplicate = (!is_group).then(|| {
             acts(
                 ui::menu_row("bot-duplicate", "copy", "Duplicate…", None).on_hover(Self::turns_to(home(), cx)),
                 move |this, window, cx| this.duplicate_bot(&from, window, cx),

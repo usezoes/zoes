@@ -54,7 +54,6 @@ func (c *conn) helloBots() {
 	}
 	var msgs <-chan []byte
 	msgs, c.stopBots = c.s.Bots.Subscribe()
-	c.send(proto.NewBotTemplates(bots.Templates()))
 	c.send(proto.NewBotList(c.s.Bots.List()))
 	for _, d := range c.s.Bots.Doing() {
 		c.send(d)
@@ -91,9 +90,6 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 		return nil
 	case "bots.duplicate":
 		c.createBot(m.ID, v.ID, c.s.copyBot(v.ID, v.Copy))
-		return nil
-	case "bots.folder.read":
-		go c.readBotFolder(m.ID, v.Path)
 		return nil
 	case "bots.thread.start":
 		err = bots.OpenThread(v.ID, v.ThreadID, v.Title)
@@ -234,34 +230,24 @@ type makings struct {
 	bots map[string]*making
 }
 
-func (c *conn) readBotFolder(request, path string) {
-	f, err := bots.ReadFolder(path)
-	if err != nil {
-		c.send(errorReply(request, err))
-		return
-	}
-	c.send(f.Found(request))
-}
-
 // recipe is how a bot is made.
 type recipe struct {
 	make        func() (proto.Bot, error)
-	automations func(proto.Bot) []proto.Automation
+	automations []proto.Automation
 	greetIn     string
 }
 
 func (s *Server) newBot(id string, n proto.NewBot) recipe {
 	return recipe{
-		make:        func() (proto.Bot, error) { return s.Bots.Create(id, n) },
-		automations: func(x proto.Bot) []proto.Automation { return bots.TemplateAutomations(n.Template, x.Provider) },
-		greetIn:     n.GreetIn,
+		make:    func() (proto.Bot, error) { return s.Bots.Create(id, n) },
+		greetIn: n.GreetIn,
 	}
 }
 
 func (s *Server) copyBot(id string, c proto.BotCopy) recipe {
 	return recipe{
 		make:        func() (proto.Bot, error) { return s.Bots.Duplicate(id, c) },
-		automations: func(proto.Bot) []proto.Automation { return s.Automations.OfBot(c.From) },
+		automations: s.Automations.OfBot(c.From),
 		greetIn:     c.GreetIn,
 	}
 }
@@ -325,7 +311,7 @@ func (s *Server) makeBot(w launch.Who, id string, how recipe) (proto.Bot, *launc
 			log.Printf("bots: taking back the automations of %s: %v", id, err)
 		}
 	}
-	if err := s.Automations.Give(id, how.automations(b)); err != nil {
+	if err := s.Automations.Give(id, how.automations); err != nil {
 		if !had {
 			takeBack()
 		}

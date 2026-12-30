@@ -433,10 +433,6 @@ An ask is answered with `permission.resolve` (approve), as a session's.
 → {type:"bots.thread.start", id, botId, threadId, title}  ← ack // the phone picks threadId, so a retry starts no second one
 → {type:"bots.duplicate", id, botId, from, name, shape?, color?, memory?, greetIn?}  ← bots.created
    // botId is the new one's; its automations are switched off, and it remembers what from does only with memory
-← {type:"bots.templates", templates:[{id, name, line, soul, automations}]}   // on hello; bots.create takes template:id for the automations
-→ {type:"bots.folder.read", id, path}                           // a bot kept as files, on pocketd's computer
-← {type:"bots.folder", id, soul, lines:int, notes:int, moved?, leftOut:[{name, line?, why}], unnamed?, digest}
-   // bots.create takes folder:path and digest to have its memory; the soul goes in purpose
 → {type:"bots.steps.get", id, botId, messageId}
 ← {type:"bots.steps", id, botId, messageId, items}              // the tool calls before the message
 ← {type:"bots.message", botId, message}                         // added, or changed when its id is held

@@ -2523,7 +2523,7 @@ Bun.serve({
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";
         const [botAutomations, botRuns] = BOTS && f.caps?.includes("bots.v3") ? bots.automations() : [[], []];
         ws.send(JSON.stringify({ type: "automations", automations: none ? [] : [...AUTOMATIONS, ...botAutomations], runs: none ? [] : [...RUNS, ...botRuns] }));
-        if (BOTS) [bots.list(), bots.offered(), bots.groups(), bots.waits(), ...bots.doing(), ...bots.kept()].forEach((m) => ws.send(JSON.stringify(m)));
+        if (BOTS) [bots.list(), bots.groups(), bots.waits(), ...bots.doing(), ...bots.kept()].forEach((m) => ws.send(JSON.stringify(m)));
         if (boardMode === "loading") setTimeout(() => ws.send(boardSnapshot()), 8000);
         else ws.send(boardSnapshot());
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));

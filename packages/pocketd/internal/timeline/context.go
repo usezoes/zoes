@@ -12,9 +12,6 @@ import (
 // Best effort for common credential formats. Never include raw tool output.
 var credentials = regexp.MustCompile(`(?im)(?:^.*(?:password|api[_-]?key|access[_-]?token|secret|authorization)["']?\s*[:=][^\n]*|bearer[ \t]+[^\s]+|(?:sk-|ghp_|github_pat_)[a-zA-Z0-9_-]{16,}|(?s:-----BEGIN [^-]*PRIVATE KEY-----.*?(?:-----END [^-]*PRIVATE KEY-----|$)))`)
 
-// Credentials are where text holds what looks like a key or a password, each as its start and end.
-func Credentials(text string) [][]int { return credentials.FindAllStringIndex(text, -1) }
-
 // A necessary (not sufficient) marker for each alternative in credentials.
 // Skip the expensive multiline regexp on ordinary prose. Err on the side
 // of scanning, including Unicode case folds such as the Kelvin sign in sk-.

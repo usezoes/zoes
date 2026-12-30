@@ -35,7 +35,6 @@ pub(super) const BOT_CREATE: &str = "botcreate-";
 pub(super) const BOT_REMEMBER: &str = "botremember-";
 pub(super) const BOT_THREAD: &str = "botthread-";
 pub(super) const BOT_TIDY: &str = "bottidy-";
-pub(super) const BOT_FOLDER: &str = "botfolder-";
 pub(super) const BOT_SEND: &str = "botsend-";
 pub(super) const BOT_OLDER: &str = "bot-older-";
 pub(super) const BOT_FIND: &str = "bot-find-";

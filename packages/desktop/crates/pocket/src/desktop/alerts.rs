@@ -423,7 +423,6 @@ impl Desktop {
                 | BotEvent::Failed(_)
                 | BotEvent::Sent(_)
                 | BotEvent::Found { .. }
-                | BotEvent::Folder { .. }
                 | BotEvent::Refused { .. }
                 | BotEvent::Remembered(_)
                 | BotEvent::Memory { .. }
