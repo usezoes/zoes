@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -138,7 +139,7 @@ func (r *reader) text(name string) string {
 		r.f.leave(name, 0, proto.LeftBig)
 		return ""
 	}
-	raw, err := r.root.ReadFile(name)
+	raw, err := r.read(name, at)
 	if err != nil {
 		r.f.leave(name, 0, proto.LeftUnread)
 		return ""
@@ -152,17 +153,31 @@ func (r *reader) text(name string) string {
 	return r.withoutKeys(name, text)
 }
 
+// read is up to one byte more than there is room for of the file name, which is refused once it isn't the one at.
+func (r *reader) read(name string, at fs.FileInfo) ([]byte, error) {
+	file, err := r.root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if now, err := file.Stat(); err != nil || !os.SameFile(at, now) {
+		return nil, fs.ErrInvalid
+	}
+	return io.ReadAll(io.LimitReader(file, int64(r.room)+1))
+}
+
 func (r *reader) withoutKeys(name, text string) string {
 	found := append(timeline.Credentials(text), plainKeys.FindAllStringIndex(text, -1)...)
-	if len(found) == 0 {
-		return text
-	}
+	slices.SortFunc(found, func(a, b []int) int { return a[0] - b[0] })
 	var kept strings.Builder
-	at, n := 0, 0
+	at, n, next, keyEnds := 0, 0, 0, 0
 	for line := range strings.Lines(text) {
 		n++
 		end := at + len(line)
-		if slices.ContainsFunc(found, func(m []int) bool { return m[0] < end && m[1] > at }) {
+		for ; next < len(found) && found[next][0] < end; next++ {
+			keyEnds = max(keyEnds, found[next][1])
+		}
+		if keyEnds > at {
 			r.f.leave(name, n, proto.LeftKey)
 		} else {
 			kept.WriteString(line)
@@ -174,10 +189,10 @@ func (r *reader) withoutKeys(name, text string) string {
 
 func (r *reader) soul(name string) string {
 	text := strings.TrimSpace(r.text(name))
-	if len(text) <= proto.MaxSoul {
+	if len(text) <= proto.MaxFirstSoul {
 		return text
 	}
-	text = strings.ToValidUTF8(text[:proto.MaxSoul], "")
+	text = strings.ToValidUTF8(text[:proto.MaxFirstSoul], "")
 	if i := strings.LastIndexByte(text, '\n'); i > 0 {
 		text = text[:i]
 	}
@@ -195,7 +210,10 @@ func (r *reader) notes() {
 		r.f.leave(notesDir, 0, proto.LeftUnread)
 		return
 	}
-	entries, _ := fs.ReadDir(r.root.FS(), notesDir)
+	entries, err := fs.ReadDir(r.root.FS(), notesDir)
+	if err != nil {
+		r.f.leave(notesDir, 0, proto.LeftUnread)
+	}
 	for _, e := range entries {
 		name := filepath.Join(notesDir, e.Name())
 		if e.IsDir() || filepath.Ext(name) != ".md" {
@@ -238,7 +256,7 @@ var bullet = regexp.MustCompile(`^(?:[-*+]|\d{1,3}[.)])\s+`)
 
 // memoryOf is what file remembers: each bullet, and each paragraph beside them, without its headings.
 func memoryOf(file string) []string {
-	var out []string
+	var out [][]string
 	open := false
 	for raw := range strings.Lines(file) {
 		plain := strings.TrimSpace(raw)
@@ -247,15 +265,16 @@ func memoryOf(file string) []string {
 		case plain == "" || strings.HasPrefix(plain, "#") || strings.Trim(plain, "-*_") == "":
 			open = false
 		case sign != "" || !open:
-			out, open = append(out, plain[len(sign):]), true
+			out, open = append(out, []string{plain[len(sign):]}), true
 		default:
-			out[len(out)-1] += " " + plain
+			out[len(out)-1] = append(out[len(out)-1], plain)
 		}
 	}
 	var lines []string
-	for _, l := range out {
-		if l = oneLine(l); l != "" && !slices.Contains(lines, l) {
-			lines = append(lines, l)
+	had := map[string]bool{"": true}
+	for _, parts := range out {
+		if l := oneLine(strings.Join(parts, " ")); !had[l] {
+			lines, had[l] = append(lines, l), true
 		}
 	}
 	return lines

@@ -170,7 +170,7 @@ fn tag_bot(host: &str, ev: &mut agents::bots::BotEvent) {
             t(bot);
             t(agent);
         }
-        ThreadRefused { thread, .. } => t(thread),
+        Refused { of, .. } | Remembered(of) => t(of),
         CreateFailed { bot, .. } | MemoryChanged(bot) | Tidied { bot, .. } | FollowUps { bot, .. } => t(bot),
         Memory { bot, memory } => {
             t(bot);

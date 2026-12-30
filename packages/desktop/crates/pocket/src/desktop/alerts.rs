@@ -424,7 +424,8 @@ impl Desktop {
                 | BotEvent::Sent(_)
                 | BotEvent::Found { .. }
                 | BotEvent::Folder { .. }
-                | BotEvent::ThreadRefused { .. }
+                | BotEvent::Refused { .. }
+                | BotEvent::Remembered(_)
                 | BotEvent::Memory { .. }
                 | BotEvent::MemoryChanged(_)),
             ) => self.on_bot(ev, window, cx),

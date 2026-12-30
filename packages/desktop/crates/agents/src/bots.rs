@@ -4,7 +4,7 @@ use crate::automations::{Automation, Automations, Run};
 use crate::bot_chat::{Chat, From, Message, Said, Waiting};
 pub use crate::bot_start::{Duplicate, FolderBot, LeftOut, Template, TemplateAutomation, Why};
 use crate::groups::{self, Group, GroupWork};
-use crate::ids::{BOT, BOT_CREATE, BOT_FIND, BOT_FOLDER, BOT_OLDER, BOT_SEND, BOT_THREAD, BOT_TIDY, GROUP_CREATE, NEXT};
+use crate::ids::{BOT, BOT_CREATE, BOT_FIND, BOT_FOLDER, BOT_OLDER, BOT_REMEMBER, BOT_SEND, BOT_THREAD, BOT_TIDY, GROUP_CREATE, NEXT};
 use crate::outbox::Outbox;
 use crate::{Event, Item};
 use serde::{Deserialize, Serialize};
@@ -284,7 +284,8 @@ impl Bots {
             | BotEvent::Found { .. }
             | BotEvent::Failed(_)
             | BotEvent::Folder { .. }
-            | BotEvent::ThreadRefused { .. }
+            | BotEvent::Refused { .. }
+            | BotEvent::Remembered(_)
             | BotEvent::Memory { .. }
             | BotEvent::MemoryChanged(_) => {}
         }
@@ -499,11 +500,13 @@ pub enum BotEvent {
     /// Every group.
     Groups(Vec<Group>),
     Templates(Vec<Template>),
-    /// The thread the user asked for isn't started.
-    ThreadRefused {
-        thread: String,
+    /// What the user asked for isn't done: to start the thread `of`, or to have the bot `of` remember something.
+    Refused {
+        of: String,
         reason: String,
     },
+    /// This bot remembers what the user asked it to.
+    Remembered(String),
     /// The bot in the folder at `path`, or why there is none.
     Folder {
         path: String,
@@ -878,17 +881,22 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
         "bots.created" => BotEvent::Created { bot: f.bot_id, agent: f.agent_id },
         "bots.memory" => BotEvent::Memory { bot: f.bot_id, memory: Memory { soul: f.soul, lines: f.lines, tidies: f.tidies } },
         "bots.memory.changed" => BotEvent::MemoryChanged(f.bot_id),
-        "ack" => match f.id.strip_prefix(BOT_SEND) {
-            Some(message) => BotEvent::Sent(message.into()),
-            None => BotEvent::Tidied { bot: f.id.strip_prefix(BOT_TIDY)?.into(), failed: None },
-        },
+        "ack" => {
+            if let Some(message) = f.id.strip_prefix(BOT_SEND) {
+                BotEvent::Sent(message.into())
+            } else if let Some(bot) = f.id.strip_prefix(BOT_REMEMBER) {
+                BotEvent::Remembered(bot.into())
+            } else {
+                BotEvent::Tidied { bot: f.id.strip_prefix(BOT_TIDY)?.into(), failed: None }
+            }
+        }
         "error" => {
             if let Some(bot) = f.id.strip_prefix(BOT_TIDY) {
                 BotEvent::Tidied { bot: bot.into(), failed: Some(reason()) }
             } else if let Some(bot) = f.id.strip_prefix(BOT_CREATE) {
                 BotEvent::CreateFailed { bot: bot.into(), reason: reason() }
-            } else if let Some(thread) = f.id.strip_prefix(BOT_THREAD) {
-                BotEvent::ThreadRefused { thread: thread.into(), reason: reason() }
+            } else if let Some(of) = f.id.strip_prefix(BOT_THREAD).or(f.id.strip_prefix(BOT_REMEMBER)) {
+                BotEvent::Refused { of: of.into(), reason: reason() }
             } else if let Some(path) = f.id.strip_prefix(BOT_FOLDER) {
                 BotEvent::Folder { path: path.into(), read: Err(reason()) }
             } else if let Some(group) = f.id.strip_prefix(GROUP_CREATE) {
@@ -917,6 +925,7 @@ impl Outbox {
         let id = match verb {
             Verb::Create(_) | Verb::Duplicate(_) => format!("{BOT_CREATE}{bot}"),
             Verb::ThreadStart { thread_id, .. } => format!("{BOT_THREAD}{thread_id}"),
+            Verb::Remember { line_id, .. } if line_id.is_empty() => format!("{BOT_REMEMBER}{bot}"),
             Verb::Tidy {} => format!("{BOT_TIDY}{bot}"),
             Verb::Send { message_id, .. } => format!("{BOT_SEND}{message_id}"),
             Verb::Chat { page, .. } => page.request(),
@@ -1108,11 +1117,11 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_thread_is_told_from_any_other_refusal() {
+    fn a_refused_thread_or_memory_is_told_from_any_other_refusal() {
         let refused = |id: &str| decode("error", &json!({"type": "error", "id": id, "message": "This bot is paused"}).to_string());
-        assert!(
-            matches!(refused("botthread-t1"), Some(Event::Bot(BotEvent::ThreadRefused { thread, reason })) if thread == "t1" && reason == "This bot is paused")
-        );
+        assert!(matches!(refused("botthread-t1"), Some(Event::Bot(BotEvent::Refused { of, reason })) if of == "t1" && reason == "This bot is paused"));
+        assert!(matches!(refused("botremember-b1"), Some(Event::Bot(BotEvent::Refused { of, .. })) if of == "b1"));
+        assert!(matches!(decode("ack", r#"{"type":"ack","id":"botremember-b1"}"#), Some(Event::Bot(BotEvent::Remembered(bot))) if bot == "b1"));
         assert!(matches!(refused("bot-7"), Some(Event::Bot(BotEvent::Failed(_)))));
     }
 

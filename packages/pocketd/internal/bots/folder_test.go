@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"pocketd/internal/proto"
 )
@@ -156,11 +157,11 @@ func TestWhatTheMemoryHasNoRoomForGoesToANote(t *testing.T) {
 		fmt.Fprintf(&file, "- %03d %s\n", i, strings.Repeat("x", proto.MaxMemoryLine-40))
 	}
 	file.WriteString("- long " + strings.Repeat("y", proto.MaxMemoryLine) + "\n")
-	f := readBot(t, folderOf(t, map[string]string{"MEMORY.md": file.String(), "SOUL.md": strings.Repeat("soul\n", proto.MaxSoul/5+10)}))
+	f := readBot(t, folderOf(t, map[string]string{"MEMORY.md": file.String(), "SOUL.md": strings.Repeat("soul\n", proto.MaxFirstSoul/5+10)}))
 	if f.Moved < 2 || len(f.Lines)+f.Moved != short+1 || strings.Count(f.Notes[restTopic], "\n")+1 != f.Moved || !strings.Contains(f.Notes[restTopic], "- long y") {
 		t.Errorf("%d lines, %d moved", len(f.Lines), f.Moved)
 	}
-	if len(f.Soul) > proto.MaxSoul || !strings.HasSuffix(f.Soul, "\nsoul") || !slices.Equal(left(f), []string{fmt.Sprintf("SOUL.md:%d long", strings.Count(f.Soul, "\n")+2)}) {
+	if len(f.Soul) > proto.MaxFirstSoul || !strings.HasSuffix(f.Soul, "\nsoul") || !slices.Equal(left(f), []string{fmt.Sprintf("SOUL.md:%d long", strings.Count(f.Soul, "\n")+2)}) {
 		t.Errorf("a soul of %d, left out %q", len(f.Soul), left(f))
 	}
 }
@@ -220,5 +221,33 @@ func TestABotMadeOfAFolderRemembersItAsTheUsersWords(t *testing.T) {
 	}
 	if _, err := os.Stat(b.Dir("b2")); err == nil {
 		t.Error("a refused bot is left behind")
+	}
+}
+
+func TestNotesThatCantBeListedAreNamed(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads all")
+	}
+	dir := folderOf(t, map[string]string{"SOUL.md": "You help.", "memory/a.md": "A note."})
+	if err := os.Chmod(filepath.Join(dir, "memory"), 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(filepath.Join(dir, "memory"), 0o700) })
+	if f := readBot(t, dir); len(f.Notes) != 0 || !slices.Equal(left(f), []string{"memory:0 unread"}) {
+		t.Errorf("%+v", f)
+	}
+}
+
+func TestAFileFullOfKeysOrBulletsIsReadQuickly(t *testing.T) {
+	var keys, bullets strings.Builder
+	for i := range 60_000 {
+		keys.WriteString("token=x\n")
+		fmt.Fprintf(&bullets, "- %06d\n", i)
+	}
+	start := time.Now()
+	readBot(t, folderOf(t, map[string]string{"SOUL.md": "x", "memory/a.md": keys.String()}))
+	readBot(t, folderOf(t, map[string]string{"SOUL.md": "x", "MEMORY.md": bullets.String()}))
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("took %v", took)
 	}
 }

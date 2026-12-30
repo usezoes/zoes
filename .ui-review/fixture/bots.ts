@@ -6,8 +6,9 @@ import * as rich from "./bots-rich.ts";
 import * as ship from "./bots-ship.ts";
 import * as worst from "./bots-worst.ts";
 import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-const FILES = new URL("../../packages/pocketd/internal/bots/templates/", import.meta.url).pathname;
+const FILES = fileURLToPath(new URL("../../packages/pocketd/internal/bots/templates/", import.meta.url));
 /** What pocketd offers a new bot to start from, read from its own files. */
 const TEMPLATES = readdirSync(FILES).sort().map((file) => {
   const [head, soul] = readFileSync(FILES + file, "utf8").split(/\n---\n([\s\S]*)/);
@@ -443,6 +444,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
       }
       case "bots.soul.set": return (mind.soul = f.text), remembered();
       case "bots.memory.set":
+        if (f.text.length > 1024) return send({ type: "error", id: f.id, message: "This is too long" }), true;
         mind.lines = f.lineId ? mind.lines.flatMap((l) => (l.id !== f.lineId ? [l] : f.text ? [{ ...l, text: f.text }] : [])) : [...mind.lines, { id: `m${Date.now()}`, text: f.text, by: "user", at: Date.now() }];
         return remembered();
     }

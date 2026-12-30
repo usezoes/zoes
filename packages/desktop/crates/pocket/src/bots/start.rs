@@ -2,7 +2,7 @@
 
 use super::Desktop;
 use super::create::{Draft, clipped};
-use super::dialog::Dialog;
+use super::dialog::{Dialog, NAME_MAX};
 use super::face::Looks;
 use agents::bots::{Bot, FolderBot, LeftOut, Template, Why};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -57,11 +57,15 @@ fn typed_over(name: &str, was: &str) -> bool {
     !name.trim().is_empty() && name != was
 }
 
-/// The first of `name 2`, `name 3` and so on that none of `taken` has.
+/// The first of `name 2`, `name 3` and so on that none of `taken` has, with `name` cut to leave the number room.
 fn next_name(name: &str, taken: &[&str]) -> String {
     let base = name.trim_end_matches(|c: char| c.is_ascii_digit());
     let base = if base.ends_with(' ') && base.len() < name.len() { base.trim_end() } else { name };
-    (2..).map(|n| format!("{base} {n}")).find(|n| !taken.contains(&n.as_str())).unwrap_or_default()
+    let numbered = |n: usize| {
+        let number = format!(" {n}");
+        base.chars().take(NAME_MAX - number.len()).chain(number.chars()).collect::<String>()
+    };
+    (2..).map(numbered).find(|n| !taken.contains(&n.as_str())).unwrap_or_default()
 }
 
 /// How many things `read` remembers, in words.
@@ -174,7 +178,7 @@ impl Draft {
         let color = looks.colors().map(|(one, _)| one).skip_while(|one| *one != looks).nth(1).or_else(|| looks.colors().next().map(|(one, _)| one));
         let start = Start::Copy { of: bot.id.clone(), memory: false };
         let host = hosts::session::untag(&bot.id).0.map(str::to_string);
-        Self { host, name: clipped(&next_name(&bot.name, taken)), looks: color.unwrap_or(looks), start, ..Self::after(0) }
+        Self { host, name: next_name(&bot.name, taken), looks: color.unwrap_or(looks), start, ..Self::after(0) }
     }
 }
 
@@ -232,7 +236,9 @@ impl Desktop {
     }
 
     pub(crate) fn read_bot_folder(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.bots.dialog, Some(Dialog::New(_))) {
+        // The system's picker may outlast the sheet it was opened from.
+        let takes = |d: &Draft| d.host.is_none() && !matches!(d.start, Start::Copy { .. });
+        if matches!(&self.bots.dialog, Some(Dialog::New(d)) if takes(d)) {
             self.outbox.local.bot_folder(&path);
             self.start_from(Start::Reading(path), String::new(), String::new(), window, cx);
         }
@@ -255,7 +261,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bot, Draft, FolderBot, Looks, Start, next_name, opens_with, typed_over};
+    use super::{Bot, Draft, FolderBot, Looks, NAME_MAX, Start, next_name, opens_with, typed_over};
 
     #[test]
     fn a_folders_title_names_the_bot_unless_it_only_names_the_file() {
@@ -280,6 +286,10 @@ mod tests {
         assert_eq!(next_name("Scout", &["Scout"]), "Scout 2");
         assert_eq!(next_name("Scout 2", &["Scout", "Scout 2", "Scout 3"]), "Scout 4");
         assert_eq!(next_name("R2D2", &["R2D2"]), "R2D2 2");
+        let long = "é".repeat(NAME_MAX);
+        let second = next_name(&long, &[&long]);
+        assert_eq!(second, format!("{} 2", "é".repeat(NAME_MAX - 2)));
+        assert!(next_name(&long, &[&long, &second]).ends_with(" 3"));
         for color in Looks::nth(0).colors().map(|(one, _)| one.color()) {
             let bot = Bot { id: "devbox/b1".into(), name: "Scout".into(), color: color.into(), ..Bot::default() };
             let copy = Draft::copy_of(&bot, &["Scout"]);

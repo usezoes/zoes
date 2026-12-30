@@ -95,7 +95,7 @@ pub(crate) struct Bots {
     unfolded: HashSet<String>,
     making: Vec<create::Making>,
     /// The thread the user just asked for, to be opened.
-    opening: Option<chat::Opening>,
+    asked: Vec<chat::Asked>,
     /// The bot just made, on its way from its sheet to its chat.
     arrival: Option<arrival::Arrival>,
     /// Where the sheet draws the mascot, and where a chat nothing was said in does.
@@ -194,7 +194,7 @@ impl Bots {
             folded: HashSet::from([Section::Done]),
             unfolded: HashSet::new(),
             making: Vec::new(),
-            opening: None,
+            asked: Vec::new(),
             arrival: None,
             preview: Default::default(),
             landing: Default::default(),
@@ -559,10 +559,11 @@ impl Desktop {
             BotEvent::Created { bot, .. } => self.bot_created(&bot, cx),
             BotEvent::CreateFailed { bot, reason } => self.bot_not_created(&bot, reason, window, cx),
             BotEvent::Failed(reason) => self.fail(reason, cx),
-            BotEvent::ThreadRefused { thread, reason } => {
-                self.give_back_thread(&thread, window, cx);
+            BotEvent::Refused { of, reason } => {
+                self.give_back_asked(&of, window, cx);
                 self.fail(reason, cx);
             }
+            BotEvent::Remembered(bot) => self.bot_remembered(&bot, cx),
             BotEvent::Folder { path, read } => self.bot_folder_read(path, read, window, cx),
             BotEvent::Memory { bot, memory } => _ = self.bots.memory.insert(bot, memory),
             BotEvent::MemoryChanged(bot) => {

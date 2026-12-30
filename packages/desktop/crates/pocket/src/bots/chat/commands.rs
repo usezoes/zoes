@@ -7,9 +7,10 @@ use chat::{BotCommand, Room, Typed};
 use gpui_kit::component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, TextareaState};
 use gpui_kit::*;
 
-/// A thread the user asked for with `text` in the box of `chat`, not listed yet.
-pub(in crate::bots) struct Opening {
-    thread: String,
+/// What the user asked for with `text` in the box of `chat`, not answered yet: the thread `of`, or that the bot `of`
+/// remembers something.
+pub(in crate::bots) struct Asked {
+    of: String,
     chat: String,
     text: String,
 }
@@ -113,7 +114,7 @@ impl Desktop {
                 let sent = self.ask_bot(&bot.id, Verb::ThreadStart { thread_id: id.clone(), title: words.into() }, cx);
                 if sent {
                     let thread = hosts::session::untag(&bot.id).0.map_or(id.clone(), |h| hosts::session::tag(h, &id));
-                    self.bots.opening = Some(Opening { thread, chat: chat.into(), text: text.into() });
+                    self.bots.asked.push(Asked { of: thread, chat: chat.into(), text: text.into() });
                 }
                 sent
             }
@@ -131,7 +132,7 @@ impl Desktop {
             (BotCommand::Remember, Some(bot)) => {
                 let sent = self.ask_bot(&bot.id, Verb::Remember { line_id: String::new(), text: words.into() }, cx);
                 if sent {
-                    self.tell(i18n::tf("{} will remember that", &[&bot.name]), cx);
+                    self.bots.asked.push(Asked { of: bot.id, chat: chat.into(), text: text.into() });
                 }
                 sent
             }
@@ -143,14 +144,28 @@ impl Desktop {
 
     /// Opens the thread the user just asked for, once its pocketd lists it.
     pub(in crate::bots) fn open_asked_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(asked) = self.bots.opening.take_if(|o| self.agents.bots.thread(&o.thread).is_some()) {
-            self.open_thread(&asked.thread, window, cx);
+        if let Some(i) = self.bots.asked.iter().position(|a| self.agents.bots.thread(&a.of).is_some()) {
+            let asked = self.bots.asked.remove(i);
+            self.open_thread(&asked.of, window, cx);
         }
     }
 
-    /// Puts back what asked for `thread`, which was refused, unless something else is written there by now.
-    pub(in crate::bots) fn give_back_thread(&mut self, thread: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(asked) = self.bots.opening.take_if(|o| o.thread == thread) else { return };
+    fn take_asked(&mut self, of: &str) -> Option<Asked> {
+        let i = self.bots.asked.iter().position(|a| a.of == of)?;
+        Some(self.bots.asked.remove(i))
+    }
+
+    pub(in crate::bots) fn bot_remembered(&mut self, bot: &str, cx: &mut Context<Self>) {
+        if self.take_asked(bot).is_some()
+            && let Some(name) = self.agents.bots.get(bot).map(|b| b.name.clone())
+        {
+            self.tell(i18n::tf("{} will remember that", &[&name]), cx);
+        }
+    }
+
+    /// Puts back what asked for `of`, which was refused, unless something else is written there by now.
+    pub(in crate::bots) fn give_back_asked(&mut self, of: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(asked) = self.take_asked(of) else { return };
         let talk = self.talk(&asked.chat, window, cx);
         if talk.typed(cx).trim().is_empty() {
             let input = talk.input.clone();

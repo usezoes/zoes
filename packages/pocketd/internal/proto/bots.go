@@ -35,6 +35,8 @@ const (
 	// MaxSoul and MaxMemoryLine bound what a client or a bot writes.
 	MaxSoul       = 24 << 10
 	MaxMemoryLine = 1 << 10
+	// MaxFirstSoul leaves room for the title that a bot's name becomes.
+	MaxFirstSoul = MaxSoul - 1<<10
 )
 
 // Bot is a teammate with one lasting main chat, in creation order in bots.list.
@@ -134,7 +136,7 @@ type BotVerb struct {
 var botVerbs = map[string]verbDecoder{
 	"bots.create": botVerb(func(f fields, b *BotVerb) bool {
 		n := &b.New
-		return f.text("name", &n.Name) && f.optionalString("purpose", &n.Purpose) && len(n.Purpose) <= MaxSoul &&
+		return f.text("name", &n.Name) && f.optionalString("purpose", &n.Purpose) && len(n.Purpose) <= MaxFirstSoul &&
 			f.optionalString("project", &n.Project) && f.text("provider", &n.Provider) && f.optionalString("model", &n.Model) &&
 			f.optionalString("effort", &n.Effort) && f.get("access", &n.Access) && slices.Contains(PhoneAccesses, n.Access) &&
 			f.optionalString("shape", &n.Shape) && len(n.Shape) <= maxLook && f.optionalString("color", &n.Color) && len(n.Color) <= maxLook &&

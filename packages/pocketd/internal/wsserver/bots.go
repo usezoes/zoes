@@ -317,8 +317,20 @@ func (s *Server) makeBot(w launch.Who, id string, how recipe) (proto.Bot, *launc
 			return b, &launch.Failure{Code: f.Code, Message: f.Message}
 		}
 	}
+	takeBack := func() {
+		if err := s.Bots.Delete(id); err != nil {
+			log.Printf("bots: taking back %s: %v", id, err)
+		}
+		if err := s.Automations.Reload(); err != nil {
+			log.Printf("bots: taking back the automations of %s: %v", id, err)
+		}
+	}
 	if err := s.Automations.Give(id, how.automations(b)); err != nil {
-		log.Printf("bots: the automations of %s: %v", id, err)
+		if !had {
+			takeBack()
+		}
+		f := orch.AsFailure(err)
+		return b, &launch.Failure{Code: f.Code, Message: f.Message}
 	}
 	r := s.startBot(w, b)
 	b.AgentID = r.AgentID
@@ -329,12 +341,7 @@ func (s *Server) makeBot(w launch.Who, id string, how recipe) (proto.Bot, *launc
 			t.Close()
 			s.ended([]string{r.AgentID})
 		}
-		if err := s.Bots.Delete(id); err != nil {
-			log.Printf("bots: taking back %s: %v", id, err)
-		}
-		if err := s.Automations.Reload(); err != nil {
-			log.Printf("bots: taking back the automations of %s: %v", id, err)
-		}
+		takeBack()
 	}
 	if r.Err == nil && how.greetIn != "" {
 		if err := s.Bots.Greet(id, how.greetIn); err != nil {

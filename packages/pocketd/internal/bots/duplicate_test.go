@@ -120,3 +120,20 @@ func TestTheUserStartsAThreadOnceAndItsAnswerShowsInTheMainChat(t *testing.T) {
 		t.Errorf("a bot without a project works: %v", err)
 	}
 }
+
+func TestAThreadWhoseFirstMessageCouldntBeKeptIsStartedByTheNextTry(t *testing.T) {
+	a, bot, _ := scoutAtWork(t)
+	if _, err := a.b.db.Exec(`CREATE TRIGGER full BEFORE INSERT ON zoes_bot_messages WHEN NEW.message LIKE '%Fix it%' BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.b.OpenThread(bot, "bt1", "Fix it"); err == nil || len(a.b.Threads(bot)) != 0 {
+		t.Fatalf("%v %+v", err, a.b.Threads(bot))
+	}
+	if _, err := a.b.db.Exec(`DROP TRIGGER full`); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.b.OpenThread(bot, "bt1", "Fix it"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the thread to work", func() bool { return a.Status("s-Fix it") == "working" })
+}

@@ -314,12 +314,11 @@ func (b *Bots) startThread(c chat, id string, w Work) (proto.BotThread, error) {
 		first.From, first.Main = proto.FromUser, false
 	}
 	if err := b.showStarted(t, w.byUser); err != nil {
-		b.mu.Lock()
-		delete(b.threads, t.ID)
-		b.mu.Unlock()
+		b.unstart(t)
 		return proto.BotThread{}, err
 	}
 	if err := b.put(mainOf(bot), first); err != nil {
+		b.unstart(t)
 		return proto.BotThread{}, err
 	}
 	started := t.BotThread
@@ -365,6 +364,17 @@ func (b *Bots) batch(c chat) string {
 		b.chats.cards[c] = newID("bm_")
 	}
 	return b.chats.cards[c]
+}
+
+// unstart takes back t, whose session wasn't launched, so that it can be asked for again.
+func (b *Bots) unstart(t *thread) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if _, err := b.db.Exec(`DELETE FROM zoes_bot_threads WHERE id = ?`, t.ID); err != nil {
+		log.Printf("bot %s: taking back thread %s: %v", t.BotID, t.ID, err)
+	}
+	delete(b.threads, t.ID)
+	b.publish()
 }
 
 // showStarted adds t to the message that shows what the bot's turn started, or gives one that the user started its own.

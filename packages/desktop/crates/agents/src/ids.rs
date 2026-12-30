@@ -32,6 +32,7 @@ pub(super) const DELETE: &str = "wtdelete-";
 pub(super) const PORT_STOP: &str = "portstop-";
 pub(super) const BOT: &str = "bot-";
 pub(super) const BOT_CREATE: &str = "botcreate-";
+pub(super) const BOT_REMEMBER: &str = "botremember-";
 pub(super) const BOT_THREAD: &str = "botthread-";
 pub(super) const BOT_TIDY: &str = "bottidy-";
 pub(super) const BOT_FOLDER: &str = "botfolder-";

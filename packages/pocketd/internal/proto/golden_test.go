@@ -476,7 +476,7 @@ func TestDecodeClientRejects(t *testing.T) {
 		`{"type":"bots.create","id":"1","botId":"b1","name":"","provider":"claude","access":"auto"}`,
 		`{"type":"bots.create","id":"1","botId":"b1","name":"n","access":"auto"}`,
 		`{"type":"bots.create","id":"1","botId":"b1","name":"n","provider":"claude","access":"settings"}`,
-		`{"type":"bots.create","id":"1","botId":"b1","name":"n","provider":"claude","access":"auto","purpose":"` + strings.Repeat("x", MaxSoul+1) + `"}`,
+		`{"type":"bots.create","id":"1","botId":"b1","name":"n","provider":"claude","access":"auto","purpose":"` + strings.Repeat("x", MaxFirstSoul+1) + `"}`,
 		`{"type":"bots.create","id":"1","name":"n","provider":"claude","access":"auto"}`,
 		`{"type":"bots.create","id":"1","botId":"b1","name":"n","provider":"claude","access":"auto","folder":"/b"}`,
 		`{"type":"bots.create","id":"1","botId":"b1","name":"n","provider":"claude","access":"auto","folder":"b","digest":"d"}`,
