@@ -487,7 +487,7 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 				return t.append(proto.Item{Kind: "tasks", Tasks: tasks}, e.ParentToolUseID, ts), true
 			}
 		}
-		if e.Name == "TaskCreate" || e.Name == "TaskUpdate" && t.claudeTask(e.Input) >= 0 {
+		if e.Name == "TaskCreate" || e.Name == "TaskUpdate" && t.hasCreated(taskID(e.Input)) {
 			t.folded[e.ToolUseID] = true
 			t.taskCalls[e.ToolUseID] = e
 			return proto.Item{}, false
@@ -1054,11 +1054,34 @@ func createdTaskID(out *string) string {
 	return id
 }
 
-// claudeTask is the index of the task a TaskUpdate names, or -1.
-func (t *Timeline) claudeTask(raw json.RawMessage) int {
+// taskID is the id of the task a TaskUpdate names.
+func taskID(raw json.RawMessage) string {
 	var in toolInput
 	_ = json.Unmarshal(raw, &in)
-	return slices.IndexFunc(t.claudeTasks, func(c proto.TaskItem) bool { return c.ID == in.get("taskId") })
+	return in.get("taskId")
+}
+
+// claudeTask is the index of the task a TaskUpdate names, or -1.
+func (t *Timeline) claudeTask(raw json.RawMessage) int {
+	id := taskID(raw)
+	return slices.IndexFunc(t.claudeTasks, func(c proto.TaskItem) bool { return c.ID == id })
+}
+
+// hasCreated reports whether Claude, which numbers tasks upwards, already made one with this id.
+func (t *Timeline) hasCreated(id string) bool {
+	if len(t.claudeTasks) == 0 {
+		return false
+	}
+	newest, _ := strconv.Atoi(t.claudeTasks[len(t.claudeTasks)-1].ID)
+	n, err := strconv.Atoi(id)
+	return err == nil && n <= newest
+}
+
+// startsNewList reports whether a task created as id opens a new list. Claude may drop its list without saying so;
+// an id it has used before is the only sign.
+func (t *Timeline) startsNewList(id string) bool {
+	open := func(c proto.TaskItem) bool { return c.Status != "completed" }
+	return !slices.ContainsFunc(t.claudeTasks, open) || t.hasCreated(id)
 }
 
 // applyTaskCall applies a TaskCreate or TaskUpdate that succeeded, reporting whether the list changed.
@@ -1069,6 +1092,9 @@ func (t *Timeline) applyTaskCall(call Event, out *string) bool {
 		id := createdTaskID(out)
 		if id == "" {
 			return false
+		}
+		if t.startsNewList(id) {
+			t.claudeTasks = nil
 		}
 		t.claudeTasks = append(t.claudeTasks, proto.TaskItem{ID: id, Text: in.get("subject"), Status: "pending"})
 		return true
