@@ -31,6 +31,8 @@ type Session struct {
 	// Shown is whether the agent already shows the thread's history, as a
 	// moved agent does: a resume replays none of it.
 	Shown bool
+	// Tools are those of the bots' own servers; nil where no bots run.
+	Tools broker.ServerTools
 	// beside is a thread the TUI drives, which pocketd follows.
 	beside  bool
 	c       *Client
@@ -635,11 +637,6 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 
 func decision(d string) map[string]string { return map[string]string{"decision": d} }
 
-// ownServers are the MCP servers orchhost's CodexConfig gives a chat:
-// pocketd's own, whose tools run unasked, as Claude's --allowedTools lets them.
-// The anywhere pair is what sessions configured before the rename still ask through.
-var ownServers = []string{"zoes", "zoes-direct", "anywhere", "anywhere-direct"}
-
 // elicitation is codex's mcpServer/elicitation/request. Codex asks before
 // an MCP tool call with a form of no fields, whose _meta names the tool.
 type elicitation struct {
@@ -662,7 +659,7 @@ func (s *Session) elicit(id json.RawMessage, params json.RawMessage) {
 	json.Unmarshal(params, &e)
 	accept, decline := map[string]any{"action": "accept", "content": map[string]any{}}, map[string]any{"action": "decline"}
 	switch {
-	case !s.beside && slices.Contains(ownServers, e.ServerName):
+	case !s.beside && slices.Contains(proto.ZoesServers, e.ServerName):
 		s.c.Reply(id, accept)
 	case e.Mode == "form" && len(e.RequestedSchema.Properties) == 0:
 		name, input := e.ServerName, e.Meta.Params
@@ -672,7 +669,25 @@ func (s *Session) elicit(id json.RawMessage, params json.RawMessage) {
 		if input == nil {
 			input = mustJSON(map[string]string{"message": e.Message})
 		}
-		s.ask(id, name, proto.ToolDetail{Kind: "other", Name: name, Input: input}, accept, decline)
+		bots, own := strings.CutPrefix(e.ServerName, proto.CodexBotServer)
+		allowed := false
+		if own = own && s.Tools != nil; own {
+			own, allowed = s.Tools.ServerTool(s.agentID, bots, e.Meta.Tool)
+		}
+		if allowed {
+			s.c.Reply(id, accept)
+			return
+		}
+		var options []proto.PermissionOption
+		if own {
+			name = bots + "." + e.Meta.Tool
+			options = []proto.PermissionOption{broker.AlwaysTool(bots, e.Meta.Tool)}
+		}
+		if s.ask(id, name, proto.ToolDetail{Kind: "other", Name: name, Input: input}, accept, decline, options...).Option == broker.OptionAlways && own {
+			if err := s.Tools.AllowTool(s.agentID, bots, e.Meta.Tool); err != nil {
+				log.Printf("codex %s: allowing %s: %v", s.thread, name, err)
+			}
+		}
 	case !s.beside:
 		log.Printf("codex %s: declined a %s elicitation from %s", s.thread, e.Mode, e.ServerName)
 		s.c.Reply(id, decline)
@@ -737,13 +752,15 @@ func (s *Session) question(id json.RawMessage, params json.RawMessage) {
 	s.c.Reply(id, map[string]any{"answers": answers})
 }
 
-func (s *Session) ask(id json.RawMessage, name string, detail proto.ToolDetail, allow, deny any) {
-	switch s.broker.Ask(s.ctx, proto.PermissionRequest{AgentID: s.agentID, ToolName: name, Detail: detail}, s.key(id)).Decision {
+func (s *Session) ask(id json.RawMessage, name string, detail proto.ToolDetail, allow, deny any, options ...proto.PermissionOption) broker.Answer {
+	a := s.broker.Ask(s.ctx, proto.PermissionRequest{AgentID: s.agentID, ToolName: name, Detail: detail, Options: options}, s.key(id))
+	switch a.Decision {
 	case "allow":
 		s.c.Reply(id, allow)
 	case "deny":
 		s.c.Reply(id, deny)
 	}
+	return a
 }
 
 func (s *Session) Done() <-chan struct{} { return s.c.Done() }

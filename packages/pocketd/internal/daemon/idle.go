@@ -1,0 +1,69 @@
+package daemon
+
+import (
+	"time"
+
+	"pocketd/internal/proc"
+	"pocketd/internal/state"
+)
+
+// betweenTurns does what waited for pr's turn to end.
+func (d *Daemon) betweenTurns(pr *presence) {
+	d.switchPending(pr)
+	d.restartPending(pr)
+}
+
+// RestartIdle starts agentID's process again on its conversation, once it is between turns.
+func (d *Daemon) RestartIdle(agentID string) {
+	pr := d.presenceOf(agentID)
+	if pr == nil {
+		return
+	}
+	pr.mu.Lock()
+	pr.again = true
+	pr.mu.Unlock()
+	go d.restartPending(pr)
+}
+
+// Restarting is whether RestartIdle waits for agentID's turn to end.
+func (d *Daemon) Restarting(agentID string) bool {
+	pr := d.presenceOf(agentID)
+	if pr == nil {
+		return false
+	}
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+	return pr.again
+}
+
+func (d *Daemon) restartPending(pr *presence) {
+	pr.mu.Lock()
+	again := pr.again
+	pr.mu.Unlock()
+	if !again || !d.settled(pr) || !restartable(pr.a.Summary()) {
+		return
+	}
+	fresh := func(e *state.Terminal) { *e = lasting(*e) }
+	// One that failed to start again isn't tried a second time.
+	if d.restart(pr, fresh, restartable, "") || d.settled(pr) && restartable(pr.a.Summary()) {
+		pr.mu.Lock()
+		pr.again = false
+		pr.mu.Unlock()
+		if d.Restarted != nil {
+			d.Restarted(pr.a.ID())
+		}
+	}
+}
+
+// Started is when agentID's process started, zero when none runs.
+func (d *Daemon) Started(agentID string) time.Time {
+	pr := d.presenceOf(agentID)
+	if pr == nil {
+		return time.Time{}
+	}
+	at, err := proc.Started(pr.pid)
+	if err != nil {
+		return time.Time{}
+	}
+	return at
+}

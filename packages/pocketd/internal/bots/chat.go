@@ -464,7 +464,9 @@ func (b *Bots) store(m proto.BotMessage, bot string, again bool, closes func()) 
 		if session == "" {
 			err = &orch.Failure{Code: proto.CodeBotUnsent, Message: why}
 		} else {
-			err = b.Sessions.Send(session, Word{ID: id, Text: worded(m, nil), User: true, Queue: x.Queue, Waited: again})
+			asks := m
+			asks.Text = b.invoked(bot, m.Text)
+			err = b.Sessions.Send(session, Word{ID: id, Text: worded(asks, nil), User: true, Queue: x.Queue, Waited: again})
 		}
 		if err != nil {
 			b.amend(mainOf(bot), id, func(m *proto.BotMessage) { m.Unsent, m.Error, m.Queued = true, err.Error(), false })

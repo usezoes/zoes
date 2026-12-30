@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -786,6 +787,7 @@ func (h *Host) CodexConfig(terminal string, handedDown bool) map[string]any {
 		// A bot asks with ask_user, which waits for the user.
 		direct["tool_timeout_sec"] = int(broker.Timeout.Seconds()) + 60
 		config["tools.experimental_request_user_input"] = map[string]any{"enabled": false}
+		maps.Copy(config, h.Bots.CodexServers(bot))
 	}
 	return config
 }

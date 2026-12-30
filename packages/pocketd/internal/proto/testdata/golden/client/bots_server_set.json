@@ -1,0 +1,1 @@
+{"type":"bots.server.set","id":"v1","botId":"b1","server":{"name":"linear","url":"https://mcp.linear.app/mcp","headers":[{"name":"Authorization","value":"Bearer lin_example","secret":true},{"name":"X-Team","value":"core"}],"allowed":["list_issues"]}}

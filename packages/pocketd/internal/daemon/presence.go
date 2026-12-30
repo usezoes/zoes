@@ -57,6 +57,7 @@ type presence struct {
 	reported   bool   // an OSC 7501 report came: status is theirs, not the hooks'
 	heard      int    // reports and prompts so far, so a Stop hook can tell none followed it
 	typed      bool   // the user started it in a shell: Pocket never restarts it
+	again      bool   // it is to start again once it is between turns
 	resend     string // what it is sent once it switches at its account's limit
 	drafted    bool   // Claude's input may hold text the user typed
 	stashed    bool   // Claude holds a draft put aside with Ctrl+S
@@ -202,7 +203,7 @@ func (d *Daemon) place(pr *presence) {
 func (d *Daemon) cleared(pr *presence) {
 	_, seq := pr.a.Timeline.State()
 	pr.a.Clear()
-	go d.switchPending(pr)
+	go d.betweenTurns(pr)
 	settled := time.After(StopSettle)
 	go func() {
 		select {
@@ -216,7 +217,7 @@ func (d *Daemon) cleared(pr *presence) {
 func (d *Daemon) turnEnded(pr *presence, failed bool) {
 	pr.a.TurnEnded(failed)
 	d.place(pr)
-	go d.switchPending(pr)
+	go d.betweenTurns(pr)
 }
 
 // StopSettle is how long Claude has to mark a stop in its transcript.

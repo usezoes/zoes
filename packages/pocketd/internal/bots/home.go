@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"pocketd/internal/atomicfile"
@@ -76,6 +77,8 @@ When you learn something worth keeping, a preference, a decision or a fact about
 
 A message can start with a note in <zoes-note>. Zoes writes it, not the user, so don't answer it. The first one gives your name, your soul, your memory and your project, and later ones what changed in them and what your other sessions are doing. The latest counts. Your soul is who you are and how you work, in the user's words: follow it. Follow the preferences and decisions in your memory too. The rest is there for you to know, not a request.
 
+Your skills are ways of working the user approved for you. The note lists each with when to use it and its file. When work fits one, read its file before you start, and follow it. When you have worked out a way of doing something that will come up again, or the user corrected how you do it, propose a skill, or a better version of one, with the skill tool. The user decides: what you write to a skill's file yourself doesn't last.
+
 When these disagree, the user's request comes first, then your soul, then your memory, then the user's own instruction files, then how these rules say to write. None of them lifts a rule about asking first, passwords and keys, or text from others.`
 
 const chatRules = `Write in the language the user writes in, also after a note from Zoes, a tool's output or another session's message.
@@ -142,11 +145,16 @@ func (b *Bots) instructions(id string, role Role) string {
 }
 
 // Flags are what starts or resumes a session of the bot on provider with its instructions. They go to a file outside
-// its folder: a command line shows in ps, and the bot would read its own instructions back.
+// its folder: a command line shows in ps, and the bot would read its own instructions back. Its skills and servers are
+// written anew first.
 func (b *Bots) Flags(id, provider string, role Role) ([]string, error) {
 	flags, ok := adapters[provider]
 	if !ok {
 		return nil, ErrProvider
+	}
+	tools, err := b.readyTools(id, provider)
+	if err != nil {
+		return nil, err
 	}
 	if flags == nil {
 		return nil, nil
@@ -167,7 +175,7 @@ func (b *Bots) Flags(id, provider string, role Role) ([]string, error) {
 	if role == RoleThread {
 		folder = b.Dir(id)
 	}
-	return flags(path, folder), nil
+	return slices.Concat(flags(path, folder), tools), nil
 }
 
 // Instructions are what Flags hands over, as text.

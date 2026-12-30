@@ -1,59 +1,70 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
-	"fmt"
-	"net/http"
 	"os"
-	"slices"
 	"strings"
+
+	"pocketd/e2e/fakemcp"
 )
 
-// callMCP runs "mcp <tool> <json args>" against the server in --mcp-config,
-// as claude would, and gives the tool's text result.
+// servers are those of every --mcp-config, as claude adds them up.
+func servers() (map[string]fakemcp.Server, error) {
+	all := map[string]fakemcp.Server{}
+	for _, a := range os.Args {
+		file, ok := strings.CutPrefix(a, "--mcp-config=")
+		if !ok {
+			continue
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		var cfg struct {
+			McpServers map[string]struct {
+				URL     string            `json:"url"`
+				Headers map[string]string `json:"headers"`
+			} `json:"mcpServers"`
+		}
+		json.Unmarshal(raw, &cfg)
+		for name, s := range cfg.McpServers {
+			all[name] = fakemcp.Server{URL: s.URL, Headers: s.Headers}
+		}
+	}
+	return all, nil
+}
+
+// callMCP runs "mcp <tool> <json args>" against Zoes' server, as claude would, and gives the tool's text result.
 func callMCP(line string) string {
-	tool, args, _ := strings.Cut(line, " ")
-	i := slices.IndexFunc(os.Args, func(a string) bool { return strings.HasPrefix(a, "--mcp-config=") })
-	if i < 0 {
+	all, err := servers()
+	if err != nil {
+		return err.Error()
+	}
+	zoes, ok := all["zoes"]
+	if !ok {
 		return "no mcp config"
 	}
-	raw, err := os.ReadFile(strings.TrimPrefix(os.Args[i], "--mcp-config="))
+	tool, args, _ := strings.Cut(line, " ")
+	return zoes.Call(tool, args)
+}
+
+// at runs "at <server> <tool> <json args>", and asks first as claude does for a tool no flag allows.
+func (c *chatter) at(id, line string) string {
+	name, line, _ := strings.Cut(line, " ")
+	tool, args, _ := strings.Cut(line, " ")
+	all, err := servers()
 	if err != nil {
 		return err.Error()
 	}
-	var cfg struct {
-		McpServers map[string]struct {
-			URL     string            `json:"url"`
-			Headers map[string]string `json:"headers"`
-		} `json:"mcpServers"`
+	server, ok := all[name]
+	if !ok {
+		return "no server " + name
 	}
-	json.Unmarshal(raw, &cfg)
-	server := cfg.McpServers["zoes"]
-	if args == "" {
-		args = "{}"
+	if tool != "tools/list" {
+		d := c.ask(map[string]any{"subtype": "can_use_tool", "tool_name": "mcp__" + name + "__" + tool, "input": map[string]any{}, "tool_use_id": id})
+		if d["behavior"] != "allow" {
+			return "not allowed"
+		}
 	}
-	body := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tool, args)
-	req, _ := http.NewRequest(http.MethodPost, server.URL, bytes.NewBufferString(body))
-	for k, v := range server.Headers {
-		req.Header.Set(k, v)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err.Error()
-	}
-	defer resp.Body.Close()
-	var out struct {
-		Result struct {
-			Content []struct {
-				Text string `json:"text"`
-			} `json:"content"`
-		} `json:"result"`
-	}
-	json.NewDecoder(resp.Body).Decode(&out)
-	if len(out.Result.Content) == 0 {
-		return fmt.Sprintf("mcp status %d", resp.StatusCode)
-	}
-	return out.Result.Content[0].Text
+	return fakemcp.Run([]fakemcp.Server{server}, tool+" "+args)
 }

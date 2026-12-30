@@ -199,6 +199,7 @@ func (x *codexChat) attach() {
 func (d *Daemon) chatCodex(x *codexChat, saved string, handedDown bool) {
 	pr := x.pr
 	x.s = codex.NewSession(pr.a.ID(), d.codexSink(pr), d.Broker)
+	x.s.Tools = d.Tools
 	h := d.hintOf(pr)
 	stored := saved != "" && h != nil && !h.moved && h.a.Stored()
 	x.s.Shown = saved != "" && d.shows(pr)
@@ -268,6 +269,8 @@ func (d *Daemon) chatCodex(x *codexChat, saved string, handedDown bool) {
 	x.queued = nil
 	x.mu.Unlock()
 	close(x.ready)
+	// One asked to start again before it had a conversation waited for it.
+	go d.restartPending(pr)
 
 	// A turn that ended while no pocketd listened ends now; a new thread's idle is no turn end.
 	st := r.Thread.Status

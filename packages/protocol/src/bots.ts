@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { PhoneAccess } from "./launch.js";
 import { LocalId } from "./locals.js";
-import { PermissionRequest, TimelineItem } from "./timeline.js";
+import { BotSkillProposal, PermissionRequest, TimelineItem } from "./timeline.js";
 
 export const CAP_BOTS = "bots.v3";
 
@@ -208,6 +208,39 @@ export const BotWaiting = Schema.Struct({
 });
 export type BotWaiting = typeof BotWaiting.Type;
 
+/** A way of working the user approved for a bot. */
+export const BotSkill = Schema.Struct({
+  name: Schema.String,
+  /** When to use it, in one line. */
+  when: Schema.String,
+  text: Schema.String,
+  /** Who wrote it. */
+  by: Schema.Literal("user", "bot"),
+  at: Schema.Number,
+});
+export type BotSkill = typeof BotSkill.Type;
+
+/** A header or a variable of a server. A secret one's value only ever goes to pocketd; without it, the one kept stays. */
+export const BotServerValue = Schema.Struct({
+  name: Schema.NonEmptyString,
+  value: Schema.optional(Schema.String),
+  secret: Schema.optional(Schema.Boolean),
+});
+export type BotServerValue = typeof BotServerValue.Type;
+
+/** An MCP server that only this bot's sessions have: at `url`, or started as `command`. */
+export const BotServer = Schema.Struct({
+  name: Schema.NonEmptyString,
+  url: Schema.optional(Schema.String),
+  headers: Schema.optional(Schema.Array(BotServerValue)),
+  command: Schema.optional(Schema.String),
+  args: Schema.optional(Schema.Array(Schema.String)),
+  env: Schema.optional(Schema.Array(BotServerValue)),
+  /** Its tools that run unasked. bots.server.set can only take some away. */
+  allowed: Schema.optional(Schema.Array(Schema.String)),
+});
+export type BotServer = typeof BotServer.Type;
+
 /** What the user writes to a bot or a group: a text, images, or both. */
 export const said = {
   /** The client picks messageId, so a retry says nothing twice. */
@@ -278,6 +311,18 @@ export const BotsClient = [
   verb("bots.pause", { paused: Schema.Boolean }),
   verb("bots.delete", {}),
   verb("bots.memory.get", {}),
+  verb("bots.tools.get", {}),
+  /** Starts the sessions that run without the bot's latest servers again, each once it is between turns. */
+  verb("bots.tools.restart", {}),
+  /** Adds a skill, or puts it in the place of the one of that name. */
+  verb("bots.skill.set", { name: Schema.NonEmptyString, when: Schema.NonEmptyString, text: Schema.NonEmptyString }),
+  verb("bots.skill.delete", { name: Schema.NonEmptyString }),
+  verb("bots.skill.answer", { proposalId: Schema.NonEmptyString, add: Schema.Boolean }),
+  /** Adds a server, or puts it in the place of the one of that name. */
+  verb("bots.server.set", { server: BotServer }),
+  verb("bots.server.delete", { name: Schema.NonEmptyString }),
+  /** Connects to the server. Answered with bots.server.tested, or an error that says why it doesn't work. */
+  verb("bots.server.test", { name: Schema.NonEmptyString }),
   verb("bots.soul.set", { text: Schema.String }),
   /** Without lineId it adds a line; with it, it replaces that line, or forgets it when text is empty. */
   verb("bots.memory.set", { lineId: Schema.optional(Schema.String), text: Schema.String }),
@@ -348,4 +393,24 @@ export const BotsServer = [
   /** Sent whole on hello for each bot that has some, and on each change; open ones first. */
   Schema.Struct({ type: Schema.Literal("bots.followups"), botId: Schema.String, items: Schema.Array(FollowUp) }),
   Schema.Struct({ type: Schema.Literal("bots.memory.changed"), botId: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("bots.tools"),
+    id: Schema.String,
+    botId: Schema.String,
+    skills: Schema.Array(BotSkill),
+    /** Those that wait for the user, oldest first. */
+    proposals: Schema.Array(BotSkillProposal),
+    servers: Schema.Array(BotServer),
+    /** The sessions that started before the servers last changed, and those of them that start again after their turn. */
+    behind: Schema.Array(Schema.String),
+    restarting: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({ type: Schema.Literal("bots.tools.changed"), botId: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("bots.server.tested"),
+    id: Schema.String,
+    botId: Schema.String,
+    name: Schema.String,
+    tools: Schema.Array(Schema.Struct({ name: Schema.String, description: Schema.optional(Schema.String) })),
+  }),
 ] as const;

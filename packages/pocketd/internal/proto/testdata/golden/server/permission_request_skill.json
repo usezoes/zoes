@@ -1,0 +1,21 @@
+{
+  "type": "permission.request",
+  "request": {
+    "requestId": "r1",
+    "agentId": "a1",
+    "toolName": "skill",
+    "detail": {
+      "kind": "edit",
+      "path": "triage"
+    },
+    "skill": {
+      "id": "sp1",
+      "name": "triage",
+      "when": "When a bug report comes in",
+      "text": "Ask for the version first.",
+      "was": "Ask for the logs.",
+      "source": "The wiki page on bugs",
+      "at": 6
+    }
+  }
+}

@@ -404,7 +404,7 @@ func (d *Daemon) finish(h *hint, reason string) {
 	d.mu.Unlock()
 	if reason == "" && h.pr != nil {
 		// A switch picked while the agent was settling waits for it.
-		go d.switchPending(h.pr)
+		go d.betweenTurns(h.pr)
 	}
 	if h.handoff && reason == "" {
 		return

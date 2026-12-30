@@ -15,8 +15,9 @@ import (
 
 // Phone speaks the phone protocol to pocketd the way packages/app does.
 type Phone struct {
-	t  *testing.T
-	ws *websocket.Conn
+	t    *testing.T
+	ws   *websocket.Conn
+	read []string
 }
 
 type Task struct {
@@ -159,6 +160,7 @@ func (p *Phone) WaitWithin(d time.Duration, what string, ok func(Message) bool) 
 		var m Message
 		json.Unmarshal(raw, &m)
 		m.Raw = string(raw)
+		p.read = append(p.read, m.Raw)
 		if ok(m) {
 			return m
 		}

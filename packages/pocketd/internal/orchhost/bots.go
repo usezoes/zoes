@@ -15,6 +15,7 @@ import (
 	"pocketd/internal/launch"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
+	"pocketd/internal/timeline"
 	"pocketd/internal/worktree"
 )
 
@@ -172,11 +173,29 @@ func (h *Host) AskUser(ctx context.Context, session string, question proto.ToolD
 
 // AskMay is mcp's.
 func (h *Host) AskMay(ctx context.Context, session, tool string, what proto.ToolDetail) broker.Answer {
-	if a, err := h.Registry.Get(session); err == nil {
+	return h.ask(ctx, proto.PermissionRequest{AgentID: session, ToolName: tool, Detail: what}, session+"\x00"+tool)
+}
+
+// AskSkill is mcp's.
+func (h *Host) AskSkill(ctx context.Context, session string, p proto.BotSkillProposal, replaced string) broker.Answer {
+	// Another session may ask the same already: one card at a time, so that an answer leaves none behind.
+	for _, id := range []string{replaced, p.ID} {
+		h.Broker.Dismiss(bots.ProposalKey(id), "deny")
+	}
+	if h.Bots.Proposed(p.ID) == bots.ProposalReplaced {
+		return broker.Answer{}
+	}
+	// The clients that don't know of skills show it as an edit.
+	what := proto.ToolDetail{Kind: "edit", Path: p.Name, Diff: timeline.FileDiff(p.Was, p.Text)}
+	return h.ask(ctx, proto.PermissionRequest{AgentID: session, ToolName: "skill", Detail: what, Skill: &p}, bots.ProposalKey(p.ID))
+}
+
+func (h *Host) ask(ctx context.Context, req proto.PermissionRequest, key string) broker.Answer {
+	if a, err := h.Registry.Get(req.AgentID); err == nil {
 		a.NeedsYou()
 		defer a.Unblocked()
 	}
-	return h.Broker.Ask(ctx, proto.PermissionRequest{AgentID: session, ToolName: tool, Detail: what}, session+"\x00"+tool)
+	return h.Broker.Ask(ctx, req, key)
 }
 
 // BotChats is mcp's: the bots, whose tools work on their threads.
