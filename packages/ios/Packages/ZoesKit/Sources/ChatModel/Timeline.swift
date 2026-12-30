@@ -130,7 +130,7 @@ func foldLevel(_ items: [TimelineItem], _ children: inout [String: [TimelineItem
     return t
 }
 
-/// A count or duration off the wire, small enough that adding up a chat's worth can't overflow.
+/// A count, time or duration off the wire, small enough that adding up a chat's worth can't overflow.
 private func summable(_ n: Int) -> Int { min(max(n, 0), 1 << 48) }
 
 /// Folds one item into `t`; `tools` finds each call (turn, block) by use id, so a later item refreshes it in place.
@@ -139,7 +139,7 @@ private func summable(_ n: Int) -> Int { min(max(n, 0), 1 << 48) }
 func step(_ t: inout Transcript, _ tools: inout [String: (Int, Int)], _ item: TimelineItem) -> String? {
     switch item.body {
     case .user(let text):
-        t.turns.append(Turn(id: item.id, prompt: Message(id: item.id, at: item.ts, text: text)))
+        t.turns.append(Turn(id: item.id, prompt: Message(id: item.id, at: summable(item.ts), text: text)))
     case .result(let ok, let durationMs, let error, let usage):
         open(&t, item)
         t.turns[t.turns.count - 1].end = ok
@@ -207,7 +207,7 @@ func open(_ t: inout Transcript, _ item: TimelineItem) {
 
 /// Nil for an item the chat doesn't show, a blank message among them.
 func block(_ item: TimelineItem) -> Block? {
-    func message(_ text: String) -> Message { Message(id: item.id, at: item.ts, text: text) }
+    func message(_ text: String) -> Message { Message(id: item.id, at: summable(item.ts), text: text) }
     switch item.body {
     case .assistant(let text) where !blank(text): return .text(message(text))
     case .thinking(let text) where !blank(text): return .thinking(message(text))
@@ -242,7 +242,7 @@ func call(_ id: String, _ item: TimelineItem, _ c: Wire.ToolCall) -> Call {
         }
     var kind = kind(name, c.detail)
     if case .page(let title, let html, _) = kind { kind = .page(title: title, html: html, path: pagePath(c.output)) }
-    return Call(id: id, name: name, kind: kind, status: status, output: c.output, durationMs: c.durationMs.map(summable), at: item.ts)
+    return Call(id: id, name: name, kind: kind, status: status, output: c.output, durationMs: c.durationMs.map(summable), at: summable(item.ts))
 }
 
 /// Whether `name` is Zoes's `html_render`, as Claude and Codex name a tool of its MCP server. Transcripts from before the rename call the server `anywhere`.

@@ -1,4 +1,6 @@
+import Foundation
 import Testing
+import Wire
 @testable import ChatModel
 
 struct HostileTimelineTests {
@@ -11,6 +13,24 @@ struct HostileTimelineTests {
             let t = fold([item(1, #"{"kind":"user","text":"a"}"#), item(2, json), item(3, #"{"kind":"result","ok":true,"durationMs":1}"#), item(4, #"{"kind":"assistant","text":"hi"}"#)])
             _ = rows(t, pending: 0, sending: false)
             precondition(t.turns.allSatisfy { ($0.end?.durationMs ?? 0) < Int.max / 2 })
+        }
+    }
+
+    @Test("a time at either end of Int doesn't overflow", arguments: [Int.max, Int.min])
+    func hugeTime(_ ts: Int) async {
+        await #expect(processExitsWith: .success) { [ts] in
+            let bodies = [
+                #""kind":"user","text":"a""#,
+                #""kind":"tool","call":{"toolUseId":"u","name":"Bash","detail":{"kind":"shell","command":"x"},"status":"ok","durationMs":5}"#,
+                #""kind":"result","ok":true,"durationMs":5"#,
+                #""kind":"assistant","text":"hi""#,
+            ]
+            let items = try bodies.enumerated().map { i, body in
+                try JSONDecoder().decode(TimelineItem.self, from: Data(#"{"id":"i\#(i)","seq":\#(i + 1),"ts":\#(ts),\#(body)}"#.utf8))
+            }
+            let t = fold(items)
+            _ = rows(t, pending: 0, sending: false)
+            precondition((0...1 << 48).contains(t.turns[0].prompt!.at))
         }
     }
 
