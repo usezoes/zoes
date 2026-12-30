@@ -2206,13 +2206,16 @@ fn typed_keys(text: &str) -> impl Iterator<Item = Keystroke> {
     text.chars().filter_map(|c| Keystroke::parse_with_os(&if c == ' ' { "space".to_string() } else { c.to_string() }, keys::OS).ok())
 }
 
-/// Types `text` and prints the keys' spread, each timed until its frame is drawn: under `test-support` an update draws the
-/// window it changed as it ends. A frame's wait after each lets what the key started land, as a typist's does.
+/// Types `text` and prints the keys' spread, each timed from its press through what it sets off to its frame drawn,
+/// without `draw`'s refresh. A frame's wait after each lets what the key started land, as a typist's does.
 async fn bench_type(cx: &mut AsyncApp, window: AnyWindowHandle, text: &str) -> Result<(), String> {
     let mut took: Vec<Duration> = Vec::new();
     for k in typed_keys(text) {
+        // A press draws a window that is still dirty first, which would count what changed since the last key.
+        cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx)).map_err(|e| e.to_string())?;
         let t = Instant::now();
         let taken = cx.update_window(window, |_, window, cx| window.dispatch_keystroke(k, cx)).map_err(|e| e.to_string())?;
+        cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx)).map_err(|e| e.to_string())?;
         took.push(t.elapsed());
         if !taken {
             return Err("bench-type: nothing focused takes typing".into());
