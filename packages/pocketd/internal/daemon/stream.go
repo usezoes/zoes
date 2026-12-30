@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -422,11 +423,21 @@ func (d *Daemon) streamLine(pr *presence, text string) {
 // whose SessionStart hook didn't come, as in a folder the user hasn't trusted.
 func (d *Daemon) bindInit(pr *presence, session, cwd string) {
 	pr.mu.Lock()
-	hooked := pr.hooked
+	hooked, bound := pr.hooked, pr.transcript
 	pr.mu.Unlock()
-	if path := claude.Transcript(cwd, session, pr.env); !hooked && path != "" {
-		d.sessionStart(pr, hookInput{SessionID: session, TranscriptPath: path, Cwd: cwd})
+	path := claude.Transcript(cwd, session, pr.env)
+	if hooked || path == "" {
+		return
 	}
+	// Claude keeps the transcript in the folder it started in, and cwd is the one it is in now.
+	if written(path) == 0 {
+		if filepath.Base(bound) == session+".jsonl" && written(bound) > 0 {
+			path = bound
+		} else {
+			path = cmp.Or(claude.FindTranscript(session, pr.env), path)
+		}
+	}
+	d.sessionStart(pr, hookInput{SessionID: session, TranscriptPath: path, Cwd: cwd})
 }
 
 // canUseTool asks the phone about a tool claude wants to use, as a
