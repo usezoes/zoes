@@ -54,6 +54,26 @@ func TestAReplyAndItsImagesReachTheBotAndTheChat(t *testing.T) {
 	}
 }
 
+func TestACommandSentAsAReplyStaysAtTheStart(t *testing.T) {
+	a, bot, _ := scoutAtWork(t)
+	a.b.Heard("main", proto.Item{ID: "i1", Kind: "assistant", Text: "The crash is in sync.ts."})
+	a.b.Flush()
+	for id, text := range map[string]string{"m1": "/review 12", "m2": "/etc/hosts is wrong"} {
+		if err := say(a.b, bot, "", id, proto.Said{Text: text, ReplyTo: "main/i1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := a.heardOf()
+	slices.Sort(got)
+	want := []string{
+		"main: /review 12\n\n[In reply to your message: \"The crash is in sync.ts.\"]",
+		"main: [In reply to your message: \"The crash is in sync.ts.\"]\n\n/etc/hosts is wrong",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%q", got)
+	}
+}
+
 func TestOnlyImagesAmongTheAttachmentsAndMessagesOfTheChatAreTaken(t *testing.T) {
 	a, bot, w := scoutAtWork(t)
 	secret := filepath.Join(w.home, "secret.png")

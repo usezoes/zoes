@@ -4,7 +4,7 @@ use crate::composer::model_menu::{PAD, ROW, row, rows};
 use crate::desktop::Desktop;
 use crate::palette::{marked, matches};
 use agents::{McpAction, McpServer, McpStatus};
-use chat::{Kind, Local, Slash};
+use chat::{Kind, Local, Room, Slash};
 use gpui_kit::component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, RopeExt as _, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -340,6 +340,8 @@ pub(crate) enum Prompt {
     Chat,
     /// The new session's, whose agent doesn't run yet.
     Launch,
+    /// A bot's or a group's, by its input.
+    Bot(EntityId),
 }
 
 /// Who a draft goes to: the chat's agent, or the agent, account and project a new session starts; `key` is the agent's
@@ -373,6 +375,7 @@ impl Desktop {
         match p {
             Prompt::Chat => &self.chats.input,
             Prompt::Launch => &self.new_form.read(cx).prompt,
+            Prompt::Bot(input) => self.talk_box(input).expect("a list goes with its box").0,
         }
     }
 
@@ -380,6 +383,7 @@ impl Desktop {
         match p {
             Prompt::Chat => &self.chats.composer.read(cx).suggest,
             Prompt::Launch => &self.new_form.read(cx).suggest,
+            Prompt::Bot(input) => self.talk_box(input).expect("a list goes with its box").1,
         }
     }
 
@@ -387,6 +391,10 @@ impl Desktop {
         match p {
             Prompt::Chat => self.chats.composer.update(cx, |c, _| f(&mut c.suggest)),
             Prompt::Launch => self.new_form.update(cx, |form, _| f(&mut form.suggest)),
+            Prompt::Bot(input) => match self.talk_suggest(input) {
+                Some(suggest) => f(suggest),
+                None => f(&mut Suggest::default()),
+            },
         }
     }
 
@@ -404,6 +412,13 @@ impl Desktop {
                 let (cwd, lists_files) = launch_place(form.project(), form.no_project(), || self.host_agents.home_key(self.draft_machine(cx)))?;
                 let pick = self.new_form_pick(cx);
                 Some(Target { key: launch_key(&pick.provider, &pick.account, &cwd), provider: pick.provider, account: pick.account, cwd, lists_files })
+            }
+            Prompt::Bot(input) => {
+                let chat = self.talk_name(input)?;
+                let session = self.chat_session(chat);
+                let key = session.map_or(chat, |s| &s.id).clone();
+                let (provider, account, cwd) = session.map(|s| (s.provider.clone(), s.account.clone(), s.cwd.clone())).unwrap_or_default();
+                Some(Target { key, provider, account, cwd, lists_files: false })
             }
         }
     }
@@ -425,6 +440,9 @@ impl Desktop {
             match p {
                 Prompt::Chat => self.outbox.commands(&t.key),
                 Prompt::Launch => self.outbox.skills(&t.provider, &t.account, &t.cwd),
+                // A group, or a bot that is still being made, has no agent to ask.
+                Prompt::Bot(_) if t.provider.is_empty() => {}
+                Prompt::Bot(_) => self.outbox.commands(&t.key),
             }
         }
         if p == Prompt::Chat && offers_mcp(&t.provider) && word(&text, cursor, '@').is_some_and(|(_, q)| q.starts_with(mcp_word())) {
@@ -468,8 +486,12 @@ impl Desktop {
                 return Some(s.server_rows(&t.key, &t.provider, None, query));
             }
             if let Some((at, query)) = word(&text, cursor, '/') {
-                let listed = s.commands(&t.key);
-                return Some(Rows::Commands { at, query: query.into(), rows: offered(p, &t.provider, listed, &text, at, query) });
+                let listed = s.commands.get(&t.key).map_or(&[][..], Vec::as_slice);
+                let rows = match p {
+                    Prompt::Bot(input) => self.room_at(input).filter(|_| starts_draft(&text, at)).map_or(Vec::new(), |room| room.menu(listed, query)),
+                    _ => offered(p, &t.provider, listed, &text, at, query),
+                };
+                return Some(Rows::Commands { at, query: query.into(), rows });
             }
             let (at, query) = word(&text, cursor, '@')?;
             if let Some(query) = query.strip_prefix(mcp_word()).filter(|_| p == Prompt::Chat && offers_mcp(&t.provider)) {
@@ -517,8 +539,8 @@ impl Desktop {
     /// The list, while the input holds the draft it was worked out for and it has rows; servers show while they load
     /// or when none fit, to say so.
     fn suggestions<'a>(&'a self, p: Prompt, cx: &'a App) -> Option<&'a List> {
-        let key = self.suggest_target(p, cx).map(|t| t.key);
-        self.suggest_state(p, cx).shown(key.as_deref(), &self.suggest_input(p, cx).read(cx).value())
+        let key = self.suggest_target(p, cx)?.key;
+        self.suggest_state(p, cx).shown(Some(&key), &self.suggest_input(p, cx).read(cx).value())
     }
 
     /// Puts the picked row in the draft: a command's name, ready for its argument, a file's path, or a server's tag.
@@ -556,6 +578,10 @@ impl Desktop {
             Rows::Commands { rows, .. } => {
                 let Some(c) = rows.get(ix) else { return true };
                 let arg = chat::slash(&list.text).map_or("", |(_, arg)| arg);
+                if let Prompt::Bot(input) = p {
+                    self.pick_bot_command(input, c, arg, window, cx);
+                    return true;
+                }
                 let provider = self.suggest_target(p, cx).map(|t| t.provider).unwrap_or_default();
                 // The list sorted it without an argument, which can change it: Claude sends `/compact` with one.
                 match chat::for_provider(&provider).command(&c.name, arg) {
@@ -629,8 +655,48 @@ impl Desktop {
         cx.notify();
     }
 
-    pub(crate) fn suggest_list(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let p = Prompt::Chat;
+    /// Fills `input`, a bot's box, with the picked command, or runs it when it needs nothing more.
+    fn pick_bot_command(&mut self, input: EntityId, c: &Slash, arg: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(chat) = self.talk_name(input).cloned() else { return };
+        match c.kind {
+            Kind::Bot(command) if command.runs_when_picked() || command.takes_words() && !arg.is_empty() => {
+                let (text, _) = named(&c.name, arg);
+                self.run_bot_command(&chat, command, arg, &text, window, cx);
+            }
+            _ => {
+                let (text, cursor) = named(&c.name, arg);
+                self.put_text(Prompt::Bot(input), text, Some(cursor), None, window, cx);
+            }
+        }
+    }
+
+    fn room_at(&self, input: EntityId) -> Option<Room<'_>> {
+        self.talk_room(self.talk_name(input)?)
+    }
+
+    /// The key and the draft that the list of `p` shows for.
+    fn suggesting(&self, p: Prompt, cx: &App) -> Option<(String, String)> {
+        let key = self.suggest_target(p, cx)?.key;
+        Some((key, self.suggest_input(p, cx).read(cx).value().to_string()))
+    }
+
+    pub(crate) fn suggest_walk(&mut self, p: Prompt, down: bool, cx: &mut Context<Self>) -> bool {
+        let Some((key, text)) = self.suggesting(p, cx) else { return false };
+        self.with_suggest(p, cx, |s| s.walk(Some(&key), &text, down))
+    }
+
+    pub(crate) fn suggest_dismiss(&mut self, p: Prompt, cx: &mut Context<Self>) -> bool {
+        let Some((key, text)) = self.suggesting(p, cx) else { return false };
+        self.with_suggest(p, cx, |s| s.dismiss(Some(&key), &text))
+    }
+
+    pub(crate) fn suggest_pick_chosen(&mut self, p: Prompt, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((key, text)) = self.suggesting(p, cx) else { return false };
+        let chosen = self.suggest_state(p, cx).chosen(Some(&key), &text);
+        chosen.is_some_and(|ix| self.suggest_pick(p, ix, window, cx))
+    }
+
+    pub(crate) fn suggest_list(&self, p: Prompt, cx: &mut Context<Self>) -> Option<Div> {
         let provider = self.suggest_target(p, cx).map(|t| t.provider).unwrap_or_default();
         let list = self.suggestions(p, cx)?;
         let pick = |i: usize| -> Press {
@@ -782,16 +848,13 @@ fn list_view(
         Rows::Commands { query, rows, .. } => window(selected, rows.len())
             .map(|i| {
                 let c = &rows[i];
+                let (hint, does) = match c.kind {
+                    Kind::Bot(_) => (i18n::t(&c.hint).to_string(), i18n::t(&c.description).to_string()),
+                    _ => (c.hint.clone(), c.description.clone()),
+                };
                 r(i).child(div().flex_none().max_w_full().truncate().font_family(code_font()).child(marked(format!("/{}", c.name), &[query.to_lowercase()])))
-                    .when(!c.hint.is_empty(), |r| {
-                        r.child(div().min_w_0().truncate().font_family(code_font()).text_size(px(12.)).text_color(TEXT_3).child(c.hint.clone()))
-                    })
-                    .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_3).child(c.description.clone()))
-                    .when_some(scope_label(&c.scope), |r, label| r.child(div().flex_none().text_size(px(11.)).text_color(TEXT_3).child(i18n::t(label))))
-                    .when(!c.path.is_empty(), |r| {
-                        let path = c.path.clone();
-                        r.tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
-                    })
+                    .when(!hint.is_empty(), |r| r.child(div().min_w_0().truncate().font_family(code_font()).text_size(px(12.)).text_color(TEXT_3).child(hint)))
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_3).child(does))
             })
             .collect(),
         Rows::Files { query, paths, .. } => window(selected, paths.len())
@@ -815,6 +878,7 @@ fn list_view(
     let id = match p {
         Prompt::Chat => "chat-suggest",
         Prompt::Launch => "launch-suggest",
+        Prompt::Bot(_) => "bot-suggest",
     };
     let pop = ui::pop(div())
         .id(id)

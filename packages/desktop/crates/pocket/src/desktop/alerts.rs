@@ -433,6 +433,8 @@ impl Desktop {
                 | BotEvent::Failed(_)
                 | BotEvent::Sent(_)
                 | BotEvent::Found { .. }
+                | BotEvent::Refused { .. }
+                | BotEvent::Remembered(_)
                 | BotEvent::Memory { .. }
                 | BotEvent::MemoryChanged(_)),
             ) => self.on_bot(ev, window, cx),
@@ -494,6 +496,7 @@ impl Desktop {
                 cx.notify();
             }
             Event::Commands { agent, commands } => {
+                self.talk_commands_listed(&agent, &commands, cx);
                 self.chats.composer.update(cx, |c, _| c.suggest.listed(agent, commands));
                 self.suggest(crate::chat::composer::suggest::Prompt::Chat, cx);
             }

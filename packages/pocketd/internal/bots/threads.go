@@ -249,6 +249,7 @@ type Work struct {
 	Title, Brief string
 	// Project is the path of the one it works on; "" for the bot's.
 	Project string
+	byUser  bool
 }
 
 // StartThread has session's chat hand w to a new thread, which starts on its own time: what goes wrong then is its report.
@@ -256,10 +257,27 @@ func (b *Bots) StartThread(session string, w Work) (proto.BotThread, error) {
 	b.mu.Lock()
 	m, _ := b.member(session)
 	b.mu.Unlock()
-	return b.startThread(m.chat, w)
+	return b.startThread(m.chat, newID("bt_"), w)
 }
 
-func (b *Bots) startThread(c chat, w Work) (proto.BotThread, error) {
+// OpenThread has the bot work on title in a new thread id, as the user asks for one. Its main chat hears of it as of its own.
+func (b *Bots) OpenThread(bot, id, title string) error {
+	b.opening.Lock()
+	defer b.opening.Unlock()
+	b.mu.Lock()
+	had := b.threads[id] != nil
+	b.mu.Unlock()
+	if had {
+		return nil
+	}
+	if x, ok := b.Get(bot); ok && x.Project == "" {
+		return &orch.Failure{Code: orch.CodeInvalid, Message: "Give this bot a project first. A thread works on one"}
+	}
+	_, err := b.startThread(mainOf(bot), id, Work{Title: oneLine(title), Brief: title, byUser: true})
+	return err
+}
+
+func (b *Bots) startThread(c chat, id string, w Work) (proto.BotThread, error) {
 	bot := c.bot
 	invalid := func(why string) (proto.BotThread, error) {
 		return proto.BotThread{}, &orch.Failure{Code: orch.CodeInvalid, Message: why}
@@ -283,7 +301,7 @@ func (b *Bots) startThread(c chat, w Work) (proto.BotThread, error) {
 	case !slices.Contains(b.files().Projects, project):
 		return invalid(fmt.Sprintf("%s isn't a project in Zoes; project is the absolute path of one", project))
 	}
-	t := &thread{BotThread: proto.BotThread{ID: newID("bt_"), BotID: bot, GroupID: c.group, Title: title, CreatedAt: time.Now().UnixMilli()}, owed: true, launching: true}
+	t := &thread{BotThread: proto.BotThread{ID: id, BotID: bot, GroupID: c.group, Title: title, CreatedAt: time.Now().UnixMilli()}, owed: true, launching: true}
 	b.mu.Lock()
 	if b.full(bot) {
 		b.mu.Unlock()
@@ -291,14 +309,18 @@ func (b *Bots) startThread(c chat, w Work) (proto.BotThread, error) {
 	}
 	b.threads[t.ID] = t
 	b.mu.Unlock()
-	if err := b.showStarted(t); err != nil {
-		b.mu.Lock()
-		delete(b.threads, t.ID)
-		b.mu.Unlock()
-		return proto.BotThread{}, err
+	first := proto.BotMessage{ID: newID("bm_"), ThreadID: t.ID, Main: c.group == "", From: proto.FromMain, Kind: proto.SaysText, Text: brief}
+	show := []func() error{func() error { return b.showStarted(t, w.byUser) }, func() error { return b.put(mainOf(bot), first) }}
+	if w.byUser {
+		first.From, first.Main = proto.FromUser, false
+		// The card comes last, so that a thread that isn't started leaves none.
+		slices.Reverse(show)
 	}
-	if err := b.put(mainOf(bot), proto.BotMessage{ID: newID("bm_"), ThreadID: t.ID, Main: c.group == "", From: proto.FromMain, Kind: proto.SaysText, Text: brief}); err != nil {
-		return proto.BotThread{}, err
+	for _, step := range show {
+		if err := step(); err != nil {
+			b.unstart(t)
+			return proto.BotThread{}, err
+		}
 	}
 	started := t.BotThread
 	go func() {
@@ -345,11 +367,27 @@ func (b *Bots) batch(c chat) string {
 	return b.chats.cards[c]
 }
 
-// showStarted adds t to the message that shows what the bot's turn started.
-func (b *Bots) showStarted(t *thread) error {
+// unstart takes back t, whose session wasn't launched, so that it can be asked for again.
+func (b *Bots) unstart(t *thread) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_, said := b.db.Exec(`DELETE FROM zoes_bot_messages WHERE bot_id = ? AND thread_id = ?`, t.BotID, t.ID)
+	_, err := b.db.Exec(`DELETE FROM zoes_bot_threads WHERE id = ?`, t.ID)
+	if err := errors.Join(said, err); err != nil {
+		log.Printf("bot %s: taking back thread %s: %v", t.BotID, t.ID, err)
+	}
+	delete(b.threads, t.ID)
+	b.publish()
+}
+
+// showStarted adds t to the message that shows what the bot's turn started, or gives one that the user started its own.
+func (b *Bots) showStarted(t *thread, asked bool) error {
 	b.chats.mu.Lock()
 	defer b.chats.mu.Unlock()
-	at := b.batch(t.chat())
+	at := newID("bm_")
+	if !asked {
+		at = b.batch(t.chat())
+	}
 	card, ok := b.message(t.chat(), at)
 	if !ok {
 		card = proto.BotMessage{ID: at, From: proto.FromBot, Kind: proto.SaysThreads}
@@ -357,7 +395,10 @@ func (b *Bots) showStarted(t *thread) error {
 	card.ThreadIDs = append(card.ThreadIDs, t.ID)
 	b.mu.Lock()
 	card.Under = b.under(member{chat: t.chat()})
-	now := b.turnNow(t.chat())
+	now := turn{Root: newID("tr_")}
+	if !asked {
+		now = *b.turnNow(t.chat())
+	}
 	t.batch, t.root, t.within = card.ID, now.Root, now.Within
 	err := b.save(t)
 	if err == nil {

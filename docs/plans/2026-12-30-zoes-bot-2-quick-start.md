@@ -24,23 +24,9 @@ A useful bot in under a minute, and its common actions without leaving the keybo
 
 Same computer only. One request, `bots.duplicate`, with the new id chosen by the client, so a retry makes no second bot.
 
-## B. Templates
+## B and C. Templates, and importing a folder: dropped
 
-Four that ship with Zoes: pull request reviewer, bug triage, release notes, daily digest. Each is a file in `internal/bots/templates/` with a name, one line, a soul and automations that start switched off. pocketd serves them, so every client lists the same. The create dialog shows them above the empty form; picking one fills it in and everything stays editable. Titles and lines are translated; the soul is English, and the bot answers in the user's language anyway.
-
-A template never sets access. It uses the dialog's default.
-
-## C. Import a folder
-
-"From a folder…" in the create dialog reads a bot kept as plain files.
-
-- Soul: `SOUL.md`, else `AGENTS.md`. Memory: `MEMORY.md`, one line per bullet. Notes: `memory/*.md`.
-- Nothing else is read: no scripts, skills, schedules, keys or chats. Links that lead out of the folder are skipped. At most 1 MB in all.
-- The user sees the soul, the number of memory lines and every file left out before anything is made. Lines beyond the memory's limit go to a note, and the dialog says how many.
-- Lines that look like a key or a password are left out and named.
-- Imported lines are marked as the user's, so the nightly tidy doesn't change them.
-
-Desktop only, on the computer the folder is on.
+The sheet for a new bot stays its mascot, name and looks. Both made it long, and the first chat already offers things to start with.
 
 ## D. Commands in the box
 
@@ -62,20 +48,18 @@ Desktop only, on the computer the folder is on.
 
 ## Steps
 
-1. `bots.duplicate`, with tests on what isn't copied. 2. Templates. 3. The folder reader as a free function over a folder, then the dialog. 4. The `/` menu.
+1. `bots.duplicate`, with tests on what isn't copied. 2. The `/` menu.
 
 ## Check first
 
-- The file names in C against two real folders the user wants to bring over, before the reader is written. Read what is there and correct the list.
 - An agent only sees a command at the very start of a message, and Zoes puts a note in front of some messages (`note.go`). If that hides the command, such a message goes without the note and the next one carries it.
 
 ## Done when
 
 - A copy of a bot with a webhook, two automations and memory has a new address, both automations off, and memory only when ticked.
-- A folder with a link to `~/.ssh` and a `.env` imports neither and says so.
-- A template bot answers its first message without another setting.
+- The sheet for a new bot asks for a name and looks, and a computer when there is more than one.
 - Each command works from the keyboard alone, in a chat, a thread and, where listed, a group.
 
 ## Not in this patch
 
-Sharing bots between people, copying to another computer, importing schedules, a bot that makes bots.
+Templates, importing a folder, sharing bots between people, copying to another computer, importing schedules, a bot that makes bots.

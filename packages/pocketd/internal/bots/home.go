@@ -36,8 +36,8 @@ var adapters = map[string]func(instructions, folder string) []string{
 // Runs is whether a bot can run on provider.
 func Runs(provider string) bool { _, ok := adapters[provider]; return ok }
 
-// makeHome is the bot's folder as it starts. The memory is the bot's own to fill.
-func makeHome(dir, name, purpose string) error {
+// makeHome is the bot's folder as it starts, with the memory m.
+func makeHome(dir, name, purpose string, m memory) error {
 	if err := os.MkdirAll(filepath.Join(dir, notesDir), 0o700); err != nil {
 		return err
 	}
@@ -48,7 +48,16 @@ func makeHome(dir, name, purpose string) error {
 	if err := atomicfile.Write(filepath.Join(dir, soulFile), []byte(soul), 0o600); err != nil {
 		return err
 	}
-	return atomicfile.Write(filepath.Join(dir, memoryFile), nil, 0o600)
+	for topic, text := range m.notes {
+		if err := atomicfile.Write(filepath.Join(dir, notesDir, topic+".md"), []byte(strings.TrimSpace(text)+"\n"), 0o600); err != nil {
+			return err
+		}
+	}
+	var lines strings.Builder
+	for _, l := range m.lines {
+		lines.WriteString("- " + l.Text + "\n")
+	}
+	return atomicfile.Write(filepath.Join(dir, memoryFile), []byte(lines.String()), 0o600)
 }
 
 const sharedRules = `Don't merge, push to a main branch, publish a release or deploy unless the user tells you to. Also ask before you send or post something to other people, pay, or delete what isn't yours. When the user asked for exactly that, they have already agreed. Pushing your own branch and opening its pull request is part of code work.

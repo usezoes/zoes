@@ -446,6 +446,35 @@ func (s *Store) Save(a proto.Automation, now time.Time) (proto.Automation, error
 	return a, err
 }
 
+// Give has bot start with these automations, switched off: each with an address of its own and no secret. One that has
+// any keeps those.
+func (s *Store) Give(bot string, list []proto.Automation) error {
+	return s.commit(func(f *File) error {
+		if len(list) == 0 || slices.ContainsFunc(f.Automations, func(a proto.Automation) bool { return a.BotID == bot }) {
+			return errNoChange
+		}
+		for _, a := range list {
+			a.ID, a.BotID, a.Folder = terminal.NewID(), bot, ""
+			a.Enabled, a.EnabledAt, a.NextRunAt = false, 0, 0
+			a.CreatedBy, a.Bound, a.WebhookSecret, a.WebhookToken = "", "", "", ""
+			a.CheckFailing, a.PassedCheckAt = false, 0
+			if a.Webhook {
+				a.WebhookToken = rand.Text()
+			}
+			if !a.Valid() {
+				return ErrInvalid
+			}
+			f.Automations = append(f.Automations, a)
+		}
+		return nil
+	})
+}
+
+func (s *Store) OfBot(bot string) []proto.Automation {
+	all, _ := s.Snapshot()
+	return slices.DeleteFunc(slices.Clone(all), func(a proto.Automation) bool { return a.BotID != bot })
+}
+
 // Enable turns an automation on, scheduling its next run from now, or off.
 func (s *Store) Enable(id string, on bool, now time.Time) error {
 	return s.commit(func(f *File) error {

@@ -265,6 +265,14 @@ impl Desktop {
                 cx,
             )
         });
+        let from = own();
+        let duplicate = (!is_group).then(|| {
+            acts(
+                ui::menu_row("bot-duplicate", "copy", "Duplicate…", None).on_hover(Self::turns_to(home(), cx)),
+                move |this, window, cx| this.duplicate_bot(&from, window, cx),
+                cx,
+            )
+        });
         let delete = acts(
             ui::danger_row("bot-delete", "trash", "Delete…").on_hover(Self::turns_to(home(), cx)),
             move |this, window, cx| {
@@ -274,7 +282,7 @@ impl Desktop {
             cx,
         );
         let to_folder = div().relative().child(to_folder).children(flyout).into_any_element();
-        [settings].into_iter().chain(pause).chain([to_folder, ui::menu_divider().into_any_element(), delete]).collect()
+        [settings].into_iter().chain(pause).chain(duplicate).chain([to_folder, ui::menu_divider().into_any_element(), delete]).collect()
     }
 
     fn move_rows(&self, bot: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {

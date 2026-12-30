@@ -248,6 +248,18 @@ export const BotsClient = [
     /** The language the bot greets its user in, as a BCP 47 tag. Without it the bot waits to be spoken to. */
     greetIn: Schema.optional(Schema.String),
   }),
+  /** A bot as `from` is, with its automations switched off and without its chats. Answered with bots.created. */
+  verb("bots.duplicate", {
+    from: Schema.NonEmptyString,
+    name: Schema.NonEmptyString,
+    shape: Schema.optional(Schema.String),
+    color: Schema.optional(Schema.String),
+    /** Whether it remembers what `from` does. */
+    memory: Schema.optional(Schema.Boolean),
+    greetIn: Schema.optional(Schema.String),
+  }),
+  /** Has the bot work on title in a new thread. The client picks threadId, so a retry starts no second one. */
+  verb("bots.thread.start", { threadId: LocalId, title: Schema.NonEmptyString }),
   /** Absent fields stay as they are; an empty project is none. */
   verb("bots.update", {
     name: Schema.optional(Schema.NonEmptyString),

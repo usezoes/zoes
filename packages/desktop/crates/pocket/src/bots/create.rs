@@ -3,6 +3,7 @@
 
 use super::arrival::Arrival;
 use super::dialog::{Dialog, NAME_MAX, pick_box};
+use super::duplicate::CopyOf;
 use super::face::{self, Act, Looks};
 use super::menu::{AGENTS, Field, Menu};
 use super::panel::RESPONSE;
@@ -10,7 +11,7 @@ use super::{Desktop, Page};
 use crate::desktop::chrome::Screen;
 use crate::glide::Glide;
 use crate::spaces::Space;
-use agents::bots::{Bot, NewBot, Verb, new_id};
+use agents::bots::{Bot, Duplicate, NewBot, Verb, new_id};
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -29,6 +30,8 @@ pub(crate) struct Draft {
     pub(super) host: Option<String>,
     /// The name it opens with.
     pub(super) name: String,
+    /// The bot it is a copy of.
+    pub(super) copy: Option<CopyOf>,
     pub(super) looks: Looks,
     /// What was written to it before it turned out it couldn't be made.
     pub(super) words: String,
@@ -38,7 +41,7 @@ pub(crate) struct Draft {
 impl Draft {
     /// The one offered to a user who has `made` bots.
     pub(super) fn after(made: usize) -> Self {
-        Self { host: None, name: String::new(), looks: Looks::nth(made), words: String::new(), error: None }
+        Self { host: None, name: String::new(), copy: None, looks: Looks::nth(made), words: String::new(), error: None }
     }
 }
 
@@ -60,6 +63,10 @@ impl Making {
         let said = held.iter().map(String::as_str).chain([typed.trim()]).filter(|t| !t.is_empty());
         Draft { words: said.collect::<Vec<_>>().join("\n\n"), error: Some(reason), ..self.draft }
     }
+}
+
+fn boxed(d: Div) -> Div {
+    d.rounded(px(14.)).bg(FILL_1).border(px(0.5)).border_color(SEPARATOR_STRONG)
 }
 
 /// What the sheet shows of a bot; `to` takes its clicks, and one on its way out has none.
@@ -116,9 +123,29 @@ impl Sheet<'_> {
         div().flex().children(dots)
     }
 
+    /// What comes along with a copy, and the box that has its memory come too.
+    fn copy_note(&self) -> Option<Div> {
+        let tick = div()
+            .id("bot-copy-memory")
+            .flex()
+            .items_center()
+            .gap(px(9.))
+            .text_size(px(13.5))
+            .child(ui::checkbox(self.draft.copy.as_ref()?.memory))
+            .child(i18n::t("Copy its memory"));
+        let tick = self.on(tick, |this, _, cx| {
+            if let Some(Dialog::New(Draft { copy: Some(copy), .. })) = &mut this.bots.dialog {
+                copy.memory = !copy.memory;
+            }
+            cx.notify();
+        });
+        let text = i18n::t("Its soul, settings and automations come along. The automations start switched off, and its chats stay behind.");
+        let text = div().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_3).child(text);
+        Some(boxed(div()).px(px(14.)).py(px(11.)).flex().flex_col().gap(px(8.)).child(tick).child(text))
+    }
+
     pub(super) fn view(self) -> Div {
         let label = |text: &'static str| div().px(px(PAD)).pb(px(6.)).text_size(px(12.5)).text_color(TEXT_2).child(i18n::t(text));
-        let boxed = |d: Div| d.rounded(px(14.)).bg(FILL_1).border(px(0.5)).border_color(SEPARATOR_STRONG);
         let close = self.on(ui::icon_button("bot-dialog-close", "x"), |this, window, cx| this.close_overlay(window, cx));
         let head = div()
             .relative()
@@ -129,7 +156,7 @@ impl Sheet<'_> {
             .justify_center()
             .text_size(px(16.5))
             .font_weight(FontWeight::MEDIUM)
-            .child(i18n::t("Create new bot"))
+            .child(i18n::t(if self.draft.copy.is_some() { "Duplicate bot" } else { "Create new bot" }))
             .child(div().absolute().right_0().top(px(3.)).child(close));
         let looks = boxed(div())
             .p(px(12.))
@@ -147,6 +174,7 @@ impl Sheet<'_> {
             this.submit_bot_dialog(window, cx);
         });
         let error = self.draft.error.clone().map(|e| div().px(px(PAD)).pt(px(10.)).text_size(px(12.5)).line_height(px(18.)).text_color(FAILED_TEXT).child(e));
+        let copy = self.copy_note().map(|note| div().flex_none().pt(px(10.)).child(note));
         let form = div()
             .id("bot-form")
             .min_h_0()
@@ -156,6 +184,7 @@ impl Sheet<'_> {
             .child(div().py(px(14.)).flex_none().flex().justify_center().child(self.face))
             .child(label("Name"))
             .child(boxed(div()).h(px(40.)).flex_none().px(px(PAD)).flex().items_center().child(div().flex_1().min_w_0().child(self.name)))
+            .children(copy)
             .child(label("Avatar").pt(px(16.)))
             .child(looks)
             .children(self.computer.map(|c| div().flex().flex_col().child(label("Computer").pt(px(16.))).child(c)))
@@ -185,10 +214,10 @@ impl Desktop {
             .collect()
     }
 
-    /// The glyph and name of the computer `d` picks, when there is more than one to pick from.
+    /// The glyph and name of the computer `d` picks, when there is more than one to pick from. A copy stays on its bot's.
     fn draft_computer(&self, d: &Draft) -> Option<(&'static str, String)> {
         let space = Space::on(d.host.as_deref());
-        (self.bot_computers().len() > 1).then(|| (self.space_glyph(&space), self.space_name(&space)))
+        (d.copy.is_none() && self.bot_computers().len() > 1).then(|| (self.space_glyph(&space), self.space_name(&space)))
     }
 
     pub(super) fn new_bot_view(&mut self, draft: &Draft, ready: bool, cx: &mut Context<Self>) -> Div {
@@ -218,7 +247,7 @@ impl Desktop {
         let (shape, color) = (d.looks.shape().to_string(), d.looks.color().to_string());
         let greet_in = self.store.general.language.spoken(i18n::system_tags().iter().map(String::as_str)).to_string();
         let new = NewBot { name: name.clone(), provider: provider.into(), access: ACCESS.into(), shape, color, greet_in, ..NewBot::default() };
-        if !self.outbox.bot(&bot, Verb::Create(new.clone())) {
+        if !self.outbox.bot(&bot, asks(&d, new.clone())) {
             let offline = i18n::tf("{} is offline", &[&self.bot_host_name(&bot)]);
             if let Some(Dialog::New(d)) = &mut self.bots.dialog {
                 d.error = Some(offline);
@@ -227,6 +256,8 @@ impl Desktop {
         }
         let NewBot { name, provider, access, shape, color, .. } = new;
         let source = d.host.clone().unwrap_or_default();
+        let like = d.copy.as_ref().and_then(|c| self.agents.bots.get(&c.bot)).map(|b| (b.provider.clone(), b.access.clone()));
+        let (provider, access) = like.unwrap_or((provider, access));
         self.agents.bots.making(&source, Bot { id: bot.clone(), name: name.clone(), provider, access, shape, color, ..Bot::default() });
         let computer = self.draft_computer(&d);
         let (words, was) = (d.words.clone(), self.store.bots.at.clone());
@@ -301,6 +332,13 @@ impl Desktop {
         })
         .detach();
     }
+}
+
+/// What asks for the bot `new`, or for a copy that has its name and looks.
+fn asks(d: &Draft, new: NewBot) -> Verb {
+    let Some(CopyOf { bot, memory }) = &d.copy else { return Verb::Create(new) };
+    let NewBot { name, shape, color, greet_in, .. } = new;
+    Verb::Duplicate(Duplicate { from: bot.clone(), name, shape, color, memory: *memory, greet_in })
 }
 
 /// Keeps where its parent is drawn in `at`.

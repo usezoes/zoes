@@ -84,6 +84,13 @@ type NewBot struct {
 	Name, Purpose, Project, Provider, Model, Effort, Access, Shape, Color, GreetIn string
 }
 
+// BotCopy is what bots.duplicate asks for: a bot as From is, with a name and looks of its own.
+type BotCopy struct {
+	From, Name, Shape, Color, GreetIn string
+	// Memory has it remember what From does.
+	Memory bool
+}
+
 // BotEdit is what bots.update changes; nil leaves a field as it is.
 type BotEdit struct {
 	Name, Project, Provider, Model, Effort, Access, Tidy *string
@@ -95,6 +102,7 @@ type BotEdit struct {
 type BotVerb struct {
 	ID     string
 	New    NewBot
+	Copy   BotCopy
 	Edit   BotEdit
 	Paused bool
 	// Text is the soul, or a memory line; an empty line forgets LineID.
@@ -124,6 +132,15 @@ var botVerbs = map[string]verbDecoder{
 			f.optionalString("effort", &n.Effort) && f.get("access", &n.Access) && slices.Contains(PhoneAccesses, n.Access) &&
 			f.optionalString("shape", &n.Shape) && len(n.Shape) <= maxLook && f.optionalString("color", &n.Color) && len(n.Color) <= maxLook &&
 			f.optionalString("greetIn", &n.GreetIn) && len(n.GreetIn) <= maxLook
+	}),
+	"bots.duplicate": botVerb(func(f fields, b *BotVerb) bool {
+		c := &b.Copy
+		return f.text("from", &c.From) && f.text("name", &c.Name) && f.optionalString("shape", &c.Shape) && len(c.Shape) <= maxLook &&
+			f.optionalString("color", &c.Color) && len(c.Color) <= maxLook && f.optionalString("greetIn", &c.GreetIn) && len(c.GreetIn) <= maxLook &&
+			(!f.has("memory") || f.get("memory", &c.Memory))
+	}),
+	"bots.thread.start": botVerb(func(f fields, b *BotVerb) bool {
+		return f.get("threadId", &b.ThreadID) && ValidLocalID(b.ThreadID) && f.text("title", &b.Title) && len(b.Title) <= MaxSoul
 	}),
 	"bots.update": botVerb(func(f fields, b *BotVerb) bool {
 		e := &b.Edit
@@ -447,7 +464,7 @@ func NewBotSteps(id, bot, message string, items []Item) BotSteps {
 	return BotSteps{"bots.steps", id, bot, message, items}
 }
 
-// BotCreated answers bots.create once the bot's main chat runs.
+// BotCreated answers bots.create and bots.duplicate once the bot's main chat runs.
 type BotCreated struct {
 	Type    string `json:"type"`
 	ID      string `json:"id"`

@@ -399,6 +399,23 @@ extension ClientMessage {
         public var greetIn: String?
     }
 
+    public struct BotDuplicate: Codable, Hashable, Sendable {
+        public var botId: String
+        public var from: String
+        public var name: String
+        public var shape: String?
+        public var color: String?
+        /// Whether it remembers what `from` does.
+        public var memory: Bool?
+        public var greetIn: String?
+    }
+
+    public struct BotThreadStart: Codable, Hashable, Sendable {
+        public var botId: String
+        public var threadId: String
+        public var title: String
+    }
+
     public struct BotUpdate: Codable, Hashable, Sendable {
         public var botId: String
         public var name: String?

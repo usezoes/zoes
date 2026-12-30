@@ -223,7 +223,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 
 func (a *agents) start(t *testing.T, bot, title string) proto.BotThread {
 	t.Helper()
-	th, err := a.b.startThread(mainOf(bot), Work{Title: title, Brief: "do " + title})
+	th, err := a.b.startThread(mainOf(bot), newID("bt_"), Work{Title: title, Brief: "do " + title})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +423,7 @@ func TestAThreadThatEndsWithoutAnAnswerSaysWhy(t *testing.T) {
 		t.Fatalf("nothing of it is in the chat: %q", stopped)
 	}
 	a.failed = errors.New("no git here")
-	if _, err := a.b.startThread(mainOf(bot), Work{Title: "third", Brief: "x"}); err != nil {
+	if _, err := a.b.startThread(mainOf(bot), newID("bt_"), Work{Title: "third", Brief: "x"}); err != nil {
 		t.Fatal(err)
 	}
 	a.says("main", "OK.", orch.TurnChange{})
@@ -613,7 +613,7 @@ func TestAThreadStoppedWhileItStartsStopsAsSoonAsItHasStarted(t *testing.T) {
 		t.Run(by, func(t *testing.T) {
 			a, bot, _ := scoutAtWork(t)
 			a.setup = make(chan struct{})
-			th, err := a.b.startThread(mainOf(bot), Work{Title: "login", Brief: "do login"})
+			th, err := a.b.startThread(mainOf(bot), newID("bt_"), Work{Title: "login", Brief: "do login"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -635,7 +635,7 @@ func TestABotStartsNoMoreThreadsThanMayWorkAtOnce(t *testing.T) {
 	for i := range MaxWorking {
 		a.start(t, bot, fmt.Sprint("n", i))
 	}
-	if _, err := a.b.startThread(mainOf(bot), Work{Title: "one more", Brief: "x"}); err == nil {
+	if _, err := a.b.startThread(mainOf(bot), newID("bt_"), Work{Title: "one more", Brief: "x"}); err == nil {
 		t.Fatal("it starts")
 	}
 	first := a.b.Threads(bot)[0]
@@ -649,7 +649,7 @@ func TestABotStartsNoMoreThreadsThanMayWorkAtOnce(t *testing.T) {
 		t.Fatalf("a thread at work takes no more: %v", err)
 	}
 	for _, w := range []Work{{Brief: "x"}, {Title: "x"}, {Title: "x", Brief: "x", Project: "/elsewhere"}} {
-		if _, err := a.b.startThread(mainOf(bot), w); err == nil {
+		if _, err := a.b.startThread(mainOf(bot), newID("bt_"), w); err == nil {
 			t.Errorf("%+v starts", w)
 		}
 	}

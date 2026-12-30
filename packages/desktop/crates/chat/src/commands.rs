@@ -1,4 +1,5 @@
 use crate::Backend;
+use crate::bot_commands::BotCommand;
 
 /// What the chat does with a slash command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -7,6 +8,8 @@ pub enum Kind {
     Send,
     /// Run by the desktop itself.
     Local(Local),
+    /// Run by the desktop in a bot's chat.
+    Bot(BotCommand),
     /// Needs the agent's terminal, which the chat can't show.
     Unsupported,
 }

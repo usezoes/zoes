@@ -86,16 +86,13 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 	var err error
 	switch m.Type {
 	case "bots.create":
-		who := launchWho(c.who)
-		go func() {
-			b, fl := c.s.createBot(who, v.ID, v.New)
-			if fl != nil {
-				c.send(proto.NewCodedError(m.ID, fl.Code, fl.Message, fl.Detail))
-				return
-			}
-			c.send(proto.NewBotCreated(m.ID, b.ID, b.AgentID))
-		}()
+		c.createBot(m.ID, v.ID, c.s.newBot(v.ID, v.New))
 		return nil
+	case "bots.duplicate":
+		c.createBot(m.ID, v.ID, c.s.copyBot(v.ID, v.Copy))
+		return nil
+	case "bots.thread.start":
+		err = bots.OpenThread(v.ID, v.ThreadID, v.Title)
 	case "bots.update":
 		return later(func() error { return c.s.updateBot(v.ID, v.Edit) })
 	case "bots.delete":
@@ -233,8 +230,43 @@ type makings struct {
 	bots map[string]*making
 }
 
+// recipe is how a bot is made.
+type recipe struct {
+	make        func() (proto.Bot, error)
+	automations []proto.Automation
+	greetIn     string
+}
+
+func (s *Server) newBot(id string, n proto.NewBot) recipe {
+	return recipe{
+		make:    func() (proto.Bot, error) { return s.Bots.Create(id, n) },
+		greetIn: n.GreetIn,
+	}
+}
+
+func (s *Server) copyBot(id string, c proto.BotCopy) recipe {
+	return recipe{
+		make:        func() (proto.Bot, error) { return s.Bots.Duplicate(id, c) },
+		automations: s.Automations.OfBot(c.From),
+		greetIn:     c.GreetIn,
+	}
+}
+
+// createBot answers the message request once bot id runs.
+func (c *conn) createBot(request, id string, how recipe) {
+	who := launchWho(c.who)
+	go func() {
+		b, fl := c.s.createBot(who, id, how)
+		if fl != nil {
+			c.send(proto.NewCodedError(request, fl.Code, fl.Message, fl.Detail))
+			return
+		}
+		c.send(proto.NewBotCreated(request, b.ID, b.AgentID))
+	}()
+}
+
 // createBot makes bot id and starts its main chat, or answers with the bot a create before this one made.
-func (s *Server) createBot(w launch.Who, id string, n proto.NewBot) (proto.Bot, *launch.Failure) {
+func (s *Server) createBot(w launch.Who, id string, how recipe) (proto.Bot, *launch.Failure) {
 	s.makingBots.mu.Lock()
 	x := s.makingBots.bots[id]
 	if x != nil {
@@ -248,7 +280,7 @@ func (s *Server) createBot(w launch.Who, id string, n proto.NewBot) (proto.Bot, 
 	}
 	s.makingBots.bots[id] = x
 	s.makingBots.mu.Unlock()
-	x.bot, x.fail = s.makeBot(w, id, n)
+	x.bot, x.fail = s.makeBot(w, id, how)
 	s.makingBots.mu.Lock()
 	delete(s.makingBots.bots, id)
 	s.makingBots.mu.Unlock()
@@ -256,20 +288,35 @@ func (s *Server) createBot(w launch.Who, id string, n proto.NewBot) (proto.Bot, 
 	return x.bot, x.fail
 }
 
-func (s *Server) makeBot(w launch.Who, id string, n proto.NewBot) (proto.Bot, *launch.Failure) {
+func (s *Server) makeBot(w launch.Who, id string, how recipe) (proto.Bot, *launch.Failure) {
 	b, had := s.Bots.Get(id)
 	if b.AgentID != "" {
 		return b, nil
 	}
 	if !had {
 		var err error
-		if b, err = s.Bots.Create(id, n); err != nil {
+		if b, err = how.make(); err != nil {
 			f := orch.AsFailure(err)
 			if errors.Is(err, registry.ErrUnknownProject) {
 				f.Code = proto.CodeUnknownProject
 			}
 			return b, &launch.Failure{Code: f.Code, Message: f.Message}
 		}
+	}
+	takeBack := func() {
+		if err := s.Bots.Delete(id); err != nil {
+			log.Printf("bots: taking back %s: %v", id, err)
+		}
+		if err := s.Automations.Reload(); err != nil {
+			log.Printf("bots: taking back the automations of %s: %v", id, err)
+		}
+	}
+	if err := s.Automations.Give(id, how.automations); err != nil {
+		if !had {
+			takeBack()
+		}
+		f := orch.AsFailure(err)
+		return b, &launch.Failure{Code: f.Code, Message: f.Message}
 	}
 	r := s.startBot(w, b)
 	b.AgentID = r.AgentID
@@ -280,12 +327,10 @@ func (s *Server) makeBot(w launch.Who, id string, n proto.NewBot) (proto.Bot, *l
 			t.Close()
 			s.ended([]string{r.AgentID})
 		}
-		if err := s.Bots.Delete(id); err != nil {
-			log.Printf("bots: taking back %s: %v", id, err)
-		}
+		takeBack()
 	}
-	if r.Err == nil && n.GreetIn != "" {
-		if err := s.Bots.Greet(id, n.GreetIn); err != nil {
+	if r.Err == nil && how.greetIn != "" {
+		if err := s.Bots.Greet(id, how.greetIn); err != nil {
 			log.Printf("bots: having %s greet: %v", id, err)
 		}
 	}

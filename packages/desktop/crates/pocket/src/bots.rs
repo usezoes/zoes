@@ -6,6 +6,7 @@ mod beside;
 mod chat;
 mod create;
 mod dialog;
+mod duplicate;
 mod face;
 mod find;
 mod fold;
@@ -93,6 +94,8 @@ pub(crate) struct Bots {
     /// The long texts shown whole.
     unfolded: HashSet<String>,
     making: Vec<create::Making>,
+    /// The threads and the lines to remember that the user asked for and no answer came to yet.
+    asked: Vec<chat::Asked>,
     /// The bot just made, on its way from its sheet to its chat.
     arrival: Option<arrival::Arrival>,
     /// Where the sheet draws the mascot, and where a chat nothing was said in does.
@@ -191,6 +194,7 @@ impl Bots {
             folded: HashSet::from([Section::Done]),
             unfolded: HashSet::new(),
             making: Vec::new(),
+            asked: Vec::new(),
             arrival: None,
             preview: Default::default(),
             landing: Default::default(),
@@ -309,7 +313,7 @@ impl Desktop {
     }
 
     /// The session behind `chat`, a bot or a thread.
-    fn chat_session(&self, chat: &str) -> Option<&Summary> {
+    pub(crate) fn chat_session(&self, chat: &str) -> Option<&Summary> {
         let bots = &self.agents.bots;
         self.agents.get(bots.thread(chat).map(|t| &t.agent_id).or_else(|| bots.get(chat).map(|b| &b.agent_id))?)
     }
@@ -549,11 +553,17 @@ impl Desktop {
             let bots = &self.agents.bots;
             self.bots.beside.retain(|chat| bots.get(chat).is_some() || bots.group(chat).is_some());
             self.chats_listed(cx);
+            self.open_asked_thread(window, cx);
         }
         match ev {
             BotEvent::Created { bot, .. } => self.bot_created(&bot, cx),
             BotEvent::CreateFailed { bot, reason } => self.bot_not_created(&bot, reason, window, cx),
             BotEvent::Failed(reason) => self.fail(reason, cx),
+            BotEvent::Refused { of, reason } => {
+                self.give_back_asked(&of, window, cx);
+                self.fail(reason, cx);
+            }
+            BotEvent::Remembered(bot) => self.bot_remembered(&bot, cx),
             BotEvent::Memory { bot, memory } => _ = self.bots.memory.insert(bot, memory),
             BotEvent::MemoryChanged(bot) => {
                 if self.bots.page == Page::Memory && self.bot_shown().is_some_and(|b| b.id == bot) {

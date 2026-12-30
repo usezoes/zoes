@@ -431,6 +431,9 @@ An ask is answered with `permission.resolve` (approve), as a session's.
 → {type:"bots.pin", id, botId, messageId, pinned:bool}  ← ack
 → {type:"bots.stop", id, botId, threadId?}  ← ack             // ends a wait for the limit too, giving back what was written meanwhile as unsent
 → {type:"bots.goOn", id, botId, threadId?}  ← ack             // tries now instead of at limitedUntil
+→ {type:"bots.thread.start", id, botId, threadId, title}  ← ack // the phone picks threadId, so a retry starts no second one
+→ {type:"bots.duplicate", id, botId, from, name, shape?, color?, memory?, greetIn?}  ← bots.created
+   // botId is the new one's; its automations are switched off, and it remembers what from does only with memory
 → {type:"bots.steps.get", id, botId, messageId}
 ← {type:"bots.steps", id, botId, messageId, items}              // the tool calls before the message
 ← {type:"bots.message", botId, message}                         // added, or changed when its id is held

@@ -1,5 +1,6 @@
 use super::access_pill::Shown;
 use super::model_pill::Pill;
+use super::suggest::Prompt;
 use super::voice;
 use super::{
     ChatBoxEvent, ComposerState, INPUT_LINE_HEIGHT, INPUT_TEXT_SIZE, MIN_ROWS, attachments, frame_on, guess, marks_overlay, pointer_left, send_button,
@@ -46,7 +47,7 @@ impl Desktop {
             access: self.chat_access(agent, view_only),
             map,
             listed: composer.read(cx).owner().is_some_and(|id| self.agents.get(id).is_some()),
-            suggestions: (!view_only && held).then(|| self.suggest_list(cx)).flatten(),
+            suggestions: (!view_only && held).then(|| self.suggest_list(Prompt::Chat, cx)).flatten(),
             attachments: self.store.home().join("attachments"),
         }
     }

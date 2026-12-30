@@ -120,3 +120,37 @@ func TestWhatComesDueWhileItsBotIsHeldUpRunsOnceAfterwardsHoweverLate(t *testing
 		t.Fatalf("next %v, %d runs", time.UnixMilli(got.NextRunAt), len(posted))
 	}
 }
+
+func TestABotGetsAutomationsOnceAndSwitchedOffWithAddressesOfTheirOwn(t *testing.T) {
+	db, s, a := withBot(t)
+	hook := a
+	hook.ID, hook.Schedule, hook.Webhook, hook.WebhookSecret, hook.Check, hook.CheckApproved = "", proto.Schedule{Kind: "interval", EveryMin: 60}, true, "s3cret", "true", true
+	hook, err := s.Save(hook, at(9, 8, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO zoes_bots (id, name, provider, model, effort, access, created_at) VALUES ('b2', 'Scout 2', 'claude', '', '', 'auto', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.Give("b2", s.OfBot("b1")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := open(t, db).OfBot("b2")
+	if len(got) != 2 || len(s.OfBot("b1")) != 2 {
+		t.Fatalf("%+v", got)
+	}
+	for _, x := range got {
+		from := map[bool]proto.Automation{false: a, true: hook}[x.Webhook]
+		if x.ID == from.ID || x.Enabled || x.NextRunAt != 0 || x.WebhookSecret != "" || x.Name != from.Name || x.Prompt != from.Prompt || x.Check != from.Check || x.CheckApproved != from.CheckApproved {
+			t.Errorf("%+v of %+v", x, from)
+		}
+		if x.Webhook != (x.WebhookToken != "") || x.Webhook && x.WebhookToken == from.WebhookToken {
+			t.Errorf("the address %q of %q", x.WebhookToken, from.WebhookToken)
+		}
+	}
+	if kept, _ := s.Automation(hook.ID); !kept.Enabled || kept.WebhookSecret != "s3cret" {
+		t.Errorf("the first bot's changed: %+v", kept)
+	}
+}

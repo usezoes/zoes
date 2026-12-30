@@ -158,13 +158,14 @@ impl Desktop {
         let pill = crate::chat::composer::frame(typing).border(px(0.5)).rounded(px(22.)).p(px(PAD)).child(measured(&boxed, |boxed, w| boxed.0 = w));
         let pill = pill.children(handoff).children(over);
         // The field pads its text, more than this box has room for.
-        if stacked {
+        let pill = if stacked {
             let controls = div().flex().items_center().justify_between().child(div().children(attach)).child(after);
             pill.gap(px(2.)).child(div().mt(px(-6.)).mx(px(-6.)).child(field)).child(controls)
         } else {
             let field = div().flex_1().min_w_0().my(px(-4.)).when(attach.is_some(), |d| d.ml(px(-GAP))).child(field);
             pill.child(div().flex().items_end().gap(px(GAP)).children(attach).child(field).child(after))
-        }
+        };
+        self.talk_commands(chat, pill, cx)
     }
 
     /// Laid under `chat`, so that images dropped anywhere on it go to its box.
@@ -184,6 +185,9 @@ impl Desktop {
             return;
         }
         let text = input.read(cx).value().trim().to_string();
+        if !self.agents.observe_only() && self.run_typed(chat, &text, window, cx) {
+            return;
+        }
         let Attached { images, reply } = std::mem::take(&mut self.talk(chat, window, cx).attached);
         let said = Said { text, images, reply };
         if said.is_empty() || self.agents.observe_only() {

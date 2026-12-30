@@ -304,6 +304,30 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
         }, 2500);
         return true;
       }
+      case "bots.duplicate": {
+        const from = bots.find((b) => b.id === f.from)!;
+        const { type, id, botId, from: _, greetIn, memory: knows, ...own } = f;
+        const { agentId: __, limitedUntil, paused, ...like } = from;
+        const made: any = { ...like, ...own, id: botId, agentId: `chat-${botId}` };
+        bots.push(made);
+        memory[botId] = { soul: (memory[f.from]?.soul ?? "").replace(from.name, f.name), lines: knows ? (memory[f.from]?.lines ?? []) : [] };
+        automations = [...automations, ...automations.filter((a) => a.botId === f.from).map((a) => ({ ...a, id: `${a.id}-${botId}`, botId, enabled: false, nextRunAt: 0 }))];
+        send(list());
+        send(told());
+        send(create(made.agentId, botId, f.name));
+        return send({ type: "bots.created", id, botId, agentId: made.agentId }), true;
+      }
+      case "bots.thread.start": {
+        if (bots.find((b) => b.id === f.botId)?.paused) return send({ type: "error", id: f.id, message: "This bot is paused" }), true;
+        const agentId = `chat-${f.threadId}`;
+        threads.push({ id: f.threadId, botId: f.botId, title: f.title, agentId, createdAt: Date.now() });
+        send(create(agentId, f.botId, f.title));
+        changed();
+        say(send, f.botId, { from: "bot", kind: "threads", threadIds: [f.threadId] });
+        say(send, f.botId, { from: "user", threadId: f.threadId, text: f.title });
+        setTimeout(() => say(send, f.botId, { threadId: f.threadId, from: "bot", text: "I'm reading how the redirect is built first." }), 900);
+        return true;
+      }
       case "bots.update": {
         const { type, id, botId, ...edit } = f;
         return Object.assign(bot!, edit), changed();
@@ -405,6 +429,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
       }
       case "bots.soul.set": return (mind.soul = f.text), remembered();
       case "bots.memory.set":
+        if (f.text.length > 1024) return send({ type: "error", id: f.id, message: "This is too long" }), true;
         mind.lines = f.lineId ? mind.lines.flatMap((l) => (l.id !== f.lineId ? [l] : f.text ? [{ ...l, text: f.text }] : [])) : [...mind.lines, { id: `m${Date.now()}`, text: f.text, by: "user", at: Date.now() }];
         return remembered();
     }

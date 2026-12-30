@@ -3,7 +3,7 @@
 use crate::automations::{Automation, Automations, Run};
 use crate::bot_chat::{Chat, From, Message, Said, Waiting};
 use crate::groups::{self, Group, GroupWork};
-use crate::ids::{BOT, BOT_CREATE, BOT_FIND, BOT_OLDER, BOT_SEND, BOT_TIDY, GROUP_CREATE, NEXT};
+use crate::ids::{BOT, BOT_CREATE, BOT_FIND, BOT_OLDER, BOT_REMEMBER, BOT_SEND, BOT_THREAD, BOT_TIDY, GROUP_CREATE, NEXT};
 use crate::outbox::Outbox;
 use crate::{Event, Item};
 use serde::{Deserialize, Serialize};
@@ -279,6 +279,8 @@ impl Bots {
             | BotEvent::Sent(_)
             | BotEvent::Found { .. }
             | BotEvent::Failed(_)
+            | BotEvent::Refused { .. }
+            | BotEvent::Remembered(_)
             | BotEvent::Memory { .. }
             | BotEvent::MemoryChanged(_) => {}
         }
@@ -487,6 +489,13 @@ pub enum BotEvent {
     },
     /// Every group.
     Groups(Vec<Group>),
+    /// What the user asked for isn't done: to start the thread `of`, or to have the bot `of` remember something.
+    Refused {
+        of: String,
+        reason: String,
+    },
+    /// This bot remembers what the user asked it to.
+    Remembered(String),
     /// A message of `group` added or changed.
     GroupSaid {
         group: String,
@@ -583,6 +592,21 @@ pub struct NewBot {
     pub greet_in: String,
 }
 
+/// What `bots.duplicate` asks for.
+#[derive(Serialize, Default, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Duplicate {
+    pub from: String,
+    pub name: String,
+    pub shape: String,
+    pub color: String,
+    /// Whether it remembers what `from` does.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub memory: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub greet_in: String,
+}
+
 /// What `bots.update` changes; `None` leaves a field as it is.
 #[derive(Serialize, Default, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -675,6 +699,8 @@ impl std::convert::From<Said> for Message {
 pub enum Verb {
     #[serde(rename = "bots.create")]
     Create(NewBot),
+    #[serde(rename = "bots.duplicate")]
+    Duplicate(Duplicate),
     #[serde(rename = "bots.update")]
     Update(Edit),
     #[serde(rename = "bots.pause")]
@@ -746,6 +772,9 @@ pub enum Verb {
     /// Puts the user's `emoji` on a message in the place of the one there, or takes it off for "".
     #[serde(rename = "bots.react")]
     React { message_id: String, emoji: String },
+    /// Has the bot work on `title` in a new thread. Sent again with the same `thread_id`, it starts once.
+    #[serde(rename = "bots.thread.start")]
+    ThreadStart { thread_id: String, title: String },
     #[serde(rename = "bots.thread.rename")]
     ThreadRename { thread_id: String, title: String },
     #[serde(rename = "bots.thread.done")]
@@ -795,6 +824,11 @@ pub(crate) fn paged(id: &str, chat: String, messages: Vec<Message>, older: bool)
     }
 }
 
+/// The bot that the request `id` asks to remember something.
+fn remembering(id: &str) -> Option<&str> {
+    id.strip_prefix(BOT_REMEMBER)?.rsplit_once(':').map(|(bot, _)| bot)
+}
+
 pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
     if kind.starts_with("groups.") {
         return groups::decode(kind, raw).map(Event::Bot);
@@ -822,15 +856,22 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
         "bots.created" => BotEvent::Created { bot: f.bot_id, agent: f.agent_id },
         "bots.memory" => BotEvent::Memory { bot: f.bot_id, memory: Memory { soul: f.soul, lines: f.lines, tidies: f.tidies } },
         "bots.memory.changed" => BotEvent::MemoryChanged(f.bot_id),
-        "ack" => match f.id.strip_prefix(BOT_SEND) {
-            Some(message) => BotEvent::Sent(message.into()),
-            None => BotEvent::Tidied { bot: f.id.strip_prefix(BOT_TIDY)?.into(), failed: None },
-        },
+        "ack" => {
+            if let Some(message) = f.id.strip_prefix(BOT_SEND) {
+                BotEvent::Sent(message.into())
+            } else if let Some(bot) = remembering(&f.id) {
+                BotEvent::Remembered(bot.into())
+            } else {
+                BotEvent::Tidied { bot: f.id.strip_prefix(BOT_TIDY)?.into(), failed: None }
+            }
+        }
         "error" => {
             if let Some(bot) = f.id.strip_prefix(BOT_TIDY) {
                 BotEvent::Tidied { bot: bot.into(), failed: Some(reason()) }
             } else if let Some(bot) = f.id.strip_prefix(BOT_CREATE) {
                 BotEvent::CreateFailed { bot: bot.into(), reason: reason() }
+            } else if let Some(of) = f.id.strip_prefix(BOT_THREAD).or(remembering(&f.id)) {
+                BotEvent::Refused { of: of.into(), reason: reason() }
             } else if let Some(group) = f.id.strip_prefix(GROUP_CREATE) {
                 BotEvent::GroupNotCreated { group: group.into(), reason: reason() }
             } else if let Some(message) = f.id.strip_prefix(BOT_SEND) {
@@ -855,7 +896,9 @@ impl Outbox {
     /// Asks pocketd to do `verb` to its bot `bot`.
     pub fn bot(&self, bot: &str, verb: &Verb) {
         let id = match verb {
-            Verb::Create(_) => format!("{BOT_CREATE}{bot}"),
+            Verb::Create(_) | Verb::Duplicate(_) => format!("{BOT_CREATE}{bot}"),
+            Verb::ThreadStart { thread_id, .. } => format!("{BOT_THREAD}{thread_id}"),
+            Verb::Remember { line_id, .. } if line_id.is_empty() => format!("{BOT_REMEMBER}{bot}:{}", NEXT.fetch_add(1, Ordering::Relaxed)),
             Verb::Tidy {} => format!("{BOT_TIDY}{bot}"),
             Verb::Send { message_id, .. } => format!("{BOT_SEND}{message_id}"),
             Verb::Chat { page, .. } => page.request(),
@@ -963,10 +1006,12 @@ mod tests {
             color: "green".into(),
             greet_in: "en".into(),
         };
+        let copy = Duplicate { from: "b1".into(), name: "Scout 2".into(), shape: "cloud".into(), color: "blue".into(), memory: true, greet_in: "en".into() };
         let reply = Some(Quote { id: "a2/7".into(), ..Quote::default() });
         let with_image = Said { images: vec!["/Users/me/.anywhere/attachments/a.png".into()], reply, ..Said::default() };
         let verbs = [
             ("bots_create.json", Verb::Create(new)),
+            ("bots_thread_start.json", Verb::ThreadStart { thread_id: "bt1".into(), title: "Fix the login redirect".into() }),
             ("bots_update.json", Verb::Update(edit)),
             ("bots_pause.json", Verb::Pause { paused: true }),
             ("bots_delete.json", Verb::Delete {}),
@@ -998,6 +1043,20 @@ mod tests {
             (sent["id"], want["id"]) = (Value::Null, Value::Null);
             assert_eq!(sent, want, "{name}");
         }
+        outbox.bot("b2", &Verb::Duplicate(copy));
+        let mut want: Value = serde_json::from_str(&golden("client", "bots_duplicate.json")).unwrap();
+        let sent = rx.try_recv().unwrap();
+        want["id"] = sent["id"].clone();
+        assert_eq!(sent, want);
+    }
+
+    #[test]
+    fn a_refused_thread_or_memory_is_told_from_any_other_refusal() {
+        let refused = |id: &str| decode("error", &json!({"type": "error", "id": id, "message": "This bot is paused"}).to_string());
+        assert!(matches!(refused("botthread-t1"), Some(Event::Bot(BotEvent::Refused { of, reason })) if of == "t1" && reason == "This bot is paused"));
+        assert!(matches!(refused("botremember-b1:4"), Some(Event::Bot(BotEvent::Refused { of, .. })) if of == "b1"));
+        assert!(matches!(decode("ack", r#"{"type":"ack","id":"botremember-b1:4"}"#), Some(Event::Bot(BotEvent::Remembered(bot))) if bot == "b1"));
+        assert!(matches!(refused("bot-7"), Some(Event::Bot(BotEvent::Failed(_)))));
     }
 
     #[test]
