@@ -475,11 +475,14 @@ func NewAgentList(id string, agents []AgentSummary) AgentList {
 	return AgentList{"agent.list", id, agents}
 }
 
-// Command is a slash command an agent's chat takes.
+// Command is a slash command an agent's chat takes. Scope is "project", "machine" or "plugin" and Path its file as a
+// menu shows it, for one read off disk.
 type Command struct {
 	Name         string `json:"name"`
 	Description  string `json:"description,omitempty"`
 	ArgumentHint string `json:"argumentHint,omitempty"`
+	Scope        string `json:"scope,omitempty"`
+	Path         string `json:"path,omitempty"`
 }
 
 type AgentCommands struct {

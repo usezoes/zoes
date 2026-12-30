@@ -76,7 +76,7 @@ var serverGolden = map[string]any{
 		{Name: "review", Description: "Review a pull request", ArgumentHint: "<pr>"},
 	}),
 	"skills_list": NewSkillsList("s1", "claude", "3f9a0c1b2d4e", "/Users/me/dev/pocket", []Command{
-		{Name: "fix-root-cause", Description: "Trace each symptom to its root cause"},
+		{Name: "fix-root-cause", Description: "Trace each symptom to its root cause", Scope: "project", Path: ".agents/skills/fix-root-cause/SKILL.md"},
 		{Name: "skill-creator:skill-creator", ArgumentHint: "<skill>"},
 	}),
 	"agent_btw":                NewAgentBtw("b1", "a1", "It reads the config once at start."),

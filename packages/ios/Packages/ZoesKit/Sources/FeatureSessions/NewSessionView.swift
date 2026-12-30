@@ -1,4 +1,5 @@
 import AttachUI
+import ChatModel
 import DesignSystem
 import Domain
 import Stores
@@ -24,6 +25,8 @@ extension EnvironmentValues {
     /// The machines a new session can start on, which the app shell sets.
     @Entry public var launchHosts: [HostModel] = []
     @Entry package var sessionLaunch: SessionLaunch?
+    /// Draws the first prompt's `/` menu in the room given, as the chat does; the app shell sets it.
+    @Entry public var skillList: (@MainActor (SuggestRows, CGFloat, @escaping (Int) -> Void) -> AnyView)?
 }
 
 /// Once sent, the same screen looks like the chat it is about to be, and the chat takes its place.
@@ -102,6 +105,7 @@ struct NewSessionView: View {
     @Environment(\.projectFace) var face
     @Environment(\.sessionLaunch) private var launch
     @Environment(\.launchHosts) private var launchHosts
+    @Environment(\.skillList) var skillList
     @Environment(\.colorScheme) var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -172,6 +176,9 @@ struct NewSessionView: View {
         .onChange(of: ObjectIdentifier(host), initial: true) { _, _ in picked(host) }
         .task(id: host.id) { await load() }
         .task(id: [host.id, draft.provider.rawValue, online ? "online" : ""]) { await loadModels(workspace, draft.provider) }
+        .task(id: [host.id, skillsAsked?.provider, skillsAsked?.account, skillsAsked?.project, online ? "online" : ""]) {
+            if let skillsAsked { await workspace.loadSkills(skillsAsked) }
+        }
         .task(id: creation?.agentId) {
             if let agentId = creation?.agentId { await handOver(to: agentId) }
         }

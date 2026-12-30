@@ -103,8 +103,9 @@ func (c *conn) models(m proto.ClientMessage) error {
 	return nil
 }
 
-// skills sends the slash commands m's provider offers in its project as last
-// found, then again if a fresh read of the disk finds others.
+// skills sends the slash commands m's provider offers in its project, and the
+// skills of the others, as last found, then again if a fresh read of the disk
+// finds others.
 func (c *conn) skills(m proto.ClientMessage) error {
 	if c.s.Skills == nil {
 		return errors.New("Skills are off")
@@ -113,15 +114,10 @@ func (c *conn) skills(m proto.ClientMessage) error {
 	if err != nil {
 		return err
 	}
-	home, _ := os.UserHomeDir()
-	cwd := m.Project
-	if c.s.Launch.Projectless(cwd) {
-		// Home's own .claude is the default account's config, not a project's.
-		cwd = ""
-	}
 	go func() {
-		k := skills.Key{Provider: m.Provider, Config: config, Cwd: cwd}
-		err := c.s.Skills.List(k, home, func(list []proto.Command) {
+		p := c.skillPlace(m.Provider, m.Account, m.Project)
+		k := skills.Key{Provider: m.Provider, Config: config, Cwd: p.Cwd}
+		err := c.s.Skills.List(k, p, func(list []proto.Command) {
 			c.send(proto.NewSkillsList(m.ID, m.Provider, m.Account, m.Project, list))
 		})
 		if err != nil {
@@ -129,6 +125,17 @@ func (c *conn) skills(m proto.ClientMessage) error {
 		}
 	}()
 	return nil
+}
+
+// skillPlace is where a session of provider on account in cwd finds skills.
+func (c *conn) skillPlace(provider, account, cwd string) skills.Place {
+	home, _ := os.UserHomeDir()
+	p := skills.Place{Configs: c.s.Launch.SkillConfigs(provider, account, cwd), Home: home, Cwd: cwd}
+	if c.s.Launch.Projectless(cwd) {
+		// Home's own .claude is the default account's config, not a project's.
+		p.Cwd = ""
+	}
+	return p
 }
 
 func (c *conn) configSet(m proto.ClientMessage) {

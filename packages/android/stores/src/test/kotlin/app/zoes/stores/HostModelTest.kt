@@ -142,4 +142,18 @@ class HostModelTest {
             assertNotSame(left.first(), host.chat("left0"))
         }
     }
+
+    @Test
+    fun `a new session's skills are kept by provider and project, and a second answer replaces the first`() = timed {
+        val peer = connected()
+        withContext(thread) { host.skills.list("codex", "/w") }
+        var asked = peer.next()
+        while (asked.text("type") != "skills.list") asked = peer.next()
+        assertEquals("codex" to "/w", asked.text("provider") to asked.text("project"))
+        fun answer(name: String) = """{"type":"skills.list","id":${asked["id"]},"provider":"codex","project":"/w","commands":[{"name":"$name"}]}"""
+        peer.send(answer("kept"))
+        peer.send(answer("found"))
+        val lists = host.skills.lists.first { it["codex" to "/w"]?.singleOrNull()?.name == "found" }
+        assertEquals(setOf("codex" to "/w"), lists.keys)
+    }
 }

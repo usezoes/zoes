@@ -2,12 +2,22 @@ package app.zoes.wire
 
 import kotlinx.serialization.Serializable
 
-/** A slash command an agent's CLI lists. */
+/** A slash command an agent's CLI lists. `scope` is project, machine or plugin and `path` its file, for one read off disk. */
 @Serializable
-data class Command(val name: String, val description: String? = null, val argumentHint: String? = null)
+data class Command(
+    val name: String,
+    val description: String? = null,
+    val argumentHint: String? = null,
+    val scope: String? = null,
+    val path: String? = null,
+)
 
 @Serializable
 data class AgentCommands(val agentId: String, val commands: List<Command>) : ServerMessage
+
+/** The slash commands a provider offers in a project before any agent runs there. */
+@Serializable
+data class SkillsList(val provider: String, val project: String, val account: String? = null, val commands: List<Command>) : ServerMessage
 
 /** One of a model's own settings, as Fast. */
 @Serializable

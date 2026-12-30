@@ -186,11 +186,17 @@ public struct Command: Codable, Hashable, Sendable {
     public var name: String
     public var description: String?
     public var argumentHint: String?
+    /// `project`, `machine` or `plugin`, for one read off disk.
+    public var scope: String?
+    /// Its file, from the project or `~`.
+    public var path: String?
 
-    public init(name: String, description: String? = nil, argumentHint: String? = nil) {
+    public init(name: String, description: String? = nil, argumentHint: String? = nil, scope: String? = nil, path: String? = nil) {
         self.name = name
         self.description = description
         self.argumentHint = argumentHint
+        self.scope = scope
+        self.path = path
     }
 }
 

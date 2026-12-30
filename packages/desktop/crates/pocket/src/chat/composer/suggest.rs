@@ -104,6 +104,10 @@ impl Suggest {
         Rows::Servers { at, query: query.into(), servers, pickable }
     }
 
+    pub(crate) fn commands(&self, agent: &str) -> &[agents::Command] {
+        self.commands.get(agent).map_or(&[], Vec::as_slice)
+    }
+
     pub(crate) fn listed(&mut self, agent: String, commands: Vec<agents::Command>) {
         self.commands.insert(agent, commands);
     }
@@ -321,6 +325,15 @@ fn note(text: &str, color: Token) -> Stateful<Div> {
     div().id("chat-suggest-note").min_h(px(ROW)).px(px(10.)).py(px(6.)).flex().items_center().text_size(px(12.)).text_color(color).child(text.to_string())
 }
 
+fn scope_label(scope: &str) -> Option<&'static str> {
+    match scope {
+        "project" => Some("Project"),
+        "machine" => Some("Machine"),
+        "plugin" => Some("Plugin"),
+        _ => None,
+    }
+}
+
 /// The composer a list serves.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Prompt {
@@ -430,7 +443,7 @@ impl Desktop {
         let input = self.suggest_input(p, cx).clone();
         let (text, cursor) = (input.read(cx).value().to_string(), input.read(cx).cursor());
         let pills: Vec<Range<usize>> = input.read(cx).tokens().iter().map(|s| s.range()).collect();
-        let listed = self.suggest_state(p, cx).commands.get(&t.key).map_or(&[][..], Vec::as_slice);
+        let listed = self.suggest_state(p, cx).commands(&t.key);
         let Some((range, name)) = typed_pill(p, &t.provider, listed, &text, cursor, &pills) else { return };
         input.update(cx, |s, cx| {
             if s.replace_range_with_token(range, crate::composer::pills::command_token(name), window, cx).is_ok() {
@@ -455,7 +468,7 @@ impl Desktop {
                 return Some(s.server_rows(&t.key, &t.provider, None, query));
             }
             if let Some((at, query)) = word(&text, cursor, '/') {
-                let listed = s.commands.get(&t.key).map_or(&[][..], Vec::as_slice);
+                let listed = s.commands(&t.key);
                 return Some(Rows::Commands { at, query: query.into(), rows: offered(p, &t.provider, listed, &text, at, query) });
             }
             let (at, query) = word(&text, cursor, '@')?;
@@ -774,6 +787,11 @@ fn list_view(
                         r.child(div().min_w_0().truncate().font_family(code_font()).text_size(px(12.)).text_color(TEXT_3).child(c.hint.clone()))
                     })
                     .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_3).child(c.description.clone()))
+                    .when_some(scope_label(&c.scope), |r, label| r.child(div().flex_none().text_size(px(11.)).text_color(TEXT_3).child(i18n::t(label))))
+                    .when(!c.path.is_empty(), |r| {
+                        let path = c.path.clone();
+                        r.tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
+                    })
             })
             .collect(),
         Rows::Files { query, paths, .. } => window(selected, paths.len())

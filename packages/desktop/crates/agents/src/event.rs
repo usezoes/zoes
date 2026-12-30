@@ -718,6 +718,7 @@ mod tests {
         let Some(Event::Skills { provider, account, project, commands }) = names_event(&f) else { panic!("no skills") };
         assert_eq!((provider.as_str(), account.as_str(), project.as_str()), ("claude", "3f9a0c1b2d4e", "/Users/me/dev/pocket"));
         assert_eq!((commands[1].name.as_str(), commands[1].argument_hint.as_str()), ("skill-creator:skill-creator", "<skill>"));
+        assert_eq!((commands[0].scope.as_str(), commands[0].path.as_str()), ("project", ".agents/skills/fix-root-cause/SKILL.md"));
     }
 
     #[test]

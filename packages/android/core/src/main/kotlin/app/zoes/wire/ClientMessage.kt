@@ -78,6 +78,11 @@ sealed interface ClientMessage {
     @SerialName("agent.commands")
     data class ListCommands(val agentId: String) : ClientMessage
 
+    /** Answered at once with what the machine last found, then again if a fresh look finds others. */
+    @Serializable
+    @SerialName("skills.list")
+    data class ListSkills(val provider: String, val project: String) : ClientMessage
+
     @Serializable
     @SerialName("agent.models")
     data class ListModels(val provider: String) : ClientMessage

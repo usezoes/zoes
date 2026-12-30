@@ -39,6 +39,8 @@ export const Command = Schema.Struct({
   name: Schema.String,
   description: Schema.optional(Schema.String),
   argumentHint: Schema.optional(Schema.String),
+  scope: Schema.optional(Schema.String),
+  path: Schema.optional(Schema.String),
 });
 export type Command = typeof Command.Type;
 

@@ -1015,7 +1015,10 @@ impl Desktop {
         }
         // From what was typed: the prompt adds the attached images, which no command's argument holds.
         let words = crate::composer::quotes::stripped(&typed);
-        let slash = chat::slash(&words).map(|(name, arg)| (caps.runs(chat::for_provider(&provider).command(name, arg)), name, arg.to_string()));
+        let slash = chat::slash(&words).map(|(name, arg)| {
+            let kind = chat::kind(chat::for_provider(&provider), self.chats.composer.read(cx).suggest.commands(&agent), name, arg);
+            (caps.runs(kind), name, arg.to_string())
+        });
         if let Some((Kind::Unsupported, name, _)) = slash {
             return self.show_notice(Notice::InChat { agent, icon: "terminal", text: terminal_only_said(&format!("/{name}"), &provider, chat_only) }, cx);
         }

@@ -84,4 +84,12 @@ class SuggestTest {
         )
         assertEquals(listOf("c.rs", "a.rs", "b.rs"), touched(t, "/r"))
     }
+
+    @Test
+    fun `a new session lists the skills and only the commands sent as prompts`() {
+        val listed = listOf(Command("ship", scope = "project"), Command("review"))
+        val list = suggestions("/", 1, claude, listed, emptyList(), emptyList(), launching = true) as Suggestions.Commands
+        assertEquals(setOf(CommandKind.Send), list.rows.map { it.kind }.toSet())
+        assertEquals(listOf("ship" to "Project", "review" to null), list.rows.filter { it.skill }.map { it.name to it.scopeLabel })
+    }
 }

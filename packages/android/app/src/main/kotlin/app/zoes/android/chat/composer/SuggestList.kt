@@ -107,7 +107,7 @@ private fun CommandRow(command: Slash, query: String, lead: Boolean, onClick: ()
             Modifier.size(30.dp).background(if (lead) colors.surface else colors.fill, shape).border(1.dp, colors.line, shape),
             contentAlignment = Alignment.Center,
         ) { if (command.skill) ZIcon(R.drawable.ic_bolt, tint = colors.text2, size = 16.dp) else SlashGlyph() }
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             val name = buildAnnotatedString {
                 append("/${command.name}")
                 val hit = matched(command.name, query)
@@ -118,6 +118,7 @@ private fun CommandRow(command: Slash, query: String, lead: Boolean, onClick: ()
                 Text(command.description, style = Zoes.meta.copy(lineHeight = 16.sp), color = colors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        command.scopeLabel?.let { Text(it, style = Zoes.meta, color = colors.text3, maxLines = 1) }
     }
 }
 

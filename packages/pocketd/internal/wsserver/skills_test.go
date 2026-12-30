@@ -15,6 +15,8 @@ import (
 
 func withSkills(t *testing.T, project string) (home string, opt func(*Server)) {
 	home, dir := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	path := filepath.Join(dir, "desktop.json")
 	if err := os.WriteFile(path, []byte(`{"projects":[`+q(project)+`],"repos":{}}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -43,7 +45,7 @@ func TestSkillsListSendsTheProjectsSkillsOnItsAccountBeforeAnyAgentRuns(t *testi
 		t.Fatalf("kept: %v", m)
 	}
 	m := p.recv()
-	want := []any{map[string]any{"name": "ship", "description": "Ship it"}}
+	want := []any{map[string]any{"name": "ship", "description": "Ship it", "scope": "machine", "path": "~/.claude/skills/ship/SKILL.md"}}
 	if m["type"] != "skills.list" || m["id"] != "s1" || m["provider"] != "claude" || m["project"] != project || !reflect.DeepEqual(m["commands"], want) {
 		t.Fatalf("found: %v", m)
 	}
@@ -61,8 +63,6 @@ func TestSkillsListRefusesAFolderThatIsntAProject(t *testing.T) {
 
 func TestSkillsListSendsTheAccountsSkillsForHomeBeforeASessionHasAProject(t *testing.T) {
 	home, opt := withSkills(t, t.TempDir())
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
 	skill := filepath.Join(home, ".claude", "skills", "ship", "SKILL.md")
 	os.MkdirAll(filepath.Dir(skill), 0o755)
 	os.WriteFile(skill, []byte("---\ndescription: Ship it\n---\n"), 0o644)
@@ -73,8 +73,26 @@ func TestSkillsListSendsTheAccountsSkillsForHomeBeforeASessionHasAProject(t *tes
 		t.Fatalf("refused: %v", m)
 	}
 	m := p.recv()
-	want := []any{map[string]any{"name": "ship", "description": "Ship it"}}
+	want := []any{map[string]any{"name": "ship", "description": "Ship it", "scope": "machine", "path": "~/.claude/skills/ship/SKILL.md"}}
 	if m["project"] != home || !reflect.DeepEqual(m["commands"], want) {
 		t.Fatalf("found: %v", m)
+	}
+}
+
+func TestAChatsCommandsEndWithTheSkillsOnlyOtherAgentsKeep(t *testing.T) {
+	home, opt := withSkills(t, t.TempDir())
+	skill := filepath.Join(home, ".gemini", "config", "skills", "ship", "SKILL.md")
+	os.MkdirAll(filepath.Dir(skill), 0o755)
+	os.WriteFile(skill, nil, 0o644)
+	_, _, p := setup(t, opt)
+	p.hello()
+	p.send(`{"type":"agent.commands","id":"p9","agentId":"a1"}`)
+	m := p.recv()
+	want := []any{
+		map[string]any{"name": "goal", "argumentHint": "[<condition> | clear]"},
+		map[string]any{"name": "ship", "scope": "machine", "path": "~/.gemini/config/skills/ship/SKILL.md"},
+	}
+	if m["type"] != "agent.commands" || !reflect.DeepEqual(m["commands"], want) {
+		t.Fatalf("%v", m)
 	}
 }

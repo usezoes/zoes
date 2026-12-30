@@ -2653,8 +2653,9 @@ Bun.serve({
       if (f.type === "agent.commands") {
         const commands = [
           { name: "review", description: "Review a pull request", argumentHint: "<pr>" },
-          { name: "release-notes", description: "Draft release notes from the merged pull requests" },
+          { name: "release-notes", description: "Draft release notes from the merged pull requests", scope: "project", path: ".claude/skills/release-notes/SKILL.md" },
           { name: "goal", description: "Set a goal — keep working until the condition is met" },
+          { name: "imagegen", description: "Generate or edit images", scope: "machine", path: "~/.codex/skills/imagegen/SKILL.md" },
           {
             name: "auto-mode-setup",
             description: "Set up auto mode",
@@ -2664,7 +2665,12 @@ Bun.serve({
         ws.send(JSON.stringify({ type: "agent.commands", id: f.id, agentId: f.agentId, commands }));
       }
       if (f.type === "skills.list") {
-        const commands = [{ name: "ship", description: "Commit the changes and open a PR" }];
+        const commands = [
+          { name: "ship", description: "Commit the changes and open a PR", scope: "project", path: ".claude/skills/ship/SKILL.md" },
+          { name: "review", description: "Review a pull request", scope: "machine", path: "~/.claude/skills/review/SKILL.md" },
+          { name: "imagegen", description: "Generate or edit images", scope: "machine", path: "~/.codex/skills/imagegen/SKILL.md" },
+          { name: "figma:use", description: "Read a Figma file", scope: "plugin", path: "~/.claude/plugins/figma/skills/use/SKILL.md" },
+        ];
         ws.send(JSON.stringify({ type: "skills.list", id: f.id, provider: f.provider, account: f.account, project: f.project, commands }));
       }
       if (f.type === "agent.mcp") {

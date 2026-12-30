@@ -7,6 +7,10 @@ pub struct Command {
     pub name: String,
     pub description: String,
     pub argument_hint: String,
+    /// `project`, `machine` or `plugin`, for one read off disk.
+    pub scope: String,
+    /// Its file, from the project or `~`.
+    pub path: String,
 }
 
 /// An MCP server the agent's session has, from `agent.mcp`.

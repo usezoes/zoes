@@ -59,6 +59,7 @@ import app.zoes.chat.ModelPill
 import app.zoes.chat.Pick
 import app.zoes.chat.Queue
 import app.zoes.chat.action
+import app.zoes.chat.commandKind
 import app.zoes.chat.inBackground
 import app.zoes.chat.pick
 import app.zoes.chat.prompt
@@ -148,7 +149,7 @@ fun PromptBox(host: HostModel, agentId: String, store: ComposerStore, draft: Tex
         val said = prompt(typed, images.paths)
         if (said.isEmpty()) return
         val command = slash(typed)
-        val kind = command?.let { (name, arg) -> adapter.command(name, arg) }
+        val kind = command?.let { (name, arg) -> commandKind(adapter, composer.commands, name, arg) }
         if (kind == CommandKind.Unsupported) return store.say(Composer.terminalOnly("/${command.first}", provider, agent.chatOnly == true))
         // The draft stays, so backing out of the new session loses nothing.
         if (kind == CommandKind.Local(LocalCommand.NEW)) {

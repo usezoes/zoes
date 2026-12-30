@@ -58,6 +58,7 @@ struct Destination: View {
             SessionsView(host: host, route: route, open: open, leave: leave)
         case .newSession, .starting:
             NewSessionScreen(host: host, route: route, picked: picked) { text, images in AnyView(SentPrompt(text: text, images: images)) }
+                .environment(\.skillList) { rows, room, pick in AnyView(SkillSuggestList(rows: rows, room: room, pick: pick)) }
         case .chat(_, let agentId):
             ChatView(
                 host: host, agentId: agentId,

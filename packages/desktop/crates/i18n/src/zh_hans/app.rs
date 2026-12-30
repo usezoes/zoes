@@ -46,6 +46,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Keep active", "保持活跃"),
     ("Let it go quiet", "允许静默"),
     ("Project", "项目"),
+    ("Plugin", "插件"),
     ("None", "无"),
     ("Working", "运行中"),
     ("Idle", "空闲"),

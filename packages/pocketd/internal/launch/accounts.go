@@ -15,6 +15,7 @@ import (
 	"pocketd/internal/ops"
 	"pocketd/internal/providers"
 	"pocketd/internal/shellenv"
+	"pocketd/internal/worktree"
 )
 
 // Accounts answers an accounts.* op; Key is the provider and ID the account.
@@ -71,6 +72,25 @@ func (l *Launcher) ConfigDir(provider, account, project string) (string, error) 
 	if !slices.Contains(f.Projects, project) && !l.Projectless(project) {
 		return "", errors.New("This project isn't on your " + machine.Word + " anymore")
 	}
+	return l.configDir(provider, account, project)
+}
+
+// SkillConfigs is each provider's ConfigDir for a session of provider on account in cwd, the others' being the
+// accounts the project gives them.
+func (l *Launcher) SkillConfigs(provider, account, cwd string) map[string]string {
+	project, _ := worktree.Project(l.reg.Load(), cwd)
+	dirs := map[string]string{}
+	for _, p := range []string{providers.Claude.ID, providers.Codex.ID} {
+		of := ""
+		if p == provider {
+			of = account
+		}
+		dirs[p], _ = l.configDir(p, of, project)
+	}
+	return dirs
+}
+
+func (l *Launcher) configDir(provider, account, project string) (string, error) {
 	if !accounts.Managed(provider) || provider == providers.Antigravity.ID {
 		return "", nil
 	}
@@ -78,7 +98,7 @@ func (l *Launcher) ConfigDir(provider, account, project string) (string, error) 
 		home, _ := os.UserHomeDir()
 		return filepath.Join(home, "."+provider), nil
 	}
-	id, err := l.d.Accounts.Resolve(provider, l.pick(provider, account, f.Repos[project].Accounts[provider]))
+	id, err := l.d.Accounts.Resolve(provider, l.pick(provider, account, l.reg.Load().Repos[project].Accounts[provider]))
 	if err != nil {
 		return "", err
 	}

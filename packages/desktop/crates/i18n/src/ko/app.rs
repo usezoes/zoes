@@ -49,6 +49,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Keep active", "활성 상태 유지"),
     ("Let it go quiet", "비활성 전환 허용"),
     ("Project", "프로젝트"),
+    ("Plugin", "플러그인"),
     ("None", "없음"),
     ("Working", "작업 중"),
     ("Idle", "대기 중"),
