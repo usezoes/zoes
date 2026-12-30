@@ -22,10 +22,17 @@ struct HostileMarkdownTests {
 
     @Test("math fences in HTML nested past the limit read as written")
     func deepMathInHTML() {
-        let quoted = "<div>\n$$\nx\n$$\n</div>".split(separator: "\n").map { String(repeating: ">", count: 40) + " " + $0 }.joined(separator: "\n")
-        let blocks = "\(Markdown.parse(quoted).blocks)"
-        #expect(blocks.contains("$$"))
-        #expect(!blocks.contains(Math.info) && !blocks.contains("```"))
+        for source in ["<div>\n$$\nx\n$$\n</div>", "    $$\n    x\n    $$"] {
+            let quoted = source.split(separator: "\n").map { String(repeating: ">", count: 40) + " " + $0 }.joined(separator: "\n")
+            let blocks = "\(Markdown.parse(quoted).blocks)"
+            #expect(blocks.contains("$$"))
+            #expect(!blocks.contains(Math.info) && !blocks.contains("```"))
+        }
+    }
+
+    @Test("an HTML image nested past the limit leaves its alt text")
+    func deepImage() {
+        #expect("\(Markdown.parse(String(repeating: ">", count: 40) + " a <img src=\"a.png\" alt=\"kept\"> b").blocks)".contains("a kept b"))
     }
 
     @Test("paragraphs nested past the limit stay apart")
@@ -38,6 +45,8 @@ struct HostileMarkdownTests {
     func deepHTMLStructure(_ depth: Int) {
         let divs = String(repeating: "<div>", count: depth)
         #expect("\(Markdown.parse(divs + "<ul><li>kept</li></ul>").blocks)".contains("kept"))
+        let nested = "\(Markdown.parse(divs + "<ul><li>before<ol><li>inside</li></ol>after</li></ul>").blocks)"
+        #expect(["before", "inside", "after"].allSatisfy(nested.contains))
         #expect("\(Markdown.parse(divs + "<table><tbody><tr><td>kept</td></tr></tbody></table>").blocks)".contains("kept"))
         #expect("\(Markdown.parse(divs + "<table><thead><tbody><tbody><tr><td>kept</td></tr></tbody></table>").blocks)".contains("kept"))
     }

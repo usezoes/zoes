@@ -205,6 +205,8 @@ enum HTML {
         let root = Node(tag: nil)
         var stack = [root]
         var skipping: String?
+        /// The element too deep to open, and how many of its name are open in it: until it closes, only its text is kept.
+        var flat: (name: String, open: Int)?
         for token in tokens {
             switch token {
             case .text(let text):
@@ -212,6 +214,12 @@ enum HTML {
             case .tag(let tag):
                 if let skip = skipping {
                     if tag.closing, tag.name == skip { skipping = nil }
+                    continue
+                }
+                if let deep = flat, !dropped.contains(tag.name), !void.contains(tag.name) {
+                    if tag.name == deep.name, !tag.selfClosing { flat!.open += tag.closing ? -1 : 1 }
+                    if flat!.open == 0 { flat = nil }
+                    stack.last!.children.append(Node(tag: nil, text: " "))
                     continue
                 }
                 if tag.closing {
@@ -229,11 +237,16 @@ enum HTML {
                     !stack[at...].contains(where: { ["ul", "ol", "table", "dl"].contains($0.name) && $0 !== stack[at] }) {
                     stack.removeSubrange(at...)
                 }
-                let node = Node(tag: tag)
-                stack.last!.children.append(node)
+                let opens = !tag.selfClosing && !void.contains(tag.name)
                 // A list or table opens only with room for its rows and cells: its own text outside them isn't drawn.
                 let room = ["ul", "ol", "table"].contains(tag.name) ? 3 : 0
-                if !tag.selfClosing, !void.contains(tag.name), stack.count + room <= Reader.maxDepth { stack.append(node) }
+                if opens, stack.count + room > Reader.maxDepth {
+                    flat = (tag.name, 1)
+                    continue
+                }
+                let node = Node(tag: tag)
+                stack.last!.children.append(node)
+                if opens { stack.append(node) }
             }
         }
         return root
