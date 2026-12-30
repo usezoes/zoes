@@ -189,6 +189,16 @@ func TestMergeKeepsWhatTheCLIListedAndAddsOnlyTheOthersSkills(t *testing.T) {
 	}
 }
 
+func TestMergeReadsTheAgentsOwnSkillsWhenItsCLIListedOnlyACommandFile(t *testing.T) {
+	cwd := t.TempDir()
+	write(t, filepath.Join(cwd, ".claude", "commands", "lint.md"), "")
+	write(t, filepath.Join(cwd, ".claude", "skills", "ship", "SKILL.md"), "")
+	got := Merge("claude", []proto.Command{{Name: "lint"}}, Place{Home: t.TempDir(), Cwd: cwd})
+	if want := []string{"lint", "ship"}; !reflect.DeepEqual(names(got), want) {
+		t.Fatalf("names = %v", names(got))
+	}
+}
+
 func TestASkillFileLinkedToAnotherNameIsStillASkillForTheOthers(t *testing.T) {
 	cwd := t.TempDir()
 	target := filepath.Join(t.TempDir(), "ship.md")

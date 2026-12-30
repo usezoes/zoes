@@ -84,12 +84,14 @@ func Merge(provider string, listed []proto.Command, p Place) []proto.Command {
 	for i, c := range out {
 		if at := slices.IndexFunc(own, func(f found) bool { return f.Name == c.Name }); at >= 0 {
 			out[i].Scope, out[i].Path = own[at].Scope, own[at].Path
-			told = true
+			told = told || own[at].skill
 		}
 	}
 	if !told {
 		for _, f := range own {
-			out = append(out, f.Command)
+			if !slices.ContainsFunc(listed, func(c proto.Command) bool { return c.Name == f.Name }) {
+				out = append(out, f.Command)
+			}
 		}
 	}
 	return p.others(provider, own, out)

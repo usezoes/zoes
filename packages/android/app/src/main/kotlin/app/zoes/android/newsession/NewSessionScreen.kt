@@ -357,6 +357,7 @@ private fun SkillSuggestions(draft: TextFieldState, setup: Setup, host: HostMode
     val text = draft.text.toString()
     val cursor = draft.selection.max
     var closedOn by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(text) { if (closedOn != text) closedOn = null }
     val asks = setup.state.online && word(text, cursor, '/') != null && project.isNotEmpty() && setup.state.hello?.has(Caps.SKILLS) == true
     LaunchedEffect(host, asks, provider, project) { if (asks) host.skills.list(provider, project) }
     val listed = lists[provider to project].orEmpty()

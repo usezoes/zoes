@@ -175,7 +175,18 @@ struct NewSessionView: View {
         (workspace.accounts[draft.provider.rawValue] ?? []).filter(\.signedIn)
     }
 
+    // A view of its own: with its task among `page`'s, the compiler can't type-check them in time.
     var body: some View {
+        page.task(id: skillsTask) {
+            if let skillsAsked { await workspace.loadSkills(skillsAsked) }
+        }
+    }
+
+    private var skillsTask: [String?] {
+        [host.id, online ? "online" : nil, skillsAsked?.provider, skillsAsked?.account, skillsAsked?.project]
+    }
+
+    private var page: some View {
         screen
         .navigationTitle("New session")
         #if os(iOS)
@@ -187,9 +198,6 @@ struct NewSessionView: View {
         .onChange(of: ObjectIdentifier(host), initial: true) { _, _ in picked(host) }
         .task(id: host.id) { await load() }
         .task(id: [host.id, draft.provider.rawValue, online ? "online" : ""]) { await loadModels(workspace, draft.provider) }
-        .task(id: [host.id, skillsAsked?.provider, skillsAsked?.account, skillsAsked?.project, online ? "online" : ""]) {
-            if let skillsAsked { await workspace.loadSkills(skillsAsked) }
-        }
         .task(id: creation?.agentId) {
             if let agentId = creation?.agentId { await handOver(to: agentId) }
         }
