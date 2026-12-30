@@ -420,7 +420,7 @@ impl Desktop {
         for s in self.diff.panes.values() {
             s.view.update(cx, |p, _| p.view.file = None);
         }
-        self.preview.update(cx, |p, _| p.state.panes.values_mut().for_each(|f| f.file = None));
+        self.preview.update(cx, |p, cx| p.clear_files(cx));
         self.explorer.update(cx, |e, cx| e.clear_tree(cx));
     }
 
@@ -523,7 +523,7 @@ impl Desktop {
         match doc {
             Doc::File(path) => {
                 let source = self.store.files.markdown_source;
-                self.preview.update(cx, |p, _| p.state.open(pane, path, source));
+                self.preview.update(cx, |p, cx| p.open(pane, path, source, cx));
                 self.load_file(pane, cx);
             }
             Doc::Diff(path) => {
@@ -566,7 +566,7 @@ impl Desktop {
         let panes = self.pane_ids(cx);
         self.diff.retain_panes(&panes);
         self.commit.retain_panes(&panes);
-        self.preview.update(cx, |p, _| p.retain_panes(&panes));
+        self.preview.update(cx, |p, cx| p.retain_panes(&panes, cx));
         self.browsers.retain_panes(&panes);
         for pane in panes {
             if let Some(Tab::Doc(doc)) = self.pane_tab(pane, cx)

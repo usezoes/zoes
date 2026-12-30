@@ -15,8 +15,8 @@ use web_time::Instant;
 
 use gpui::{
     App, AppContext as _, Bounds, Context, CursorStyle, EntityId, FocusHandle, IntoElement,
-    KeyBinding, ListState, ParentElement as _, Pixels, Point, Render, SharedString, Styled as _,
-    Task, Window, prelude::FluentBuilder as _, px,
+    KeyBinding, ListOffset, ListState, ParentElement as _, Pixels, Point, Render, SharedString,
+    Styled as _, Task, Window, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -200,6 +200,7 @@ pub struct TextViewState {
     rendered_index: Arc<OnceLock<RenderedIndex>>,
     range_highlights: Option<Arc<RangeHighlightFrame>>,
     pub(super) pending_reveal: Option<PendingReveal>,
+    pending_scroll: Option<ListOffset>,
     pub(super) selection_revision: usize,
     compatible_layout_update: bool,
     layout_text_style: Option<(gpui::TextStyle, Pixels)>,
@@ -309,6 +310,7 @@ impl TextViewState {
             rendered_index: Arc::default(),
             range_highlights: None,
             pending_reveal: None,
+            pending_scroll: None,
             selection_revision: 0,
             compatible_layout_update: false,
             layout_text_style: None,
@@ -1047,6 +1049,20 @@ impl TextViewState {
         self.bounds
     }
 
+    /// The top of what a scrollable view shows, or will once
+    /// [`Self::restore_scroll_top`] applies.
+    pub fn scroll_top(&self) -> ListOffset {
+        self.pending_scroll
+            .unwrap_or_else(|| self.list_state.logical_scroll_top())
+    }
+
+    /// Scroll a scrollable view to `top` once its text is parsed, stopping at
+    /// the end if `top` is past it.
+    pub fn restore_scroll_top(&mut self, top: ListOffset, cx: &mut Context<Self>) {
+        self.pending_scroll = Some(top);
+        cx.notify();
+    }
+
     #[doc(hidden)]
     pub fn list_state(&self) -> &ListState {
         &self.list_state
@@ -1561,6 +1577,11 @@ impl Render for TextViewState {
         // changed other than by an append, and with it the scroll position.
         if let Some(block_ix) = reveal_block {
             self.list_state.scroll_to_reveal_item(block_ix);
+        }
+        if !self.is_parsing()
+            && let Some(top) = self.pending_scroll.take()
+        {
+            self.list_state.scroll_to(top);
         }
         content
     }
@@ -3952,6 +3973,50 @@ mod tests {
             reveal(&state, "paragraph 3", cx);
             assert!(!is_pending(&state, cx));
             assert!(scroll_top(&state, cx).item_ix <= 3);
+        }
+
+        #[gpui::test]
+        fn a_restored_scroll_top_waits_for_the_background_parse(cx: &mut TestAppContext) {
+            let (state, cx) = window("", Container::Scrollable, cx);
+            let text = paragraphs(1000);
+            assert!(text.len() > MAX_SYNC_FULL_REPLACE_BYTES);
+            let top = ListOffset {
+                item_ix: 500,
+                offset_in_item: px(3.),
+            };
+            state.update(cx, |state, cx| {
+                state.set_text(&text, cx);
+                state.restore_scroll_top(top, cx);
+                assert!(state.is_parsing());
+            });
+            draw(cx);
+            state.read_with(cx, |state, _| assert_eq!(state.scroll_top(), top));
+
+            cx.run_until_parked();
+            draw(cx);
+            assert_eq!(scroll_top(&state, cx), top);
+        }
+
+        #[gpui::test]
+        fn a_restored_scroll_top_past_the_text_stops_at_its_end(cx: &mut TestAppContext) {
+            let (state, cx) = window(&paragraphs(200), Container::Scrollable, cx);
+            state.update(cx, |state, cx| {
+                state.set_text(&paragraphs(150), cx);
+                state.restore_scroll_top(
+                    ListOffset {
+                        item_ix: 180,
+                        offset_in_item: px(0.),
+                    },
+                    cx,
+                );
+            });
+            cx.run_until_parked();
+            draw(cx);
+            state.read_with(cx, |state, _| {
+                let last = state.list_state.bounds_for_item(149).unwrap();
+                let viewport = state.list_state.viewport_bounds();
+                assert_eq!(last.bottom(), viewport.bottom());
+            });
         }
 
         #[gpui::test]
