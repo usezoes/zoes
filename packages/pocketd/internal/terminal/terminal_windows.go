@@ -111,8 +111,13 @@ func group(sess session) (int, error) { return sess.Pid(), nil }
 // stop hangs up the console, then kills the whole tree after grace, unless it ended first.
 func (s *Terminal) stop(grace time.Duration) {
 	s.mu.Lock()
-	c := s.sess.(conSession).c
+	sess := s.sess
 	s.mu.Unlock()
+	if _, sleeping := sess.(sleeper); sleeping {
+		sess.Stop(grace)
+		return
+	}
+	c := sess.(conSession).c
 	c.Hangup()
 	select {
 	case <-s.done:

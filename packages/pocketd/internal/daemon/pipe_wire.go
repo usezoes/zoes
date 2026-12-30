@@ -89,8 +89,12 @@ func (s chatSink) Loaded() { s.a.ClearTimeline() }
 
 // Bound saves the session as the agent's Conversation, which a restart resumes.
 func (s chatSink) Bound(session string) {
+	h := s.d.hintOf(s.pr)
+	if s.d.wrongWake(h, session) {
+		return
+	}
 	s.a.SetConversation(session)
-	if h := s.d.hintOf(s.pr); h == nil || !h.saved.SwitchingProvider {
+	if !h.waitForOpen() {
 		s.d.resumed(s.pr, session)
 	}
 }
@@ -173,7 +177,7 @@ func (c pipeDriver) Commands() ([]proto.Command, error) {
 func (d *Daemon) openChat(pr *presence, open func() (unsent []string, err error)) {
 	pr.opening.Go(func() {
 		if unsent, err := open(); err != nil {
-			if h := d.hintOf(pr); h != nil && h.saved.SwitchingProvider {
+			if h := d.hintOf(pr); h.waitForOpen() {
 				if errors.Is(err, acp.ErrConversationUnavailable) {
 					d.finish(h, "wrong_session")
 				} else {
@@ -184,7 +188,7 @@ func (d *Daemon) openChat(pr *presence, open func() (unsent []string, err error)
 			d.startFailed(pr, err, unsent)
 			return
 		}
-		if h := d.hintOf(pr); h != nil && h.saved.SwitchingProvider {
+		if h := d.hintOf(pr); h.waitForOpen() {
 			id := pr.a.Summary().ProviderSessionID
 			if id == "" || !h.saved.Fresh && h.saved.ConversationID != id {
 				d.finish(h, "wrong_session")

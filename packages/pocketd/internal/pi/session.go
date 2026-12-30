@@ -77,6 +77,7 @@ type Session struct {
 	// Shown is whether the agent already shows the session's history, as a
 	// moved agent does: Open replays none of it.
 	Shown   bool
+	Wake    string // the session a sleeping chat must reopen before its next prompt
 	agentID string
 	name    string // the agent's, for what the user reads
 	f       flavor
@@ -169,6 +170,16 @@ func (s *Session) Open(w jsonrpc.Wire, l state.Launch, midTurn bool) (unsent []s
 	if err == nil && (json.Unmarshal(data, &st) != nil || st.SessionID == "") {
 		err = fmt.Errorf("it gave no session")
 	}
+	if err == nil && s.Wake != "" && (st.SessionID != s.Wake || l.Model != "" && st.Model.name() != l.Model) {
+		err = errors.New("the session or model changed while resuming")
+	}
+	if err == nil && l.Effort != "" && l.Effort != st.Thinking {
+		_, err = s.call(c, CallWait, "set_thinking_level", map[string]any{"level": l.Effort})
+		if err != nil && s.Wake == "" {
+			log.Printf("pi %s: thinking %s: %v", s.agentID, l.Effort, err)
+			err = nil
+		}
+	}
 	if err != nil {
 		s.mu.Lock()
 		unsent = s.queue
@@ -179,11 +190,6 @@ func (s *Session) Open(w jsonrpc.Wire, l state.Launch, midTurn bool) (unsent []s
 	s.sink.Bound(st.SessionID)
 	if name := st.Model.name(); name != "" {
 		s.sink.SetModel(name)
-	}
-	if l.Effort != "" && l.Effort != st.Thinking {
-		if _, err := s.call(c, CallWait, "set_thinking_level", map[string]any{"level": l.Effort}); err != nil {
-			log.Printf("pi %s: thinking %s: %v", s.agentID, l.Effort, err)
-		}
 	}
 	if fast, ok := l.Options["fast"]; ok && s.f.fast {
 		if err := s.setFast(c, fast); err != nil {
@@ -295,25 +301,30 @@ func (s *Session) usable() (*Client, error) {
 
 func (s *Session) failed() error { return fmt.Errorf("%s didn't start: %w", s.name, s.err) }
 
-// Saved reports whether pi can resume the session: it writes the file it
-// names only once the session holds a prompt or a reply.
+// Saved reports whether pi can restart on this session without losing work.
 func (s *Session) Saved() (bool, error) {
 	c, err := s.usable()
 	if err != nil {
 		return false, err
 	}
 	var st struct {
-		File string `json:"sessionFile"`
+		File       string `json:"sessionFile"`
+		Streaming  bool   `json:"isStreaming"`
+		Compacting bool   `json:"isCompacting"`
+		Pending    int    `json:"pendingMessageCount"`
 	}
 	data, err := s.call(c, CallWait, "get_state", nil)
 	if err != nil {
 		return false, err
 	}
-	if json.Unmarshal(data, &st) != nil {
+	if json.Unmarshal(data, &st) != nil || st.Streaming || st.Compacting || st.Pending != 0 {
 		return false, nil
 	}
 	_, err = os.Stat(st.File)
-	return err == nil, nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return err == nil && !s.running && !s.stopping && !s.retrying && !s.compacting && !s.compactNext &&
+		len(s.queue)+len(s.sent)+len(s.asks) == 0, nil
 }
 
 // Settings switches the model, named provider/id, the thinking level or both for the session's next turns.

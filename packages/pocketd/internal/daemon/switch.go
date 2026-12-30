@@ -179,7 +179,7 @@ func (d *Daemon) move(pr *presence, want, resend string) bool {
 // new process settles. It reports whether the new process started.
 func (d *Daemon) restart(pr *presence, edit func(*state.Terminal), ok func(proto.AgentSummary) bool, resend string) bool {
 	info := pr.t.Info()
-	e := state.Terminal{TerminalID: info.ID, LaunchDir: info.Cwd, Cols: info.Cols, Rows: info.Rows, Local: info.Local}
+	e := terminalEntry(info)
 	pr.save(&e)
 	if e.AgentID == "" {
 		return false

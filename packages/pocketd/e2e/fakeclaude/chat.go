@@ -141,6 +141,9 @@ func (c *chatter) read(prompts chan<- string) {
 					"seven_day": map[string]int{"utilization": 51},
 				}
 			}
+			if l.Request.Subtype == "side_question" {
+				response["response"] = "side answer"
+			}
 			if l.Request.Subtype == "remote_control" {
 				note("remote_control: %v", l.Request.Enabled)
 				if l.Request.Enabled {

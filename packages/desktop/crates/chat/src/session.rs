@@ -24,8 +24,7 @@ pub struct Session {
     fold: Fold,
     /// Indices of model changes in the folded history, updated only where it was refolded.
     handoffs: Vec<usize>,
-    /// Sends the transcript shows, and whether a working row trails them: a send is on its way, or the agent compacts
-    /// where its transcript can't show it.
+    /// Number of echoed sends and whether a working row trails them.
     sends: (usize, bool),
     /// The sessions the chat delegated to, which tell the report summing the rest up.
     delegated: Vec<Span>,
@@ -43,28 +42,37 @@ impl Session {
     /// returns how the rows moved, if they did.
     pub fn update<B: Backend + ?Sized>(&mut self, backend: &B, revision: u64, items: &[B::Item], working: bool, now_ms: i64) -> Option<Change> {
         self.prefix = None;
-        self.update_by(revision, working, now_ms, |fold, t| backend.refold(items, t, fold))
+        self.update_by(revision, working, false, now_ms, |fold, t| backend.refold(items, t, fold))
     }
 
     /// The desktop owns the ordered timeline and knows when a draft
     /// changed in place. Any other source takes the normal comparison path.
-    pub fn update_agent(&mut self, agents: &agents::Agents, id: &str, provider: &str, working: bool, now_ms: i64) -> Option<Change> {
+    pub fn update_agent(&mut self, agents: &agents::Agents, agent: &agents::Summary, working: bool, now_ms: i64) -> Option<Change> {
+        let id = &agent.id;
+        self.outgoing.set_compacting(agent.compacting);
         let revision = agents.revision(id);
         let prefix = agents.timeline_prefixes.get(id);
         let same = self.prefix.as_ref().zip(prefix).is_some_and(|(a, b)| Arc::ptr_eq(a, b));
         if self.revision != revision {
             self.prefix = prefix.cloned();
         }
-        self.update_by(revision, working, now_ms, |fold, t| {
+        self.update_by(revision, working, agent.waking, now_ms, |fold, t| {
             let items = agents.timelines.get(id).map_or(&[][..], Vec::as_slice);
             if same && let Some(replaced) = fold.replace_last_text(items, t) {
                 return replaced;
             }
-            crate::for_provider(provider).refold(items, t, fold)
+            crate::for_provider(&agent.provider).refold(items, t, fold)
         })
     }
 
-    fn update_by(&mut self, revision: u64, working: bool, now_ms: i64, refold: impl FnOnce(&mut Fold, &mut Transcript) -> Vec<Turn>) -> Option<Change> {
+    fn update_by(
+        &mut self,
+        revision: u64,
+        working: bool,
+        waking: bool,
+        now_ms: i64,
+        refold: impl FnOnce(&mut Fold, &mut Transcript) -> Vec<Turn>,
+    ) -> Option<Change> {
         let old = (revision != self.revision).then(|| {
             self.revision = revision;
             self.outgoing.moved();
@@ -73,7 +81,7 @@ impl Session {
             (turns - replaced.len(), replaced)
         });
         self.outgoing.settle(&self.transcript, working, now_ms);
-        let sending = self.outgoing.trail().is_some();
+        let sending = waking || self.outgoing.trail().is_some();
         let sends = (self.outgoing.echoed().count(), sending || (self.outgoing.compacting() && !at_work(&self.transcript)));
         let regroup = self.regroup.take();
         if old.is_none() && sends == self.sends && regroup.is_none() {
@@ -490,6 +498,7 @@ mod tests {
         let (mut s, mut items, mut shown) = (Session::default(), Vec::new(), Transcript::default());
         let mut live = Session::default();
         let mut agents = agents::Agents::default();
+        let agent = agents::Summary { id: "a".into(), provider: "claude".into(), ..Default::default() };
         for (n, v) in updates.into_iter().enumerate() {
             let item: Item = serde_json::from_value(v).unwrap();
             agents.apply(agents::Event::Items("a".into(), vec![item.clone()]));
@@ -501,7 +510,7 @@ mod tests {
             assert_eq!(s.rows, rows, "update {n}");
             assert_eq!(s.ids, rows.iter().map(|r| r.id(&full)).collect::<Vec<_>>(), "update {n}");
             assert_eq!(splice, full_splice(&shown, &full), "update {n}");
-            assert_eq!(live.update_agent(&agents, "a", "claude", false, 0), splice, "live splice at {n}");
+            assert_eq!(live.update_agent(&agents, &agent, false, 0), splice, "live splice at {n}");
             assert_eq!(*live.transcript, full, "live transcript at {n}");
             assert_eq!(live.rows, rows, "live rows at {n}");
             assert_eq!(live.ids, s.ids, "live ids at {n}");
@@ -517,8 +526,9 @@ mod tests {
         let mut normal = Session::default();
         let event = |items| Event::Items("a".into(), items);
         let text = |n, body: &str| item(n, json!({"kind":"assistant","text":body}));
+        let agent = agents::Summary { id: "a".into(), provider: "codex".into(), ..Default::default() };
         let mut check = |a: &Agents| {
-            let new = live.update_agent(a, "a", "codex", true, 0);
+            let new = live.update_agent(a, &agent, true, 0);
             let old = normal.update(for_provider("codex"), a.revision("a"), &a.timelines["a"], true, 0);
             assert_eq!(new, old);
             assert_eq!(live.transcript, normal.transcript);
@@ -809,6 +819,18 @@ mod tests {
         assert!(s.outgoing.released().is_empty(), "the agent still works");
         s.update(backend, 3, &working, true, 30);
         assert!(s.outgoing.released().is_empty());
+    }
+
+    #[test]
+    fn a_remote_wake_shows_one_working_row_without_a_local_send() {
+        let agents = agents::Agents::default();
+        let mut agent = agents::Summary { id: "a".into(), provider: "claude".into(), waking: true, ..Default::default() };
+        let mut s = Session::default();
+        s.update_agent(&agents, &agent, false, 0);
+        assert_eq!(s.rows, [Row::Working]);
+        agent.waking = false;
+        s.update_agent(&agents, &agent, false, 1);
+        assert!(s.rows.is_empty());
     }
 
     #[test]

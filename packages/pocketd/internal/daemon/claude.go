@@ -287,6 +287,12 @@ func (d *Daemon) presentIn(id string) *presence {
 // so none of its lines land in the new conversation.
 func (d *Daemon) sessionStart(pr *presence, in hookInput) {
 	h := d.hintOf(pr)
+	if d.wrongWake(h, in.SessionID) {
+		return
+	}
+	if in.PermissionMode != "" {
+		pr.setMode(in.PermissionMode)
+	}
 	moving := h != nil && (h.moved || h.a.Stored())
 	pr.mu.Lock()
 	defer pr.mu.Unlock()
@@ -301,7 +307,7 @@ func (d *Daemon) sessionStart(pr *presence, in hookInput) {
 	}
 	pr.a.SetConversation(in.SessionID)
 	pr.a.SetAttached(true)
-	pr.hooked = true
+	pr.hooked = pr.hooked || in.Event == "SessionStart"
 	if in.Model != "" {
 		pr.a.SetModel(in.Model)
 	}

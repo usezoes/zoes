@@ -10,6 +10,9 @@ private func agent(_ status: String, failed: Bool = false) -> AgentSummary {
 
 @Test("the chat's bar says the agent needs you or failed, else working, else names the Mac")
 func theChatsBarSaysWhereTheAgentStands() {
+    var waking = agent("idle")
+    waking.waking = true
+    #expect(ChatTitle.subtitle(waking, busy: true, mac: "Studio") == "Starting…")
     #expect(ChatTitle.subtitle(agent("needsYou"), busy: true, mac: "Studio") == "Needs you")
     #expect(ChatTitle.subtitle(agent("done", failed: true), busy: false, mac: "Studio") == "Failed")
     #expect(ChatTitle.subtitle(agent("working"), busy: false, mac: "Studio") == "Working")

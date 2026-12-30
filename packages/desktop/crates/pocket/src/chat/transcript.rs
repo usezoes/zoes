@@ -479,8 +479,7 @@ impl View {
         let lengths = |t: &Transcript| latest_texts(t).map(|m| (m.id.clone(), m.text.len())).collect::<HashMap<_, _>>();
         let before = (self.session.revision() != agents.revision(&agent.id)).then(|| lengths(&self.session.transcript));
         let tail = self.session.live_tail().map(|f| self.session.transcript.turns[f].id.clone());
-        self.session.outgoing.set_compacting(agent.compacting);
-        if let Some((changed, range, count)) = self.session.update_agent(agents, &agent.id, &agent.provider, super::composer::working(agent), now_ms()) {
+        if let Some((changed, range, count)) = self.session.update_agent(agents, agent, super::composer::working(agent), now_ms()) {
             if let Some(turn) = chat::settled_tail(tail.as_deref(), &self.session.transcript) {
                 self.settled = Some((format!("{turn}#fold"), Instant::now()));
             }
@@ -1462,6 +1461,7 @@ impl View {
                     live => fold::live_fold(&id, fold::live_label(who, &model, &live), open, cx.reduce_motion(), on_toggle),
                 }
             }
+            Row::Working if side.agent.waking => fold::live(&id, i18n::t("Starting…").into(), cx.reduce_motion()),
             Row::Working if s.outgoing.compacting() => working::compacting(),
             Row::Working if s.outgoing.trail() == Some(agents::PromptState::Resending) => working::resending(),
             Row::Working => {

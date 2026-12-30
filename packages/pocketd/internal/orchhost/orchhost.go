@@ -158,6 +158,11 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 			if err := launch.ValidSwitch(p.Handoff.Provider, p.Handoff.Model, ""); err != nil {
 				return nil, err
 			}
+		}
+		if err := a.Wake(); err != nil {
+			return nil, err
+		}
+		if p.Handoff != nil {
 			driver, ok := a.Driver().(interface {
 				Handoff(context.Context, proto.ChatHandoff, string, func()) error
 			})

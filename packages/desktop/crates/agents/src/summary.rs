@@ -21,6 +21,7 @@ pub struct Summary {
     pub error: String,
     pub attached: bool,
     pub restore: String,
+    pub waking: bool,
     pub compacting: bool,
     pub pinned: bool,
     pub remote_url: Option<String>,

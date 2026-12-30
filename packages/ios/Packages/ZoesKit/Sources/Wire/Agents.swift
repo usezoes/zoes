@@ -50,6 +50,7 @@ public struct AgentSummary: Codable, Hashable, Sendable, Identifiable {
     public var error: String?
     public var attached: Bool
     public var restore: RestoreOutcome?
+    public var waking: Bool?
     public var compacting: Bool?
     public var pinned: Bool?
     public private(set) var remoteUrl: String?
