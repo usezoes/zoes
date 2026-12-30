@@ -200,7 +200,8 @@ pub struct TextViewState {
     rendered_index: Arc<OnceLock<RenderedIndex>>,
     range_highlights: Option<Arc<RangeHighlightFrame>>,
     pub(super) pending_reveal: Option<PendingReveal>,
-    pending_scroll: Option<ListOffset>,
+    /// Where to scroll, and the revision whose text it is for.
+    pending_scroll: Option<(ListOffset, usize)>,
     pub(super) selection_revision: usize,
     compatible_layout_update: bool,
     layout_text_style: Option<(gpui::TextStyle, Pixels)>,
@@ -1053,13 +1054,13 @@ impl TextViewState {
     /// [`Self::restore_scroll_top`] applies.
     pub fn scroll_top(&self) -> ListOffset {
         self.pending_scroll
-            .unwrap_or_else(|| self.list_state.logical_scroll_top())
+            .map_or_else(|| self.list_state.logical_scroll_top(), |(top, _)| top)
     }
 
     /// Scroll a scrollable view to `top` once its text is parsed, stopping at
     /// the end if `top` is past it.
     pub fn restore_scroll_top(&mut self, top: ListOffset, cx: &mut Context<Self>) {
-        self.pending_scroll = Some(top);
+        self.pending_scroll = Some((top, self.revision));
         cx.notify();
     }
 
@@ -1578,9 +1579,9 @@ impl Render for TextViewState {
         if let Some(block_ix) = reveal_block {
             self.list_state.scroll_to_reveal_item(block_ix);
         }
-        if !self.is_parsing()
-            && let Some(top) = self.pending_scroll.take()
-        {
+        if let Some((top, _)) = self.pending_scroll.take_if(|(_, revision)| {
+            self.committed_revision >= *revision || self.parsed_error.is_some()
+        }) {
             self.list_state.scroll_to(top);
         }
         content
@@ -3992,6 +3993,23 @@ mod tests {
             draw(cx);
             state.read_with(cx, |state, _| assert_eq!(state.scroll_top(), top));
 
+            cx.run_until_parked();
+            draw(cx);
+            assert_eq!(scroll_top(&state, cx), top);
+        }
+
+        #[gpui::test]
+        fn a_restored_scroll_top_waits_for_appended_text(cx: &mut TestAppContext) {
+            let (state, cx) = window(&paragraphs(200), Container::Scrollable, cx);
+            let top = ListOffset {
+                item_ix: 500,
+                offset_in_item: px(3.),
+            };
+            state.update(cx, |state, cx| {
+                state.set_text(&paragraphs(1000), cx);
+                state.restore_scroll_top(top, cx);
+            });
+            draw(cx);
             cx.run_until_parked();
             draw(cx);
             assert_eq!(scroll_top(&state, cx), top);
