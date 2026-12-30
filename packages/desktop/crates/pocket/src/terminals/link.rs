@@ -48,6 +48,8 @@ pub(crate) struct Link {
     dropped: bool,
     /// When the service confirmed this build after an install or a version mismatch.
     back: Option<Instant>,
+    /// Keep the completed update visible until the account gate has a screen to show.
+    pub(crate) hold_hand_back: bool,
     /// The bundled service's state; only release builds read it.
     pub(crate) service: Option<Service>,
 }
@@ -100,7 +102,11 @@ impl Link {
         if self.down_since.is_some() {
             return None;
         }
-        let t = now.duration_since(self.back?).as_secs_f32() / HAND_BACK.as_secs_f32();
+        let back = self.back?;
+        if self.hold_hand_back {
+            return Some(Update::Back(0.));
+        }
+        let t = now.duration_since(back).as_secs_f32() / HAND_BACK.as_secs_f32();
         (t < 1.).then_some(Update::Back(t))
     }
 
@@ -122,6 +128,18 @@ impl Link {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slow_account_lookup_keeps_the_completed_update_visible() {
+        let t = Instant::now();
+        let mut link = Link { hold_hand_back: true, ..Link::default() };
+        assert_eq!(link.update(t), None);
+        link.after_install(t);
+        link.connected("new", "new", true, t);
+        assert_eq!(link.update(t + HAND_BACK), Some(Update::Back(0.)));
+        link.hold_hand_back = false;
+        assert_eq!(link.update(t + HAND_BACK), None);
+    }
 
     #[test]
     fn an_app_swapped_on_disk_for_another_build_is_replaced() {

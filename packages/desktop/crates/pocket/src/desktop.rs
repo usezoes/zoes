@@ -851,8 +851,16 @@ impl Render for Desktop {
         {
             window.request_animation_frame();
         }
+        let gate = self.sync_sign_in(cx);
+        let hold = gate == crate::sign_in::Gate::Hold;
+        if self.terminals.read(cx).link.hold_hand_back != hold {
+            self.terminals.update(cx, |t, cx| {
+                t.link.hold_hand_back = hold;
+                cx.notify();
+            });
+        }
         let updating = self.terminals.read(cx).link.update(now).is_some();
-        let gate = self.sync_sign_in(updating, window, cx);
+        self.sync_sign_in_texture(gate == crate::sign_in::Gate::SignIn && !updating, window, cx);
         self.sync_view(window, cx);
         self.sync_browser(window, cx);
         self.sync_preview_pages(window, cx);
