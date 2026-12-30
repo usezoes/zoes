@@ -348,6 +348,9 @@ func (d *Daemon) streamLine(pr *presence, text string) {
 	case l.Type == "control_cancel_request":
 		s.cancel(l.RequestID)
 	case l.Type == "system" && l.Subtype == "init":
+		if d.wrongWake(d.hintOf(pr), l.SessionID) {
+			return
+		}
 		s.stopped(true)
 		if l.PermissionMode != "" {
 			pr.setMode(l.PermissionMode)
@@ -424,6 +427,25 @@ func (d *Daemon) canUseTool(pr *presence, id string, raw json.RawMessage) {
 type claudeStream struct {
 	d  *Daemon
 	pr *presence
+}
+
+func (c claudeStream) canSleep(e state.Terminal) bool {
+	c.pr.mu.Lock()
+	hooked := c.pr.hooked
+	c.pr.mu.Unlock()
+	n := written(e.TranscriptPath)
+	if !hooked || n == 0 || c.pr.tailed.Load() != n {
+		return false
+	}
+	// Until the next prompt branches the transcript, a plain resume undoes the rewind.
+	c.d.mu.Lock()
+	r, rewound := c.d.rewound[e.AgentID]
+	c.d.mu.Unlock()
+	if rewound {
+		_, leaf := claude.LastReply(e.TranscriptPath)
+		return leaf != "" && leaf != r.leaf
+	}
+	return true
 }
 
 func (c claudeStream) driver(t termDriver) agent.Driver { return streamDriver{t, c.d} }

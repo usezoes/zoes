@@ -283,6 +283,7 @@ type AgentSummary struct {
 	Error      string `json:"error,omitempty"`
 	Attached   bool   `json:"attached"`
 	Restore    string `json:"restore,omitempty"`
+	Waking     bool   `json:"waking,omitempty"`
 	Compacting bool   `json:"compacting,omitempty"`
 	Pinned     bool   `json:"pinned,omitempty"`
 	RemoteURL  string `json:"remoteUrl,omitempty"`

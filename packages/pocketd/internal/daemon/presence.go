@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"pocketd/internal/accounts"
@@ -73,7 +74,7 @@ type presence struct {
 	report sync.Mutex
 }
 
-func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) *presence {
+func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) {
 	ctx, cancel := context.WithCancel(context.Background())
 	argv, s := invoked(p.Argv), (*stream)(nil)
 	if inner := piped(argv); inner != nil {
@@ -94,7 +95,11 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 		return c
 	}
 	origin := t.TakeOrigin()
-	h := d.adopt(pr, driver)
+	h, ok := d.adopt(pr, driver)
+	if !ok {
+		cancel()
+		return
+	}
 	if h != nil {
 		pr.a = h.a
 		pr.previous = h.saved.Previous
@@ -111,7 +116,7 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 		pr.launch = l
 	}
 	// A handed-down agent never restarted, so a switch since its launch outlives the argv.
-	if h != nil && (h.carried || h.saved.SwitchingProvider) && h.saved.Launch != nil {
+	if h != nil && (h.carried || h.saved.SwitchingProvider || h.saved.Sleeping) && h.saved.Launch != nil {
 		pr.launch = *h.saved.Launch
 	}
 	pr.a.SetTerminal(info.ID)
@@ -137,7 +142,7 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 	d.present[info.ID] = pr
 	d.mu.Unlock()
 	d.catchUp(pr)
-	return pr
+	d.attach(pr)
 }
 
 // launched reads the launch of provider's agent from the command line pocketd
@@ -189,8 +194,12 @@ func (d *Daemon) Running(provider, id string) int {
 // place names the Project and Worktree pr's Terminal was opened in. The
 // branch can move under a running agent, so each turn end places it again.
 func (d *Daemon) place(pr *presence) {
-	p, _ := worktree.Find(d.Registry.Load(), pr.t.Info().Cwd)
-	pr.a.SetLocation(p.Project, p.ProjectID, p.Tree, p.Worktree, p.Branch, p.Main)
+	d.placeAgent(pr.a, pr.t.Info().Cwd)
+}
+
+func (d *Daemon) placeAgent(a *agent.Agent, cwd string) {
+	p, _ := worktree.Find(d.Registry.Load(), cwd)
+	a.SetLocation(p.Project, p.ProjectID, p.Tree, p.Worktree, p.Branch, p.Main)
 }
 
 // cleared is a turn the user stopped: it ends like any other, so the agent may switch.
@@ -440,6 +449,10 @@ func (pr *presence) save(e *state.Terminal) {
 	launch := pr.launch
 	e.TranscriptPath = pr.transcript
 	pr.mu.Unlock()
+	if e.Sleeping {
+		launch.Model = cmp.Or(s.Model, launch.Model)
+		launch.Effort = cmp.Or(s.Effort, launch.Effort)
+	}
 	e.Previous = pr.previousChats()
 	e.Provider, e.ConversationID, e.Launch = pr.provider, s.ProviderSessionID, &launch
 	e.AgentID, e.CreatedAt, e.UpdatedAt, e.Status, e.Failed, e.Origin, e.Pinned = s.ID, s.CreatedAt, s.UpdatedAt, pr.a.Turn(), s.Failed, s.Origin, s.Pinned

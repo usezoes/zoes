@@ -209,6 +209,7 @@ zoes host add [--name &lt;text&gt;] [--json] &lt;ssh-alias&gt;</code></pre>
 						<tr><td><code>cloud.port</code></td><td>1024 to 65535</td><td>4521</td><td>Port for direct connections between devices on the same Zoes Cloud account.</td></tr>
 						<tr><td><code>awake.enabled</code></td><td><code>true</code>, <code>false</code></td><td><code>true</code></td><td>Prevent idle sleep while agents work on macOS.</td></tr>
 						<tr><td><code>awake.lingerMinutes</code></td><td>0 to 60</td><td>2</td><td>Minutes to keep the Mac awake after the last agent stops working.</td></tr>
+						<tr><td><code>chat.sleepMinutes</code></td><td>0 to 1440</td><td>0</td><td>Minutes before an idle chat sleeps. Zero keeps chats awake.</td></tr>
 						<tr><td><code>restore.resumeAgents</code></td><td><code>true</code>, <code>false</code></td><td><code>true</code></td><td>Whether agents resume after pocketd or the machine restarts.</td></tr>
 					</tbody>
 				</table>

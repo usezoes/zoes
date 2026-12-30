@@ -95,9 +95,10 @@ type Session struct {
 	opening bool   // the call that opens it is out, so what the agent says is the session's history
 	saved   string // the session a load is out for
 	// replay holds that history until the agent has loaded it whole: a load that fails shows none of it.
-	replay []timeline.Event
-	ready  bool // it is open and set to its launch: turns may start
-	launch state.Launch
+	replay   []timeline.Event
+	ready    bool // it is open and set to its launch: turns may start
+	loadable bool
+	launch   state.Launch
 	// startedOn is the access whose _meta session/new took, which the session keeps.
 	startedOn string
 	// openedWith holds the session parameters, which a restart's new session takes too.
@@ -341,7 +342,12 @@ func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) 
 	if err != nil {
 		return opened{}, err
 	}
+	var capabilities struct {
+		AgentCapabilities struct{ LoadSession bool }
+	}
+	json.Unmarshal(init, &capabilities)
 	s.mu.Lock()
+	s.loadable = capabilities.AgentCapabilities.LoadSession
 	s.steers = steers(init)
 	s.mu.Unlock()
 	params := s.sessionParams(init, cwd)
@@ -377,6 +383,9 @@ func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) 
 		s.loaded(err == nil && !gone, left)
 		s.mu.Unlock()
 		loadErr := err
+		if s.Handoff && missingSession(err) {
+			return opened{}, ErrConversationUnavailable
+		}
 		if err != nil {
 			log.Printf("acp %s: session/load %s: %v", s.agentID, saved, err)
 			// A resume replays nothing, so the timeline keeps what it shows.
@@ -390,7 +399,7 @@ func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) 
 			return r, nil
 		}
 		if s.Handoff {
-			if gone || missingSession(loadErr) || missingSession(err) || unsupported(loadErr) && unsupported(err) {
+			if gone || missingSession(err) || unsupported(loadErr) && unsupported(err) {
 				return opened{}, ErrConversationUnavailable
 			}
 			return opened{}, err
@@ -524,6 +533,9 @@ func (s *Session) apply(l state.Launch, model string, handoff bool) error {
 	}
 	if l.Effort != "" {
 		if err := s.setEffort(l.Effort); err != nil {
+			if handoff {
+				return err
+			}
 			s.notice(fmt.Sprintf("%s couldn't set effort to %s: %v", s.name, l.Effort, err))
 		}
 	}
@@ -1772,4 +1784,11 @@ func (s *Session) Restart(carry string) error {
 	s.mu.Unlock()
 	s.sink.Bound(id)
 	return s.apply(l, model, false)
+}
+
+func (s *Session) CanSleep() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loadable && s.ready && !s.running && !s.stopping && s.carry == "" &&
+		len(s.asks)+len(s.queue)+len(s.steered)+s.out == 0
 }

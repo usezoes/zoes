@@ -861,3 +861,177 @@ func TestAnAgentSavedBeforeItsLastMoveWasKeptTakesItFromItsTranscript(t *testing
 		t.Fatalf("updatedAt = %d", a.Summary().UpdatedAt)
 	}
 }
+
+func TestSleepingChatWaitsForAPromptEvenWithStartupResumeOff(t *testing.T) {
+	d := newDaemon(t)
+	f := savedAgent(t.TempDir(), "claude")
+	e := &f.Terminals[0]
+	e.Status, e.Chat, e.Pinned = "idle", true, true
+	e.Launch = &state.Launch{Access: "full", Model: "opus", Effort: "high"}
+	e.Sleeping = true
+	calls := 0
+	d.Relaunch = func(saved state.Terminal) (string, []string, string) {
+		calls++
+		if !saved.KeepAccess || saved.ConversationID != "c1" || !reflect.DeepEqual(saved.Launch, e.Launch) {
+			t.Fatalf("wake lost settings: %+v", saved)
+		}
+		return "", nil, "resume_not_accepted"
+	}
+	d.Restore(f, "/bin/sh")
+	term := d.Terminals.Get(e.TerminalID)
+	if term == nil {
+		t.Fatal("sleep removed the tab")
+	}
+	t.Cleanup(term.Close)
+	d.poll()
+	if term.Pid() != 0 || calls != 0 || len(d.Terminals.Roots()) != 0 || !d.restored() {
+		t.Fatalf("reading woke the chat or blocked startup: pid %d, calls %d", term.Pid(), calls)
+	}
+	a, err := d.Agents.Get(e.AgentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := a.Summary()
+	if !before.Pinned || !before.ChatOnly || before.Access != "full" || before.Model != "opus" || before.Effort != "high" || before.UpdatedAt != 9 {
+		t.Fatalf("restored %+v", before)
+	}
+	for i := 1; i <= 2; i++ {
+		if err := a.Driver().Prompt("retry"); err == nil || calls != i || !reflect.DeepEqual(before, a.Summary()) || term.Pid() != 0 {
+			t.Fatalf("failed wake lost the chat: %v, %d calls, %+v", err, calls, a.Summary())
+		}
+	}
+	d.Relaunch = func(state.Terminal) (string, []string, string) { return "/bin/sh", []string{"-c", "exit 1"}, "" }
+	if err := a.Driver().Prompt("again"); err == nil {
+		t.Fatal("sent through a failed launcher")
+	}
+	term = d.Terminals.Get(e.TerminalID)
+	if term == nil || term.Pid() != 0 || !reflect.DeepEqual(before, a.Summary()) {
+		t.Fatal("an early exit lost the sleeping chat")
+	}
+	term.Close()
+	eventually(t, "close removes the sleeping chat", func() bool {
+		return len(d.Snapshot().Terminals) == 0 && len(d.Agents.List()) == 0
+	})
+}
+
+func TestSleepWaitsForClaudeToWriteTheRewoundBranch(t *testing.T) {
+	d := newDaemon(t)
+	pr := chatIn(t, d)
+	path := transcript(t, "first")
+	appendLine(t, path, `{"type":"assistant","uuid":"removed"}`)
+	d.sessionStart(pr, hookInput{Event: "SessionStart", SessionID: "s1", TranscriptPath: path})
+	eventually(t, "the old branch", func() bool { return pr.tailed.Load() == written(path) })
+	e := pr.sleepEntry()
+	d.rewound = map[string]resumed{e.AgentID: {at: "first", leaf: "removed"}}
+	if pr.chat.canSleep(e) {
+		t.Fatal("sleep would bring the removed reply back")
+	}
+	appendLine(t, path, `{"type":"assistant","uuid":"new"}`)
+	eventually(t, "the new branch", func() bool { return pr.chat.canSleep(e) })
+}
+
+func TestSleepNeverCheckpointsABusyChatOrStopsWithoutACheckpoint(t *testing.T) {
+	d := newDaemon(t)
+	pr := chatIn(t, d)
+	path := transcript(t, "first")
+	appendLine(t, path, `{"type":"assistant","message":{"model":"claude-opus-4-6","content":[{"type":"text","text":"done"}]}}`)
+	d.sessionStart(pr, hookInput{SessionID: "s1", TranscriptPath: path})
+	eventually(t, "the complete transcript", func() bool { return pr.tailed.Load() == written(path) })
+	if pr.chat.canSleep(pr.sleepEntry()) {
+		t.Fatal("a chat without a SessionStart hook can only name its conversation after a prompt")
+	}
+	d.sessionStart(pr, hookInput{Event: "SessionStart", SessionID: "s1", TranscriptPath: path})
+	if !pr.chat.canSleep(pr.sleepEntry()) {
+		t.Fatal("the hook confirmed the conversation")
+	}
+	pr.typed = false
+	s := pr.a.Summary()
+	pr.a.SetSwitching("another")
+	saves := 0
+	save := func() error {
+		saves++
+		if e := d.Snapshot().Terminals[0]; !e.Sleeping || e.Launch.Model != "claude-opus-4-6" {
+			t.Fatalf("lost the model the provider reported: %+v", e.Launch)
+		}
+		return errors.New("disk full")
+	}
+	d.sleep(pr, s, pr.sleepEntry(), save)
+	if saves != 0 {
+		t.Fatal("checkpoint marked a busy chat asleep")
+	}
+	pr.a.SetSwitching("")
+	d.sleep(pr, pr.a.Summary(), pr.sleepEntry(), save)
+	if saves != 1 || !d.settled(pr) || pr.t.Pid() == 0 || d.Snapshot().Terminals[0].Sleeping {
+		t.Fatalf("checkpoint failed but the chat didn't stay live: %d saves", saves)
+	}
+	if _, ok := pr.a.Driver().(streamDriver); !ok {
+		t.Fatal("failed checkpoint lost the live driver")
+	}
+	d.sleep(pr, pr.a.Summary(), pr.sleepEntry(), func() error {
+		if d.Snapshot().Terminals[0].Sleeping {
+			d.streamLine(pr, chatAsk)
+			eventually(t, "a late ask", func() bool { return d.AskOpen(s.TerminalID) })
+		}
+		return nil
+	})
+	if pr.t.Pid() == 0 || !d.AskOpen(s.TerminalID) || d.Snapshot().Terminals[0].Sleeping {
+		t.Fatal("a question that arrived during the checkpoint was lost")
+	}
+}
+
+func wakingChat(t *testing.T, args ...string) (*Daemon, *terminal.Terminal, *agent.Agent, <-chan error) {
+	t.Helper()
+	d := newDaemon(t)
+	f := savedAgent(t.TempDir(), "claude")
+	e := &f.Terminals[0]
+	e.Status, e.Chat, e.Sleeping = "idle", true, true
+	bin := fakeAgent(t, "pocketd")
+	d.Relaunch = func(state.Terminal) (string, []string, string) {
+		return bin, args, ""
+	}
+	d.Restore(f, "/bin/sh")
+	term, a := restoredIn(t, d)
+	a.SetTitle("original")
+	sent := make(chan error, 1)
+	go func() { sent <- a.Driver().Prompt("follow up") }()
+	return d, term, a, sent
+}
+
+func TestSleepRequiresTheProviderToConfirmTheConversation(t *testing.T) {
+	previous := RestoreSettle
+	RestoreSettle = 10 * time.Millisecond
+	t.Cleanup(func() { RestoreSettle = previous })
+	d, term, a, sent := wakingChat(t, "pipe", "claude", "--resume", "c1", "-p")
+	pr := waitPresent(t, d, term)
+	time.Sleep(50 * time.Millisecond)
+	if d.hintOf(pr) == nil {
+		t.Fatal("settled without the conversation")
+	}
+	d.streamLine(pr, `{"type":"system","subtype":"init","session_id":"other","cwd":"/w","permissionMode":"bypassPermissions"}`)
+	if err := <-sent; err == nil || a.Summary().Access != "ask" || a.Summary().ProviderSessionID != "c1" || a.Summary().Title != "original" || term.Pid() != 0 {
+		t.Fatalf("wrong resume replaced the conversation: %v, %+v", err, a.Summary())
+	}
+}
+
+func TestSleepRejectsAnotherProviderWithoutAddingAnAgent(t *testing.T) {
+	d, term, _, sent := wakingChat(t, "pipe", "codex", "app-server")
+	eventually(t, "the wrong provider", func() bool { return term.Pid() > 0 })
+	d.observe(term)
+	if err := <-sent; err == nil || len(d.Agents.List()) != 1 || d.presentIn(term.Info().ID) != nil {
+		t.Fatalf("wrong provider: %v, agents: %+v", err, d.Agents.List())
+	}
+}
+
+func TestSleepKeepsTheChatIfTheAgentExitsBeforeItsPipeConnects(t *testing.T) {
+	d, term, a, sent := wakingChat(t, "pipe", "claude", "--resume", "c1", "-p")
+	pr := waitPresent(t, d, term)
+	d.sessionStart(pr, hookInput{Event: "SessionStart", SessionID: "c1"})
+	d.resumed(pr, "c1")
+	d.endAgent(pr)
+	if err := <-sent; err == nil || term.Pid() != 0 {
+		t.Fatalf("wake without a pipe: %v, pid %d", err, term.Pid())
+	}
+	if got, err := d.Agents.Get(a.ID()); err != nil || got != a || !d.Snapshot().Terminals[0].Sleeping {
+		t.Fatalf("lost the sleeping chat: %v", err)
+	}
+}

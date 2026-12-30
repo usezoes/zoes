@@ -16,6 +16,7 @@ import (
 	"pocketd/internal/agent"
 	"pocketd/internal/codex"
 	"pocketd/internal/proto"
+	"pocketd/internal/state"
 	"pocketd/internal/timeline"
 )
 
@@ -182,6 +183,12 @@ func (x *codexChat) status(st threadStatus) {
 	}
 }
 
+func (x *codexChat) canSleep(e state.Terminal) bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.c != nil && x.err == nil && x.thread == e.ConversationID && x.turn == "" && len(x.queued) == 0
+}
+
 func (x *codexChat) driver(c termDriver) agent.Driver { return codexChatDriver{c, x.d, x} }
 
 // attach opens the thread: the one a resumed or handed-down codex had, else a new one.
@@ -212,7 +219,7 @@ func (d *Daemon) chatCodex(x *codexChat, saved string, handedDown bool) {
 	method, params := "thread/start", map[string]any{"cwd": pr.t.Info().Cwd}
 	if saved != "" {
 		method, params = "thread/resume", map[string]any{"threadId": saved}
-		if h != nil && h.saved.SwitchingProvider && h.saved.Launch != nil && h.saved.Launch.Model != "" {
+		if h.waitForOpen() && h.saved.Launch != nil && h.saved.Launch.Model != "" {
 			params["model"] = h.saved.Launch.Model
 		}
 	}
@@ -239,6 +246,10 @@ func (d *Daemon) chatCodex(x *codexChat, saved string, handedDown bool) {
 	}
 	json.Unmarshal(res, &r)
 	thread := r.Thread.ID
+	if d.wrongWake(h, thread) {
+		c.Close()
+		return
+	}
 	if pr.a.Summary().ProviderSessionID == thread && !stored && !x.s.Shown {
 		pr.a.ClearTimeline()
 	}
@@ -281,7 +292,7 @@ func (x *codexChat) fail(err error) {
 	x.err = err
 	x.mu.Unlock()
 	x.pr.a.SetAttached(false)
-	if h := x.d.hintOf(x.pr); h != nil && h.saved.SwitchingProvider {
+	if h := x.d.hintOf(x.pr); h.waitForOpen() {
 		if strings.HasPrefix(err.Error(), "thread/resume: no rollout found") {
 			x.d.finish(h, "wrong_session")
 		} else {

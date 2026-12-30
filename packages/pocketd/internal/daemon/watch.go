@@ -87,7 +87,7 @@ func (d *Daemon) observe(t *terminal.Terminal) (midExec bool) {
 	}
 	switch {
 	case ok && pr == nil:
-		d.attach(d.startAgent(t, provider, proc.WithEnv(p)))
+		d.startAgent(t, provider, proc.WithEnv(p))
 	case !ok:
 		d.absent(t)
 	}

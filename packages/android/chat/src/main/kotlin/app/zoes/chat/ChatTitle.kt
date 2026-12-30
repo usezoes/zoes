@@ -10,6 +10,7 @@ object ChatTitle {
      */
     fun subtitle(agent: AgentSummary?, busy: Boolean, machine: String): String {
         if (agent == null) return machine
+        if (agent.waking == true) return "Starting…"
         return when (Status(agent.status, agent.failed ?: false, agent.attached)) {
             Status.NEEDS_YOU -> "Needs you"
             Status.FAILED -> "Failed"

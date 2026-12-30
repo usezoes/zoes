@@ -29,7 +29,7 @@ func (d *Daemon) Carry() []handoff.Terminal {
 		info := t.Info()
 		e, ok := saved[info.ID]
 		if !ok {
-			e = state.Terminal{TerminalID: info.ID, LaunchDir: info.Cwd, Cols: info.Cols, Rows: info.Rows, Local: info.Local}
+			e = terminalEntry(info)
 		}
 		pr := d.presentIn(info.ID)
 		// A restart still settling saves the launch from before it, not the one its agent resumed on.
@@ -166,6 +166,7 @@ func (d *Daemon) Reattach(clients []*holder.Client, carried []handoff.Terminal, 
 		if agent == nil {
 			agent = &handoff.Agent{Phase: phaseOf(e.Status), LaunchUnchecked: true}
 		}
+		e.Sleeping = false
 		d.expect(e, t, "", agent)
 	}
 	var rest []state.Terminal
@@ -221,7 +222,7 @@ func phaseOf(status string) string {
 // never stopped, so it stays attached and gets no restore notice.
 func (d *Daemon) handedOver(pr *presence, h *hint) {
 	pr.mu.Lock()
-	pr.hooked = true
+	pr.hooked = pr.hooked || pr.stream == nil
 	pr.mu.Unlock()
 	d.finish(h, "")
 }

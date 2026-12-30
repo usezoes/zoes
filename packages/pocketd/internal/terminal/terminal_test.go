@@ -729,3 +729,34 @@ func TestAHeldTerminalResizedBeforePocketdRestartsComesBackWithTheSameScreen(t *
 		})
 	}
 }
+
+func TestSleepEndsTheHolderButKeepsTheTerminalUntilClosed(t *testing.T) {
+	dir := holderDir(t)
+	m := held(t, dir)
+	s := spawn(t, m, "echo ready; exec sleep 60")
+	waitScreen(t, s, "ready")
+	id := s.Info().ID
+	if err := s.Sleep(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		if entries, err := os.ReadDir(dir); err == nil && len(entries) == 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("holder remains: %v, %v", entries, err)
+	}
+	s.Resize(60, 10)
+	if s.Pid() != 0 || m.Get(id) != s || s.Write([]byte("ignored")) == nil {
+		t.Fatal("sleep must leave a process-free tab")
+	}
+	if err := s.Replace("/bin/sh", []string{"-c", "echo awake; exec sleep 30"}, os.Environ(), "desktop"); err != nil {
+		t.Fatal(err)
+	}
+	waitScreen(t, s, "awake")
+	if s.Pid() <= 0 || s.Info().Cols != 60 {
+		t.Fatal("wake lost the terminal")
+	}
+}

@@ -24,6 +24,7 @@ type kind interface {
 // pipeChat is a provider's chat behind `pocketd pipe`, in place of its TUI.
 type pipeChat interface {
 	driver(c termDriver) agent.Driver
+	canSleep(state.Terminal) bool
 	attach()
 	out(line string) // a line the agent wrote
 }

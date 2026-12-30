@@ -644,6 +644,14 @@ func serve(sock, handed string) error {
 		}
 	}()
 	go writer.Run(ctx)
+	go d.SleepIdle(ctx, settings.ChatSleep, func(e state.Terminal, sleep func()) {
+		if _, fail := launch.Resume(e, settings.AgentArgs(e.Provider)); fail != nil {
+			return
+		}
+		if _, ok := l.Find(e.Provider, d.LoginEnv()); ok {
+			o.engine.IfIdle(e.AgentID, sleep)
+		}
+	}, writer.Checkpoint)
 	fmt.Println("pocketd listening on", sock)
 	if ownerLn != nil {
 		fmt.Println("owner: tcp://" + ownerLn.Addr().String())

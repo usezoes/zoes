@@ -65,6 +65,9 @@ pub(crate) fn mirror(store: &mut Store, config: &Map<String, Value>) -> bool {
     if let Some(n) = number("awake.lingerMinutes") {
         store.general.linger_minutes = n;
     }
+    if let Some(n) = number("chat.sleepMinutes") {
+        store.general.chat_sleep_minutes = n;
+    }
     if let Some(n) = number("automations.graceHours") {
         store.automations.grace_hours = n;
     }
@@ -347,6 +350,18 @@ mod tests {
         assert_eq!((store.general.resume_agents, store.general.keep_awake, store.general.linger_minutes), (false, false, 10));
         assert_eq!((store.automations.grace_hours, store.automations.history), (0, 200));
         assert!(!mirror(&mut store, config));
+    }
+
+    #[test]
+    fn the_sleep_menu_shows_the_hosts_idle_time() {
+        let mut store = Store::default();
+        assert!(mirror(&mut store, json!({"chat.sleepMinutes": 120}).as_object().unwrap()));
+        let sleep = super::super::catalog::find("chat-sleep").unwrap();
+        assert_eq!(sleep.value(&store).as_deref(), Some("2 hours"));
+        assert!(mirror(&mut store, json!({"chat.sleepMinutes": 7}).as_object().unwrap()));
+        assert_eq!(sleep.value(&store).as_deref(), Some("7 min"));
+        assert!(mirror(&mut store, json!({"chat.sleepMinutes": 0}).as_object().unwrap()));
+        assert_eq!(sleep.value(&store).as_deref(), Some("Never"));
     }
 
     #[test]

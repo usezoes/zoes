@@ -296,7 +296,7 @@ func (d *Daemon) Hook(ctx context.Context, p peer.Principal, m ops.Msg) ([]byte,
 	if in.SubagentID != "" {
 		return nil, nil
 	}
-	if in.PermissionMode != "" {
+	if in.PermissionMode != "" && in.Event != "SessionStart" {
 		pr.setMode(in.PermissionMode)
 	}
 	switch in.Event {

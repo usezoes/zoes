@@ -173,6 +173,11 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 			began(ctx, a, starts)
 			return map[string]any{"started": true}, nil
 		}
+		if d, ok := a.Driver().(interface{ Wake() error }); ok {
+			if err := d.Wake(); err != nil {
+				return nil, err
+			}
+		}
 		if !turnless(a, p.Text) {
 			h.Checkpoints.Start(ctx, a)
 		}

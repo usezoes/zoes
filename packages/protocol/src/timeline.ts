@@ -149,6 +149,7 @@ export const AgentSummary = Schema.Struct({
   error: Schema.optional(Schema.String),
   attached: Schema.Boolean,
   restore: Schema.optional(Schema.String),
+  waking: Schema.optional(Schema.Boolean),
   compacting: Schema.optional(Schema.Boolean),
   pinned: Schema.optional(Schema.Boolean),
   remoteUrl: Schema.optional(Schema.String),
