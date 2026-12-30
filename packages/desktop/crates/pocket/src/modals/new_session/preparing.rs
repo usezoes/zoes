@@ -72,7 +72,7 @@ impl Desktop {
         if !project::start::safe_origin(&origin) {
             return self.setup_copy_failed(&tagged, "The remote has a login in its address; remove it and try again".into(), cx);
         }
-        if !self.agents.setup_hosts.contains(&machine) {
+        if !self.agents.machine_can(&machine, agents::setup::SETUP_CAP) {
             return self.setup_copy_failed(&tagged, "Update Zoes on this machine to set up a project".into(), cx);
         }
         let local = project::start::checkout(self.aside.merges.checkouts(&source), None)

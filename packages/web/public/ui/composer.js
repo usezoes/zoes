@@ -26,9 +26,9 @@ const accessPill = (provider, access) => {
  * `state` is idle or working; `text` is what's typed, `caret` shows a blinking caret after it.
  * @example composer({ text: "Fix the stale terminal on resume", caret: true, provider: "claude", model: "Opus 5.5", effort: "High" })
  */
-export const composer = ({ text = "", caret = false, state = "idle", provider = "claude", model = "Opus 5.5", effort = "High", access = ACCESS[0], focused = caret, width = 904, pills = true, pr = false } = {}) =>
+export const composer = ({ text = "", caret = false, state = "idle", provider = "claude", model = "Opus 5.5", effort = "High", access = ACCESS[0], focused = caret, width = 904, pills = true, pr = false, placeholder = PLACEHOLDER[state] } = {}) =>
 	`<div class="${cls("z-ui z-composer", focused && "z-focus")}" style="--cw:${width}px"><div class="z-input">${
-		text ? esc(text) : `<span class="z-placeholder">${PLACEHOLDER[state]}</span>`
+		text ? esc(text) : `<span class="z-placeholder">${esc(placeholder)}</span>`
 	}${caret ? '<i class="z-caret"></i>' : ""}</div><div class="z-bar">${
 		pills
 			? `<span class="z-cpill">${providerIcon(provider, 16)}<b>${esc(model)}</b><span class="z-effort">${esc(effort)}</span>${chev()}</span>${accessPill(provider, access)}`

@@ -10,6 +10,33 @@ pub(crate) fn attachment_strip() -> Div {
     div().flex().flex_wrap().items_center().gap(px(8.)).pt(px(14.)).px(px(16.))
 }
 
+// GPUI otherwise keeps the full decoded image in the app cache after the draft is gone.
+#[derive(IntoElement)]
+pub(crate) struct Thumbnail {
+    pub(crate) source: ImageSource,
+    pub(crate) radius: f32,
+}
+
+impl RenderOnce for Thumbnail {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let thumb = img(self.source.clone()).size_full().rounded(px(self.radius)).object_fit(ObjectFit::Cover);
+        match self.source {
+            ImageSource::Resource(file) => {
+                let cache = window.use_keyed_state(("draft-file", super::hashed(file)), cx, |_, cx| RetainAllImageCache::new(cx));
+                thumb.image_cache(cache.read(cx))
+            }
+            ImageSource::Image(image) => {
+                window.use_keyed_state(("draft-paste", image.id()), cx, |_, cx| {
+                    image.claim_asset(cx);
+                    cx.on_release(move |_, cx| image.release_asset(cx)).detach();
+                });
+                thumb
+            }
+            _ => thumb,
+        }
+    }
+}
+
 pub(crate) fn image_card(source: impl Into<ImageSource>) -> Div {
     div()
         .relative()
@@ -17,7 +44,7 @@ pub(crate) fn image_card(source: impl Into<ImageSource>) -> Div {
         .flex_none()
         .rounded(px(10.))
         .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
-        .child(img(source).size_full().rounded(px(10.)).object_fit(ObjectFit::Cover))
+        .child(Thumbnail { source: source.into(), radius: 10. })
 }
 
 pub(crate) fn sent_image(source: impl Into<ImageSource>, max_width: f32) -> Div {

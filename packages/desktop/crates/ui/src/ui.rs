@@ -1280,12 +1280,20 @@ pub fn meta_row(items: Vec<AnyElement>) -> Div {
     )
 }
 
+const MONO_CELL_EM: f32 = 0.6;
+
+pub fn meta_diff_width(added: usize, removed: usize, size: f32) -> f32 {
+    const SIGNS_AND_GAP: u32 = 3;
+    let digits = |n: usize| n.max(1).ilog10() + 1;
+    (digits(added) + digits(removed) + SIGNS_AND_GAP) as f32 * size * MONO_CELL_EM
+}
+
 /// "+n −n" in the status colors, as the top bar shows it.
-pub fn meta_diff(added: usize, removed: usize, size: f32) -> Div {
+pub fn meta_diff(added: impl std::fmt::Display, removed: impl std::fmt::Display, size: f32) -> Div {
     div()
         .flex()
         .flex_none()
-        .gap(px(size * 0.6))
+        .gap(px(size * MONO_CELL_EM))
         .font_family(MONO)
         .text_size(px(size))
         .child(div().text_color(SUCCESS_TEXT).child(format!("+{added}")))

@@ -402,6 +402,13 @@ func expectPlain(_ code: String, _ language: String, _ text: String, sourceLocat
 }
 
 @Suite struct Data {
+    @Test("an exponent sign belongs to the number only when a digit follows")
+    func exponentSign() {
+        #expect(tokens("[1E+12, -2.5e-3, 3e+, 4E-]", "json") == [
+            Token("1E+12", .number), Token("-2.5e-3", .number), Token("3e", .number), Token("4E", .number),
+        ])
+    }
+
     @Test("json tells keys from strings")
     func json() {
         expectTokens(#"{"name": "x", "n": -1.5e3, "ok": true, "none": null, "list": ["a"]} // c"#, "json", [

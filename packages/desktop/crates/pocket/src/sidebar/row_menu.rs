@@ -514,7 +514,7 @@ impl Desktop {
                     rows.push(row("aside-menu-rename", "compose", "Rename…", MenuAction::Rename(local.clone())));
                 }
                 rows.extend(self.retitle_item(&project, &local, cx));
-                if is_local(&local) && self.agents.locals_offered_on(agents::locals::host(&local)) {
+                if is_local(&local) && self.agents.locals_offered_on(agents::host_of_id(&local)) {
                     if !rows.is_empty() {
                         rows.push(MenuItem::Divider);
                     }

@@ -413,13 +413,7 @@ extension Lexer {
             while i < end, isIdent(b[i]) || b[i] == UInt8(ascii: "-") { i += 1 }
             var e = i
             while e < end, b[e] == 0x20 { e += 1 }
-            if at(e) == UInt8(ascii: ":"), isPreludeFeature() {
-                emit(.property, start, i)
-            } else if isDigit(c) {
-                emit(.number, start, i)
-            } else {
-                emit(.keyword, start, i)
-            }
+            emit(at(e) == UInt8(ascii: ":") && isPreludeFeature() ? .property : .keyword, start, i)
         case _ where isDigit(c):
             while i < end, isIdent(b[i]) || b[i] == UInt8(ascii: ".") || b[i] == UInt8(ascii: "%") { i += 1 }
             emit(.number, start, i)

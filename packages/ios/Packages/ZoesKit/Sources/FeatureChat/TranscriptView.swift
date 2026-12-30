@@ -57,7 +57,6 @@ final class ScrollState {
     /// steers, so the words fade in where they land rather than under a moving list. Until the agent stops, the next
     /// send or a jump to the end.
     var parked = false
-    var firstId: String?
     var snapLimit = SnapLimit()
     var frames: [RowFrame] = []
     /// Scrolled to once the list first lays out, which lands it at the end.

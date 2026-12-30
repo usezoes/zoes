@@ -1848,6 +1848,7 @@ mod tests {
     const UNTRANSLATED: &[&str] = &[
         "English",
         "简体中文",
+        "한국어",
         "Zoes Cloud",
         "Antigravity",
         "Bing",

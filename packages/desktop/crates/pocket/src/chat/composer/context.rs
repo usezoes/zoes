@@ -40,23 +40,10 @@ impl Transfer {
     }
 }
 
-fn supported(agent: &agents::Summary, provider: &str, caps: &[String]) -> bool {
-    agent.chat_only
-        && agent.relationship != "subagent"
-        && agent.provider != provider
-        && agents::providers::get(&agent.provider).is_some()
-        && agents::providers::get(provider).is_some()
-        && caps.iter().any(|s| s == agents::chat_handoff::CAP)
-        && caps.iter().any(|s| s == "delivery.v1")
-        && agent.provider_session_id.as_deref().is_some_and(|id| !id.is_empty())
-}
-
 impl Desktop {
     pub(super) fn select_context(&mut self, id: &str, entry: &Entry, window: &mut Window, cx: &mut Context<Self>) {
         let Some(agent) = self.agents.get(id) else { return };
-        let (host, _) = hosts::session::untag(id);
-        let caps = host.map_or(self.agents.caps.as_slice(), |host| self.agents.machine_caps.get(host).map_or(&[][..], Vec::as_slice));
-        if !self.agents.owner() || !supported(agent, &entry.provider, caps) {
+        if !self.agents.can_transfer_context(agent, &entry.provider) {
             self.chats.composer.update(cx, |c, _| c.transfers.remove(id));
             return self.switch_chat_agent(id, entry.provider.clone(), entry.value.clone(), cx);
         }
@@ -374,27 +361,5 @@ impl ComposerState {
                 )
                 .child(div().text_color(TEXT_3).child(details)),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::supported;
-    #[test]
-    fn managed_chats_with_receipts_can_switch_to_any_other_known_provider() {
-        let caps = vec!["delivery.v1".into(), agents::chat_handoff::CAP.into()];
-        let mut a =
-            agents::Summary { id: "a".into(), provider: "claude".into(), chat_only: true, provider_session_id: Some("native".into()), ..Default::default() };
-        assert!(supported(&a, "codex", &caps));
-        assert!(!supported(&a, "codex", &[]));
-        for target in agents::providers::IDS {
-            assert_eq!(supported(&a, target, &caps), target != "claude");
-        }
-        assert!(!supported(&a, "unknown", &caps));
-        a.id = "host/a".into();
-        assert!(supported(&a, "codex", &caps));
-        a.id = "a".into();
-        a.chat_only = false;
-        assert!(!supported(&a, "codex", &caps));
     }
 }

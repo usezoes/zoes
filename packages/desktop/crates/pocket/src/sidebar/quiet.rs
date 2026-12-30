@@ -1,5 +1,3 @@
-//! The sidebar's Active list: which rows it shows, and which it folds away as quiet or counts as working.
-
 use super::fold::Fold;
 use super::recency::{GRACE, Key};
 use super::sections::Kind;
@@ -9,14 +7,12 @@ use git::github::PrState;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
-use store::sections::{GroupBy, Pin};
+use store::sections::Pin;
 
 /// Where the Active list puts a row or a project.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Stand {
     Listed,
-    /// Counted under its project, as nothing is asked of the user while it works.
-    Working,
     Quiet,
 }
 
@@ -36,12 +32,7 @@ struct Look {
 impl Look {
     fn stand(self, rule: &Rule) -> Stand {
         let still = self.merged || self.at.is_some_and(|at| rule.now_ms - at > rule.quiet_ms);
-        match self.status {
-            _ if self.held || self.open => Stand::Listed,
-            Status::Working => Stand::Working,
-            Status::Idle if still => Stand::Quiet,
-            _ => Stand::Listed,
-        }
+        if self.status == Status::Idle && still && !self.held && !self.open { Stand::Quiet } else { Stand::Listed }
     }
 }
 
@@ -72,8 +63,6 @@ impl Project {
 struct Rule {
     now_ms: i64,
     quiet_ms: i64,
-    /// Working rows are counted under their project, which only a list by project has.
-    counts_working: bool,
     /// A row is being renamed or dragged or has its menu open, so none leaves.
     busy: bool,
 }
@@ -128,15 +117,14 @@ impl Quiet {
         let mut wanted: Vec<(Key, Stand)> = Vec::new();
         self.total = 0;
         for p in projects {
-            let mut stands: Vec<Stand> = p.rows.iter().map(|r| r.look.stand(rule)).collect();
-            if !rule.counts_working || stands.iter().filter(|s| **s == Stand::Working).count() < 2 {
-                stands.iter_mut().filter(|s| **s == Stand::Working).for_each(|s| *s = Stand::Listed);
+            let mut active = p.stays() || p.own.is_some_and(|look| look.stand(rule) == Stand::Listed);
+            for row in &p.rows {
+                let stand = row.look.stand(rule);
+                active |= !row.apart && stand == Stand::Listed;
+                wanted.push((Key::Tree(row.key.clone()), stand));
             }
-            let own = p.own.map(|look| look.stand(rule) != Stand::Quiet);
-            let active = p.stays() || own == Some(true) || p.rows.iter().zip(&stands).any(|(r, s)| !r.apart && *s != Stand::Quiet);
             wanted.push((Key::Project(p.id.clone()), if active { Stand::Listed } else { Stand::Quiet }));
-            wanted.extend(p.rows.iter().zip(&stands).map(|(r, s)| (Key::Tree(r.key.clone()), *s)));
-            self.total += stands.len() + usize::from(own.is_some());
+            self.total += p.rows.len() + usize::from(p.own.is_some());
         }
         let was = std::mem::take(&mut self.stands);
         self.leaving.retain(|key, _| was.contains_key(key));
@@ -166,7 +154,6 @@ impl Desktop {
         let rule = Rule {
             now_ms: crate::util::now_ms(),
             quiet_ms: sections.quiet_after.ms(),
-            counts_working: sections.group_by == GroupBy::Project,
             busy: self.row_menu.is_some() || self.sidebar.read(cx).rename.is_some() || cx.has_active_drag(),
         };
         let on = sections.active_only && self.sidebar.read(cx).query(cx).is_empty();
@@ -259,7 +246,7 @@ mod tests {
 
     const DAY: i64 = 86_400_000;
     const NOW: i64 = 100 * DAY;
-    const RULE: Rule = Rule { now_ms: NOW, quiet_ms: DAY, counts_working: true, busy: false };
+    const RULE: Rule = Rule { now_ms: NOW, quiet_ms: DAY, busy: false };
     const FRESH: Look = Look { held: false, open: false, status: Status::Idle, merged: false, at: Some(NOW) };
     const OLD: Look = Look { at: Some(NOW - 9 * DAY), ..FRESH };
     const WORKING: Look = Look { status: Status::Working, ..FRESH };
@@ -304,16 +291,15 @@ mod tests {
     }
 
     #[test]
-    fn one_working_row_is_listed_and_two_are_counted() {
+    fn working_rows_stay_visible_when_a_second_one_starts() {
         let mut q = shown();
         q.observe(&[project("p", &[("a", WORKING), ("b", FRESH)])], &RULE, Instant::now());
         assert_eq!(stands(&q, &["a", "b"]), [Stand::Listed; 2]);
-        q.settle_now();
-        q.observe(&[project("p", &[("a", WORKING), ("b", WORKING), ("c", Look { held: true, ..WORKING })])], &RULE, Instant::now());
-        assert_eq!(stands(&q, &["a", "b", "c"]), [Stand::Working, Stand::Working, Stand::Listed]);
-        q.settle_now();
-        q.observe(&[project("p", &[("a", WORKING), ("b", WORKING)])], &Rule { counts_working: false, ..RULE }, Instant::now());
-        assert_eq!(stands(&q, &["a", "b"]), [Stand::Listed; 2]);
+        let rows = [project("p", &[("a", WORKING), ("b", WORKING), ("c", OLD)])];
+        let now = Instant::now();
+        q.observe(&rows, &RULE, now);
+        q.observe(&rows, &RULE, now + GRACE);
+        assert_eq!(stands(&q, &["a", "b", "c"]), [Stand::Listed, Stand::Listed, Stand::Quiet]);
     }
 
     #[test]
@@ -335,7 +321,7 @@ mod tests {
         let quiet: Vec<&str> = all.iter().map(|p| p.id.as_str()).filter(|id| q.stand(&Key::Project(id.to_string())) == Stand::Quiet).collect();
         assert_eq!(quiet, ["old", "bare", "apart", "stale"]);
         assert_eq!(q.total, 7, "rows and folders with sessions, not projects");
-        assert_eq!(stands(&q, &["a", "b", "c", "d", "e"]), [Stand::Working, Stand::Working, Stand::Quiet, Stand::Listed, Stand::Quiet]);
+        assert_eq!(stands(&q, &["a", "b", "c", "d", "e"]), [Stand::Listed, Stand::Listed, Stand::Quiet, Stand::Listed, Stand::Quiet]);
     }
 
     #[test]

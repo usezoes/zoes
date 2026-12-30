@@ -741,7 +741,7 @@ impl Desktop {
 
     /// An older pocketd, without hosts.v1, answered: it links no hosts, so the saved ones only show.
     pub(crate) fn hosts_read_only(&self) -> bool {
-        !self.agents.caps.is_empty() && !self.agents.hosts_offered()
+        self.agents.said_hello() && !self.agents.hosts_offered()
     }
 
     /// Its pocketd answers, which says nothing of its files: those need `hosts::remote::connected`, never there for a Cloud machine.

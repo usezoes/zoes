@@ -1,0 +1,54 @@
+---
+import { homes, type Home } from "../data/home";
+import { icon } from "../lib/ui.js";
+
+type Props = { current: Home["lang"]; label: string };
+const { current, label } = Astro.props;
+const selected = homes.find(home => home.lang === current)!;
+---
+<details id="language-menu">
+	<summary aria-label={`${label} · ${selected.name}`} title={label}>
+		<Fragment set:html={icon("globe", 19)} />
+		<span>{selected.name}</span>
+	</summary>
+	<div>
+		{homes.map(({ lang, name, path }) => (
+			<a href={path} lang={lang} hreflang={lang} aria-current={current === lang ? "page" : undefined}>
+				{name}
+				{current === lang && <Fragment set:html={icon("check", 16)} />}
+			</a>
+		))}
+	</div>
+</details>
+
+<script>
+	import { dismissOnExit } from "../lib/menu";
+
+	dismissOnExit(document.querySelector<HTMLDetailsElement>("#language-menu")!);
+</script>
+
+<style>
+	details { position: relative; font-size: 15px; font-weight: 550; }
+	summary, a { display: flex; align-items: center; min-height: 44px; }
+	summary { justify-content: center; gap: 7px; min-width: 40px; list-style: none; cursor: pointer; }
+	summary::-webkit-details-marker { display: none; }
+	details :global(.z-icon) { display: inline-flex; width: var(--s); height: var(--s); }
+	div {
+		position: absolute;
+		top: 100%;
+		right: 0;
+		width: 154px;
+		padding: 6px;
+		border: 1px solid light-dark(#fffdf4, #61495b);
+		border-radius: 16px;
+		background: var(--paper) light-dark(#fff8e9, #2a2033);
+		background-blend-mode: overlay;
+		box-shadow: 0 2px 8px #230f1926, 0 16px 36px light-dark(#53260838, #08041480);
+	}
+	a { justify-content: space-between; padding: 0 12px; border-radius: 10px; text-decoration: none; }
+	a:hover, a:focus-visible { background: light-dark(#84361210, #fff0dc12); }
+	summary:hover, details[open] summary, a[aria-current] { color: var(--link); }
+	@media (max-width: 1000px) {
+		summary span { display: none; }
+	}
+</style>

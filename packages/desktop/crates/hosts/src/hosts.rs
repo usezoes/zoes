@@ -163,7 +163,7 @@ pub fn split(key: &str) -> (Option<&str>, &str) {
 
 /// The host holding the tree `key`, a path or a Local's id; `None` for this Mac's.
 pub fn host_of(key: &str) -> Option<&str> {
-    if agents::locals::is_local(key) { agents::locals::host(key) } else { split(key).0 }
+    if agents::locals::is_local(key) { agents::host_of_id(key) } else { split(key).0 }
 }
 
 /// Whether a host's `path` starts with a drive, as only Windows paths do.

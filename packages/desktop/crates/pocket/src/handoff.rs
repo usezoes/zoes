@@ -200,7 +200,7 @@ impl HandoffState {
 }
 impl Desktop {
     pub(crate) fn can_hand_off(&self) -> bool {
-        !self.agents.observe_only() && self.agents.caps.iter().any(|c| c == "session-move.v1")
+        !self.agents.observe_only() && self.agents.machine_can("", "session-move.v1")
     }
     pub(crate) fn machine_label(&self, id: &str) -> String {
         self.space_name(&Space::on(host_of(id)))

@@ -9,7 +9,7 @@ impl Desktop {
         match (self.agents.given_name(key), hosts::split(key).0) {
             (Some(name), _) => name.to_string(),
             (None, Some(host)) => self.host_name(host),
-            (None, None) => "Local".to_string(),
+            (None, None) => i18n::t("Local").to_string(),
         }
     }
 

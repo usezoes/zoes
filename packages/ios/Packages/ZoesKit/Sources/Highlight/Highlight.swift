@@ -71,31 +71,11 @@ public enum Highlighter {
 }
 
 /// The languages with a lexer.
-enum Language: Equatable {
+enum Language: String {
     case bash, dockerfile, makefile, css, go, html, java, javascript, kotlin, markdown, python, rust, swift, toml, tsx, typescript, yaml, json, text
 
     init(id: String) {
-        switch id {
-        case "bash": self = .bash
-        case "dockerfile": self = .dockerfile
-        case "makefile": self = .makefile
-        case "css": self = .css
-        case "go": self = .go
-        case "html": self = .html
-        case "java": self = .java
-        case "javascript": self = .javascript
-        case "kotlin": self = .kotlin
-        case "markdown": self = .markdown
-        case "python": self = .python
-        case "rust": self = .rust
-        case "swift": self = .swift
-        case "toml": self = .toml
-        case "tsx": self = .tsx
-        case "typescript": self = .typescript
-        case "yaml": self = .yaml
-        case "json": self = .json
-        default: self = .text
-        }
+        self = Self(rawValue: id) ?? .text
     }
 }
 

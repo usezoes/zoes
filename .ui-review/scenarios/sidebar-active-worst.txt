@@ -9,6 +9,8 @@ pan #resize-column-0 -32 0
 move 900 400
 wait 500
 shot worst-narrow
+scroll #aside-repos 0 -400
+wait 600
 click #aside-more-quiet:*ingestion-service
 wait 600
 move 900 400

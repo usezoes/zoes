@@ -93,19 +93,15 @@ impl Queues {
 
     /// A new connection to the pocketd that holds `source`'s sessions (this Mac's for `None`) has told nothing yet.
     pub fn reconnected(&mut self, source: Option<&str>) {
-        self.asked.retain(|id| !of_source(id, source));
+        self.asked.retain(|id| crate::host_of_id(id) != source);
     }
 
     pub fn forget(&mut self, source: &str) {
-        self.by_agent.retain(|id, _| !of_source(id, Some(source)));
-        self.sending_now.retain(|(id, _)| !of_source(id, Some(source)));
-        self.steered.retain(|(id, _)| !of_source(id, Some(source)));
+        self.by_agent.retain(|id, _| crate::host_of_id(id) != Some(source));
+        self.sending_now.retain(|(id, _)| crate::host_of_id(id) != Some(source));
+        self.steered.retain(|(id, _)| crate::host_of_id(id) != Some(source));
         self.reconnected(Some(source));
     }
-}
-
-fn of_source(id: &str, source: Option<&str>) -> bool {
-    id.split_once('/').map(|(h, _)| h) == source
 }
 
 #[derive(Deserialize, Default)]

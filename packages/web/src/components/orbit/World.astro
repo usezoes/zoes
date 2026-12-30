@@ -1,6 +1,9 @@
 ---
 import { sessions } from "./launch.js";
+import type { Translate } from "../../data/home";
 
+type Props = { t: Translate };
+const { t } = Astro.props;
 const crew = [
 	{ avatar: "research", reply: "Found the bug!" },
 	{ avatar: "plan", reply: "I’ll split the work." },
@@ -9,7 +12,7 @@ const crew = [
 	{ avatar: "write", reply: "Tests passed!" },
 ];
 ---
-<div class="bridge" role="group" aria-label="Meet the agents">
+<div class="bridge" role="group" aria-label={t("Meet the agents")}>
 	<picture>
 		<source media="(max-width: 480px) and (max-aspect-ratio: 4/5) and (max-resolution: 2x)" type="image/avif" srcset="/orbit/mission-mobile-828.avif" width="1254" height="1254">
 		<source media="(max-width: 480px) and (max-aspect-ratio: 4/5) and (max-resolution: 2x)" srcset="/orbit/mission-mobile-828.webp" width="1254" height="1254">
@@ -25,10 +28,10 @@ const crew = [
 	{crew.map(({ avatar, reply }) => {
 		const { label, color, title } = sessions.find(session => session.avatar === avatar)!;
 		return (
-			<button id={`agent-${avatar}`} class={avatar} aria-label={`${label} — ${title}`} aria-controls="features" aria-pressed="false" style={`--color:${color}`}>
+			<button id={`agent-${avatar}`} class={avatar} aria-label={`${t(label)} — ${t(title)}`} aria-controls="features" aria-pressed="false" style={`--color:${color}`}>
 				<span class="eyes"></span>
 				<span class="signal"></span>
-				<span class="reply">{reply}</span>
+				<span class="reply">{t(reply)}</span>
 			</button>
 		);
 	})}
