@@ -101,13 +101,9 @@ func (b *Bots) SetSkill(bot, name, when, text string) error {
 	if err != nil {
 		return err
 	}
-	b.tooling.Lock()
-	err = b.putSkill(bot, proto.BotSkill{Name: name, When: when, Text: text, By: byUser})
-	b.tooling.Unlock()
-	if err != nil {
-		return err
-	}
-	return b.outdate(bot, name)
+	return b.outdating(bot, name, func() error {
+		return b.putSkill(bot, proto.BotSkill{Name: name, When: when, Text: text, By: byUser})
+	})
 }
 
 // putSkill keeps s and writes it where the bot's sessions, also the running ones, read it. The caller holds b.tooling.
@@ -135,26 +131,29 @@ func (b *Bots) putSkill(bot string, s proto.BotSkill) error {
 	return nil
 }
 
-// outdate settles what the bot proposed for a skill that the user changed since: its card shows the text from before.
-func (b *Bots) outdate(bot, name string) error {
-	ids, err := replaceOpen(b.db, bot, name)
-	if len(ids) > 0 {
+// outdating has the user change bot's skill name, which settles what the bot proposed for it: that card shows the text
+// from before.
+func (b *Bots) outdating(bot, name string, change func() error) error {
+	var ids []string
+	defer func() { b.dropCards(ids) }()
+	b.tooling.Lock()
+	defer b.tooling.Unlock()
+	if err := change(); err != nil {
+		return err
+	}
+	var err error
+	if ids, err = replaceOpen(b.db, bot, name); len(ids) > 0 {
 		b.toolsChanged(bot)
 	}
-	b.dropCards(ids)
 	return err
 }
 
 func (b *Bots) DeleteSkill(bot, name string) error {
-	if err := b.dropSkill(bot, name); err != nil {
-		return err
-	}
-	return b.outdate(bot, name)
+	return b.outdating(bot, name, func() error { return b.dropSkill(bot, name) })
 }
 
+// The caller holds b.tooling.
 func (b *Bots) dropSkill(bot, name string) error {
-	b.tooling.Lock()
-	defer b.tooling.Unlock()
 	if _, err := b.db.Exec(`DELETE FROM zoes_bot_skills WHERE bot_id = ? AND name = ?`, bot, name); err != nil {
 		return err
 	}

@@ -242,6 +242,9 @@ func TestAProposedSkillIsTheBotsOnceTheUserAddsIt(t *testing.T) {
 	if err := b.Answer(x.ID, second.ID, false); err != nil {
 		t.Fatal(err)
 	}
+	if skills, _ := b.Skills(x.ID); len(skills) != 1 || skills[0].Text != "Ask for the version" || skills[0].By != byBot {
+		t.Fatalf("%+v", skills)
+	}
 	b.db.Exec(`UPDATE zoes_bot_skill_proposals SET at = at - ?`, proposalWindow.Milliseconds())
 	var dropped []string
 	b.DropCard = func(id string) { dropped = append(dropped, id) }
@@ -252,8 +255,7 @@ func TestAProposedSkillIsTheBotsOnceTheUserAddsIt(t *testing.T) {
 	if err := b.Answer(x.ID, old.ID, true); !errors.Is(err, ErrNoProposal) || !slices.Equal(dropped, []string{old.ID}) {
 		t.Fatalf("what the user wrote since would be lost: %v %v", err, dropped)
 	}
-	b.db.Exec(`UPDATE zoes_bot_skills SET body = 'Ask for the version', author = 'bot'`)
-	if skills, _ := b.Skills(x.ID); len(skills) != 1 || skills[0].Text != "Ask for the version" || skills[0].By != byBot {
+	if skills, _ := b.Skills(x.ID); len(skills) != 1 || skills[0].Text != "Ask me" || skills[0].By != byUser {
 		t.Fatalf("%+v", skills)
 	}
 	b.db.Exec(`UPDATE zoes_bot_skill_proposals SET at = at - ?`, proposalWindow.Milliseconds())

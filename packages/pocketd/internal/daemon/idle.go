@@ -43,8 +43,13 @@ func (d *Daemon) restartPending(pr *presence) {
 	fresh := func(e *state.Terminal) { *e = lasting(*e) }
 	// One that failed to start again isn't tried a second time.
 	if !d.restart(pr, fresh, restartable, "") && (!d.settled(pr) || !restartable(pr.a.Summary())) {
-		// Its turn began, or another process took its place: that one is to start again then.
-		d.RestartIdle(pr.a.ID())
+		// Its turn began, or another process takes its place, now or in a moment: that one is to start again then.
+		pr.mu.Lock()
+		pr.again = true
+		pr.mu.Unlock()
+		if now := d.presenceOf(pr.a.ID()); now != pr {
+			d.RestartIdle(pr.a.ID())
+		}
 		return
 	}
 	if d.Restarted != nil {
