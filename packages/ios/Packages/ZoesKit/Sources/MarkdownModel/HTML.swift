@@ -229,7 +229,9 @@ enum HTML {
                 }
                 let node = Node(tag: tag)
                 stack.last!.children.append(node)
-                if !tag.selfClosing, !void.contains(tag.name), stack.count <= Reader.maxDepth { stack.append(node) }
+                // A list or table opens only with room for its rows and cells: its own text outside them isn't drawn.
+                let room = ["ul", "ol", "table"].contains(tag.name) ? 3 : 0
+                if !tag.selfClosing, !void.contains(tag.name), stack.count + room <= Reader.maxDepth { stack.append(node) }
             }
         }
         return root

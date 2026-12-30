@@ -20,6 +20,13 @@ struct HostileMarkdownTests {
         #expect("\(Markdown.parse(String(repeating: ">", count: 200) + " <div>kept</div>").blocks)".contains("kept"))
     }
 
+    @Test("a list or table at the HTML limit keeps its text", arguments: 26...36)
+    func deepHTMLStructure(_ depth: Int) {
+        let divs = String(repeating: "<div>", count: depth)
+        #expect("\(Markdown.parse(divs + "<ul><li>kept</li></ul>").blocks)".contains("kept"))
+        #expect("\(Markdown.parse(divs + "<table><tbody><tr><td>kept</td></tr></tbody></table>").blocks)".contains("kept"))
+    }
+
     @Test("markdown and HTML formatting share one limit")
     func mixedNesting() {
         func depth(_ inlines: [MDInline]) -> Int {
