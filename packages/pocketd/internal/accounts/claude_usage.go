@@ -136,7 +136,7 @@ func (s *Store) RefreshClaude(parent context.Context, id string, manual bool) {
 		return
 	}
 	key := providers.Claude.ID + "/" + id
-	interval := 4 * time.Minute
+	interval := readEvery
 	if manual {
 		interval = time.Minute
 	}

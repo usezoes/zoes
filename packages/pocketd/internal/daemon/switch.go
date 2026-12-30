@@ -42,7 +42,7 @@ func (d *Daemon) Switch(agentID, account string) error {
 		return errSwitchToOut
 	}
 	pr.mu.Lock()
-	pr.resend = ""
+	pr.resend, pr.picked = "", true
 	pr.mu.Unlock()
 	if summaryAccount(id) == pr.a.Summary().Account {
 		id = ""
@@ -64,14 +64,10 @@ func (d *Daemon) limitHit(pr *presence) {
 	if pr.typed || d.Resume == nil || !d.Accounts.AutoSwitch() {
 		return
 	}
-	if pr.provider != providers.Claude.ID {
-		ctx, cancel := context.WithTimeout(pr.ctx, LimitRefresh)
-		d.Accounts.Refresh(ctx, "")
-		cancel()
-	}
 	s := pr.a.Summary()
 	best := s.Switching
 	if best == "" {
+		d.readAccounts(pr.ctx, pr)
 		var ok bool
 		if best, ok = d.Accounts.Best(pr.provider, storeAccount(s.Account)); !ok {
 			return
@@ -79,10 +75,88 @@ func (d *Daemon) limitHit(pr *presence) {
 	}
 	// Set before the switch, which a turn ending may carry out at once.
 	pr.mu.Lock()
-	pr.resend = limitContinue
+	pr.resend, pr.picked = limitContinue, false
 	pr.mu.Unlock()
 	pr.a.SetSwitching(best)
 	d.switchPending(pr)
+}
+
+// KeepAccount has agent id, launched on an account the user named, stay there until its limit.
+func (d *Daemon) KeepAccount(id string) {
+	if pr := d.presenceOf(id); pr != nil {
+		pr.mu.Lock()
+		pr.picked = true
+		pr.mu.Unlock()
+	}
+}
+
+// readAccounts reads what an account choice for pr depends on.
+func (d *Daemon) readAccounts(ctx context.Context, pr *presence) {
+	ctx, cancel := context.WithTimeout(ctx, LimitRefresh)
+	defer cancel()
+	d.Accounts.ReadAll(ctx, pr.provider, storeAccount(pr.a.Summary().Account))
+}
+
+// Route moves agent id, about to be sent a message, off an account near its
+// limit. It returns once the agent takes prompts again; one that can't move
+// stays where it is.
+func (d *Daemon) Route(ctx context.Context, id string) {
+	pr := d.presenceOf(id)
+	if pr == nil || pr.typed || d.Resume == nil || d.Accounts == nil || !d.Accounts.AutoSwitch() ||
+		pr.provider == providers.Claude.ID && !d.canReportClaudeUsage(pr.env) || !d.between(pr) {
+		return
+	}
+	account := storeAccount(pr.a.Summary().Account)
+	u := d.Accounts.UsageOf(pr.provider, account)
+	pr.mu.Lock()
+	picked := pr.picked
+	pr.mu.Unlock()
+	if !u.Near() || picked && !u.Limited() {
+		return
+	}
+	d.readAccounts(ctx, pr)
+	choose := d.Accounts.Roomy
+	if u.Limited() {
+		choose = d.Accounts.Best
+	}
+	if to, ok := choose(pr.provider, account); ok {
+		d.moveNow(pr, to)
+	}
+}
+
+// between is whether pr can restart before its next turn with nothing lost:
+// background work would end with its process.
+func (d *Daemon) between(pr *presence) bool {
+	s := pr.a.Summary()
+	return d.settled(pr) && restartable(s) && s.Switching == "" && !s.Compacting && len(pr.a.Timeline.Lasting()) == 0 && d.resumable(pr)
+}
+
+// moveNow moves pr to account id and waits until it has settled there, or is back where it was.
+func (d *Daemon) moveNow(pr *presence, id string) {
+	source := terminalEntry(pr.t.Info())
+	pr.save(&source)
+	pr.mu.Lock()
+	picked := pr.picked
+	pr.picked = false
+	pr.mu.Unlock()
+	if !d.move(pr, summaryAccount(id), "") {
+		pr.mu.Lock()
+		pr.picked = picked
+		pr.mu.Unlock()
+		return
+	}
+	err := d.settleContext(pr)
+	if err == nil {
+		return
+	}
+	log.Printf("switch %s: on %s: %v; going back", source.AgentID, id, err)
+	old := pr
+	if current := d.presenceOf(source.AgentID); current != nil {
+		old = current
+	}
+	if d.restartSaved(old, source, func(s proto.AgentSummary) bool { return !midTurn(s.Status) }, "", true) {
+		d.settleContext(pr)
+	}
 }
 
 // switchPending moves pr to the account it is switching to, once it is

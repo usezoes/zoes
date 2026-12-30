@@ -57,6 +57,7 @@ type presence struct {
 	reported   bool   // an OSC 7501 report came: status is theirs, not the hooks'
 	heard      int    // reports and prompts so far, so a Stop hook can tell none followed it
 	typed      bool   // the user started it in a shell: Pocket never restarts it
+	picked     bool   // the user picked its account
 	resend     string // what it is sent once it switches at its account's limit
 	drafted    bool   // Claude's input may hold text the user typed
 	stashed    bool   // Claude holds a draft put aside with Ctrl+S
@@ -103,6 +104,7 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 	if h != nil {
 		pr.a = h.a
 		pr.previous = h.saved.Previous
+		pr.picked = h.saved.AccountPicked
 		pr.handoffEpoch = pr.a.Timeline.HandoffEpoch()
 		if pr.a.Provider() != provider {
 			pr.a.ChangeProvider(provider, h.saved.Launch.Model, h.saved.Account)
@@ -451,6 +453,7 @@ func (pr *presence) save(e *state.Terminal) {
 	}
 	pr.mu.Lock()
 	launch := pr.launch
+	e.AccountPicked = pr.picked
 	e.TranscriptPath = pr.transcript
 	pr.mu.Unlock()
 	if e.Sleeping {

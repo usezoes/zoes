@@ -1,7 +1,11 @@
 package accounts
 
 import (
+	"context"
+	"encoding/json"
 	"os"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -198,5 +202,66 @@ func TestAnAccountThatRefusedATurnAtALimitIsSkippedUntilItsWindowResets(t *testi
 	time.Sleep(1100 * time.Millisecond)
 	if got, _ := s.Best("claude", acme); got != BuiltIn {
 		t.Fatalf("best after the reset %q", got)
+	}
+}
+
+func TestANewSessionLeavesAnAccountNearItsLimitUnlessTheLaunchNamedIt(t *testing.T) {
+	for _, c := range []struct{ session, week float64 }{{85, 0}, {0, 95}} {
+		s := store(t)
+		signInClaude(t, s, BuiltIn, "me@home.dev")
+		work := add(t, s, "claude", "me@work.dev")
+		used(s, "claude", BuiltIn, c.session, c.week)
+		if got := pick(t, s, "", ""); got != BuiltIn {
+			t.Fatalf("%v: left for an account of unknown usage: %q", c, got)
+		}
+		used(s, "claude", work, 84, 94)
+		if got := pick(t, s, "", ""); got != work {
+			t.Fatalf("%v: %q", c, got)
+		}
+		if got := pick(t, s, BuiltIn, ""); got != BuiltIn {
+			t.Fatalf("%v: left the account the launch named: %q", c, got)
+		}
+		used(s, "claude", work, 85, 0)
+		if got := pick(t, s, "", ""); got != BuiltIn {
+			t.Fatalf("%v: left for an account near its own limit: %q", c, got)
+		}
+		s.SetAutoSwitch(false)
+		used(s, "claude", work, 0, 0)
+		if got := pick(t, s, "", ""); got != BuiltIn {
+			t.Fatalf("%v: left with switching off: %q", c, got)
+		}
+	}
+}
+
+func TestAWindowThatResetSinceTheReadIsntNearItsLimit(t *testing.T) {
+	past, ahead := time.Now().Add(-time.Minute).UnixMilli(), time.Now().Add(time.Minute).UnixMilli()
+	if u := (&Usage{Session: &Window{Percent: 99, ResetsAt: past}, Week: &Window{Percent: 94, ResetsAt: ahead}}); u.Near() {
+		t.Fatal("near a limit that reset")
+	}
+	if u := (&Usage{Session: &Window{Percent: 85, ResetsAt: ahead}}); !u.Near() {
+		t.Fatal("not near its limit")
+	}
+}
+
+func TestSessionsChoosingAtOnceShareTheReads(t *testing.T) {
+	s := store(t)
+	signInClaude(t, s, BuiltIn, "me@home.dev")
+	work := add(t, s, "claude", "me@work.dev")
+	s.SetClaudeUsage(true)
+	var mu sync.Mutex
+	var reads []string
+	s.ReadClaudeUsage = func(_ context.Context, id string) (json.RawMessage, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		reads = append(reads, id)
+		return json.RawMessage(`{"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":10}}}`), nil
+	}
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Go(func() { s.ReadAll(t.Context(), "claude", BuiltIn) })
+	}
+	wg.Wait()
+	if !slices.Equal(reads, []string{work, BuiltIn}) {
+		t.Fatalf("read %q", reads)
 	}
 }

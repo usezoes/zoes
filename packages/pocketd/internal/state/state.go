@@ -63,6 +63,8 @@ type Terminal struct {
 	UpdatedAt int64 `json:"updatedAt,omitempty"`
 	// Account is the managed account the agent ran on; empty is the built-in login.
 	Account string `json:"account,omitempty"`
+	// AccountPicked is whether the user picked Account for this session, so only its limit moves it.
+	AccountPicked bool `json:"accountPicked,omitempty"`
 	// Typed is whether the user started the agent in a shell, rather than Pocket.
 	Typed bool `json:"typed,omitempty"`
 	// Chat is whether the agent ran behind `pocketd pipe`, driven only by the chat.

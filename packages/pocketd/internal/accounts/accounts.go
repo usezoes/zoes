@@ -178,6 +178,9 @@ type Store struct {
 	pending      map[string]pending
 	// hits holds, by provider/id, until when an account that refused a turn at a limit counts as at one (unix ms).
 	hits map[string]int64
+	// reads is when each account but Claude's was last read, by provider/id.
+	reads   map[string]time.Time
+	reading sync.Mutex // one ReadAll at a time
 	// renewing holds who each account was before the sign-in now running on it, by provider/id.
 	renewing map[string]person
 	// refused says why an account's last sign-in wasn't kept, by provider/id.

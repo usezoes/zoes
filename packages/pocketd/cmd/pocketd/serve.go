@@ -332,7 +332,7 @@ func serve(sock, handed string) error {
 		return exe, env, ok && filepath.IsAbs(exe)
 	}
 	l.Names = worktreeNames
-	o.host.Broker, o.host.Launcher, o.host.LoginEnv, o.host.Projects, o.host.Planning = d.Broker, l, d.LoginEnv, reg, d.Planning
+	o.host.Broker, o.host.Launcher, o.host.LoginEnv, o.host.Projects, o.host.Planning, o.host.Route = d.Broker, l, d.LoginEnv, reg, d.Planning, d.Route
 	l.MCPFlags = o.host.ClaudeFlags
 	l.Checkpoint = o.checkpoints.Start
 	o.host.CloseTerminal = func(id string) {

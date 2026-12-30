@@ -37,12 +37,28 @@ func (u *Usage) Limited() bool {
 	return false
 }
 
+// A session leaves its account once it has used this much of a limit, in percent.
+const (
+	sessionMark = 85
+	weekMark    = 95
+)
+
+// Near is whether the account has used most of one of its limits, and it
+// hasn't reset since the read.
+func (u *Usage) Near() bool {
+	now := time.Now().UnixMilli()
+	past := func(w *Window, mark float64) bool {
+		return w != nil && w.Percent >= mark && (w.ResetsAt == 0 || w.ResetsAt > now)
+	}
+	return u != nil && (past(u.Session, sessionMark) || past(u.Week, weekMark))
+}
+
 // Pick is the account a new session of provider runs on: id when the launch
 // names one, else prefer, the Project's choice, else the default, else the
 // built-in one, else any other. One signed out is skipped, though Antigravity's
 // built-in one stays in until agy has answered; with none signed in it is the
-// built-in one. One at its limit gives way to the one with the most left, when
-// switching at a limit is on.
+// built-in one. One at its limit gives way to the one with the most left, and
+// one near it that the launch didn't name to one that isn't, when switching is on.
 func (s *Store) Pick(provider, id, prefer string) (string, error) {
 	if id != "" {
 		if _, err := s.Resolve(provider, id); err != nil {
@@ -69,8 +85,14 @@ func (s *Store) Pick(provider, id, prefer string) (string, error) {
 			break
 		}
 	}
-	if a := listed(picked); a != nil && s.limited(*a) && s.AutoSwitch() {
-		if best, ok := s.Best(provider, picked); ok {
+	if a := listed(picked); a != nil && s.AutoSwitch() {
+		best, ok := "", false
+		if s.limited(*a) {
+			best, ok = s.Best(provider, picked)
+		} else if picked != id && a.Usage.Near() {
+			best, ok = s.Roomy(provider, picked)
+		}
+		if ok {
 			return best, nil
 		}
 	}
@@ -82,9 +104,19 @@ func (s *Store) Pick(provider, id, prefer string) (string, error) {
 // false when every one is at a limit. An account signed in as the same person
 // as another isn't one to move to.
 func (s *Store) Best(provider, except string) (string, bool) {
+	return s.best(provider, except, s.limited)
+}
+
+// Roomy is Best among the accounts last read as not near a limit. One never
+// read may be, so it isn't worth leaving an account that still works for.
+func (s *Store) Roomy(provider, except string) (string, bool) {
+	return s.best(provider, except, func(a Account) bool { return a.Usage == nil || a.Usage.Near() || s.limited(a) })
+}
+
+func (s *Store) best(provider, except string, full func(Account) bool) (string, bool) {
 	best, ok, unread, peak := "", false, false, 0.0
 	for _, a := range s.List(func(string, string) int { return 0 }) {
-		if a.Provider != provider || a.ID == except || a.Same != "" || a.Pending || !a.SignedIn || s.limited(a) {
+		if a.Provider != provider || a.ID == except || a.Same != "" || a.Pending || !a.SignedIn || full(a) {
 			continue
 		}
 		u, p := a.Usage == nil, a.Usage.Peak()
@@ -124,7 +156,17 @@ func (s *Store) limited(a Account) bool {
 	return a.Usage.Limited() || time.Now().UnixMilli() < until
 }
 
-// AutoSwitch is whether an agent at its account's limit moves to another;
+// UsageOf is id's usage as last read; nil when it isn't known.
+func (s *Store) UsageOf(provider, id string) *Usage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u, ok := s.usage[provider+"/"+id]; ok {
+		return &u
+	}
+	return nil
+}
+
+// AutoSwitch is whether an agent near its account's limit moves to another;
 // on until turned off.
 func (s *Store) AutoSwitch() bool {
 	s.mu.Lock()

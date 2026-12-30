@@ -56,6 +56,8 @@ type Host struct {
 	StateDir string
 	// URL is the MCP endpoint, http://127.0.0.1:<port>/mcp.
 	URL string
+	// Route puts an agent about to be sent a message where its next turn should run; nil leaves it.
+	Route func(ctx context.Context, id string)
 	// Planning says whether the agent in a terminal is in plan mode.
 	Planning func(terminal string) bool
 	// LoginEnv is the user's shell environment, for git.
@@ -177,6 +179,9 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 			}
 			began(ctx, a, starts)
 			return map[string]any{"started": true}, nil
+		}
+		if h.Route != nil && !turnless(a, p.Text) {
+			h.Route(ctx, a.ID())
 		}
 		if !turnless(a, p.Text) {
 			h.Checkpoints.Start(ctx, a)

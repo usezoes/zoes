@@ -1,11 +1,14 @@
 package accounts
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +33,9 @@ type Usage struct {
 	Stale          bool         `json:"stale,omitempty"`
 }
 
+// readEvery is how often an account's usage is read unless the user asks.
+const readEvery = 4 * time.Minute
+
 var client = &http.Client{Timeout: 10 * time.Second}
 
 // Refresh checks Codex and Antigravity, optionally limited to id.
@@ -40,23 +46,68 @@ func (s *Store) Refresh(ctx context.Context, id string) {
 		if a.Pending || !a.SignedIn && a.Provider != providers.Antigravity.ID || id != "" && a.ID != id {
 			continue
 		}
-		wg.Go(func() {
-			u, err := s.fetch(ctx, a.Provider, a.ID)
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			if s.usage == nil {
-				s.usage = map[string]Usage{}
-			}
-			key := a.Provider + "/" + a.ID
-			if err != nil {
-				if old, ok := s.usage[key]; ok {
-					old.Stale = true
-					s.usage[key] = old
-				}
-				return
-			}
-			s.usage[key] = u
-		})
+		wg.Go(func() { s.read(ctx, a.Provider, a.ID) })
+	}
+	wg.Wait()
+}
+
+func (s *Store) read(ctx context.Context, provider, id string) {
+	key := provider + "/" + id
+	s.mu.Lock()
+	if s.reads == nil {
+		s.reads = map[string]time.Time{}
+	}
+	s.reads[key] = time.Now()
+	s.mu.Unlock()
+	u, err := s.fetch(ctx, provider, id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.usage == nil {
+		s.usage = map[string]Usage{}
+	}
+	if err != nil {
+		if old, ok := s.usage[key]; ok {
+			old.Stale = true
+			s.usage[key] = old
+		}
+		return
+	}
+	s.usage[key] = u
+}
+
+// ReadAll reads the accounts of provider a session leaving from could move
+// to, those known least first, then from. Sessions choosing at once share the
+// reads: each account is read at most every readEvery.
+func (s *Store) ReadAll(ctx context.Context, provider, from string) {
+	all := slices.DeleteFunc(s.List(func(string, string) int { return 0 }), func(a Account) bool {
+		return a.Provider != provider || a.Pending || !a.SignedIn || a.Same != ""
+	})
+	known := func(a Account) int64 {
+		switch {
+		case a.ID == from:
+			return math.MaxInt64
+		case a.Usage == nil:
+			return 0
+		}
+		return a.Usage.At
+	}
+	slices.SortStableFunc(all, func(a, b Account) int { return cmp.Compare(known(a), known(b)) })
+	if provider == providers.Claude.ID {
+		for _, a := range all {
+			s.RefreshClaude(ctx, a.ID, false)
+		}
+		return
+	}
+	s.reading.Lock()
+	defer s.reading.Unlock()
+	var wg sync.WaitGroup
+	for _, a := range all {
+		s.mu.Lock()
+		last := s.reads[provider+"/"+a.ID]
+		s.mu.Unlock()
+		if time.Since(last) >= readEvery {
+			wg.Go(func() { s.read(ctx, provider, a.ID) })
+		}
 	}
 	wg.Wait()
 }
