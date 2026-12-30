@@ -39,6 +39,8 @@ Run `nix run github:usezoes/zoes` with flakes enabled. The flake packages a pinn
 
 To install it declaratively, add `inputs.zoes.url = "github:usezoes/zoes";` to your system flake. In a NixOS module with access to that input, add `zoes.packages.x86_64-linux.default` to `environment.systemPackages`. Launch Zoes from the application menu or with `zoes-desktop`. Update through your flake lock and rebuild your system.
 
+After an update, launch `zoes-desktop` to refresh the user service if the daemon path changed. If you used an earlier version of this flake, run this command once from the terminal to repair any menu shortcut that still opens the old release.
+
 From a checkout, `nix develop` provides the Linux desktop toolchain. `nix build` packages the release binary, and `nix flake check` checks the daemon version and shared libraries. To package a newer release, update the version and archive hash in [nix/package.nix](nix/package.nix).
 
 **Windows** · Download and run [Zoes Setup](https://zoes.dev/download/windows). It installs for your user without admin rights.

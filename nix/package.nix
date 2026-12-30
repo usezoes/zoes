@@ -1,6 +1,8 @@
 {
   lib,
   stdenvNoCC,
+  runtimeShell,
+  gnused,
   fetchurl,
   autoPatchelfHook,
   makeDesktopItem,
@@ -81,7 +83,12 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     # The desktop locates pocketd and Chromium relative to its executable.
     mkdir -p "$out/lib/zoes" "$out/bin"
     cp -r pocket-desktop pocketd cef "$out/lib/zoes/"
-    ln -s "$out/lib/zoes/pocket-desktop" "$out/bin/zoes-desktop"
+    substitute ${./launch.sh} "$out/bin/zoes-desktop" \
+      --replace-fail "@shell@" "${runtimeShell}" \
+      --replace-fail "@out@" "$out" \
+      --replace-fail "@store@" "${builtins.storeDir}" \
+      --replace-fail "@sed@" "${gnused}/bin/sed"
+    chmod +x "$out/bin/zoes-desktop"
     install -Dm644 ${../packages/desktop/assets/AppIcon.png} "$out/share/icons/hicolor/1024x1024/apps/zoes.png"
     install -Dm644 ${../LICENSE} "$out/share/doc/zoes/LICENSE"
     install -Dm644 ${../NOTICE} "$out/share/doc/zoes/NOTICE"
@@ -99,7 +106,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
         wayland
         libGL
       ]
-    }" "$out/bin/zoes-desktop"
+    }" "$out/lib/zoes/pocket-desktop"
   '';
   meta = {
     description = "Desktop workspace for coding agents";

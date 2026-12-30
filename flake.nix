@@ -17,14 +17,19 @@
         inherit zoes;
         default = zoes;
       };
-      checks.${system}.desktop = pkgs.runCommand "zoes-smoke-test" { } ''
-        ${zoes}/lib/zoes/pocketd --version | grep -Fx "pocketd ${zoes.version}"
-        # Resolve the browser as the desktop does, without opening a display.
-        LD_TRACE_LOADED_OBJECTS=1 LD_PRELOAD=libcef.so ${zoes}/bin/zoes-desktop > libraries
-        grep -F "libcef.so => ${zoes}/lib/zoes/cef/libcef.so" libraries
-        if grep -F "not found" libraries; then exit 1; fi
-        touch "$out"
-      '';
+      checks.${system} = {
+        upgrade = pkgs.runCommand "zoes-upgrade-test" { inherit zoes; } (
+          builtins.readFile ./nix/test-upgrade.sh
+        );
+        desktop = pkgs.runCommand "zoes-smoke-test" { } ''
+          ${zoes}/lib/zoes/pocketd --version | grep -Fx "pocketd ${zoes.version}"
+          # Resolve the browser as the desktop does, without opening a display.
+          LD_TRACE_LOADED_OBJECTS=1 LD_PRELOAD=libcef.so ${zoes}/lib/zoes/pocket-desktop > libraries
+          grep -F "libcef.so => ${zoes}/lib/zoes/cef/libcef.so" libraries
+          if grep -F "not found" libraries; then exit 1; fi
+          touch "$out"
+        '';
+      };
       devShells.${system}.default = pkgs.mkShell {
         packages = with pkgs; [
           cargo
