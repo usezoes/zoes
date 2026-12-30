@@ -272,8 +272,9 @@ pub(crate) fn end_link_press(
     });
     let selected = points.is_some_and(|(from, to)| {
         up.modifiers.shift
-            || (to - from).magnitude() > CLICK_SLIP
-                && (!on_link(from) || !TextSelection::selected_text(window, cx).trim().is_empty())
+            || (up.button == MouseButton::Left && !on_link(from))
+            || ((to - from).magnitude() > CLICK_SLIP
+                && !TextSelection::selected_text(window, cx).trim().is_empty())
     });
     if multi_click || selected {
         return false;
@@ -5469,9 +5470,11 @@ mod tests {
     #[gpui::test]
     fn a_drag_from_beside_a_link_does_not_open_it(cx: &mut TestAppContext) {
         let (root, cx, bounds) = link_clicks("[example](https://example.com)", cx);
-        let beside = point(bounds.right() + px(30.), bounds.center().y);
-        slipped_click(beside, (-31., 0.), cx);
-        root.read_with(cx, |root, _| assert_eq!(root.clicks, 0));
+        for gap in [1., 30.] {
+            let beside = point(bounds.right() + px(gap), bounds.center().y);
+            slipped_click(beside, (-gap - 1., 0.), cx);
+            root.read_with(cx, |root, _| assert_eq!(root.clicks, 0, "{gap} beside"));
+        }
     }
 
     #[gpui::test]
