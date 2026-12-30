@@ -402,6 +402,14 @@ func TestAnAgentTheUserStartedCannotSwitch(t *testing.T) {
 	noAsk(t, asks, "moved an agent the user started")
 }
 
+func TestClaudeUsageFromAnExternalLoginCannotBlockTheBuiltInAccount(t *testing.T) {
+	s := onBuiltIn(t)
+	s.d.limitHit(&presence{a: s.pr.a, provider: "claude", typed: true, env: []string{"CLAUDE_CODE_OAUTH_TOKEN=external"}})
+	if id, ok := s.d.Accounts.Best("claude", "work"); !ok || id != accounts.BuiltIn {
+		t.Fatal("marked the built-in login as limited")
+	}
+}
+
 func (s switchable) reportUsage(t *testing.T, home, work float64) {
 	t.Helper()
 	if err := s.d.Accounts.SetClaudeUsage(true); err != nil {

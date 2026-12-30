@@ -193,9 +193,6 @@ func (s *Store) Reporter(provider, id string) func(Usage) {
 		}
 		s.claudeLogin(id)
 		current := s.claudeLogins[id]
-		if !login.signedIn() && current.sandbox != nil {
-			login = current
-		}
 		if !current.signedIn() || !login.same(current) {
 			return
 		}

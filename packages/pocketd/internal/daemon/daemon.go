@@ -3,8 +3,10 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -20,6 +22,7 @@ import (
 	"pocketd/internal/ops"
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
+	"pocketd/internal/providers"
 	"pocketd/internal/registry"
 	"pocketd/internal/shellenv"
 	"pocketd/internal/state"
@@ -72,6 +75,9 @@ type Daemon struct {
 	watch    sync.Mutex                    // one observe at a time: the poller and hooks both run it
 	argv     argvWaits                     // under watch
 	binding  sync.Mutex                    // one claude binds a transcript it found at a time
+
+	sandboxFile  os.FileInfo
+	sandboxLogin [sha256.Size]byte
 
 	restoring map[string]*hint   // by terminal id; under mu
 	rewound   map[string]resumed // claude chats a rewind restarted, by agent id; under mu
@@ -183,7 +189,7 @@ func (d *Daemon) retryCapture() {
 
 // LoginEnv is pocketd's own environment until the first capture lands.
 func (d *Daemon) LoginEnv() []string {
-	return withClaudeToken(d.ShellLoginEnv(), d.ClaudeTokenFile())
+	return d.withClaudeToken(d.ShellLoginEnv())
 }
 
 // ShellLoginEnv excludes the login injected into a sandbox for agent turns.
@@ -199,22 +205,49 @@ func (d *Daemon) ShellLoginEnv() []string {
 
 func (d *Daemon) ClaudeTokenFile() string { return filepath.Join(d.Home, "claude.token") }
 
-const sandboxLogin = "POCKETD_CLAUDE_SANDBOX"
-
 func (d *Daemon) canReportClaudeUsage(env []string) bool {
 	if envdir.Value(env, "ANTHROPIC_API_KEY") != "" || envdir.Value(env, "ANTHROPIC_AUTH_TOKEN") != "" {
 		return false
 	}
-	return envdir.Value(env, "CLAUDE_CODE_OAUTH_TOKEN") == "" || envdir.Value(env, sandboxLogin) == d.ClaudeTokenFile()
+	if token := envdir.Value(env, "CLAUDE_CODE_OAUTH_TOKEN"); token != "" {
+		info, err := os.Stat(d.ClaudeTokenFile())
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return err == nil && os.SameFile(info, d.sandboxFile) && sha256.Sum256([]byte(token)) == d.sandboxLogin
+	}
+	dir := envdir.Value(env, "CLAUDE_CONFIG_DIR")
+	id := storeAccount(d.Accounts.Of(providers.Claude.ID, env))
+	if id == accounts.BuiltIn {
+		if _, err := os.Stat(d.ClaudeTokenFile()); err == nil {
+			return false
+		}
+	}
+	return dir == "" || filepath.Clean(dir) == d.Accounts.Dir(providers.Claude.ID, id)
 }
 
-// withClaudeToken is env with the login in file, which a sandbox gets when it is made, unless env has one of its own.
-func withClaudeToken(env []string, file string) []string {
-	token, err := os.ReadFile(file)
-	if err != nil || slices.ContainsFunc([]string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}, func(k string) bool { return envdir.Value(env, k) != "" }) {
+// Remember which login was injected without keeping the token or trusting a
+// marker that a project can inherit even when it overrides the login.
+func (d *Daemon) withClaudeToken(env []string) []string {
+	if slices.ContainsFunc([]string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}, func(k string) bool { return envdir.Value(env, k) != "" }) {
 		return env
 	}
-	return append(slices.Clone(env), "CLAUDE_CODE_OAUTH_TOKEN="+string(token), sandboxLogin+"="+file)
+	f, err := os.Open(d.ClaudeTokenFile())
+	if err != nil {
+		return env
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return env
+	}
+	token, err := io.ReadAll(f)
+	if err != nil {
+		return env
+	}
+	d.mu.Lock()
+	d.sandboxFile, d.sandboxLogin = info, sha256.Sum256(token)
+	d.mu.Unlock()
+	return append(slices.Clone(env), "CLAUDE_CODE_OAUTH_TOKEN="+string(token))
 }
 
 // ShellEnv describes the capture in use for pocketd status.

@@ -126,7 +126,7 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 	if d.Accounts != nil {
 		account := d.Accounts.Of(provider, p.Env)
 		pr.a.SetAccount(account)
-		if s != nil && d.canReportClaudeUsage(p.Env) {
+		if s != nil && provider == providers.Claude.ID && d.canReportClaudeUsage(p.Env) {
 			s.reportUsage = d.Accounts.Reporter(provider, storeAccount(account))
 		}
 	}

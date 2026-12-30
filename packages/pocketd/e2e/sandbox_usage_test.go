@@ -24,11 +24,12 @@ func (h *Harness) claudeAccount(op, id string) accounts.Account {
 }
 
 func TestASandboxsClaudeAccountShowsTheUsageItsTurnReports(t *testing.T) {
-	h, phone, _, id := chatClaude(t)
+	h, phone, _, id := chatClaude(t, func(h *Harness) {
+		if err := os.WriteFile(filepath.Join(h.Home, "claude.token"), []byte("tok"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	})
 	h.accountsOp(ops.Msg{Op: "accounts.claudeusage", Text: "on"})
-	if err := os.WriteFile(filepath.Join(h.Home, "claude.token"), []byte("tok"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	if a := h.claudeAccount("accounts.usage", accounts.BuiltIn); !a.SignedIn || a.Usage != nil {
 		t.Fatalf("before a turn: %+v", a)
 	}

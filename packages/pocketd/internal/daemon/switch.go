@@ -56,7 +56,7 @@ func (d *Daemon) Switch(agentID, account string) error {
 // account with the most left, and continues its turn there. With
 // switching at a limit off, or every account at one, the agent's own error stands.
 func (d *Daemon) limitHit(pr *presence) {
-	if d.Accounts == nil {
+	if d.Accounts == nil || pr.provider == providers.Claude.ID && !d.canReportClaudeUsage(pr.env) {
 		return
 	}
 	// Before the refresh, which a move may outlast: the account is the one that refused.
