@@ -593,7 +593,7 @@ impl Desktop {
                     self.ask_tools();
                 }
             }
-            BotEvent::ToolSaved { bot, failed } => self.tool_saved(&bot, failed, window, cx),
+            BotEvent::ToolSaved { bot, name, failed } => self.tool_saved(&bot, &name, failed, window, cx),
             BotEvent::ServerTested { bot, server, tools } => self.bots.tools.tested(&bot, &server, tools),
             BotEvent::Tidied { bot, failed } => match failed {
                 Some(reason) => self.fail(reason, cx),

@@ -152,7 +152,7 @@ impl Desktop {
         if made.is_ok() {
             self.bots.tools.given.untest(bot, &name);
         }
-        self.save_tool(bot, made.map(|server| Verb::Server { server }).map_err(|e| i18n::t(e).to_string()), cx);
+        self.save_tool(bot, &name, made.map(|server| Verb::Server { server }).map_err(|e| i18n::t(e).to_string()), cx);
     }
 
     pub(in crate::bots) fn server_ready(&self, was: Option<&Server>, web: bool, cx: &App) -> bool {

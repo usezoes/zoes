@@ -37,21 +37,36 @@ func (d *Daemon) Restarting(agentID string) bool {
 }
 
 func (d *Daemon) restartPending(pr *presence) {
-	pr.mu.Lock()
-	again := pr.again
-	pr.mu.Unlock()
-	if !again || !d.settled(pr) || !restartable(pr.a.Summary()) {
+	if !d.settled(pr) || !restartable(pr.a.Summary()) || !pr.takeAgain() {
 		return
 	}
 	fresh := func(e *state.Terminal) { *e = lasting(*e) }
 	// One that failed to start again isn't tried a second time.
-	if d.restart(pr, fresh, restartable, "") || d.settled(pr) && restartable(pr.a.Summary()) {
+	if !d.restart(pr, fresh, restartable, "") && (!d.settled(pr) || !restartable(pr.a.Summary())) {
 		pr.mu.Lock()
-		pr.again = false
+		pr.again = true
 		pr.mu.Unlock()
-		if d.Restarted != nil {
-			d.Restarted(pr.a.ID())
-		}
+		return
+	}
+	if d.Restarted != nil {
+		d.Restarted(pr.a.ID())
+	}
+}
+
+func (pr *presence) takeAgain() bool {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+	again := pr.again
+	pr.again = false
+	return again
+}
+
+// asked takes over a restart that was, whose place pr took, was asked for while pr's process was being started.
+func (pr *presence) asked(was *presence) {
+	if was != nil && was.takeAgain() {
+		pr.mu.Lock()
+		pr.again = true
+		pr.mu.Unlock()
 	}
 }
 

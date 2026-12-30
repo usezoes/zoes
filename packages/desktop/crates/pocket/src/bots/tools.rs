@@ -48,6 +48,13 @@ impl Given {
         self.tested.entry(bot.into()).or_default().insert(server.into(), to);
     }
 
+    /// Takes in how a test went, unless its server was changed since it started.
+    fn came(&mut self, bot: &str, server: &str, how: Tested) {
+        if self.tested(bot, server) == Some(&Tested::Running) {
+            self.test(bot, server, how);
+        }
+    }
+
     fn tested(&self, bot: &str, server: &str) -> Option<&Tested> {
         self.tested.get(bot)?.get(server)
     }
@@ -107,7 +114,7 @@ impl ToolsState {
     }
 
     pub(super) fn tested(&mut self, bot: &str, server: &str, tools: Result<Vec<ServerTool>, String>) {
-        self.given.test(bot, server, tools.map_or_else(Tested::Failed, Tested::Lists));
+        self.given.came(bot, server, tools.map_or_else(Tested::Failed, Tested::Lists));
     }
 
     pub(super) fn hold(&mut self, bot: String, tools: Tools) {
@@ -194,12 +201,12 @@ impl Desktop {
         Some(bare_box().px(px(12.)).py(px(10.)).flex().flex_col().gap(px(8.)).children(still).children(soon).children(restart))
     }
 
-    pub(super) fn tool_saved(&mut self, bot: &str, failed: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn tool_saved(&mut self, bot: &str, name: &str, failed: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let form = match &mut self.bots.dialog {
             Some(Dialog::Skill { bot: b, form, .. } | Dialog::Server { bot: b, form, .. }) if b == bot => Some(form),
             _ => None,
         };
-        match saved(form, failed) {
+        match saved(form, name, failed) {
             Saved::Shut => self.close_overlay(window, cx),
             Saved::Toast(reason) => self.fail(reason, cx),
             Saved::Stay => {}
@@ -212,15 +219,15 @@ impl Desktop {
         if let Some(Dialog::Skill { bot, form, .. } | Dialog::Server { bot, form, .. }) = &mut self.bots.dialog
             && untag(bot).0 == host
         {
-            form.saving = false;
+            form.saving = None;
         }
     }
 
     /// Sends what the dialog of a skill or a server has, which stays open until its pocketd keeps it.
-    fn save_tool(&mut self, bot: &str, made: Result<Verb, String>, cx: &mut Context<Self>) {
+    fn save_tool(&mut self, bot: &str, name: &str, made: Result<Verb, String>, cx: &mut Context<Self>) {
         let form = match made {
-            Ok(verb) => Form { saving: self.ask_bot(bot, verb, cx), error: None },
-            Err(problem) => Form { saving: false, error: Some(problem) },
+            Ok(verb) => Form { saving: self.ask_bot(bot, verb, cx).then(|| name.into()), error: None },
+            Err(problem) => Form { saving: None, error: Some(problem) },
         };
         if let Some(Dialog::Skill { form: f, .. } | Dialog::Server { form: f, .. }) = &mut self.bots.dialog {
             *f = form;
@@ -232,7 +239,8 @@ impl Desktop {
 /// How the saving of a dialog's skill or server goes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Form {
-    pub(super) saving: bool,
+    /// The name of what is being saved.
+    pub(super) saving: Option<String>,
     pub(super) error: Option<String>,
 }
 
@@ -244,11 +252,11 @@ enum Saved {
 }
 
 /// What the answer to a save does to its dialog, whose `form` it is unless that was shut in the meantime.
-fn saved(form: Option<&mut Form>, failed: Option<String>) -> Saved {
-    match (form.filter(|f| f.saving), failed) {
+fn saved(form: Option<&mut Form>, name: &str, failed: Option<String>) -> Saved {
+    match (form.filter(|f| f.saving.as_deref() == Some(name)), failed) {
         (Some(_), None) => Saved::Shut,
         (Some(form), failed) => {
-            *form = Form { saving: false, error: failed };
+            *form = Form { saving: None, error: failed };
             Saved::Stay
         }
         (None, Some(reason)) => Saved::Toast(reason),
@@ -262,12 +270,13 @@ mod tests {
 
     #[test]
     fn a_save_shuts_its_dialog_or_says_there_why_not_and_in_a_toast_once_that_is_shut() {
-        let mut form = Form { saving: true, error: None };
-        assert_eq!(saved(Some(&mut form), None), Saved::Shut);
-        assert_eq!(saved(Some(&mut form), Some("No".into())), Saved::Stay);
-        assert_eq!(form, Form { saving: false, error: Some("No".into()) });
-        assert_eq!(saved(Some(&mut form), None), Saved::Stay, "a dialog opened since then isn't the one that was saved");
-        assert_eq!(saved(None, Some("No".into())), Saved::Toast("No".into()));
+        let mut form = Form { saving: Some("triage".into()), error: None };
+        assert_eq!(saved(Some(&mut form), "standup", None), Saved::Stay, "the one saved before it, whose dialog was shut");
+        assert_eq!(saved(Some(&mut form), "triage", None), Saved::Shut);
+        assert_eq!(saved(Some(&mut form), "triage", Some("No".into())), Saved::Stay);
+        assert_eq!(form, Form { saving: None, error: Some("No".into()) });
+        assert_eq!(saved(Some(&mut form), "triage", None), Saved::Stay, "a dialog opened since then isn't the one that was saved");
+        assert_eq!(saved(None, "triage", Some("No".into())), Saved::Toast("No".into()));
     }
 
     fn server(name: &str, url: &str) -> Server {
@@ -289,6 +298,18 @@ mod tests {
         assert_eq!((g.tested("b1", "linear"), g.tested("b1", "docs")), (Some(&Tested::Lists(vec![])), None));
         g.hold("b1".into(), with(vec![]));
         assert_eq!(g.tested("b1", "linear"), None);
+    }
+
+    #[test]
+    fn a_test_of_a_server_that_was_changed_meanwhile_says_nothing_of_it() {
+        let mut g = Given::default();
+        g.test("b1", "linear", Tested::Running);
+        g.untest("b1", "linear");
+        g.came("b1", "linear", Tested::Lists(vec![]));
+        assert_eq!(g.tested("b1", "linear"), None);
+        g.test("b1", "linear", Tested::Running);
+        g.came("b1", "linear", Tested::Lists(vec![]));
+        assert_eq!(g.tested("b1", "linear"), Some(&Tested::Lists(vec![])));
     }
 
     #[test]

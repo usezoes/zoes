@@ -8,8 +8,10 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"pocketd/internal/claude"
@@ -29,6 +31,7 @@ func badTool(format string, args ...any) error {
 }
 
 var (
+	ErrSkillTaken = badTool("Zoes has a command of this name. Pick another")
 	ErrToolName   = badTool("A name has small letters, digits and dashes only, 40 at most")
 	ErrSkillShort = badTool("A skill needs a line on when to use it, and a text")
 	ErrSkillLong  = badTool("A skill can have %d KB of text, and %d characters on when to use it", proto.MaxSkill>>10, proto.MaxSkillWhen)
@@ -39,11 +42,14 @@ var (
 )
 
 const (
-	proposalOpen     = "open"
+	ProposalOpen     = "open"
 	ProposalAdded    = "added"
 	ProposalDeclined = "declined"
 	ProposalReplaced = "replaced"
 )
+
+// ownCommands are what the desktop does itself after a / in a bot's box, so a skill of that name couldn't be asked for.
+var ownCommands = []string{"thread", "stop", "compact", "pause", "resume", "find", "remember"}
 
 // checkSkill trims what a skill is made of, and says what no skill can be.
 func checkSkill(name, when, text string) (string, string, error) {
@@ -51,6 +57,8 @@ func checkSkill(name, when, text string) (string, string, error) {
 	switch {
 	case !proto.ValidToolName(name):
 		return "", "", ErrToolName
+	case slices.Contains(ownCommands, name):
+		return "", "", ErrSkillTaken
 	case when == "" || text == "":
 		return "", "", ErrSkillShort
 	case utf8.RuneCountInString(when) > proto.MaxSkillWhen || len(text) > proto.MaxSkill:
@@ -115,7 +123,11 @@ func (b *Bots) putSkill(bot string, s proto.BotSkill) error {
 		return err
 	}
 	b.toolsChanged(bot)
-	return b.writeSkills(bot)
+	// It is the bot's by now: a file that can't be written now is at the next start of a session.
+	if err := b.writeSkills(bot); err != nil {
+		log.Printf("bot %s: writing its skills: %v", bot, err)
+	}
+	return nil
 }
 
 func (b *Bots) DeleteSkill(bot, name string) error {
@@ -162,6 +174,10 @@ func (b *Bots) setAside(bot string) error {
 	var errs []error
 	for _, dir := range ownSkills {
 		path := filepath.Join(b.Dir(bot), filepath.FromSlash(dir))
+		// Through a link the rename would hit a folder that isn't the bot's.
+		if at, err := os.Lstat(filepath.Dir(path)); err == nil && at.Mode()&os.ModeSymlink != 0 {
+			path = filepath.Dir(path)
+		}
 		if _, err := os.Lstat(path); err != nil {
 			continue
 		}
@@ -237,7 +253,7 @@ func (b *Bots) Propose(session string, p Proposal) (x proto.BotSkillProposal, re
 		return none, "", err
 	}
 	if _, err := tx.Exec(`INSERT INTO zoes_bot_skill_proposals (id, bot_id, session, name, use_when, body, source, state, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		x.ID, bot, session, x.Name, x.When, x.Text, x.Source, proposalOpen, x.At); err != nil {
+		x.ID, bot, session, x.Name, x.When, x.Text, x.Source, ProposalOpen, x.At); err != nil {
 		return none, "", err
 	}
 	if err := tx.Commit(); err != nil {
@@ -249,7 +265,7 @@ func (b *Bots) Propose(session string, p Proposal) (x proto.BotSkillProposal, re
 
 // proposals are the bot's that wait for the user, oldest first. skills are what it has.
 func (b *Bots) proposals(bot string, skills []proto.BotSkill) ([]proto.BotSkillProposal, error) {
-	rows, err := b.db.Query(`SELECT id, name, use_when, body, source, at FROM zoes_bot_skill_proposals WHERE bot_id = ? AND state = ? ORDER BY at, id`, bot, proposalOpen)
+	rows, err := b.db.Query(`SELECT id, name, use_when, body, source, at FROM zoes_bot_skill_proposals WHERE bot_id = ? AND state = ? ORDER BY at, id`, bot, ProposalOpen)
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +290,7 @@ func (b *Bots) Answer(bot, id string, add bool) error {
 	var s proto.BotSkill
 	var state string
 	err := b.db.QueryRow(`SELECT name, use_when, body, state FROM zoes_bot_skill_proposals WHERE id = ? AND bot_id = ?`, id, bot).Scan(&s.Name, &s.When, &s.Text, &state)
-	if err != nil || state != proposalOpen {
+	if err != nil || state != ProposalOpen {
 		return ErrNoProposal
 	}
 	to := ProposalDeclined
@@ -328,7 +344,7 @@ func (b *Bots) invoked(bot, text string) string {
 		return text
 	}
 	name, rest := strings.TrimSpace(text)[1:], ""
-	if i := strings.IndexAny(name, " \t\r\n"); i >= 0 {
+	if i := strings.IndexFunc(name, unicode.IsSpace); i >= 0 {
 		name, rest = name[:i], strings.TrimSpace(name[i:])
 	}
 	skills, err := b.Skills(bot)

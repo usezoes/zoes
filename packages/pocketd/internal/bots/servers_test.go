@@ -3,6 +3,7 @@ package bots
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -135,6 +136,95 @@ func TestASecretLeftOutStaysAndOneTakenOffGoes(t *testing.T) {
 	}
 	if got := text(t, b.serversFile(x.ID)); strings.Contains(got, "two") {
 		t.Fatalf("a deleted server's secret stays on disk: %s", got)
+	}
+}
+
+func TestASaveThatFailsLeavesTheServerAndItsSecretsAsTheyWere(t *testing.T) {
+	b := newWorld(t).open(t)
+	store := failing{wallet: wallet{}}
+	b.Secrets = &store
+	x := create(t, b, proto.NewBot{Name: "Scout"})
+	two := func(url, first, second string) proto.BotServer {
+		return proto.BotServer{Name: "linear", URL: url, Headers: []proto.BotServerValue{{Name: "A", Value: first, Secret: true}, {Name: "B", Value: second, Secret: true}}}
+	}
+	if err := b.SetServer(x.ID, two("https://a.b", "one", "two")); err != nil {
+		t.Fatal(err)
+	}
+	was := maps.Clone(store.wallet)
+	if err := b.SetServer(x.ID, two("https://c.d", "new", strings.Repeat("x", secrets.MaxValue+1))); err == nil || !maps.Equal(store.wallet, was) {
+		t.Fatalf("%v %v", err, store.wallet)
+	}
+	store.nth = 2
+	if err := b.SetServer(x.ID, two("https://c.d", "new", "new")); err == nil || !maps.Equal(store.wallet, was) {
+		t.Fatalf("%v %v", err, store.wallet)
+	}
+	if s, err := b.Server(x.ID, "linear"); err != nil || s.URL != "https://a.b" {
+		t.Fatal(s, err)
+	}
+	bare := two("https://a.b", "", "")
+	bare.Headers[0].Secret = false
+	if err := b.SetServer(x.ID, bare); err == nil || !maps.Equal(store.wallet, was) {
+		t.Fatalf("a secret is lost as it is made none: %v %v", err, store.wallet)
+	}
+	store.locked = true
+	if err := b.Delete(x.ID); err == nil {
+		t.Fatal("deleted while its secrets stay")
+	}
+	store.locked = false
+	if err := b.Delete(x.ID); err != nil || len(store.wallet) != 0 {
+		t.Fatalf("%v %v", err, store.wallet)
+	}
+}
+
+// failing refuses the nth secret from now on, when nth isn't 0, and to delete any while it is locked.
+type failing struct {
+	wallet
+	nth    int
+	locked bool
+}
+
+func (f *failing) Set(owner, name, value string) error {
+	if f.nth--; f.nth == 0 {
+		return errors.New("locked")
+	}
+	return f.wallet.Set(owner, name, value)
+}
+
+func (f *failing) DeleteAll(owner string) error {
+	if f.locked {
+		return errors.New("locked")
+	}
+	return f.wallet.DeleteAll(owner)
+}
+
+func TestAToolOfTheServerBeforeIsntAllowedOnTheOneThatTookItsName(t *testing.T) {
+	b := newWorld(t).open(t)
+	b.Secrets = wallet{}
+	x := create(t, b, proto.NewBot{Name: "Scout"})
+	runs(b, x.ID, "a1", false)
+	runs(b, x.ID, "a2", true)
+	b.Restarts = procs{map[string]time.Time{"a1": time.Now().Add(-time.Hour), "a2": time.Now().Add(time.Hour)}, map[string]bool{}}
+	if err := b.SetServer(x.ID, linear("k")); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.AllowTool("a1", "linear", "list"); err == nil {
+		t.Fatal("a session that runs what was there before allowed it")
+	}
+	if err := b.AllowTool("a2", "linear", "list"); err != nil {
+		t.Fatal(err)
+	}
+	for session, want := range map[string]bool{"a1": false, "a2": true} {
+		if _, allowed := b.ServerTool(session, "linear", "list"); allowed != want {
+			t.Errorf("%s: %v", session, allowed)
+		}
+	}
+	changed := linear("other")
+	changed.Allowed = []string{"list"}
+	if err := b.SetServer(x.ID, changed); err != nil {
+		t.Fatal(err)
+	}
+	if _, allowed := b.ServerTool("a2", "linear", "list"); !allowed {
+		t.Error("a new secret is not another server")
 	}
 }
 

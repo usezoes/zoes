@@ -397,6 +397,6 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("It has this from: {}", "来源：{}"),
     ("Add the skill {}?", "添加技能 {}？"),
     ("Change the skill {}?", "更改技能 {}？"),
-    ("You added the skill", "你已添加技能"),
+    ("You approved the skill", "你已批准技能"),
     ("You didn't add the skill", "你没有添加技能"),
 ];

@@ -155,8 +155,8 @@ impl Desktop {
         let when = self.bots.tools.when.read(cx).value().trim().to_string();
         let text = self.bots.fields.text.read(cx).value().to_string();
         let taken = was.is_none() && self.bots.tools.of(bot).is_some_and(|t| t.skill(&name).is_some());
-        let made = if taken { Err(i18n::t("It has a skill of this name already").to_string()) } else { Ok(Verb::Skill { name, when, text }) };
-        self.save_tool(bot, made, cx);
+        let made = if taken { Err(i18n::t("It has a skill of this name already").to_string()) } else { Ok(Verb::Skill { name: name.clone(), when, text }) };
+        self.save_tool(bot, &name, made, cx);
     }
 
     pub(in crate::bots) fn skill_ready(&self, was: Option<&Skill>, cx: &App) -> bool {

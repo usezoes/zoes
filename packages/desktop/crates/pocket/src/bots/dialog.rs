@@ -111,8 +111,8 @@ impl Desktop {
         match &self.bots.dialog {
             Some(Dialog::Automation { .. }) => filled(&text),
             Some(Dialog::New(_) | Dialog::Folder { .. } | Dialog::Rename(_)) => filled(&name),
-            Some(Dialog::Skill { was, form, .. }) => !form.saving && self.skill_ready(was.as_deref(), cx),
-            Some(Dialog::Server { was, web, form, .. }) => !form.saving && self.server_ready(was.as_deref(), *web, cx),
+            Some(Dialog::Skill { was, form, .. }) => form.saving.is_none() && self.skill_ready(was.as_deref(), cx),
+            Some(Dialog::Server { was, web, form, .. }) => form.saving.is_none() && self.server_ready(was.as_deref(), *web, cx),
             Some(Dialog::Group(g)) => g.ready(),
             Some(Dialog::Delete(_) | Dialog::DeleteThread(_) | Dialog::DeleteGroup(_)) => true,
             None => false,

@@ -665,6 +665,12 @@ func (b *Bots) Delete(id string) error {
 	defer b.writing.Unlock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	// First, so that the bot is still there to delete again when the Keychain is locked.
+	if b.Secrets != nil {
+		if err := b.Secrets.DeleteAll(id); err != nil {
+			return err
+		}
+	}
 	r, err := b.db.Exec(`DELETE FROM zoes_bots WHERE id = ?`, id)
 	if err != nil {
 		return err

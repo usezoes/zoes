@@ -63,6 +63,11 @@ func New(h *hub.Hub) *Broker { return &Broker{hub: h, open: map[string]*pending{
 // key identifies the same request as seen by the provider, so Dismiss can
 // find it. Ask assigns req.RequestID. It is denied after Timeout.
 func (b *Broker) Ask(ctx context.Context, req proto.PermissionRequest, key string) Answer {
+	return b.AskWhile(ctx, req, key, nil)
+}
+
+// AskWhile is Ask for what can also be settled elsewhere: that is no longer open by then, and dismisses the request after.
+func (b *Broker) AskWhile(ctx context.Context, req proto.PermissionRequest, key string, open func() bool) Answer {
 	b.mu.Lock()
 	b.seq++
 	req.RequestID = newRequestID()
@@ -74,6 +79,11 @@ func (b *Broker) Ask(ctx context.Context, req proto.PermissionRequest, key strin
 	b.mu.Unlock()
 	if b.OnAsk != nil {
 		b.OnAsk(p.req)
+	}
+
+	// Settled just before the request was there to dismiss.
+	if open != nil && !open() {
+		b.Dismiss(key, "deny")
 	}
 
 	timer := time.NewTimer(Timeout)

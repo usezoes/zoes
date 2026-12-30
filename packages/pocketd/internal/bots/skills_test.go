@@ -115,6 +115,17 @@ func TestWhatABotWritesAsASkillIsGoneAtItsNextSessionOnEveryAgent(t *testing.T) 
 	}
 
 	claude := filepath.Join(b.Dir(x.ID), ".claude")
+	shared := t.TempDir()
+	if err := errors.Join(os.RemoveAll(claude), os.Mkdir(filepath.Join(shared, "skills"), 0o700), os.Symlink(shared, claude)); err != nil {
+		t.Skip(err)
+	}
+	flagsOf(t, b, x.ID, RoleMain)
+	if _, err := os.Stat(filepath.Join(shared, "skills")); err != nil {
+		t.Fatalf("skills outside the bot's home were set aside: %v", err)
+	}
+	if _, err := os.Lstat(claude); !os.IsNotExist(err) {
+		t.Fatal("its next session reads the skills it linked to")
+	}
 	if err := errors.Join(os.RemoveAll(claude), os.WriteFile(claude, nil, 0o600)); err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +150,11 @@ func TestASkillHasANameALineAndATextThatFit(t *testing.T) {
 	x := create(t, b, proto.NewBot{Name: "Scout"})
 	for _, name := range []string{"", "Triage", "a_b", "../up", "-x", "a b", strings.Repeat("a", 41)} {
 		if err := b.SetSkill(x.ID, name, "w", "t"); !errors.Is(err, ErrToolName) {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+	for _, name := range ownCommands {
+		if err := b.SetSkill(x.ID, name, "w", "t"); !errors.Is(err, ErrSkillTaken) {
 			t.Errorf("%q: %v", name, err)
 		}
 	}

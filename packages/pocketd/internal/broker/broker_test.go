@@ -76,6 +76,13 @@ func TestDesktopAnswersFirst(t *testing.T) {
 	waitOpen(t, b, 0)
 }
 
+func TestARequestSettledBeforeItWasThereIsNoLongerAsked(t *testing.T) {
+	b := New(hub.New())
+	if a := b.AskWhile(t.Context(), proto.PermissionRequest{AgentID: "a1", Detail: proto.ToolDetail{Kind: "shell"}}, "k", func() bool { return false }); a.Decision != "" || len(b.Open()) != 0 {
+		t.Fatalf("%+v, %d open", a, len(b.Open()))
+	}
+}
+
 func TestHookGoneClosesRequest(t *testing.T) {
 	b := New(hub.New())
 	ctx, cancel := context.WithCancel(context.Background())

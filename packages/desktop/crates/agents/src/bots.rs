@@ -572,6 +572,7 @@ pub enum BotEvent {
     ToolsChanged(String),
     ToolSaved {
         bot: String,
+        name: String,
         failed: Option<String>,
     },
     ServerTested {
@@ -881,9 +882,9 @@ fn remembering(id: &str) -> Option<&str> {
     id.strip_prefix(BOT_REMEMBER)?.rsplit_once(':').map(|(bot, _)| bot)
 }
 
-/// The bot the request `id` keeps a skill or a server for.
-fn keeping(id: &str) -> Option<&str> {
-    id.strip_prefix(BOT_TOOL)?.rsplit_once(':').map(|(bot, _)| bot)
+/// The bot the request `id` keeps a skill or a server for, and the name of that.
+fn keeping(id: &str) -> Option<(&str, &str)> {
+    id.strip_prefix(BOT_TOOL)?.rsplit_once(':')?.0.split_once(':')
 }
 
 pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
@@ -927,8 +928,8 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
                 BotEvent::Sent(message.into())
             } else if let Some(bot) = remembering(&f.id) {
                 BotEvent::Remembered(bot.into())
-            } else if let Some(bot) = keeping(&f.id) {
-                BotEvent::ToolSaved { bot: bot.into(), failed: None }
+            } else if let Some((bot, name)) = keeping(&f.id) {
+                BotEvent::ToolSaved { bot: bot.into(), name: name.into(), failed: None }
             } else {
                 BotEvent::Tidied { bot: f.id.strip_prefix(BOT_TIDY)?.into(), failed: None }
             }
@@ -936,8 +937,8 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
         "error" => {
             if let Some(bot) = f.id.strip_prefix(BOT_TIDY) {
                 BotEvent::Tidied { bot: bot.into(), failed: Some(reason()) }
-            } else if let Some(bot) = keeping(&f.id) {
-                BotEvent::ToolSaved { bot: bot.into(), failed: Some(reason()) }
+            } else if let Some((bot, name)) = keeping(&f.id) {
+                BotEvent::ToolSaved { bot: bot.into(), name: name.into(), failed: Some(reason()) }
             } else if let Some((bot, server)) = f.id.strip_prefix(BOT_TEST).and_then(|of| of.rsplit_once(':')) {
                 BotEvent::ServerTested { bot: bot.into(), server: server.into(), tools: Err(reason()) }
             } else if let Some(bot) = f.id.strip_prefix(BOT_CREATE) {
@@ -971,7 +972,9 @@ impl Outbox {
             Verb::Create(_) | Verb::Duplicate(_) => format!("{BOT_CREATE}{bot}"),
             Verb::ThreadStart { thread_id, .. } => format!("{BOT_THREAD}{thread_id}"),
             Verb::Remember { line_id, .. } if line_id.is_empty() => format!("{BOT_REMEMBER}{bot}:{}", NEXT.fetch_add(1, Ordering::Relaxed)),
-            Verb::Skill { .. } | Verb::Server { .. } => format!("{BOT_TOOL}{bot}:{}", NEXT.fetch_add(1, Ordering::Relaxed)),
+            Verb::Skill { name, .. } | Verb::Server { server: bot_tools::Server { name, .. } } => {
+                format!("{BOT_TOOL}{bot}:{name}:{}", NEXT.fetch_add(1, Ordering::Relaxed))
+            }
             Verb::TestServer { name } => format!("{BOT_TEST}{bot}:{name}"),
             Verb::Tidy {} => format!("{BOT_TIDY}{bot}"),
             Verb::Send { message_id, .. } => format!("{BOT_SEND}{message_id}"),
@@ -1171,9 +1174,9 @@ mod tests {
             Some(Event::Bot(ev)) => ev,
             _ => panic!("{id} didn't decode"),
         };
-        assert_eq!(answered("error", "bottool-b1:4"), BotEvent::ToolSaved { bot: "b1".into(), failed: Some("No".into()) });
+        assert_eq!(answered("error", "bottool-b1:triage:4"), BotEvent::ToolSaved { bot: "b1".into(), name: "triage".into(), failed: Some("No".into()) });
         assert_eq!(answered("error", "bottest-b1:linear"), BotEvent::ServerTested { bot: "b1".into(), server: "linear".into(), tools: Err("No".into()) });
-        assert_eq!(answered("ack", "bottool-b1:4"), BotEvent::ToolSaved { bot: "b1".into(), failed: None });
+        assert_eq!(answered("ack", "bottool-b1:triage:4"), BotEvent::ToolSaved { bot: "b1".into(), name: "triage".into(), failed: None });
     }
 
     #[test]

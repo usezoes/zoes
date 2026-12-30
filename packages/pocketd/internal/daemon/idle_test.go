@@ -1,8 +1,11 @@
+//go:build unix
+
 package daemon
 
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"pocketd/internal/state"
 )
@@ -51,5 +54,31 @@ func TestAnAgentAskedToStartAgainBeforeItHasAConversationDoesOnceItHasOne(t *tes
 	hookFrom(d, pr, sessionStart("s1", filepath.Join(t.TempDir(), "none-yet.jsonl")))
 	if asked := <-asks; asked.AgentID != pr.a.ID() || !asked.Fresh {
 		t.Fatalf("started %+v", asked)
+	}
+}
+
+func TestAnAgentAskedToStartAgainWhileItMovesDoesOnceItHasMoved(t *testing.T) {
+	s := onBuiltIn(t)
+	settle := settleOn(fakeAgent(t, "claude"), s.work, "--resume", "c1")
+	asks := asking(s, func(e state.Terminal) (string, []string, string) {
+		cmd, args, reason := settle(e)
+		if e.Account == "work" && s.d.presenceOf("a-1") == s.pr {
+			s.pr.mu.Lock()
+			s.pr.again = true
+			s.pr.mu.Unlock()
+		}
+		return cmd, args, reason
+	})
+
+	if err := s.d.Switch("a-1", "work"); err != nil {
+		t.Fatal(err)
+	}
+
+	<-asks
+	s.settle(t, s.next(t, s.pr))
+	select {
+	case <-asks:
+	case <-time.After(10 * time.Second):
+		t.Fatal("it runs with what it was started with before")
 	}
 }

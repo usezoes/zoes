@@ -333,7 +333,7 @@ private struct AllowedLine: View {
     var body: some View {
         let (icon, said): (Icon, String) =
             switch answer?.decision {
-            case "allow": (.check, ask.skill == nil ? "You allowed" : "You added the skill")
+            case "allow": (.check, ask.skill == nil ? "You allowed" : "You approved the skill")
             case nil: (.clock, "No longer needed:")
             default: (.close, ask.skill == nil ? "You refused" : "You didn't add the skill")
             }

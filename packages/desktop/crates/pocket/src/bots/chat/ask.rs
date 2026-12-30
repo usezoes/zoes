@@ -313,7 +313,7 @@ fn ask_head(glyph: &str, title: impl Into<SharedString>) -> Div {
 /// "You allowed `pnpm test`".
 fn allowed(ask: &Permission, answer: Option<&Answer>) -> Div {
     let (glyph, said) = match answer.map(|a| a.decision.as_str()) {
-        Some("allow") if ask.skill.is_some() => ("circle-check", i18n::t("You added the skill")),
+        Some("allow") if ask.skill.is_some() => ("circle-check", i18n::t("You approved the skill")),
         Some(_) if ask.skill.is_some() => ("circle-x", i18n::t("You didn't add the skill")),
         Some("allow") => ("circle-check", i18n::t("You allowed")),
         Some(_) => ("circle-x", i18n::t("You refused")),

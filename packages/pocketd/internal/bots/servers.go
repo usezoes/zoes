@@ -13,6 +13,7 @@ import (
 
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
+	"pocketd/internal/secrets"
 )
 
 const maxServers = 20
@@ -23,6 +24,7 @@ var (
 	ErrServerURL   = badTool("That isn't a web address. It starts with https:// and has no password in it")
 	ErrServers     = badTool("A bot can have %d servers. Delete one first", maxServers)
 	ErrNoServer    = badTool("This server was deleted")
+	errAnother     = errors.New("the server is another since this session started")
 	errNoSecrets   = errors.New("pocketd has nowhere to keep secrets")
 )
 
@@ -143,10 +145,10 @@ func (b *Bots) SetServer(bot string, s proto.BotServer) error {
 	given := map[string]string{}
 	if err := eachValue(&s, func(v *proto.BotServerValue, secret string) error {
 		switch {
-		case !v.Secret:
-		case v.Value != "":
+		case v.Secret && v.Value != "":
 			given[secret], v.Value = v.Value, ""
-		case !slices.Contains(kept, secret):
+		// One the store has comes without its value, which would be lost if it were no secret from now on.
+		case v.Value == "" && v.Secret != slices.Contains(kept, secret):
 			return badTool("%s needs a value", v.Name)
 		}
 		return nil
@@ -156,13 +158,18 @@ func (b *Bots) SetServer(bot string, s proto.BotServer) error {
 	// What the user allowed was a tool of what ran under the name then.
 	same := s.URL == was.URL && s.Command == was.Command && slices.Equal(s.Args, was.Args)
 	s.Allowed = slices.DeleteFunc(s.Allowed, func(tool string) bool { return !same || !slices.Contains(was.Allowed, tool) })
-	for name, value := range given {
-		if err := b.Secrets.Set(bot, name, value); err != nil {
-			return badTool("%s", err.Error())
-		}
+	undo, err := b.setSecrets(bot, given)
+	if err != nil {
+		return badTool("%s", err.Error())
 	}
 	if err := b.saveServer(bot, s); err != nil {
+		undo()
 		return err
+	}
+	if !same {
+		if _, err := b.db.Exec(`UPDATE zoes_bot_servers SET since = ? WHERE bot_id = ? AND name = ?`, time.Now().UnixMilli(), bot, s.Name); err != nil {
+			return err
+		}
 	}
 	for _, name := range kept {
 		if !slices.Contains(secretsOf(s), name) {
@@ -181,9 +188,40 @@ func (b *Bots) SetServer(bot string, s proto.BotServer) error {
 	return b.serversChanged(bot)
 }
 
+// setSecrets stores the secrets given, all or none. undo puts back what was there.
+func (b *Bots) setSecrets(bot string, given map[string]string) (undo func(), err error) {
+	was := map[string]string{}
+	for name, value := range given {
+		if len(value) > secrets.MaxValue {
+			return nil, secrets.ErrTooLong
+		}
+		if old, err := b.Secrets.Get(bot, name); err == nil {
+			was[name] = old
+		}
+	}
+	undo = func() {
+		for name := range given {
+			err := b.Secrets.Delete(bot, name)
+			if old, had := was[name]; had {
+				err = b.Secrets.Set(bot, name, old)
+			}
+			if err != nil {
+				log.Printf("bot %s: secret %s isn't put back: %v", bot, name, err)
+			}
+		}
+	}
+	for name, value := range given {
+		if err := b.Secrets.Set(bot, name, value); err != nil {
+			undo()
+			return nil, err
+		}
+	}
+	return undo, nil
+}
+
 func (b *Bots) saveServer(bot string, s proto.BotServer) error {
 	raw, _ := json.Marshal(s)
-	_, err := b.db.Exec(`INSERT INTO zoes_bot_servers (bot_id, name, server) VALUES (?, ?, ?) ON CONFLICT (bot_id, name) DO UPDATE SET server = excluded.server`, bot, s.Name, string(raw))
+	_, err := b.db.Exec(`INSERT INTO zoes_bot_servers (bot_id, name, server, since) VALUES (?, ?, ?, 0) ON CONFLICT (bot_id, name) DO UPDATE SET server = excluded.server`, bot, s.Name, string(raw))
 	return err
 }
 
@@ -225,6 +263,8 @@ func (b *Bots) serversChanged(bot string) error {
 
 // Server is bot's server name with its secrets, to connect to.
 func (b *Bots) Server(bot, name string) (proto.BotServer, error) {
+	b.tooling.Lock()
+	defer b.tooling.Unlock()
 	all, err := b.Servers(bot)
 	if err != nil {
 		return proto.BotServer{}, err
@@ -305,6 +345,8 @@ func (b *Bots) writeServers(bot string) (bool, error) {
 
 // CodexServers are bot's servers as Codex's thread config takes them.
 func (b *Bots) CodexServers(bot string) map[string]any {
+	b.tooling.Lock()
+	defer b.tooling.Unlock()
 	servers, err := b.ready(bot)
 	if err != nil {
 		log.Printf("bot %s runs without its servers: %v", bot, err)
@@ -343,11 +385,7 @@ func (b *Bots) readyTools(bot, provider string) ([]string, error) {
 }
 
 func (b *Bots) dropTools(bot string) error {
-	errs := []error{os.RemoveAll(b.skillsDir(bot)), remove(b.serversFile(bot))}
-	if b.Secrets != nil {
-		errs = append(errs, b.Secrets.DeleteAll(bot))
-	}
-	return errors.Join(errs...)
+	return errors.Join(os.RemoveAll(b.skillsDir(bot)), remove(b.serversFile(bot)))
 }
 
 // ServerTool is whether server is session's bot's own, and whether its tool runs unasked.
@@ -361,7 +399,21 @@ func (b *Bots) ServerTool(session, server, tool string) (own, allowed bool) {
 		log.Printf("bot %s: %v", bot, err)
 	}
 	s, own := serverNamed(all, server)
-	return own, slices.Contains(s.Allowed, tool)
+	return own, slices.Contains(s.Allowed, tool) && !b.moved(bot, server, session)
+}
+
+// moved is whether bot's server name has another address or command than when session started, which still runs the
+// old one.
+func (b *Bots) moved(bot, name, session string) bool {
+	if b.Restarts == nil {
+		return false
+	}
+	var since int64
+	if err := b.db.QueryRow(`SELECT since FROM zoes_bot_servers WHERE bot_id = ? AND name = ?`, bot, name).Scan(&since); err != nil {
+		return true
+	}
+	started := b.Restarts.Started(session)
+	return !started.IsZero() && started.UnixMilli() <= since
 }
 
 // AllowTool has tool of session's bot's server run unasked from now on, in all of the bot's sessions.
@@ -376,6 +428,9 @@ func (b *Bots) AllowTool(session, server, tool string) error {
 	s, ok := serverNamed(all, server)
 	if !ok {
 		return ErrNoServer
+	}
+	if b.moved(bot, server, session) {
+		return errAnother
 	}
 	if slices.Contains(s.Allowed, tool) {
 		return nil

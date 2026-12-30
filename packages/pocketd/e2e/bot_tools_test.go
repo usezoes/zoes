@@ -165,10 +165,12 @@ func hidden(t *testing.T, h *Harness, o *Phone, provider string) {
 	kept := []string{filepath.Join(h.Home, "state", "bot-secrets.json")}
 	if provider == "claude" {
 		kept = append(kept, filepath.Join(h.Home, "state", "bot-servers", scout+".json"))
+	} else {
+		// The fake codex writes down what it is given.
+		kept = append(kept, filepath.Join(h.Home, ".codex-fake", "mcp.json"))
 	}
 	for _, file := range holding(h.Home, hush) {
-		// The fake codex writes down what it is given.
-		if !slices.Contains(kept, file) && filepath.Base(file) != "mcp.json" {
+		if !slices.Contains(kept, file) {
 			t.Errorf("%s holds it", file)
 		}
 		if st, err := os.Stat(file); err != nil || st.Mode().Perm() != 0o600 {

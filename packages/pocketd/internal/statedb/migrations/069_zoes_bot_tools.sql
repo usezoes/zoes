@@ -22,9 +22,10 @@ CREATE TABLE zoes_bot_skill_proposals (
 );
 CREATE INDEX zoes_bot_skill_proposals_bot ON zoes_bot_skill_proposals (bot_id, at);
 CREATE TABLE zoes_bot_servers (
-	bot_id  TEXT NOT NULL REFERENCES zoes_bots (id) ON DELETE CASCADE,
-	name    TEXT NOT NULL,
-	server  TEXT NOT NULL, -- a proto.BotServer as JSON, without its secrets
+	bot_id  TEXT    NOT NULL REFERENCES zoes_bots (id) ON DELETE CASCADE,
+	name    TEXT    NOT NULL,
+	server  TEXT    NOT NULL, -- a proto.BotServer as JSON, without its secrets
+	since   INTEGER NOT NULL, -- unix ms; when it got its address or command
 	PRIMARY KEY (bot_id, name)
 );
 ALTER TABLE zoes_bots ADD COLUMN servers_at INTEGER NOT NULL DEFAULT 0; -- unix ms; when its servers last changed
