@@ -259,6 +259,7 @@ const CLICK_SLIP: f64 = 4.;
 /// the link rather than selected text, by a drag or several clicks.
 pub(crate) fn end_link_press(
     view: Option<&Entity<TextViewState>>,
+    button: MouseButton,
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
@@ -266,13 +267,13 @@ pub(crate) fn end_link_press(
         let view = view.read(cx);
         (view.has_view_selection(), view.selection_points(cx))
     });
-    let dragged = points.is_some_and(|(from, to)| (to - from).magnitude() > CLICK_SLIP);
-    let selected = !TextSelection::selected_text(window, cx).trim().is_empty();
-    if multi_click || (dragged && selected) {
+    let dragged = points.is_some_and(|(from, to)| (to - from).magnitude() > CLICK_SLIP)
+        && !TextSelection::selected_text(window, cx).trim().is_empty();
+    if multi_click || dragged {
         return false;
     }
-    if selected {
-        TextSelection::clear(window, cx);
+    if button == MouseButton::Left {
+        TextSelection::collapse(window, cx);
     } else {
         TextSelection::end(window, cx);
     }
@@ -5426,21 +5427,46 @@ mod tests {
 
     #[gpui::test]
     fn a_shift_click_selects_from_a_link_just_clicked(cx: &mut TestAppContext) {
-        for slip in [(0., 0.), (0.5, 0.), (0., 6.)] {
-            let (root, cx, bounds) = link_clicks("Some words [example](https://example.com)", cx);
-            let link = point(bounds.right() - px(10.), bounds.center().y);
-            slipped_click(link, slip, cx);
-            let start = point(bounds.left() + px(1.), bounds.center().y);
-            cx.simulate_click(start, Modifiers::shift());
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-            root.read_with(cx, |root, cx| {
-                let selected = root.state.read(cx).selected_text();
-                assert!(
-                    selected.starts_with("Some words"),
-                    "slipped {slip:?}: {selected:?}"
-                );
-            });
+        for slip in [(0., 0.), (0.5, 0.), (0., 6.), (4., 0.)] {
+            for from in 10..18 {
+                let (root, cx, bounds) =
+                    link_clicks("Some words [example](https://example.com)", cx);
+                let link = point(bounds.right() - px(from as f32), bounds.center().y);
+                slipped_click(link, slip, cx);
+                let start = point(bounds.left() + px(1.), bounds.center().y);
+                cx.simulate_click(start, Modifiers::shift());
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+                root.read_with(cx, |root, cx| {
+                    let selected = root.state.read(cx).selected_text();
+                    assert!(
+                        selected.starts_with("Some words"),
+                        "pressed at {from}, slipped {slip:?}: {selected:?}"
+                    );
+                });
+            }
         }
+    }
+
+    #[gpui::test]
+    fn a_middle_click_on_a_link_keeps_the_selection(cx: &mut TestAppContext) {
+        let selected = |root: &Entity<LinkClicksRoot>, cx: &mut VisualTestContext| {
+            root.read_with(cx, |root, cx| root.state.read(cx).selected_text())
+        };
+        let mut kept = 0;
+        for from in 0..8 {
+            let (root, cx, bounds) = link_clicks("Some words [example](https://example.com)", cx);
+            let at = point(bounds.left() + px(from as f32), bounds.center().y);
+            slipped_click(at, (4., 0.), cx);
+            let before = selected(&root, cx);
+            let link = point(bounds.right() - px(10.), bounds.center().y);
+            cx.simulate_mouse_down(link, MouseButton::Middle, Modifiers::default());
+            cx.simulate_mouse_up(link, MouseButton::Middle, Modifiers::default());
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(selected(&root, cx), before, "pressed at {from}");
+            root.read_with(cx, |root, _| assert_eq!(root.clicks, 1));
+            kept += usize::from(!before.trim().is_empty());
+        }
+        assert!(kept > 0, "no slip selected a letter");
     }
 
     #[gpui::test]

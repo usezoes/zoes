@@ -1976,7 +1976,12 @@ impl Element for Inline {
                     {
                         if event.button == MouseButton::Right {
                             TextSelection::end(window, cx);
-                        } else if !end_link_press(text_view_state.as_ref(), window, cx) {
+                        } else if !end_link_press(
+                            text_view_state.as_ref(),
+                            event.button,
+                            window,
+                            cx,
+                        ) {
                             return;
                         }
                         cx.stop_propagation();

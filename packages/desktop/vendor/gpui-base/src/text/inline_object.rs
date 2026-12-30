@@ -389,7 +389,12 @@ impl Element for InlineObject {
             window.on_mouse_event(move |event: &gpui::MouseUpEvent, phase, window, cx| {
                 if !phase.bubble()
                     || !link_hitbox.is_hovered(window)
-                    || !super::text_view::end_link_press(link_view.as_ref(), window, cx)
+                    || !super::text_view::end_link_press(
+                        link_view.as_ref(),
+                        event.button,
+                        window,
+                        cx,
+                    )
                 {
                     return;
                 }
