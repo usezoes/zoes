@@ -851,7 +851,8 @@ impl Render for Desktop {
         {
             window.request_animation_frame();
         }
-        let gate = self.sync_sign_in(window, cx);
+        let updating = self.terminals.read(cx).link.update(now).is_some();
+        let gate = self.sync_sign_in(updating, window, cx);
         self.sync_view(window, cx);
         self.sync_browser(window, cx);
         self.sync_preview_pages(window, cx);
@@ -862,7 +863,7 @@ impl Render for Desktop {
         let shown = gate == crate::sign_in::Gate::Open && !self.first_run.welcome.as_ref().is_some_and(|w| w.read(cx).covers());
         // An account status can arrive while the old service is still updating.
         let gated = gate != crate::sign_in::Gate::Open;
-        let sign_in = if gated && self.terminals.read(cx).link.update(now).is_some() {
+        let sign_in = if gated && updating {
             Some(div().absolute().inset_0().flex().flex_col().child(self.terminals.clone()).into_any_element())
         } else {
             self.sign_in_view(gate, cx)

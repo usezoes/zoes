@@ -2905,8 +2905,7 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.sidebar.read(cx).machine_menu.clone().update(cx, |m, cx| m.shut(cx));
     d.updates.update = Update::Idle;
     d.terminals.update(cx, |t, _| {
-        t.link.up();
-        t.link.service = None;
+        t.link = Default::default();
     });
     let a = &mut d.store.appearance;
     (a.mode, a.theme, a.day, a.night) = (store::Mode::System, None, None, None);
