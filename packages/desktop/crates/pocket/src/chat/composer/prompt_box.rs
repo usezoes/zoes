@@ -163,7 +163,7 @@ impl ComposerState {
             .min_h(px(4. + send_button::SIZE + 11.))
             .children(attach)
             .children(divider)
-            .children(self.goal_pill(agent, view_only, cx))
+            .children(self.goal_pill(agent, view_only, window, cx))
             .child(self.model_pill(&pill, cx))
             .children(map)
             .child(div().flex_1().min_w_0().truncate().text_right().text_size(px(12.)).text_color(TEXT_4).children(ghost.map(|_| "Tab to use the suggestion")))

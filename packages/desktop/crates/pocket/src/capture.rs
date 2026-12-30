@@ -404,7 +404,7 @@ const STEPS: &[(&str, Step)] = &[
     // Only Codex pauses a goal.
     ("chat-goal-paused", |d, _, cx| {
         let goal = agents::Goal {
-            objective: "Every parser test passes and the CI lint job is green".into(),
+            objective: "ANDROID_SNAPSHOT_SUITE_GREEN IOS_SNAPSHOT_SUITE_GREEN DESKTOP_SUITE_GREEN".into(),
             status: agents::GoalStatus::Paused,
             tokens_used: 16510,
             token_budget: 50000,

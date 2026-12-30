@@ -1,4 +1,5 @@
 use super::{ChatBoxEvent, ComposerState, hang};
+use crate::chat::user_bubble::text_lines;
 use crate::chat::working::format_elapsed;
 use crate::composer::{self, Menu};
 use crate::terminal_view::context::thousands;
@@ -14,8 +15,9 @@ use theme::*;
 const WIDTH: f32 = 340.;
 const WHY_LINES: usize = 4;
 const OBJECTIVE_LINES: usize = 2;
-/// The Latin letters sure to fit a line of the menu.
-const LINE_CHARS: usize = 40;
+const PAD: f32 = 14.;
+const WHY_SIZE: f32 = 13.;
+const OBJECTIVE_SIZE: f32 = 12.;
 
 /// The tokens the goal used, against its budget when it has one.
 fn spent(goal: &Goal) -> Option<String> {
@@ -53,14 +55,14 @@ fn objective(goal: &Goal) -> &str {
     if typed.is_empty() { &goal.objective } else { typed }
 }
 
-/// `text` run together to fill the `lines` it is cut to, or as written when `whole`.
-fn cut(text: &str, lines: usize, whole: bool) -> Div {
-    if whole { div().child(text.to_string()) } else { div().line_clamp(lines).text_ellipsis().child(text.split_whitespace().collect::<Vec<_>>().join(" ")) }
+/// `text` on one line, to fill the lines it is cut to.
+fn run_together(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Whether `text` may not fit `lines` of the menu; a CJK letter takes the room of two.
-fn overflows(text: &str, lines: usize) -> bool {
-    text.chars().map(|c| if c >= '\u{2E80}' { 2 } else { 1 }).sum::<usize>() > lines * LINE_CHARS
+/// `text` cut to `lines`, or as written when `whole`.
+fn cut(text: &str, lines: usize, whole: bool) -> Div {
+    if whole { div().child(text.to_string()) } else { div().line_clamp(lines).text_ellipsis().child(run_together(text)) }
 }
 
 /// The time the goal has run, counting on by itself.
@@ -80,7 +82,7 @@ fn row(left: impl IntoElement, right: Option<AnyElement>) -> Div {
 }
 
 impl ComposerState {
-    pub(super) fn goal_pill(&self, agent: &Summary, view_only: bool, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn goal_pill(&self, agent: &Summary, view_only: bool, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let open = self.menu_open(&agent.id, Menu::Goal);
         let Some(goal) = agent.goal.as_ref().filter(|g| !view_only && has_pill(g.status)) else {
             // Left open as the goal ends, the menu would pop up by itself over the next goal.
@@ -108,11 +110,11 @@ impl ComposerState {
                 cx.notify();
             }),
         );
-        let menu = open.then(|| self.chat_goal_menu(agent, goal, cx));
+        let menu = open.then(|| self.chat_goal_menu(agent, goal, window, cx));
         Some(div().relative().flex_none().child(chip).children(menu))
     }
 
-    fn chat_goal_menu(&self, agent: &Summary, goal: &Goal, cx: &mut Context<Self>) -> Div {
+    fn chat_goal_menu(&self, agent: &Summary, goal: &Goal, window: &Window, cx: &mut Context<Self>) -> Div {
         // Sent at once rather than queued behind the turn, which a goal can keep going for long.
         let send = |text: &'static str| {
             let agent = agent.id.clone();
@@ -136,7 +138,7 @@ impl ComposerState {
             .pt(px(10.))
             .border_t_1()
             .border_color(SEPARATOR)
-            .text_size(px(12.))
+            .text_size(px(OBJECTIVE_SIZE))
             .line_height(px(17.))
             .text_color(TEXT_3)
             .child(row(t("Goal").to_string(), (goal.started_at > 0).then(|| clock(goal.started_at).into_any_element())))
@@ -146,17 +148,19 @@ impl ComposerState {
             .max_h(px(260.))
             .overflow_y_scroll()
             .track_scroll(&self.draft.goal_scroll)
-            .px(px(14.))
+            .px(px(PAD))
             .pt(px(12.))
             .pb(px(4.))
-            .text_size(px(13.))
+            .text_size(px(WHY_SIZE))
             .line_height(px(19.))
             .child(head)
             .children(meter)
             .children((!why.is_empty()).then(|| cut(why, WHY_LINES, whole).mt(px(4.)).text_color(TEXT_BODY)))
             .child(asked);
 
-        let is_cut = overflows(why, WHY_LINES) || overflows(objective, OBJECTIVE_LINES);
+        // The menu's border takes a pixel on each side.
+        let overflows = |text: &str, size, lines| text_lines(&run_together(text), size, WIDTH - 2. * (PAD + 1.), window) > lines;
+        let is_cut = overflows(why, WHY_SIZE, WHY_LINES) || overflows(objective, OBJECTIVE_SIZE, OBJECTIVE_LINES);
         let more = is_cut.then(|| {
             div()
                 .id("chat-goal-more")
@@ -192,7 +196,7 @@ impl ComposerState {
 
 #[cfg(test)]
 mod tests {
-    use super::{Goal, GoalStatus, has_pill, objective, overflows, reason, spent, standing};
+    use super::{Goal, GoalStatus, has_pill, objective, reason, spent, standing};
 
     #[test]
     fn a_goal_keeps_its_pill_only_while_active_or_paused() {
@@ -224,13 +228,6 @@ mod tests {
         assert_eq!(reason("Condition not met. 2 tests fail."), "2 tests fail.");
         assert_eq!(reason("2 tests fail."), "2 tests fail.");
         assert_eq!(reason("Condition not met."), "Condition not met.");
-    }
-
-    #[test]
-    fn only_wide_letters_take_the_room_of_two() {
-        assert!(!overflows(&"a".repeat(80), 2) && overflows(&"a".repeat(81), 2));
-        assert!(!overflows(&"목".repeat(40), 2) && overflows(&"목".repeat(41), 2));
-        assert!(!overflows(&"ế".repeat(80), 2), "a Vietnamese letter is as narrow as a Latin one");
     }
 
     #[test]
