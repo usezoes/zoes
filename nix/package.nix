@@ -1,0 +1,111 @@
+{
+  lib,
+  stdenvNoCC,
+  fetchurl,
+  autoPatchelfHook,
+  makeDesktopItem,
+  copyDesktopItems,
+  alsa-lib,
+  at-spi2-core,
+  cairo,
+  cups,
+  dbus,
+  expat,
+  glib,
+  libgbm,
+  libGL,
+  libx11,
+  libxcb,
+  libxcomposite,
+  libxdamage,
+  libxext,
+  libxfixes,
+  libxkbcommon,
+  libxrandr,
+  nspr,
+  nss,
+  pango,
+  stdenv,
+  udev,
+  vulkan-loader,
+  wayland,
+}:
+stdenvNoCC.mkDerivation (finalAttrs: {
+  pname = "zoes";
+  version = "0.1.109";
+  src = fetchurl {
+    url = "https://github.com/usezoes/zoes/releases/download/v${finalAttrs.version}/Zoes-linux-amd64.tar.gz";
+    hash = "sha256-el9qRtusNfSESQNWHm+7Ma1ossTudukSTpIr84epeVI=";
+  };
+
+  nativeBuildInputs = [
+    autoPatchelfHook
+    copyDesktopItems
+  ];
+  buildInputs = [
+    alsa-lib
+    at-spi2-core
+    cairo
+    cups
+    dbus
+    expat
+    glib
+    libgbm
+    libx11
+    libxcb
+    libxcomposite
+    libxdamage
+    libxext
+    libxfixes
+    libxkbcommon
+    libxrandr
+    nspr
+    nss
+    pango
+    stdenv.cc.cc.lib
+    udev
+  ];
+  dontStrip = true;
+  desktopItems = [
+    (makeDesktopItem {
+      name = "dev.mingo.anywhere";
+      startupWMClass = "dev.mingo.anywhere";
+      desktopName = "Zoes";
+      exec = "zoes-desktop";
+      icon = "zoes";
+      categories = [ "Development" ];
+    })
+  ];
+  installPhase = ''
+    runHook preInstall
+    # The desktop locates pocketd and Chromium relative to its executable.
+    mkdir -p "$out/lib/zoes" "$out/bin"
+    cp -r pocket-desktop pocketd cef "$out/lib/zoes/"
+    ln -s "$out/lib/zoes/pocket-desktop" "$out/bin/zoes-desktop"
+    install -Dm644 ${../packages/desktop/assets/AppIcon.png} "$out/share/icons/hicolor/1024x1024/apps/zoes.png"
+    install -Dm644 ${../LICENSE} "$out/share/doc/zoes/LICENSE"
+    install -Dm644 ${../NOTICE} "$out/share/doc/zoes/NOTICE"
+    install -Dm644 ${../packages/desktop/THIRD_PARTY.md} "$out/share/doc/zoes/THIRD_PARTY.md"
+    echo "Modified for NixOS by patching ELF interpreters and library paths." > "$out/share/doc/zoes/MODIFICATIONS"
+    runHook postInstall
+  '';
+  # These libraries are loaded dynamically, so ELF dependency scanning misses them.
+  dontAutoPatchelf = true;
+  postFixup = ''
+    autoPatchelf "$out"
+    patchelf --add-rpath "$out/lib/zoes/cef:${
+      lib.makeLibraryPath [
+        vulkan-loader
+        wayland
+        libGL
+      ]
+    }" "$out/bin/zoes-desktop"
+  '';
+  meta = {
+    description = "Desktop workspace for coding agents";
+    homepage = "https://zoes.dev";
+    license = lib.licenses.unfree;
+    mainProgram = "zoes-desktop";
+    platforms = [ "x86_64-linux" ];
+  };
+})

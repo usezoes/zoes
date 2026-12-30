@@ -33,6 +33,14 @@ brew install --cask usezoes/tap/zoes
 curl -fsSL https://zoes.dev/install.sh | sh
 ```
 
+**NixOS (x86-64)**
+
+Run `nix run github:usezoes/zoes` with flakes enabled. The flake packages a pinned Linux release under the [Sustainable Use License](LICENSE). It allows the unfree Zoes package within this flake only.
+
+To install it declaratively, add `inputs.zoes.url = "github:usezoes/zoes";` to your system flake. In a NixOS module with access to that input, add `zoes.packages.x86_64-linux.default` to `environment.systemPackages`. Launch Zoes from the application menu or with `zoes-desktop`. Update through your flake lock and rebuild your system.
+
+From a checkout, `nix develop` provides the Linux desktop toolchain. `nix build` packages the release binary, and `nix flake check` checks the daemon version and shared libraries. To package a newer release, update the version and archive hash in [nix/package.nix](nix/package.nix).
+
 **Windows** · Download and run [Zoes Setup](https://zoes.dev/download/windows). It installs for your user without admin rights.
 
 | Platform | Requirements | Download |
