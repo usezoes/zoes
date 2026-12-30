@@ -96,8 +96,8 @@ func TestClaudeUsageSharesOneReadAndPrefersNewerReports(t *testing.T) {
 	close(finish)
 	<-done
 	<-done
-	if a, _ := find(s.List(none), BuiltIn); a.Usage.Peak() != 60 {
-		t.Fatalf("older read replaced the turn: %+v", a.Usage)
+	if a, _ := find(s.List(none), BuiltIn); a.Usage.Peak() != 60 || a.Usage.Session == nil || a.Usage.Session.Percent != 23 || len(a.Usage.Models) != 2 {
+		t.Fatalf("incomplete merged usage: %+v", a.Usage)
 	}
 }
 
@@ -157,5 +157,50 @@ func TestClaudeUsageDropsLateReportsFromAReplacedSandboxLogin(t *testing.T) {
 	report(Usage{Session: &Window{Percent: 74}})
 	if a, _ := find(s.List(none), BuiltIn); a.Usage != nil {
 		t.Fatalf("inherited sandbox usage: %+v", a.Usage)
+	}
+}
+
+func TestClaudeUsageClientCancellationKeepsNormalPacing(t *testing.T) {
+	s := store(t)
+	signInClaude(t, s, BuiltIn, "me@example.com")
+	enableClaudeUsage(t, s)
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		calls := 0
+		s.ReadClaudeUsage = func(context.Context, string) (json.RawMessage, error) {
+			calls++
+			if calls == 1 {
+				cancel()
+				return nil, ctx.Err()
+			}
+			return json.RawMessage(claudeLimits), nil
+		}
+		s.RefreshClaude(ctx, BuiltIn, true)
+		s.RefreshClaude(t.Context(), BuiltIn, true)
+		if calls != 1 {
+			t.Fatal("no pacing after cancellation")
+		}
+		time.Sleep(time.Minute)
+		s.RefreshClaude(t.Context(), BuiltIn, true)
+		if calls != 2 {
+			t.Fatal("disconnect triggered failure backoff")
+		}
+	})
+}
+
+func TestClaudeUsageChangesWhenTheSameEmailSwitchesOrganizations(t *testing.T) {
+	s := store(t)
+	enableClaudeUsage(t, s)
+	signIn := func(org string) {
+		write(t, filepath.Join(s.Home, ".claude.json"), map[string]any{"oauthAccount": map[string]string{"emailAddress": "me@example.com", "organizationUuid": org, "organizationType": "claude_team"}})
+	}
+	signIn("first")
+	report := s.Reporter("claude", BuiltIn)
+	report(Usage{Week: &Window{Percent: 66}})
+	signIn("second")
+	report(Usage{Week: &Window{Percent: 99}})
+	if a, _ := find(s.List(none), BuiltIn); a.Usage != nil {
+		t.Fatalf("inherited previous organization: %+v", a.Usage)
 	}
 }

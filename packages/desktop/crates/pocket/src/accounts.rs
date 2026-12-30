@@ -525,8 +525,8 @@ impl Desktop {
     pub(crate) fn account_op(&mut self, host: Host, msg: Value, cx: &mut Context<Self>) {
         let Some(reach) = self.machine(&host) else { return };
         let change = msg["op"] == "accounts.claudeusage";
-        let claude = (change && msg["text"] == "on") || (msg["op"] == "accounts.usage" && msg["key"] == "claude");
-        if claude && !self.accounts.reading_claude.insert(host.clone()) {
+        let refresh = msg["op"] == "accounts.usage" && msg["key"] == "claude";
+        if refresh && !self.accounts.reading_claude.insert(host.clone()) {
             return;
         }
         let revision = self.accounts.revision(&host);
@@ -534,7 +534,7 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let reply = reply.await;
             _ = this.update(cx, |d, cx| {
-                if claude {
+                if refresh {
                     d.accounts.reading_claude.remove(&host);
                 }
                 match reply {

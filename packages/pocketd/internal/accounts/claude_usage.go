@@ -86,6 +86,18 @@ type claudeRead struct {
 	delay time.Duration
 }
 
+func (s *Store) claudeRead(id string) *claudeRead {
+	if s.claudeReads == nil {
+		s.claudeReads = map[string]*claudeRead{}
+	}
+	read := s.claudeReads[id]
+	if read == nil {
+		read = &claudeRead{}
+		s.claudeReads[id] = read
+	}
+	return read
+}
+
 func (r *claudeRead) failed(now time.Time) {
 	r.delay = min(time.Hour, max(5*time.Minute, 2*r.delay))
 	r.retry = now.Add(r.delay)
@@ -93,11 +105,11 @@ func (r *claudeRead) failed(now time.Time) {
 
 // RefreshClaude runs at most one prompt-free CLI at a time. Replies can update
 // the limits or revoke access while it runs, so never hold s.mu across the call.
-func (s *Store) RefreshClaude(ctx context.Context, id string, manual bool) {
+func (s *Store) RefreshClaude(parent context.Context, id string, manual bool) {
 	if s.ReadClaudeUsage == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	s.claudeProbe.Lock()
 	defer s.claudeProbe.Unlock()
@@ -118,18 +130,12 @@ func (s *Store) RefreshClaude(ctx context.Context, id string, manual bool) {
 	if manual {
 		interval = time.Minute
 	}
-	if s.claudeReads == nil {
-		s.claudeReads = map[string]*claudeRead{}
-	}
-	read := s.claudeReads[id]
-	if read == nil {
-		read = &claudeRead{}
-		s.claudeReads[id] = read
-	}
+	read := s.claudeRead(id)
 	if time.Since(read.last) < interval || time.Now().Before(read.retry) {
 		return
 	}
 	read.last = time.Now()
+	before := s.usage[key]
 	s.mu.Unlock()
 	raw, err := s.ReadClaudeUsage(ctx, id)
 	u, ok := claudeUsage(raw)
@@ -137,13 +143,24 @@ func (s *Store) RefreshClaude(ctx context.Context, id string, manual bool) {
 	if _, _, in := s.claudeLogin(id); !in || s.claudeReads[id] != read {
 		return
 	}
+	// A stream can replace just one window while the CLI is answering.
+	latest, exists := s.usage[key]
 	if err != nil || !ok {
+		if parent.Err() != nil || latest.Session != before.Session || latest.Week != before.Week {
+			return
+		}
 		read.failed(time.Now())
-		if old, exists := s.usage[key]; exists {
-			old.Stale = true
-			s.usage[key] = old
+		if exists {
+			latest.Stale = true
+			s.usage[key] = latest
 		}
 		return
+	}
+	if latest.Session != before.Session {
+		u.Session = latest.Session
+	}
+	if latest.Week != before.Week {
+		u.Week = latest.Week
 	}
 	u.At = time.Now().UnixMilli()
 	s.saveClaudeUsage(id, u)
@@ -179,10 +196,7 @@ func (s *Store) Reporter(provider, id string) func(Usage) {
 }
 
 func (s *Store) saveClaudeUsage(id string, u Usage) {
-	if s.claudeReads == nil {
-		s.claudeReads = map[string]*claudeRead{}
-	}
-	s.claudeReads[id] = &claudeRead{last: time.Now()}
+	*s.claudeRead(id) = claudeRead{last: time.Now()}
 	if s.usage == nil {
 		s.usage = map[string]Usage{}
 	}

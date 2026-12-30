@@ -20,6 +20,11 @@ func (claude) unset() []string {
 }
 
 func (claude) identity(s *Store, id string) (email, plan string) {
+	profile, plan := s.claudeProfile(id)
+	return profile.email, plan
+}
+
+func (s *Store) claudeProfile(id string) (claudeProfile, string) {
 	path := filepath.Join(s.Dir(providers.Claude.ID, id), ".claude.json")
 	if id == BuiltIn {
 		path = filepath.Join(s.Home, ".claude.json")
@@ -28,16 +33,22 @@ func (claude) identity(s *Store, id string) (email, plan string) {
 		OAuth struct {
 			Email string `json:"emailAddress"`
 			Org   string `json:"organizationType"`
+			OrgID string `json:"organizationUuid"`
 		} `json:"oauthAccount"`
 	}
 	raw, _ := os.ReadFile(path)
 	json.Unmarshal(raw, &cfg)
-	return cfg.OAuth.Email, title(strings.TrimPrefix(cfg.OAuth.Org, "claude_"))
+	p := claudeProfile{email: cfg.OAuth.Email, orgID: cfg.OAuth.OrgID, orgType: cfg.OAuth.Org}
+	if p.email == "" && id == BuiltIn && s.ClaudeTokenFile != "" {
+		// Sandbox logins are replaced by rename. File identity distinguishes them without reading a token.
+		p.sandbox, _ = os.Stat(s.ClaudeTokenFile)
+	}
+	return p, title(strings.TrimPrefix(p.orgType, "claude_"))
 }
 
 type claudeProfile struct {
-	email   string
-	sandbox os.FileInfo
+	email, orgID, orgType string
+	sandbox               os.FileInfo
 }
 
 func (p claudeProfile) signedIn() bool { return p.email != "" || p.sandbox != nil }
@@ -46,17 +57,7 @@ func (p claudeProfile) same(other claudeProfile) bool {
 	if p.sandbox != nil || other.sandbox != nil {
 		return p.sandbox != nil && other.sandbox != nil && os.SameFile(p.sandbox, other.sandbox)
 	}
-	return p.email == other.email
-}
-
-func (s *Store) claudeProfile(id string) (claudeProfile, string) {
-	email, plan := s.identity(providers.Claude.ID, id)
-	p := claudeProfile{email: email}
-	if email == "" && id == BuiltIn && s.ClaudeTokenFile != "" {
-		// Sandbox logins are replaced by rename. File identity distinguishes them without reading a token.
-		p.sandbox, _ = os.Stat(s.ClaudeTokenFile)
-	}
-	return p, plan
+	return p.email == other.email && p.orgID == other.orgID && p.orgType == other.orgType
 }
 
 func (claude) status(s *Store, id string) (bool, bool) {
