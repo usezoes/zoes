@@ -1,5 +1,4 @@
-//! Zoe on the update and creation pages. The paper cuts share a 256px square artboard,
-//! so the textured eyes can move independently of the two sheets behind the face.
+//! All paper layers share a 256px artboard so the eyes and backing sheets can move independently.
 use gpui_kit::*;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;

@@ -46,7 +46,7 @@ pub(crate) struct Link {
     stale_since: Option<(String, Instant)>,
     /// pocketd went away since it last answered as another build: it is likely exec'ing the new one.
     dropped: bool,
-    /// When pocketd last answered as this build after being another.
+    /// When the service confirmed this build after an install or a version mismatch.
     back: Option<Instant>,
     /// The bundled service's state; only release builds read it.
     pub(crate) service: Option<Service>,
@@ -89,7 +89,7 @@ impl Link {
         self.stale_since.as_ref().map(|(v, _)| v.as_str())
     }
 
-    /// The update's stage at `now`; none when pocketd is just down, or answers as this build and the hand-back is over.
+    /// An ordinary disconnect outside an update has no update stage.
     pub(crate) fn update(&self, now: Instant) -> Option<Update> {
         if let Some(since) = self.awaiting_hello {
             return Some(Update::Waiting(now.duration_since(since)));

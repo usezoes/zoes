@@ -1,4 +1,4 @@
-//! The page shown while pocketd updates to this app's build: the paper mascot beside the update's steps.
+//! The page shown while pocketd updates to this app's build.
 
 use crate::creating::{Part, rise};
 use crate::terminals::link::{Hint, Update};

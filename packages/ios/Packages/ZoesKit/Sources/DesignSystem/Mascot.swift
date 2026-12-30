@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// The desktop's mascot (`mascot-*.svg`, drawn in `pocket/src/terminals/updating.rs`): body, sheen, antenna light and
-/// eyes over a soft glow, in the app icon's colours in both appearances. Waiting, rings rise off its antenna twice a
-/// beat and it blinks before the next; stuck, its light goes out and it looks down; happy, its eyes smile.
+/// The iOS mascot signals while waiting, looks down when stuck, and smiles when ready.
 @MainActor
 public struct Mascot: View {
     public enum Mood: Hashable, Sendable {

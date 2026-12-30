@@ -67,14 +67,20 @@ pub(crate) fn after_install(version: &str, seen: Option<&str>, release: bool) ->
 }
 
 #[cfg(target_os = "macos")]
+fn notification(bundle_id: &str) -> String {
+    format!("{bundle_id}.update.presented")
+}
+
+#[cfg(target_os = "macos")]
 pub(crate) fn dismiss_legacy_overlay(window: &Window) {
     // Older releases started a separate window before quitting. Tell it about our first painted
     // frame so it leaves the update page visible instead of waiting for its 25-second timeout.
+    // GPUI runs callbacks before drawing. Refresh once, then dismiss on the next frame.
     window.on_next_frame(|window, _| {
         window.refresh();
         window.on_next_frame(|_, _| {
             use objc2_foundation::{NSDistributedNotificationCenter, NSString};
-            let name = NSString::from_str(&format!("{}.update.presented", channel::bundle_id()));
+            let name = NSString::from_str(&notification(channel::bundle_id()));
             let version = NSString::from_str(channel::version());
             // SAFETY: the distributed notification's object is a string.
             unsafe { NSDistributedNotificationCenter::defaultCenter().postNotificationName_object(&name, Some(&version)) }
@@ -318,6 +324,12 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_new_version_announces_itself_under_the_app_s_bundle_id() {
+        assert_eq!(super::notification("org.example.zoes"), "org.example.zoes.update.presented");
+    }
+
     use super::{Update, after_install, launch, themes_url};
 
     #[test]

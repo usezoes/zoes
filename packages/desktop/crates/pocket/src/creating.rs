@@ -534,7 +534,6 @@ impl Render for Creates {
             None if c.agent.is_some() => ui::mascot::happy(ZOE_SIZE).into_any_element(),
             None => ui::mascot::watching("create-zoe", ZOE_SIZE, reduce).into_any_element(),
         };
-        // The design's 128px box leaves room under Zoe that the tight crop drops.
         let zoe = rising(div().mb(px(27.)).child(zoe), TITLE);
         let title = div().text_size(px(24.)).font_weight(FontWeight(550.)).line_height(px(30.)).text_color(TEXT).child(
             match (&c.failed, c.made(), c.agent.is_some()) {

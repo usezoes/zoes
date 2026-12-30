@@ -859,13 +859,13 @@ impl Render for Desktop {
         let welcome = self.welcome_view(now, reduce_motion, window, cx);
         // The app isn't built while the welcome or the sign-in covers it, so what animates in it asks for no frames.
         let shown = gate == crate::sign_in::Gate::Open && !self.first_run.welcome.as_ref().is_some_and(|w| w.read(cx).covers());
-        // Until the account is known, the update page can already show the service coming back.
-        let sign_in = if gate == crate::sign_in::Gate::Hold && self.terminals.read(cx).link.update(now).is_some() {
+        // An account status can arrive while the old service is still updating.
+        let gated = gate != crate::sign_in::Gate::Open;
+        let sign_in = if gated && self.terminals.read(cx).link.update(now).is_some() {
             Some(div().absolute().inset_0().flex().flex_col().child(self.terminals.clone()).into_any_element())
         } else {
             self.sign_in_view(gate, cx)
         };
-        let gated = gate != crate::sign_in::Gate::Open;
         // Each screen's top bar holds the caption buttons; the welcome and the sign-in have none, so the strip does.
         caption::set_strip(!shown);
         let settings = self.screen == Screen::Settings;
