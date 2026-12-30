@@ -24,12 +24,23 @@ public struct Goal: Codable, Hashable, Sendable {
     public var status: String
     public var tokensUsed: Int?
     public var tokenBudget: Int?
+    /// Unix ms, leaving out the time it was paused; none while it isn't active.
+    public var startedAt: Int?
+    /// Why Claude last found it unmet, at `checkedAt`.
+    public var unmet: String?
+    public var checkedAt: Int?
 
-    public init(objective: String, status: String, tokensUsed: Int? = nil, tokenBudget: Int? = nil) {
+    public init(
+        objective: String, status: String, tokensUsed: Int? = nil, tokenBudget: Int? = nil, startedAt: Int? = nil, unmet: String? = nil,
+        checkedAt: Int? = nil
+    ) {
         self.objective = objective
         self.status = status
         self.tokensUsed = tokensUsed
         self.tokenBudget = tokenBudget
+        self.startedAt = startedAt
+        self.unmet = unmet
+        self.checkedAt = checkedAt
     }
 }
 

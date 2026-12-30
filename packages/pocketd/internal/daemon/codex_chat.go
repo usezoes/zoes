@@ -125,7 +125,7 @@ func (x *codexChat) Notify(method string, params json.RawMessage) {
 	switch method {
 	case "thread/goal/updated", "thread/goal/cleared":
 		if x.wait() && p.ThreadID == x.threadID() {
-			x.pr.a.SetGoal(p.Goal.proto())
+			x.pr.a.SetGoal(p.Goal.proto(time.Now()))
 		}
 	case "thread/status/changed":
 		if x.wait() && p.ThreadID == x.threadID() {
@@ -374,10 +374,16 @@ type codexGoal struct {
 	Status      string `json:"status"`
 	TokensUsed  int64  `json:"tokensUsed"`
 	TokenBudget int64  `json:"tokenBudget"`
+	// TimeUsedSeconds leaves out the time it was paused.
+	TimeUsedSeconds int64 `json:"timeUsedSeconds"`
 }
 
-func (g codexGoal) proto() proto.Goal {
-	return proto.Goal{Objective: g.Objective, Status: g.Status, TokensUsed: g.TokensUsed, TokenBudget: g.TokenBudget}
+func (g codexGoal) proto(now time.Time) proto.Goal {
+	p := proto.Goal{Objective: g.Objective, Status: g.Status, TokensUsed: g.TokensUsed, TokenBudget: g.TokenBudget}
+	if g.Status == "active" {
+		p.StartedAt = now.UnixMilli() - g.TimeUsedSeconds*1000
+	}
+	return p
 }
 
 // Turnless says whether text is a /goal that only reads, pauses or clears the goal, which starts no turn.
@@ -410,7 +416,7 @@ func (x *codexChat) goal(arg string) error {
 		Goal codexGoal `json:"goal"`
 	}
 	json.Unmarshal(res, &r)
-	x.pr.a.SetGoal(r.Goal.proto())
+	x.pr.a.SetGoal(r.Goal.proto(time.Now()))
 	return nil
 }
 

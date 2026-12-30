@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,6 +30,7 @@ import (
 //	agent <d>    start a sub-agent in the background, then go on as slow
 //	workflow <label>  launch a Workflow in the background, then go on as slow
 //	/compact     compact
+//	/goal <text>  set a goal, reply, then find it unmet
 //	mcp <tool> <json>  call a Zoes tool through --mcp-config, then reply its result
 //	mcp-hang <tool> <json>  call a Zoes tool, then stay in the turn until interrupted
 //	put-file <path> <text>  write text to path under its cwd, as an Edit would, then reply "wrote <path>"
@@ -269,6 +271,15 @@ func (c *chatter) turn(text string) {
 		// A reply whose turn writes no stop_hook_summary, so its timeline holds no result.
 		c.reply(model, strings.TrimPrefix(text, "quiet "))
 		quiet = true
+	case strings.HasPrefix(text, "/goal "):
+		goal := map[string]any{"type": "goal_status", "met": false, "condition": strings.TrimPrefix(text, "/goal ")}
+		set := maps.Clone(goal)
+		set["sentinel"] = true
+		c.s.write(map[string]any{"type": "attachment", "attachment": set})
+		c.reply(model, text)
+		time.Sleep(20 * time.Millisecond)
+		goal["reason"] = "Condition not met. 2 tests fail."
+		c.s.write(map[string]any{"type": "attachment", "attachment": goal})
 	case strings.HasPrefix(text, "/"):
 		// Claude answers a command it doesn't know as a prompt.
 		c.s.write(map[string]any{"type": "attachment", "attachment": map[string]any{"type": "unknown_command_fallback", "commandName": strings.Fields(text)[0][1:]}})
