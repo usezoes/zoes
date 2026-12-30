@@ -1,0 +1,61 @@
+# A bot's Tools tab: its skills and MCP servers, the skill it asks for, and the forms, light and dark.
+fixture sessions
+env FIXTURE_BOTS=1 FIXTURE_SKILL=1
+click #nav-bots
+wait 1200
+click #Tools
+wait 700
+shot tools
+click #bot-server-test-0
+click #bot-server-test-1
+wait 300
+shot tools-testing
+wait 1500
+shot tools-tested
+click #bot-tools-restart
+wait 500
+shot tools-restarting
+scroll #bot-panel 0 -900
+wait 400
+shot tools-end
+click #bot-skill-new
+wait 500
+type Weekly Report
+key tab
+type When it is Friday
+key tab
+type Read the numbers and sum them up
+click #bot-dialog-go
+wait 400
+shot skill-new
+key escape
+wait 400
+click #bot-server-new
+wait 500
+shot server-new
+key escape
+wait 400
+click #bot-server-0
+wait 500
+shot server-edit
+click #bot-dialog-go
+wait 700
+shot server-saved
+click #bot-skill-0
+wait 500
+dark
+wait 300
+shot skill-edit-dark
+key escape
+wait 400
+click #bot-server-0
+wait 500
+shot server-edit-dark
+key escape
+wait 400
+scroll #bot-panel 0 2000
+wait 400
+shot tools-dark
+click #ask-allow-ask-skill-changed
+wait 500
+shot skill-answered-dark

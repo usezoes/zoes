@@ -5,10 +5,12 @@ use theme::*;
 /// Lines a folded text shows; one only a few over shows whole.
 const SHOWN: usize = 10;
 const SPARE: usize = 4;
+/// The most lines on screen of a text that isn't unfolded.
+pub(super) const FOLDED: usize = SHOWN + SPARE;
 
 /// Whether `text` is long enough to fold where a line holds about `cols` letters.
 fn folds(text: &str, cols: usize) -> bool {
-    text.lines().map(|l| l.chars().count().max(1).div_ceil(cols)).sum::<usize>() > SHOWN + SPARE
+    text.lines().map(|l| l.chars().count().max(1).div_ceil(cols)).sum::<usize>() > FOLDED
 }
 
 /// What a text is folded by.

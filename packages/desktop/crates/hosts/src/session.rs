@@ -171,7 +171,17 @@ fn tag_bot(host: &str, ev: &mut agents::bots::BotEvent) {
             t(agent);
         }
         Refused { of, .. } | Remembered(of) => t(of),
-        CreateFailed { bot, .. } | MemoryChanged(bot) | Tidied { bot, .. } | FollowUps { bot, .. } => t(bot),
+        CreateFailed { bot, .. }
+        | MemoryChanged(bot)
+        | Tidied { bot, .. }
+        | FollowUps { bot, .. }
+        | ToolsChanged(bot)
+        | ToolSaved { bot, .. }
+        | ServerTested { bot, .. } => t(bot),
+        Tools { bot, tools } => {
+            t(bot);
+            tools.behind.iter_mut().chain(&mut tools.restarting).for_each(t);
+        }
         Memory { bot, memory } => {
             t(bot);
             memory.lines.iter_mut().for_each(|l| t(&mut l.agent_id));

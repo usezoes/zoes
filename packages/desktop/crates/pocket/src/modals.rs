@@ -86,7 +86,7 @@ impl Desktop {
         let closed = self.overlay.take();
         match closed {
             Some(Overlay::Handoff) => self.handoff_closed(cx),
-            Some(Overlay::Bot) => self.bots.dialog = None,
+            Some(Overlay::Bot) => self.bots.shut_dialog(),
             Some(Overlay::Confirm) => _ = self.confirm.update(cx, |c, _| c.clear()),
             _ => {}
         }

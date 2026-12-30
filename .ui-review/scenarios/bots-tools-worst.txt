@@ -1,0 +1,32 @@
+# The Tools tab and its forms with the longest, shortest and oddest values.
+fixture sessions
+env FIXTURE_BOTS=worst
+click #nav-bots
+wait 1500
+click #Tools
+wait 700
+shot worst-tools
+scroll #bot-panel 0 -500
+wait 400
+shot worst-names
+scroll #bot-panel 0 500
+wait 400
+click #fold-skill-tab-sp1
+wait 400
+shot worst-tools-text
+scroll #bot-panel 0 -9000
+wait 500
+click #bot-server-test-0
+wait 1700
+shot worst-servers
+click #bot-server-0
+wait 600
+shot worst-server
+key escape
+wait 400
+scroll #bot-panel 0 900
+wait 400
+shot worst-skills
+click #bot-skill-4
+wait 600
+shot worst-skill

@@ -185,6 +185,7 @@ impl Desktop {
 
     pub(crate) fn bots_relinked(&mut self, host: Option<&str>) {
         relinked(&mut self.bots.going, host);
+        self.tools_relinked(host);
     }
 
     /// Takes the message `id` back from what waits in `chat`; `None` when it can't be any more.

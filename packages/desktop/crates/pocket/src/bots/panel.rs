@@ -12,7 +12,8 @@ use theme::*;
 pub(super) const CARD_W: f32 = 372.;
 pub(super) const GAP: f32 = crate::panels::CARD_INSET;
 pub(super) const RESPONSE: f32 = 0.42;
-const PAGES: [(Page, &str); 4] = [(Page::Threads, "Threads"), (Page::Memory, "Memory"), (Page::Automations, "Automations"), (Page::Settings, "Settings")];
+const PAGES: [(Page, &str); 5] =
+    [(Page::Threads, "Threads"), (Page::Memory, "Memory"), (Page::Automations, "Automations"), (Page::Tools, "Tools"), (Page::Settings, "Settings")];
 
 /// What stands where a list has nothing yet.
 pub(super) fn empty(glyph: &str, title: &str, hint: impl Into<SharedString>) -> Div {
@@ -141,6 +142,7 @@ impl Desktop {
             Page::Threads => None,
             Page::Memory => Some(self.bot_memory_page(bot, cx)),
             Page::Automations => Some(self.bot_automations_page(bot, cx)),
+            Page::Tools => Some(self.bot_tools_page(bot, cx)),
             Page::Settings => Some(self.bot_settings_page(bot, window, cx)),
         };
         let body = match page {
@@ -181,7 +183,13 @@ impl Desktop {
             .text_size(px(13.))
             .font_weight(FontWeight::MEDIUM)
             .map(|d| if on { d.bg(FILL_2).text_color(TEXT) } else { d.text_color(TEXT_3).hover(|s| s.bg(FILL_1).text_color(TEXT_BODY)) })
-            .child(i18n::t(label))
+            .map(|d| match page {
+                // Five names don't fit the panel's width.
+                Page::Settings => {
+                    d.child(icon("settings", 15., if on { TEXT } else { TEXT_3 })).tooltip(move |window, cx| Tooltip::new(i18n::t(label)).build(window, cx))
+                }
+                _ => d.child(i18n::t(label)),
+            })
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_bot_page(page, cx)))
     }
 

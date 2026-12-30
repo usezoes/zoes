@@ -2986,6 +2986,7 @@ fn seed_inbox(d: &mut Desktop) {
         detail,
         feedback,
         options: Vec::new(),
+        skill: None,
     };
     let line = |kind: &str, text: &str| DiffLine { number: None, kind: kind.into(), text: text.into() };
     let diff = FileDiff {
