@@ -4268,6 +4268,28 @@ mod text_cursor_tests {
         }
     }
 
+    /// A pointer move over the text redraws it without its `TextView`.
+    #[gpui::test]
+    fn the_text_cursor_stays_as_the_pointer_moves_over_the_text(cx: &mut TestAppContext) {
+        use gpui::{Modifiers, point};
+        cx.update(crate::init);
+        let (_, cx) = cx.add_window_view(|_, cx| {
+            Root(cx.new(|cx| TextViewState::markdown("short words here", cx)))
+        });
+        let cx: &mut VisualTestContext = cx;
+        cx.run_until_parked();
+        let draw = |cx: &mut VisualTestContext| {
+            ROWS.with_borrow_mut(Vec::clear);
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            ROWS.with_borrow(Clone::clone)
+        };
+        let text = draw(cx)[0].center();
+        cx.simulate_mouse_move(text, None, Modifiers::default());
+        draw(cx);
+        cx.simulate_mouse_move(text + point(px(4.), px(0.)), None, Modifiers::default());
+        assert_eq!(draw(cx).len(), 1);
+    }
+
     /// During a drag that selects, the text cursor stays over the blank
     /// space the drag passes over, as in a browser, and goes back to the
     /// text alone once the drag ends.
