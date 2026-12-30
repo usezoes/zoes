@@ -1,0 +1,49 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    labels: [dependencies, "type: internal"]
+    groups:
+      javascript:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: /packages/desktop
+    schedule: { interval: weekly }
+    labels: [dependencies, "type: internal"]
+    groups:
+      rust:
+        patterns: ["*"]
+
+  - package-ecosystem: gomod
+    directories: [/packages/pocketd, /scripts/sign-update]
+    schedule: { interval: weekly }
+    labels: [dependencies, "type: internal"]
+    groups:
+      go:
+        patterns: ["*"]
+
+  - package-ecosystem: gradle
+    directory: /packages/android
+    schedule: { interval: weekly }
+    labels: [dependencies, "type: internal"]
+    groups:
+      android:
+        patterns: ["*"]
+
+  - package-ecosystem: swift
+    directory: /packages/ios/Packages/ZoesKit
+    schedule: { interval: weekly }
+    labels: [dependencies, "type: internal"]
+    groups:
+      swift:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    labels: [dependencies, "type: internal"]
+    groups:
+      actions:
+        patterns: ["*"]
