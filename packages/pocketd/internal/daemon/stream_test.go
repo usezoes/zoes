@@ -2,6 +2,9 @@ package daemon
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -133,5 +136,24 @@ func TestClaudeUsageReadsSingleAndUnifiedWindows(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].Week == nil || got[0].Week.Percent != 23 || got[0].Week.ResetsAt != 1924992000000 || got[1].Week != nil || got[1].Session == nil || got[1].Session.Percent != 0 || got[1].Session.ResetsAt != 1924992000000 {
 		t.Fatalf("usage reports: %+v", got)
+	}
+}
+
+func TestAChatClaudeNoHookBoundIsFollowedWhicheverFolderItIsIn(t *testing.T) {
+	d := newDaemon(t)
+	_, pr := claudeIn(t, d)
+	config := t.TempDir()
+	pr.stream, pr.env = newStream(), append(pr.env, "CLAUDE_CONFIG_DIR="+config)
+	for path, prompt := range map[string]string{"-w/s1.jsonl": "one", "-a/s1.jsonl": "an old copy", "-w-sub/s2.jsonl": "two", "-w/s3.jsonl": "three"} {
+		path = filepath.Join(config, "projects", path)
+		os.MkdirAll(filepath.Dir(path), 0o700)
+		os.WriteFile(path, []byte(userLine(prompt)+"\n"), 0o600)
+	}
+	for _, turn := range []struct{ session, cwd, prompt string }{{"s1", "/w", "one"}, {"s1", "/w/sub", "one"}, {"s2", "/w/sub", "two"}, {"s3", "/w/sub", "three"}} {
+		d.streamLine(pr, fmt.Sprintf(`{"type":"system","subtype":"init","session_id":%q,"cwd":%q}`, turn.session, turn.cwd))
+		eventually(t, fmt.Sprintf("%+v", turn), func() bool {
+			items, _ := pr.a.Timeline.Page(0, 10)
+			return len(items) == 1 && items[0].Text == turn.prompt
+		})
 	}
 }

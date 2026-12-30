@@ -433,6 +433,34 @@ func TestAnUpgradeKeepsTheChatAgentAndReasksItsOpenTool(t *testing.T) {
 	again.WaitStream(id, "assistant", "echo: still here")
 }
 
+func TestAnUpgradedChatWhoseClaudeChangedFolderKeepsItsTimeline(t *testing.T) {
+	h, phone, _, id := chatClaude(t)
+	var want []string
+	turn := func(text string) {
+		t.Helper()
+		phone.Prompt(id, text)
+		want = append(want, "user "+text, "assistant echo: "+text, "result")
+		var got []string
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			if got = timelineOf(phone, id); slices.Equal(got, want) {
+				return
+			}
+		}
+		t.Fatalf("timeline after %q: %q", text, got)
+	}
+	turn("before")
+
+	h.Upgrade()
+
+	phone = h.Owner()
+	h.eventually("the agent back on its process", func() bool {
+		a, _ := h.listed(id)
+		return a.Access != ""
+	})
+	turn("cd sub")
+	turn("after")
+}
+
 func TestARestartResumesTheChatAgentForTheChat(t *testing.T) {
 	h, phone, term, id := chatClaude(t, func(h *Harness) { h.resume = true })
 	phone.Prompt(id, "before")

@@ -32,6 +32,7 @@ import (
 //	mcp <tool> <json>  call a Zoes tool through --mcp-config, then reply its result
 //	mcp-hang <tool> <json>  call a Zoes tool, then stay in the turn until interrupted
 //	put-file <path> <text>  write text to path under its cwd, as an Edit would, then reply "wrote <path>"
+//	cd <dir>     change folder, as a cd in its Bash tool does: later turns report it, the transcript stays where it was
 //	history      reply the prompts the conversation holds before this one, as "echo: a | b"
 //
 // Like claude, a bogus model fails each turn rather than the start.
@@ -246,6 +247,9 @@ func (c *chatter) turn(text string) {
 		os.MkdirAll(filepath.Dir(filepath.Join(c.s.cwd, path)), 0o755)
 		os.WriteFile(filepath.Join(c.s.cwd, path), []byte(body+"\n"), 0o644)
 		c.reply(model, "wrote "+path)
+	case strings.HasPrefix(text, "cd "):
+		c.s.cwd = filepath.Join(c.s.cwd, strings.TrimPrefix(text, "cd "))
+		c.reply(model, text)
 	case text == "history":
 		c.reply(model, strings.Join(history, " | "))
 	case strings.HasPrefix(text, "mcp "):
