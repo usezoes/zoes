@@ -685,7 +685,7 @@ impl Desktop {
         if matches!(self.terminals.read(cx).link.update(now), Some(Update::Back(_))) {
             window.request_animation_frame();
         }
-        let mut panes = false;
+        let (mut panes, mut new_session) = (false, false);
         let body = match self.session_tree(cx) {
             _ if self.shown_create(cx).is_some() => {
                 panes = true;
@@ -718,12 +718,15 @@ impl Desktop {
             }
             None if self.terminals.read(cx).link.is_down() || self.terminals.read(cx).link.update(now).is_some() => self.link_page(cx),
             None if self.new_form.read(cx).shown() && self.screen == Screen::Sessions => {
-                panes = true;
+                (panes, new_session) = (true, true);
                 theme::set_image_behind(self.store.appearance.background.is_some());
                 self.new_session_page(window, cx)
             }
             None => self.screen_view(window, cx).unwrap_or_else(|| self.blank_page(cx)),
         };
+        if !new_session {
+            self.new_form.update(cx, |f, cx| f.covered(cx));
+        }
         let page = if panes { div() } else { ui::page(div()) };
         (page.relative().flex_1().min_w_0().h_full().flex().flex_col().overflow_hidden().child(body).child(self.toasts_view(cx)), panes)
     }
@@ -873,6 +876,9 @@ impl Render for Desktop {
         let lead = (shown && !settings).then(|| self.lead(window, cx));
         let nav_width = self.width(crate::desktop::chrome::Column::Projects, 272.);
         let column = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.nav(nav_width, cx)).into_any_element());
+        if !shown || settings {
+            self.new_form.update(cx, |f, cx| f.covered(cx));
+        }
         let mut panes = false;
         let page = shown.then(|| {
             let page = if settings {
