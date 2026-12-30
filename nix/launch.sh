@@ -39,7 +39,7 @@ repair_entry "$autostart"
 # The bundled installer only checks for existence. Preserve POCKET_HOME and
 # other unit settings, and restart only when the packaged executable changes.
 migrate_service() {
-    local pattern line old version
+    local pattern line old version restore
     # sed replaces the unit inode. Lock a stable sibling through rollback.
     @flock@ -x 9
     [[ -f $service && ! -L $service ]] || return 0
@@ -57,11 +57,22 @@ migrate_service() {
                 ! printf "%s\n" "$version" "@version@" | @sort@ -VC; then
                 break
             fi
+            if systemctl --user is-active --quiet "$unit"; then
+                restore=start
+            elif [[ $? == 3 ]]; then
+                # Cancel any pending Restart=always retry on rollback.
+                restore=stop
+            else
+                return 1
+            fi
             @sed@ -E -i "s|$pattern|ExecStart=\"$app/pocketd\" serve|" "$service"
             if ! systemctl --user daemon-reload || ! systemctl --user restart "$unit"; then
                 # Restore the old path so the next launch retries the migration.
                 @sed@ -E -i "s|$pattern|ExecStart=\"$old\" serve|" "$service"
-                systemctl --user daemon-reload || true
+                # A failed restart may have already stopped the previous daemon.
+                if systemctl --user daemon-reload; then
+                    systemctl --user "$restore" "$unit"
+                fi
                 exit 1
             fi
             break

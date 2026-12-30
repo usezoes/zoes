@@ -14,6 +14,10 @@ echo 'Environment="POCKET_HOME=/custom"' >> "$unit"
 
 systemctl() {
     echo "$*" >> actions
+    if [[ $2 == is-active ]]; then
+        [[ -z ${inactive:-} ]] || return 3
+        return 0
+    fi
     if [[ $2 == restart && ${pauseRestart:-} ]]; then
         touch restarting
         wait_for release || exit 1
@@ -47,7 +51,16 @@ exec() {
 }
 
 launcher=$zoes/bin/zoes-desktop
+probe="--user is-active --quiet $id.pocketd.service"
+restart="--user restart $id.pocketd.service"
 if (failRestart=1; source "$launcher"); then exit 1; fi
+printf '%s\n' "$probe" '--user daemon-reload' "$restart" '--user daemon-reload' \
+    "--user start $id.pocketd.service" | diff - actions
+grep -F "$old/pocketd" "$unit"
+: > actions
+if (inactive=1; failRestart=1; source "$launcher"); then exit 1; fi
+printf '%s\n' "$probe" '--user daemon-reload' "$restart" '--user daemon-reload' \
+    "--user stop $id.pocketd.service" | diff - actions
 grep -F "$old/pocketd" "$unit"
 grep -Fx "Exec=$launcher" "$menu"
 : > actions
@@ -61,7 +74,7 @@ ln -s "$launcher" profile/zoes-desktop
 grep -Fx 'Exec=zoes-desktop' "$menu"
 grep -Fx "ExecStart=\"$zoes/lib/zoes/pocketd\" serve" "$unit"
 grep -Fx 'Environment="POCKET_HOME=/custom"' "$unit"
-printf '%s\n' '--user daemon-reload' "--user restart $id.pocketd.service" | diff - actions
+printf '%s\n' "$probe" '--user daemon-reload' "$restart" | diff - actions
 
 echo "ExecStart=\"${old/0.1.108/999.0.0}/pocketd\" serve" > "$unit"
 : > actions
@@ -88,7 +101,7 @@ ln -sfn "$launcher" profile/zoes-desktop
 # A profile rollback deliberately selects the older desktop and daemon.
 (PATH="$PWD/profile:$PATH"; source "$launcher")
 grep -Fx "ExecStart=\"$zoes/lib/zoes/pocketd\" serve" "$unit"
-printf '%s\n' '--user daemon-reload' "--user restart $id.pocketd.service" | diff - actions
+printf '%s\n' "$probe" '--user daemon-reload' "$restart" | diff - actions
 : > actions
 echo 'Exec=/custom/desktop' > "$menu"
 echo 'ExecStart=/custom/pocketd serve' > "$unit"
