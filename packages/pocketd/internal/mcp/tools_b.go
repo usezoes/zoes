@@ -370,7 +370,7 @@ func scheduleTask(ctx context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if p.Check != nil && a.Check != "" && !a.CheckApproved && a.Access != "full" {
+	if p.Check != nil && a.Check != "" && !a.CheckMayRun(a.Access) {
 		if !a.Valid() {
 			return nil, fail(orch.CodeInvalid, "This automation isn't valid")
 		}

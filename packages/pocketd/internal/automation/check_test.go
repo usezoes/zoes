@@ -3,6 +3,7 @@ package automation
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -115,6 +116,21 @@ func (c *checking) hour(t *testing.T) proto.Run {
 	return runOf(t, c.Store, run.ID)
 }
 
+func TestACheckLeavesNothingRunning(t *testing.T) {
+	needsSh(t)
+	out, err := RunCheck("sleep 60 >/dev/null 2>&1 & echo $!", t.TempDir(), os.Environ(), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 50 {
+		if exec.Command("/bin/kill", "-0", out).Run() != nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("process %s goes on", out)
+}
+
 func TestAnHourlyRunWhoseCheckFindsNothingTellsItsBotNothingAllDay(t *testing.T) {
 	c := withCheck(t)
 	for range 24 {
@@ -130,8 +146,8 @@ func TestAnHourlyRunWhoseCheckFindsNothingTellsItsBotNothingAllDay(t *testing.T)
 func TestWhatACheckFindsGoesToTheBotAndMovesTheLastRunOn(t *testing.T) {
 	c := withCheck(t)
 	c.hour(t)
-	if a, _ := c.Store.Automation(c.a.ID); a.WentOnAt != 0 {
-		t.Fatalf("a run that found nothing counts: %d", a.WentOnAt)
+	if a, _ := c.Store.Automation(c.a.ID); a.PassedCheckAt != 0 {
+		t.Fatalf("a run that found nothing counts: %d", a.PassedCheckAt)
 	}
 	c.next = Checked{Found: Event{Told: "<check>#7</check>", Shown: "#7"}}
 	if r := c.hour(t); r.Status != "succeeded" {
@@ -148,12 +164,12 @@ func TestWhatACheckFindsGoesToTheBotAndMovesTheLastRunOn(t *testing.T) {
 	}
 	eventually(t, "the call's run", func() bool { _, runs := c.Store.Snapshot(); return runs[0].Status == "succeeded" })
 	edit, _ := c.Store.Automation(c.a.ID)
-	edit.Name, edit.WentOnAt = "Renamed", 5
+	edit.Name, edit.PassedCheckAt = "Renamed", 5
 	if _, err := c.Store.Save(edit, c.now); err != nil {
 		t.Fatal(err)
 	}
-	if a, _ := c.Store.Automation(c.a.ID); a.WentOnAt != went || a.Name != "Renamed" {
-		t.Fatalf("%d, want %d", a.WentOnAt, went)
+	if a, _ := c.Store.Automation(c.a.ID); a.PassedCheckAt != went || a.Name != "Renamed" {
+		t.Fatalf("%d, want %d", a.PassedCheckAt, went)
 	}
 }
 

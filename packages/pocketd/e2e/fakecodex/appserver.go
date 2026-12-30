@@ -318,7 +318,6 @@ func (a *appServer) start(t *liveTurn) {
 	a.notify("turn/started", map[string]any{"threadId": a.thread.ID, "turn": map[string]any{"id": t.id, "status": "inProgress", "items": []any{}}})
 }
 
-// end ends turn t with status, and its error if it failed.
 func atLimit() bool {
 	_, err := os.Stat(filepath.Join(os.Getenv("HOME"), "limited"))
 	return err == nil
@@ -326,6 +325,7 @@ func atLimit() bool {
 
 const limitWords = "You've hit your usage limit."
 
+// end ends turn t with status, and its error if it failed.
 func (a *appServer) end(t *liveTurn, status, e string) {
 	turn := map[string]any{"id": t.id, "status": status, "items": t.items, "durationMs": 5}
 	if e != "" {

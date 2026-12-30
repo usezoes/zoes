@@ -483,7 +483,7 @@ func (b *Bots) StopThread(bot, id string) error {
 	if err := b.edit(bot, id, func(t *thread) { t.owed, t.untold = false, nil }); err != nil {
 		return err
 	}
-	if b.stopsLater(id) || t.AgentID == "" || b.endStall(t.AgentID) && !busy(b.Sessions.Status(t.AgentID)) {
+	if b.stopsLater(id) || t.AgentID == "" || b.stopStall(t.AgentID, member{mainOf(bot), id}) && !busy(b.Sessions.Status(t.AgentID)) {
 		return nil
 	}
 	return b.Sessions.Stop(t.AgentID)
@@ -533,7 +533,7 @@ func (b *Bots) OnTurn(c orch.TurnChange) {
 			over = b.turnOver(m.chat, cut)
 		}
 		if failed {
-			b.mayStall(c.Session, m, over)
+			b.mayStall(c.Session, m, c.Turn, over)
 		} else if c.To == "closed" {
 			b.mu.Lock()
 			if s := b.dropStall(c.Session); s != nil && over.Within == "" {
@@ -543,7 +543,7 @@ func (b *Bots) OnTurn(c orch.TurnChange) {
 		}
 		go func() {
 			end := b.Sessions.Ended(c.Session, c.Turn)
-			stalls := b.sureOf(c.Session, over, failed && end.Limited, time.Now())
+			stalls := b.sureOf(c.Session, c.Turn, over, failed && end.Limited, time.Now())
 			if end.Over || c.To == "closed" {
 				b.rests(c.Session, m)
 			}
@@ -566,7 +566,7 @@ func (b *Bots) OnTurn(c orch.TurnChange) {
 		return
 	}
 	if failed {
-		b.mayStall(c.Session, m, turn{})
+		b.mayStall(c.Session, m, c.Turn, turn{})
 	} else if c.To == "closed" {
 		b.mu.Lock()
 		b.dropStall(c.Session)
@@ -575,7 +575,7 @@ func (b *Bots) OnTurn(c orch.TurnChange) {
 	go func() {
 		end := b.Sessions.Ended(c.Session, c.Turn)
 		defer b.afterEnd(c.Session, m, failed)
-		stalls := b.sureOf(c.Session, turn{}, failed && end.Limited, time.Now())
+		stalls := b.sureOf(c.Session, c.Turn, turn{}, failed && end.Limited, time.Now())
 		if !end.Over && c.To != "closed" {
 			return
 		}

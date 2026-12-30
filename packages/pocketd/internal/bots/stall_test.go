@@ -104,6 +104,23 @@ func TestABotAtItsLimitWaitsForTheResetAndThenGoesOnBeforeWhatWasWrittenMeanwhil
 	}
 }
 
+func TestABotRefusedBeforeTheEndOfItsLastTurnIsKnownWaitsToo(t *testing.T) {
+	for _, session := range []string{"main", "s-login"} {
+		n := atNight(t)
+		n.start(t, n.bot, "login")
+		first, second := make(chan struct{}), make(chan struct{})
+		n.mu.Lock()
+		n.known = map[int64]chan struct{}{1: first, 2: second}
+		n.mu.Unlock()
+		n.says(session, "", orch.TurnChange{Turn: 1})
+		n.says(session, "", orch.TurnChange{Turn: 2, Failed: true, Error: limitWords})
+		close(first)
+		time.Sleep(50 * time.Millisecond)
+		close(second)
+		eventually(t, session+" to wait", func() bool { return n.waitsUntil(session) > 0 })
+	}
+}
+
 func TestAWaitOutlivesARestartAndGoesOnAtOnceWhenItIsOverByThen(t *testing.T) {
 	n := atNight(t)
 	th := n.start(t, n.bot, "login")
@@ -249,7 +266,7 @@ func TestAnErrorOfAnotherKindIsNoWait(t *testing.T) {
 	}
 }
 
-func TestStopEndsAWaitAndSendsWhatWasWritten(t *testing.T) {
+func TestStopEndsAWaitAndGivesBackWhatWasWritten(t *testing.T) {
 	n := atNight(t)
 	th := n.start(t, n.bot, "login")
 	n.writes("m0", "and the tests?")
@@ -260,6 +277,10 @@ func TestStopEndsAWaitAndSendsWhatWasWritten(t *testing.T) {
 	if err := n.b.StopTurn(n.bot, ""); err != nil {
 		t.Fatal(err)
 	}
+	if m, _ := n.b.message(mainOf(n.bot), "m1"); !m.Unsent || m.Error == "" || len(waits(n.b)) != 0 {
+		t.Fatalf("%+v, and %q waits", m, waits(n.b))
+	}
+	n.writes("m1", "never mind")
 	n.hearsInOrder(t, "main: never mind")
 	if err := n.b.StopThread(n.bot, th.ID); err != nil {
 		t.Fatal(err)
@@ -363,6 +384,104 @@ func TestAWakeUpThatWasLostIsSentAgainAndOneThatWasDroppedEndsTheWait(t *testing
 	eventually(t, "it to be told", func() bool { return len(n.heardOf()) == 1 })
 	n.resets()
 	eventually(t, "the wait to end", func() bool { return !n.b.Waits(n.bot) })
+}
+
+func TestTheUserIsToldOfEveryNightsWaitThoughTheOneBeforeWentOn(t *testing.T) {
+	n := atNight(t)
+	n.writes("m0", "fix the login")
+	n.limited("main")
+	n.resets()
+	eventually(t, "it to go on", func() bool { return n.Status("main") == "working" })
+	n.says("main", "Fixed.", orch.TurnChange{})
+	eventually(t, "the turn to be over", func() bool {
+		n.b.mu.Lock()
+		defer n.b.mu.Unlock()
+		return n.b.goneOn["main"] == nil
+	})
+	n.writes("m1", "and the tests")
+	n.mu.Lock()
+	n.until = n.reset
+	n.mu.Unlock()
+	n.limited("main")
+	eventually(t, "the user to be told twice", func() bool {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		return len(n.told) == 2
+	})
+}
+
+func TestARefusalFromBeforeALongPauseIsNotTakenForAFreshOne(t *testing.T) {
+	n := atNight(t)
+	n.writes("m0", "fix the login")
+	n.pause(t, n.bot, true)
+	n.says("main", "", orch.TurnChange{Failed: true, Error: limitWords})
+	eventually(t, "it to wait", func() bool {
+		n.b.mu.Lock()
+		defer n.b.mu.Unlock()
+		s := n.b.stalls["main"]
+		return s != nil && !s.unsure
+	})
+	n.b.mu.Lock()
+	n.b.stalls["main"].Ended -= (2 * time.Hour).Milliseconds()
+	n.b.mu.Unlock()
+	n.pause(t, n.bot, false)
+	n.b.goOnDue(time.Now())
+	asked := func() []string {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		return slices.Clone(n.asked)
+	}
+	eventually(t, "its account to be looked up", func() bool { return len(asked()) > 0 })
+	if got := asked(); got[0] != "main false" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestTryNowInAGroupPassesOverABotThatIsPaused(t *testing.T) {
+	for range 8 {
+		r := grouped(t)
+		n := &night{agents: r.agents, t: t, reset: time.Now().Add(time.Hour)}
+		n.until = n.reset
+		r.user("m1", "@Patch @Scout is main green?")
+		patch, scout := r.seat(r.patch), r.seat(r.scout)
+		eventually(t, "both to work", func() bool { return n.Status(patch) == "working" && n.Status(scout) == "working" })
+		n.limited(patch)
+		n.limited(scout)
+		r.pause(t, r.scout, true)
+		if err := r.b.GoOnIn("g"); err != nil {
+			t.Fatal(err)
+		}
+		if heard := n.heardOf(); !slices.Contains(heard, patch+": "+GoesOn) {
+			t.Fatalf("%q", heard)
+		}
+	}
+}
+
+func TestAWaitTheUserDoesNotHearOfLeavesTheNextToBeTold(t *testing.T) {
+	r := grouped(t)
+	n := &night{agents: r.agents, t: t, reset: time.Now().Add(time.Hour)}
+	n.until = n.reset
+	r.b.OnWait = func(session string, _ time.Time) {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		n.told = append(n.told, session)
+	}
+	off := false
+	if err := r.b.UpdateGroup("g", proto.GroupEdit{Notify: &off}); err != nil {
+		t.Fatal(err)
+	}
+	r.user("m1", "@Patch is main green?")
+	seat := r.seat(r.patch)
+	r.got(seat)
+	n.limited(seat)
+	x, _ := r.b.Get(r.patch)
+	n.wrote(t, r.patch, "", "q1", "hi")
+	n.limited(x.AgentID)
+	eventually(t, "the user to be told", func() bool {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		return slices.Equal(n.told, []string{x.AgentID})
+	})
 }
 
 func TestAWakeUpStillOnItsWayIsNotTakenForALostOne(t *testing.T) {

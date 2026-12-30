@@ -1,6 +1,6 @@
 use super::face::{Act, Looks, Stir, face, mascot, posing};
 use super::group::cluster;
-use super::logic::{Line, Phase, line};
+use super::logic::{Line, Phase, failed_for_good, line};
 use super::menu::{Menu, more_button};
 use super::outbox::Away;
 use super::threads::goes_on;
@@ -87,7 +87,7 @@ impl Row {
             name: bot.name.clone(),
             looks: vec![Looks::of(bot)],
             busy: Vec::new(),
-            act: act(&line, status == Some(Status::Failed) && bot.limited_until == 0, works, unread),
+            act: act(&line, failed_for_good(status, bot.limited_until), works, unread),
             when: ago(latest, now),
             unread,
             waits: d.waits_in(&bot.id).len(),
@@ -107,7 +107,7 @@ impl Row {
         // One of the waiting is the group's own, and the rest count as its threads do.
         let others = vec![Phase::Needs; waiting.len().saturating_sub(1)];
         let at_work = |bot: &str| d.agents.bots.group_work(&g.id).is_some_and(|w| w.bots.iter().any(|b| b.bot_id == bot && !b.waits));
-        let limited = g.limited().map(|m| m.limited_until).min().filter(|_| !g.bots().any(at_work));
+        let limited = g.limited_until().filter(|_| !g.bots().any(at_work));
         let away = if d.group_online(g) { limited.map(Away::Limited) } else { Some(Away::Offline) };
         let line = line(away, status, "", last.as_ref(), &others, ask);
         let unread = seats.iter().any(|(bot, _, s)| *s == Some(Status::Done) && !chat.is_some_and(|c| c.worked_for_mate(bot)));

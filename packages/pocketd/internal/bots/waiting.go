@@ -147,6 +147,27 @@ func (b *Bots) unsend(c chat, id string) error {
 	return nil
 }
 
+// takeBack has the chat show what waits at a place as not sent, for the user to send again.
+func (b *Bots) takeBack(at member) {
+	b.waitings.mu.Lock()
+	defer b.waitings.mu.Unlock()
+	list, _, err := b.waiting(waitsAt+` ORDER BY seq`, at.bot, at.thread, at.group)
+	if err != nil {
+		log.Printf("bots: what waits for %v: %v", at, err)
+	}
+	for _, w := range list {
+		m := saidBy(at, w)
+		m.Unsent, m.Error = true, "You stopped the bot before it got this"
+		if err := b.put(at.chat, m); err != nil {
+			log.Printf("bots: message %s still waits: %v", m.ID, err)
+			return
+		}
+		if !b.waited(m.ID) {
+			return
+		}
+	}
+}
+
 // waitingChanged tells the clients what waits once a bot, a thread or a group took its own with it, or was paused or resumed.
 func (b *Bots) waitingChanged() {
 	b.waitings.mu.Lock()

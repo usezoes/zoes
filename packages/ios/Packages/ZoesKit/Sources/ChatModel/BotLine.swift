@@ -64,7 +64,7 @@ public enum BotAway: Hashable, Sendable {
         return switch self {
         case .offline: "\(what) until \(who) is back."
         case .paused: "\(what) until \(who) is resumed."
-        case .limited(let until) where n == 0: "Goes on at \(TimeText.soon(ms: until))."
+        case .limited(let until) where n == 0: "\(TimeText.goesOn(ms: until))."
         case .limited(let until): "\(what) until \(TimeText.soon(ms: until))."
         }
     }
@@ -123,7 +123,7 @@ public enum BotLine: Hashable, Sendable {
         case .offline: return "\(machine) is offline"
         case .paused: return "Paused"
         case .asks(let text, _), .failed(let text): return text
-        case .limited(let until): return "Goes on at \(TimeText.soon(ms: until))"
+        case .limited(let until): return TimeText.goesOn(ms: until)
         case .need(let n): return many(n, "thread needs you", "threads need you")
         case .running(let n): return many(n, "thread working", "threads working")
         case .you(let text): return "You: \(text)"

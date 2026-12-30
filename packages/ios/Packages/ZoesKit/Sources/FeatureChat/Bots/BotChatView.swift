@@ -159,7 +159,7 @@ private struct BotHeader: View {
         switch store.away(place) {
         case .offline: return "\(context.host.name) is offline"
         case .paused: return "Paused"
-        case .limited(let until): return "Goes on at \(TimeText.soon(ms: until))"
+        case .limited(let until): return TimeText.goesOn(ms: until)
         case nil: break
         }
         switch place {

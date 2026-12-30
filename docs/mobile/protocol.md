@@ -429,7 +429,7 @@ An ask is answered with `permission.resolve` (approve), as a session's.
 → {type:"bots.unsend", id, botId, messageId}  ← ack             // takes back what the bot has yet to read
 → {type:"bots.react", id, botId, messageId, emoji}  ← ack       // one of 14; "" takes it off
 → {type:"bots.pin", id, botId, messageId, pinned:bool}  ← ack
-→ {type:"bots.stop", id, botId, threadId?}  ← ack             // ends a wait for the limit too
+→ {type:"bots.stop", id, botId, threadId?}  ← ack             // ends a wait for the limit too, giving back what was written meanwhile as unsent
 → {type:"bots.goOn", id, botId, threadId?}  ← ack             // tries now instead of at limitedUntil
 → {type:"bots.steps.get", id, botId, messageId}
 ← {type:"bots.steps", id, botId, messageId, items}              // the tool calls before the message

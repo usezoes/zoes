@@ -55,6 +55,11 @@ impl Group {
         self.members.iter().filter(|m| !m.left && m.limited_until > 0)
     }
 
+    /// When the first of them goes on, in unix ms.
+    pub fn limited_until(&self) -> Option<i64> {
+        self.limited().map(|m| m.limited_until).min()
+    }
+
     pub fn member(&self, bot: &str) -> Option<&Member> {
         self.members.iter().find(|m| m.bot_id == bot)
     }
@@ -333,6 +338,14 @@ mod tests {
             Some(Event::Bot(ev)) => ev,
             _ => panic!("{name} didn't decode"),
         }
+    }
+
+    #[test]
+    fn a_group_goes_on_when_the_first_of_its_bots_at_their_limit_does() {
+        let member = |limited_until, left| Member { limited_until, left, ..Default::default() };
+        let back = |members| Group { members, ..Default::default() }.limited_until();
+        assert_eq!(back(vec![member(0, false), member(9, false), member(7, false), member(3, true)]), Some(7));
+        assert_eq!(back(vec![member(0, false)]), None);
     }
 
     fn by(author: &str, id: &str, kind: Says) -> Message {

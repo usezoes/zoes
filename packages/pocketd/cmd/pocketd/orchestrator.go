@@ -621,13 +621,13 @@ func checkBot(d *daemon.Daemon, store *bots.Bots) func(proto.Automation) automat
 			return automation.Checked{Skipped: bots.ErrUnknown.Message}
 		case b.Paused:
 			return automation.Checked{Skipped: bots.ErrPaused.Message}
-		case !a.CheckApproved && b.Access != "full":
+		case !a.CheckMayRun(b.Access):
 			return automation.Checked{Skipped: "Its check needs your OK"}
 		}
 		dir := cmp.Or(b.Project, store.Dir(b.ID))
 		var since time.Time
-		if a.WentOnAt > 0 {
-			since = time.UnixMilli(a.WentOnAt)
+		if a.PassedCheckAt > 0 {
+			since = time.UnixMilli(a.PassedCheckAt)
 		}
 		out, err := automation.RunCheck(a.Check, dir, d.GhEnv(d.UserEnv(), dir), since)
 		return automation.Checked{Err: err, Found: automation.Event(bots.Checked(out))}

@@ -38,7 +38,7 @@ pub(crate) use beside::LEAST as BESIDE_LEAST;
 use dialog::Dialog;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
-use logic::{Section, Tab, Tabs, ThreadNow};
+use logic::{Section, Tab, Tabs, ThreadNow, failed_for_good};
 pub(crate) use menu::AGENTS;
 use menu::Menu;
 use std::cell::RefCell;
@@ -292,7 +292,7 @@ impl Desktop {
     pub(crate) fn bots_wait(&self) -> bool {
         self.agents.bots.iter().any(|b| {
             let chat = self.agents.get(&b.agent_id).filter(|_| self.bot_online(b)).and_then(Status::of);
-            chat == Some(Status::NeedsYou) || chat == Some(Status::Failed) && b.limited_until == 0 || self.bot_threads(b).iter().any(|t| t.phase.wants_you())
+            chat == Some(Status::NeedsYou) || failed_for_good(chat, b.limited_until) || self.bot_threads(b).iter().any(|t| t.phase.wants_you())
         }) || self.agents.bots.groups().any(|g| self.group_waits(g))
     }
 

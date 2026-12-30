@@ -237,7 +237,7 @@ func (s *Scheduler) post(run proto.Run, a proto.Automation, shown string) {
 		s.finished(run.ID)
 	default:
 		if a.Check != "" {
-			if err := s.Store.wentOn(a.ID, time.UnixMilli(run.StartedAt)); err != nil {
+			if err := s.Store.passedCheck(a.ID, time.UnixMilli(run.StartedAt)); err != nil {
 				log.Printf("automations: run %s: %v", run.ID, err)
 			}
 		}

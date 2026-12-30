@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"pocketd/internal/orch"
+	"pocketd/internal/push"
 )
 
 const (
@@ -30,6 +31,7 @@ type stall struct {
 	// and waking while Wake is on its way to the session.
 	unsure, going, waking bool
 	until                 int64 // unix ms; 0 for at once
+	failed                int64 // the session's turn that is unsure
 
 	// Turn is what a chat's turn was about.
 	Turn turn `json:"turn"`
@@ -37,6 +39,8 @@ type stall struct {
 	Wake    string `json:"wake,omitempty"`
 	Went    int64  `json:"went,omitempty"`
 	Refused int    `json:"refused,omitempty"`
+	// Ended is when the limit ended the turn, unix ms.
+	Ended int64 `json:"ended,omitempty"`
 	// Told says that the user was told of the wait.
 	Told bool `json:"told,omitempty"`
 }
@@ -169,25 +173,29 @@ func (b *Bots) WaitsIn(session string) bool {
 }
 
 // mayStall holds what waits for the session at a place, whose turn failed, until sureOf says why.
-func (b *Bots) mayStall(session string, at member, t turn) {
+func (b *Bots) mayStall(session string, at member, n int64, t turn) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.stalls[session] == nil {
-		b.stalls[session] = &stall{at: at, Turn: t, unsure: true}
+	if s := b.stalls[session]; s == nil || s.unsure {
+		b.stalls[session] = &stall{at: at, Turn: t, unsure: true, failed: n}
 	}
 }
 
 // sureOf settles mayStall, and says whether the session waits from now on: its turn, over at now, ended at the limit and
 // not once too often.
-func (b *Bots) sureOf(session string, t turn, limited bool, now time.Time) bool {
+func (b *Bots) sureOf(session string, n int64, t turn, limited bool, now time.Time) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	s := b.stalls[session]
-	if s == nil {
+	if s != nil && s.unsure && s.failed != n {
+		// The turn after this one has failed before this one's end was known.
 		return false
 	}
 	before := b.goneOn[session]
 	delete(b.goneOn, session)
+	if s == nil {
+		return false
+	}
 	if !limited {
 		if s.unsure {
 			delete(b.stalls, session)
@@ -207,7 +215,7 @@ func (b *Bots) sureOf(session string, t turn, limited bool, now time.Time) bool 
 	if s.Turn.Within == "" {
 		s.Turn = t
 	}
-	s.unsure, s.until, s.Wake = false, 0, ""
+	s.unsure, s.until, s.Wake, s.Ended = false, 0, "", now.UnixMilli()
 	b.saveStall(session, s)
 	return true
 }
@@ -263,7 +271,8 @@ func (b *Bots) goOn(session string, now time.Time) {
 		return
 	}
 	s.going = true
-	refused := s.until == 0
+	// Later, as after a pause, only the usage tells.
+	refused := s.until == 0 && now.Sub(time.UnixMilli(s.Ended)) < soonRefused
 	b.mu.Unlock()
 	defer func() {
 		b.mu.Lock()
@@ -282,7 +291,8 @@ func (b *Bots) goOn(session string, now time.Time) {
 		until = until.Add(b.Happenings.every(spread(session)))
 	}
 	if until.After(now) {
-		if b.waitUntil(session, s, until) && err == nil && b.OnWait != nil {
+		_, hears := b.Alert(session, push.Waiting, "")
+		if b.waitUntil(session, s, until, hears) && err == nil && b.OnWait != nil {
 			b.OnWait(session, until)
 		}
 		return
@@ -298,18 +308,18 @@ func spread(session string) time.Duration {
 }
 
 // waitUntil has s wait until then, and says whether the user has yet to be told: of all that waits for a bot they are
-// told once.
-func (b *Bots) waitUntil(session string, s *stall, until time.Time) (tell bool) {
+// told once, by a session they hear of.
+func (b *Bots) waitUntil(session string, s *stall, until time.Time, hears bool) (tell bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.stalls[session] != s {
 		return false
 	}
-	tell = !s.Told
+	tell = hears && !s.Told
 	for _, o := range b.stalls {
 		tell = tell && !(o.at.bot == s.at.bot && o.Told)
 	}
-	s.until, s.Told = until.UnixMilli(), true
+	s.until, s.Told = until.UnixMilli(), s.Told || hears
 	b.saveStall(session, s)
 	return tell
 }
@@ -363,13 +373,26 @@ func (b *Bots) goOnAt(is func(member) bool) error {
 		}
 	}
 	b.mu.Unlock()
+	paused := 0
 	for session, s := range picked {
 		if x, _ := b.Get(s.at.bot); x.Paused {
-			return ErrPaused
+			paused++
+			continue
 		}
 		b.wakeUp(session, s, 0)
 	}
+	if paused > 0 && paused == len(picked) {
+		return ErrPaused
+	}
 	return nil
+}
+
+// stopStall is endStall for the user, who gets back what they wrote meanwhile: the account is still at its limit.
+func (b *Bots) stopStall(session string, at member) bool {
+	if b.WaitsIn(session) && !b.paused(at.chat) {
+		b.takeBack(at)
+	}
+	return b.endStall(session)
 }
 
 // endStall ends the wait of session, whose turn then counts as stopped, and says whether there was one.

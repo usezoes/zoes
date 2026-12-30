@@ -65,6 +65,10 @@ func runCheck(command, dir string, env []string, since time.Time, limit time.Dur
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	shellenv.KillGroup(cmd)
 	err := cmd.Run()
+	if cmd.Process != nil {
+		// What it left in the background.
+		cmd.Cancel()
+	}
 	switch {
 	case ctx.Err() != nil:
 		return "", CheckFailed{fmt.Sprintf("The check took longer than %d seconds", int(limit.Seconds())), lastLines(string(errs.kept), 5)}

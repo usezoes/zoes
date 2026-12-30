@@ -22,6 +22,8 @@ pub const DENY: &str = "deny";
 const LINE_MAX: usize = 240;
 /// How long a bot's failed turn isn't told of: pocketd says that it waits for the usage limit only once it has read the usage, for which it takes 10 seconds at most.
 const HOLD: Duration = Duration::from_secs(12);
+/// How long a bot may take to move to another account, as pocketd's `roomWait`.
+const MOVE: Duration = Duration::from_secs(120);
 
 pub(crate) fn answer_row(scope: &str, id: &str) -> [(Stateful<Div>, Decision); 2] {
     let button = |name: &str| SharedString::from(format!("{scope}-{name}-{id}"));
@@ -68,8 +70,10 @@ pub struct Alerts {
     pub(crate) statuses: HashMap<String, Alert>,
     /// The ask each shown banner offers to answer, by agent.
     asks: HashMap<String, String>,
-    /// The bots' sessions that just failed, and since when.
-    held: HashMap<String, Instant>,
+    /// The bots' sessions that just failed, when, and when each may be told of.
+    held: HashMap<String, (Instant, Instant)>,
+    /// A timer is set for the first hold to end.
+    waking: bool,
     /// The bots the user was told wait for their usage limit, which each is told of once.
     limited: HashSet<String>,
     /// The count on the Dock icon.
@@ -102,7 +106,15 @@ fn line(agents: &Agents, a: &Summary, status: Status) -> String {
 
 impl Alerts {
     pub fn new() -> Self {
-        Self { viewing: None, statuses: HashMap::new(), asks: HashMap::new(), held: HashMap::new(), limited: HashSet::new(), badge: Badge::default() }
+        Self {
+            viewing: None,
+            statuses: HashMap::new(),
+            asks: HashMap::new(),
+            held: HashMap::new(),
+            waking: false,
+            limited: HashSet::new(),
+            badge: Badge::default(),
+        }
     }
 
     /// Takes the agents' new statuses and asks; returns the notifications to show, for the statuses `wanted` lets through.
@@ -150,13 +162,21 @@ impl Alerts {
         let mut held = HashMap::new();
         for a in agents.list.iter().filter(|a| !a.bot_id.is_empty() && !waits(a)) {
             let (Some(alert), Some(was)) = (now.get_mut(&a.id), self.statuses.get(&a.id)) else { continue };
-            let since = self.held.get(&a.id).copied().unwrap_or(at);
-            if alert.status == Status::Failed && was.status != Status::Failed && at.duration_since(since) < HOLD {
+            let (failed, mut ends) = self.held.get(&a.id).copied().unwrap_or((at, at + HOLD));
+            if !a.switching.is_empty() {
+                ends = (at + HOLD).min(failed + MOVE);
+            }
+            if alert.status == Status::Failed && was.status != Status::Failed && at < ends {
                 *alert = was.clone();
-                held.insert(a.id.clone(), since);
+                held.insert(a.id.clone(), (failed, ends));
             }
         }
         self.held = held;
+    }
+
+    /// When the first of the sessions held may be told of.
+    fn first_hold_ends(&self) -> Option<Instant> {
+        self.held.values().map(|(_, ends)| *ends).min()
     }
 
     /// The ask `agent`'s banner showed, while it is still pending; never a newer one.
@@ -390,15 +410,8 @@ impl Desktop {
             self.board_sent_selection(window, cx);
         }
         self.activity_changed(cx);
-        let held = self.alerts.held.values().max().copied();
         self.sync_alerts(cx);
-        if self.alerts.held.values().max().copied() > held {
-            cx.spawn(async |this, cx| {
-                cx.background_executor().timer(HOLD).await;
-                this.update(cx, |d, cx| d.sync_alerts(cx)).ok();
-            })
-            .detach();
-        }
+        self.tell_held(cx);
         self.follow_pushes();
         if !self.capturing {
             self.alerts.badge.show(&self.agents.list, self.store.notifications.badge, &quiet_done(&self.agents));
@@ -566,6 +579,22 @@ impl Desktop {
         }
     }
 
+    /// Syncs again as each hold ends, for no message comes then.
+    fn tell_held(&mut self, cx: &mut Context<Self>) {
+        let Some(ends) = self.alerts.first_hold_ends().filter(|_| !self.alerts.waking) else { return };
+        self.alerts.waking = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(ends.saturating_duration_since(Instant::now())).await;
+            this.update(cx, |d, cx| {
+                d.alerts.waking = false;
+                d.sync_alerts(cx);
+                d.tell_held(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn sync_alerts(&mut self, cx: &mut App) {
         let mut alerts = std::mem::replace(&mut self.alerts, Alerts::new());
         let n = self.store.notifications;
@@ -686,7 +715,7 @@ pub(crate) fn upgrade_toast(prev: Option<&Host>, next: &Host) -> Option<String> 
 #[cfg(test)]
 mod tests {
     use super::{
-        ALLOW, Alerts, DENY, HOLD, Notice, body, bot_wants, exited_terminal, gone, group_wants, stop_failed, turn_changed, upgrade_toast, wants_banner,
+        ALLOW, Alerts, DENY, HOLD, MOVE, Notice, body, bot_wants, exited_terminal, gone, group_wants, stop_failed, turn_changed, upgrade_toast, wants_banner,
     };
     use crate::status::Status;
     use agents::bots::{Bot, BotEvent, Thread};
@@ -817,6 +846,31 @@ mod tests {
         assert_eq!(at(&[of_bot("main", "working")], Duration::ZERO), 0);
         let failed = [of_bot("main", "failed")];
         assert_eq!([at(&failed, Duration::ZERO), at(&failed, HOLD / 2), at(&failed, HOLD), at(&failed, HOLD * 2)], [0, 0, 1, 0]);
+    }
+
+    #[test]
+    fn a_bot_moving_to_another_account_is_not_told_of_as_failed_however_long_that_takes() {
+        let (mut alerts, start) = (Alerts::new(), Instant::now());
+        let mut at = |a: Summary, after: Duration| {
+            let told = alerts.sync(&scout(&[a], 0, 0), |_| String::new(), |_, _| true, false, start + after).len();
+            (told, alerts.first_hold_ends().map(|ends| ends - start))
+        };
+        let moving = || Summary { switching: "work".into(), ..of_bot("main", "failed") };
+        assert_eq!(at(of_bot("main", "working"), Duration::ZERO), (0, None));
+        assert_eq!(at(moving(), Duration::ZERO), (0, Some(HOLD)));
+        assert_eq!(at(moving(), HOLD * 3), (0, Some(HOLD * 4)));
+        assert_eq!(at(of_bot("main", "failed"), HOLD * 3), (0, Some(HOLD * 4)));
+        assert_eq!(at(of_bot("main", "failed"), HOLD * 4), (1, None), "it never moved");
+    }
+
+    #[test]
+    fn a_bot_that_never_gets_to_the_other_account_is_told_of_as_failed_in_the_end() {
+        let (mut alerts, start) = (Alerts::new(), Instant::now());
+        let mut at = |status: &str, after: Duration| {
+            let bot = Summary { switching: "work".into(), ..of_bot("main", status) };
+            alerts.sync(&scout(&[bot], 0, 0), |_| String::new(), |_, _| true, false, start + after).len()
+        };
+        assert_eq!([at("working", Duration::ZERO), at("failed", Duration::ZERO), at("failed", MOVE - HOLD / 2), at("failed", MOVE)], [0, 0, 0, 1]);
     }
 
     #[test]

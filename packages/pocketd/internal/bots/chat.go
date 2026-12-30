@@ -539,7 +539,7 @@ func (b *Bots) StopTurn(bot, thread string) error {
 		}
 		session = t.AgentID
 	}
-	if session == "" || b.endStall(session) && !busy(b.Sessions.Status(session)) {
+	if session == "" || b.stopStall(session, member{mainOf(bot), thread}) && !busy(b.Sessions.Status(session)) {
 		return nil
 	}
 	return b.Sessions.Stop(session)

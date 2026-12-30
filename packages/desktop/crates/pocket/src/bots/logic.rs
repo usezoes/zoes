@@ -381,9 +381,20 @@ pub(crate) fn when_text(schedule: &Schedule) -> String {
     }
 }
 
+/// Whether a bot's main chat failed and stays so, as one that waits for its usage limit goes on by itself.
+pub(super) fn failed_for_good(status: Option<Status>, limited_until: i64) -> bool {
+    status == Some(Status::Failed) && limited_until == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bot_at_its_usage_limit_has_not_failed_for_good() {
+        assert!(failed_for_good(Some(Status::Failed), 0));
+        assert!(!failed_for_good(Some(Status::Failed), 9) && !failed_for_good(Some(Status::Done), 0) && !failed_for_good(None, 0));
+    }
 
     #[test]
     fn an_automation_on_pull_requests_keeps_what_starts_it_and_stays_on_its_row_of_the_menu() {

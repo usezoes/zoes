@@ -19,25 +19,20 @@ const ROW: f32 = 34.;
 /// How many rows show before they scroll.
 const ROWS: f32 = 5.;
 
-/// When the `n` messages in the tray go, or what is written if there are none: once `who` is back, or at that time for a usage limit.
-fn until(away: Away, n: usize, who: &str) -> String {
+/// When the `n` messages in the tray go, or what is written if there are none: `what` is whom they wait for, or the time a usage limit ends.
+fn until(away: Away, n: usize, what: &str) -> String {
     let count = n.to_string();
     match (away, n) {
-        (Away::Offline, 0) => i18n::tf("What you write waits until {} is back.", &[who]),
-        (Away::Offline, 1) => i18n::tf("1 message waits until {} is back.", &[who]),
-        (Away::Offline, _) => i18n::tf("{} messages wait until {} is back.", &[&count, who]),
-        (Away::Paused, 0) => i18n::tf("What you write waits until you resume {}.", &[who]),
-        (Away::Paused, 1) => i18n::tf("1 message waits until you resume {}.", &[who]),
-        (Away::Paused, _) => i18n::tf("{} messages wait until you resume {}.", &[&count, who]),
-        (Away::Limited(_), 0) => i18n::tf("Goes on at {}.", &[who]),
-        (Away::Limited(_), 1) => i18n::tf("1 message waits until {}.", &[who]),
-        (Away::Limited(_), _) => i18n::tf("{} messages wait until {}.", &[&count, who]),
+        (Away::Offline, 0) => i18n::tf("What you write waits until {} is back.", &[what]),
+        (Away::Offline, 1) => i18n::tf("1 message waits until {} is back.", &[what]),
+        (Away::Offline, _) => i18n::tf("{} messages wait until {} is back.", &[&count, what]),
+        (Away::Paused, 0) => i18n::tf("What you write waits until you resume {}.", &[what]),
+        (Away::Paused, 1) => i18n::tf("1 message waits until you resume {}.", &[what]),
+        (Away::Paused, _) => i18n::tf("{} messages wait until you resume {}.", &[&count, what]),
+        (Away::Limited(_), 0) => i18n::tf("Goes on at {}.", &[what]),
+        (Away::Limited(_), 1) => i18n::tf("1 message waits until {}.", &[what]),
+        (Away::Limited(_), _) => i18n::tf("{} messages wait until {}.", &[&count, what]),
     }
-}
-
-/// What holds up a group with these bots at their limit, though it takes messages: the first to go on.
-fn first_back(limited: &[&Member]) -> Option<Away> {
-    limited.iter().map(|m| m.limited_until).min().map(Away::Limited)
 }
 
 impl Desktop {
@@ -48,9 +43,9 @@ impl Desktop {
         }
         let group = self.agents.bots.group(chat);
         let limited: Vec<&Member> = group.into_iter().flat_map(Group::limited).collect();
-        let away = self.away(chat).or_else(|| first_back(&limited))?;
+        let away = self.away(chat).or_else(|| group?.limited_until().map(Away::Limited))?;
         let waits = self.waits_in(chat);
-        let who = match away {
+        let what = match away {
             Away::Limited(at) => soon(at, now_ms(), &Local),
             _ if group.is_some() => i18n::t("the group").into(),
             _ => name.into(),
@@ -71,7 +66,7 @@ impl Desktop {
             .py(px(6.))
             .line_height(px(18.))
             .text_color(TEXT_2)
-            .child(StyledText::new(format!("{is} {}", until(away, waits.len(), &who))).with_highlights([(0..is.len(), strong)]));
+            .child(StyledText::new(format!("{is} {}", until(away, waits.len(), &what))).with_highlights([(0..is.len(), strong)]));
         let acts: Vec<Stateful<Div>> = if self.agents.observe_only() {
             Vec::new()
         } else {
@@ -169,8 +164,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Away, Group, first_back, until};
-    use agents::groups::Member;
+    use super::{Away, until};
 
     #[test]
     fn the_tray_counts_what_waits_and_says_until_when() {
@@ -179,13 +173,5 @@ mod tests {
         assert_eq!(until(Away::Paused, 2, "the group"), "2 messages wait until you resume the group.");
         let limited = |n| until(Away::Limited(1), n, "Mon 03:00");
         assert_eq!([limited(0), limited(1), limited(2)], ["Goes on at Mon 03:00.", "1 message waits until Mon 03:00.", "2 messages wait until Mon 03:00."]);
-    }
-
-    #[test]
-    fn a_group_goes_on_when_the_first_of_its_bots_at_their_limit_does() {
-        let member = |limited_until, left| Member { limited_until, left, ..Default::default() };
-        let back = |members| first_back(&Group { members, ..Default::default() }.limited().collect::<Vec<_>>());
-        assert_eq!(back(vec![member(0, false), member(9, false), member(7, false), member(3, true)]), Some(Away::Limited(7)));
-        assert_eq!(back(vec![member(0, false)]), None);
     }
 }

@@ -130,10 +130,10 @@ type Automation struct {
 	CheckApproved bool `json:"checkApproved,omitempty"`
 	// CheckUnsent is a save from a client that doesn't know of Check, which then stays as it was.
 	CheckUnsent bool `json:"-"`
-	// CheckFailing is whether Check failed when it last ran, and WentOnAt when a run last went on past it, unix ms.
+	// CheckFailing is whether Check failed when it last ran, and PassedCheckAt when a run last went on past it, unix ms.
 	// Only the store sets them.
-	CheckFailing bool  `json:"-"`
-	WentOnAt     int64 `json:"-"`
+	CheckFailing  bool  `json:"-"`
+	PassedCheckAt int64 `json:"-"`
 	// Webhook runs it on a POST to /hooks/<id>/<WebhookToken> on the loopback MCP port, signed with
 	// WebhookSecret (HMAC-SHA256 of the body, hex, in X-Anywhere-Signature) when one is set.
 	// A webhook-only automation has the schedule {"kind": "webhook"} and no next run.
@@ -168,6 +168,9 @@ func (a Automation) validZone() bool {
 func (s Schedule) Clocked() bool { return s.Kind == "days" || s.Kind == "interval" }
 
 const MaxCheck = 4 << 10
+
+// CheckMayRun is whether Check runs with no one asked, for a bot with this access.
+func (a Automation) CheckMayRun(access string) bool { return a.CheckApproved || access == "full" }
 
 func (a Automation) validCheck() bool {
 	return a.Check == "" || a.BotID != "" && a.Schedule.Clocked() && len(a.Check) <= MaxCheck && !strings.Contains(a.Check, "\x00")

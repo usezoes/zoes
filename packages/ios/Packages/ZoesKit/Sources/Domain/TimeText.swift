@@ -65,6 +65,9 @@ public enum TimeText {
         ms - now > 86_400_000 ? when(ms: ms, now: now, timeZone: timeZone) : paddedClock(ms: ms, timeZone: timeZone)
     }
 
+    /// What a bot at its usage limit says of `ms`: "Goes on at 03:00".
+    public static func goesOn(ms: Int) -> String { "Goes on at \(soon(ms: ms))" }
+
     private static func date(_ ms: Int) -> Date { Date(timeIntervalSince1970: Double(ms) / 1000) }
 
     private static func parts(_ ms: Int, _ timeZone: TimeZone) -> (Int, Int) {

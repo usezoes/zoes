@@ -17,6 +17,7 @@ import (
 
 // agents stand in for the sessions: each answers nothing on its own, and remembers what it was sent.
 type agents struct {
+	known map[int64]chan struct{} // closed once the end of that turn is known, by turn
 	// fate is of every wake-up, and deaf has none be taken.
 	fate   Fate
 	deaf   bool
@@ -155,7 +156,13 @@ func (a *agents) Status(session string) string {
 	return a.status[session]
 }
 
-func (a *agents) Ended(session string, _ int64) End {
+func (a *agents) Ended(session string, turn int64) End {
+	a.mu.Lock()
+	known := a.known[turn]
+	a.mu.Unlock()
+	if known != nil {
+		<-known
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.ends[session]

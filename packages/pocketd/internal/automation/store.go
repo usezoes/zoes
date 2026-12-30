@@ -147,7 +147,7 @@ func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 		var pos int64
 		if err := rows.Scan(&a.ID, &a.Folder, &a.BotID, &a.Name, &a.Prompt, &a.Provider, &schedule, &a.Enabled, &a.NextRunAt, &a.Access, &a.NewWorktree,
 			&a.Base, &a.Model, &a.Effort, &a.CreatedBy, &a.Bound, &a.Webhook, &a.WebhookSecret, &a.WebhookToken,
-			&a.EnabledAt, &a.TimeZone, &a.Check, &a.CheckApproved, &a.CheckFailing, &a.WentOnAt, &pos); err != nil {
+			&a.EnabledAt, &a.TimeZone, &a.Check, &a.CheckApproved, &a.CheckFailing, &a.PassedCheckAt, &pos); err != nil {
 			return f, 0, 0, err
 		}
 		if err := json.Unmarshal([]byte(schedule), &a.Schedule); err != nil {
@@ -370,7 +370,7 @@ func insert(tx *sql.Tx, files registry.File, a proto.Automation, pos int64) erro
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, project, tree, bot, a.Name, a.Prompt, a.Provider, scheduleJSON(a.Schedule), a.Enabled, a.NextRunAt, a.Access, a.NewWorktree,
 		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken, a.EnabledAt, a.TimeZone,
-		a.Check, a.CheckApproved, a.CheckFailing, a.WentOnAt, pos)
+		a.Check, a.CheckApproved, a.CheckFailing, a.PassedCheckAt, pos)
 	return err
 }
 
@@ -390,7 +390,7 @@ func update(tx *sql.Tx, files registry.File, a, was proto.Automation) error {
 		enabled_at = ?, time_zone = ?, check_command = ?, check_approved = ?, check_failing = ?, went_on_at = ? WHERE id = ?`,
 		a.Name, a.Prompt, a.Provider, scheduleJSON(a.Schedule), a.Enabled, a.NextRunAt, a.Access, a.NewWorktree,
 		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken,
-		a.EnabledAt, a.TimeZone, a.Check, a.CheckApproved, a.CheckFailing, a.WentOnAt, a.ID)
+		a.EnabledAt, a.TimeZone, a.Check, a.CheckApproved, a.CheckFailing, a.PassedCheckAt, a.ID)
 	return err
 }
 
@@ -431,7 +431,7 @@ func (s *Store) Save(a proto.Automation, now time.Time) (proto.Automation, error
 		case i < 0:
 			return ErrUnknown
 		default:
-			a.CheckFailing, a.WentOnAt = f.Automations[i].CheckFailing && a.Check == f.Automations[i].Check, f.Automations[i].WentOnAt
+			a.CheckFailing, a.PassedCheckAt = f.Automations[i].CheckFailing && a.Check == f.Automations[i].Check, f.Automations[i].PassedCheckAt
 			// Turning it on stamps EnabledAt: an edit that doesn't was read before it was turned off.
 			if was := f.Automations[i]; a.Enabled && !was.Enabled && a.EnabledAt == was.EnabledAt {
 				a.Enabled, a.NextRunAt = false, 0
@@ -552,14 +552,14 @@ func (s *Store) checked(id, check string, failed bool) (news bool) {
 	return news
 }
 
-// wentOn records that a run of the automation, which looked at at, went on past its check.
-func (s *Store) wentOn(id string, at time.Time) error {
+// passedCheck records that a run of the automation, which looked at at, went on past its check.
+func (s *Store) passedCheck(id string, at time.Time) error {
 	return s.commit(func(f *File) error {
 		i := f.find(id)
 		if i < 0 {
 			return errNoChange
 		}
-		f.Automations[i].WentOnAt = at.UnixMilli()
+		f.Automations[i].PassedCheckAt = at.UnixMilli()
 		return nil
 	})
 }
