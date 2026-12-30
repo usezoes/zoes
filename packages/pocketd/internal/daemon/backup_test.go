@@ -39,3 +39,17 @@ func TestASessionReturnsOnceItsLimitHasLiftedAndNotBefore(t *testing.T) {
 		}
 	}
 }
+
+func TestAMessageThatCantGoHomeLeavesTheLimitsKnown(t *testing.T) {
+	d := newDaemon(t)
+	d.Accounts = &accounts.Store{Root: t.TempDir(), Home: t.TempDir()}
+	_, pr := claudeIn(t, d)
+	d.Accounts.Hit("codex", accounts.BuiltIn, accounts.Limit{})
+
+	if back, _, _ := d.goBack(t.Context(), pr, state.Left{Provider: "codex", Model: "gpt-5"}, "/compact", nil); back {
+		t.Fatal("went back")
+	}
+	if full, _ := d.Accounts.AtLimit("codex", accounts.BuiltIn, "gpt-5"); !full {
+		t.Fatal("forgot the limit")
+	}
+}

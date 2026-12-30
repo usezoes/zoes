@@ -103,6 +103,22 @@ func TestABrowserSignInIsForgottenOnceItsServerNeedsNone(t *testing.T) {
 	}
 }
 
+func TestALimitClaudeReachedIsKnownUntilATurnGoesThrough(t *testing.T) {
+	d := newDaemon(t)
+	_, pr := claudeIn(t, d)
+	pr.stream = newStream()
+	d.streamLine(pr, `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day_opus","resetsAt":1924992000}}`)
+	d.streamLine(pr, `{"type":"result","subtype":"success","is_error":true}`)
+	d.streamLine(pr, `{"type":"system","subtype":"init"}`)
+	if got := pr.limit(); got.Model != "opus" || got.ResetsAt != 1924992000000 {
+		t.Fatalf("the queued turn's start left %+v", got)
+	}
+	d.streamLine(pr, `{"type":"result","subtype":"success"}`)
+	if got := pr.limit(); got != (accounts.Limit{}) {
+		t.Fatalf("a turn that went through left %+v", got)
+	}
+}
+
 func TestClaudeUsageReadsSingleAndUnifiedWindows(t *testing.T) {
 	d, pr := &Daemon{}, &presence{stream: newStream()}
 	var got []accounts.Usage

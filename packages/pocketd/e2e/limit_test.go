@@ -34,7 +34,7 @@ func (h *Harness) claudeUsed(id string, percent int) {
 	h.accountFile(id, "usage.json", fmt.Sprintf(`{"five_hour":{"utilization":%d}}`, percent))
 }
 
-// chatOnWork starts a chat on claude's account "work": the harness's own CLAUDE_CONFIG_DIR makes the built-in login another's.
+// chatOnWork starts a chat on Claude's account "work".
 func chatOnWork(t *testing.T, opts ...func(*Harness)) (h *Harness, phone *Phone, term, agent string) {
 	t.Helper()
 	h = Start(t, append([]func(*Harness){launchReady(""), resumingAccounts, onWork}, opts...)...)
@@ -71,6 +71,12 @@ func onlyWork(h *Harness) {
 	os.WriteFile(filepath.Join(h.Home, ".codex", "auth.json"), []byte(`{"OPENAI_API_KEY":"","tokens":{"access_token":"x","refresh_token":"x","account_id":"x"}}`), 0o600)
 }
 
+// andHome adds a second Claude account, "home".
+func andHome(h *Harness) {
+	h.accountFile("home", ".claude.json", `{"oauthAccount":{"emailAddress":"second@example.com"}}`)
+	os.WriteFile(filepath.Join(h.Home, ".anywhere", "accounts", "accounts.json"), []byte(`{"accounts":[{"id":"work","provider":"claude","email":"work@example.com"},{"id":"home","provider":"claude","email":"second@example.com"}]}`), 0o600)
+}
+
 func (h *Harness) backups(list ...accounts.Backup) {
 	h.t.Helper()
 	r := h.accountsOp(ops.Msg{Op: "accounts.backups", Key: "claude", Backups: map[string][]accounts.Backup{"claude": list}})
@@ -79,7 +85,7 @@ func (h *Harness) backups(list ...accounts.Backup) {
 	}
 }
 
-// full has work's claude refuse turns at limit kind for d, the refusals ending with it.
+// full has work's claude refuse turns at limit kind, which it says resets d from now.
 func (h *Harness) full(kind string, d time.Duration) (resets time.Time) {
 	resets = time.Now().Add(d).Truncate(time.Second)
 	h.accountFile("work", "full", fmt.Sprint(kind, " ", resets.Unix()))
@@ -183,6 +189,51 @@ func TestAModelPickedByHandOnABackupStays(t *testing.T) {
 	if a, _ := h.listed(agent); a.Model != "fake-haiku" {
 		t.Fatalf("on %q", a.Model)
 	}
+}
+
+func TestSwitchingTurnedOffOnABackupStillReturnsToItsOwnModel(t *testing.T) {
+	h, phone, _, agent := chatOnWork(t, onlyWork)
+	setModel(phone, agent, "fake-opus")
+	phone.Prompt(agent, "first")
+	phone.WaitAll("the first turn", streamOf(agent, "result", ""), between(agent))
+	h.backups(accounts.Backup{Provider: "claude", Model: "fake-sonnet"})
+	resets := h.full("seven_day_opus", 6*time.Second)
+	phone.Prompt(agent, "go on")
+	phone.WaitAll("the turn on the backup", onModel(agent, "claude", "fake-sonnet"), streamOf(agent, "assistant", "echo: continue"), statusOf(agent, "done"))
+
+	h.accountsOp(ops.Msg{Op: "accounts.autoswitch", Text: "off"})
+	h.resetAt(resets)
+	phone.Prompt(agent, "back home")
+	phone.WaitAll("the turn on its own model", notice(agent, "Back on Claude Code fake-opus."), streamOf(agent, "assistant", "echo: back home"))
+}
+
+func TestABackupRunsOnTheAccountThatHasRoomForIt(t *testing.T) {
+	h, phone, _, agent := chatOnWork(t, onlyWork, andHome)
+	setModel(phone, agent, "fake-opus")
+	phone.Prompt(agent, "first")
+	phone.WaitAll("the first turn", streamOf(agent, "result", ""), between(agent))
+	h.backups(accounts.Backup{Provider: "claude", Model: "fake-sonnet"})
+	h.full("seven_day_opus", time.Hour)
+	h.accountFile("home", "full", fmt.Sprint("five_hour ", time.Now().Add(time.Hour).Unix()))
+
+	phone.Prompt(agent, "go on")
+	phone.WaitWithin(20*time.Second, "the turn on the backup", all(notice(agent, "Left Claude Code fake-opus at its limit"), onModel(agent, "claude", "fake-sonnet"), statusOf(agent, "done")))
+	if a, _ := h.listed(agent); a.Account != "work" || a.Model != "fake-sonnet" {
+		t.Fatalf("on %+v", a)
+	}
+}
+
+func TestAPromptQueuedBehindTheTurnThatHitTheLimitEndsOnTheBackupToo(t *testing.T) {
+	h, phone, _, agent := chatOnWork(t, onlyWork)
+	setModel(phone, agent, "fake-opus")
+	phone.Prompt(agent, "first")
+	phone.WaitAll("the first turn", streamOf(agent, "result", ""), between(agent))
+	h.backups(accounts.Backup{Provider: "claude", Model: "fake-sonnet"})
+	h.full("seven_day_opus", time.Hour)
+
+	phone.Prompt(agent, "go on")
+	phone.Prompt(agent, "queued one")
+	phone.WaitWithin(20*time.Second, "a turn on the backup", all(onModel(agent, "claude", "fake-sonnet"), statusOf(agent, "done")))
 }
 
 func TestWithNoBackupTheLimitsErrorStands(t *testing.T) {

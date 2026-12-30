@@ -56,8 +56,7 @@ type Host struct {
 	StateDir string
 	// URL is the MCP endpoint, http://127.0.0.1:<port>/mcp.
 	URL string
-	// Route puts an agent about to be sent text where its next turn should run; nil leaves it. sent is
-	// whether that sent text too, start being called just before: a nil start keeps text with its agent.
+	// Route is Daemon.Route; nil leaves the agent where it is.
 	Route func(ctx context.Context, id, text string, start func()) (sent bool, err error)
 	// Planning says whether the agent in a terminal is in plan mode.
 	Planning func(terminal string) bool

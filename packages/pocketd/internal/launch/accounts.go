@@ -56,7 +56,7 @@ func (l *Launcher) Accounts(ctx context.Context, m ops.Msg) ops.Msg {
 	case "accounts.autoswitch":
 		err = s.SetAutoSwitch(m.Text == "on")
 	case "accounts.backups":
-		if err = ValidBackups(m.Key, m.Backups[m.Key]); err == nil {
+		if err = validBackups(m.Key, m.Backups[m.Key]); err == nil {
 			err = s.SetBackups(m.Key, m.Backups[m.Key])
 		}
 	case "accounts.signout":
@@ -76,8 +76,8 @@ func (l *Launcher) Accounts(ctx context.Context, m ops.Msg) ops.Msg {
 	return ops.Msg{Ev: "accounts", Accounts: s.List(l.d.Running), AutoSwitch: &auto, ClaudeUsage: &claude, Backups: s.Backups()}
 }
 
-// ValidBackups refuses a list no session of provider could fall back on.
-func ValidBackups(provider string, list []accounts.Backup) error {
+// validBackups refuses a list no session of provider could fall back on.
+func validBackups(provider string, list []accounts.Backup) error {
 	if providers.Get(provider) == nil {
 		return errors.New("Unknown agent")
 	}

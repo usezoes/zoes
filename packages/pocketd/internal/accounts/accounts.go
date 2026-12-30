@@ -152,7 +152,7 @@ type index struct {
 	// AutoSwitch is nil until the user turns switching at a limit off or on again.
 	AutoSwitch  *bool `json:"autoSwitch,omitempty"`
 	ClaudeUsage bool  `json:"claudeUsage,omitempty"`
-	// Backups holds each agent's, by its id.
+	// Backups are each agent's backup models, by its id.
 	Backups map[string][]Backup `json:"backups,omitempty"`
 }
 
@@ -183,7 +183,7 @@ type Store struct {
 	hits map[string]hit
 	// reads is when each account but Claude's was last read, by provider/id.
 	reads   map[string]time.Time
-	reading sync.Mutex // one ReadAll at a time
+	reading sync.Mutex // one ReadAll at a time, Claude's aside
 	// renewing holds who each account was before the sign-in now running on it, by provider/id.
 	renewing map[string]person
 	// refused says why an account's last sign-in wasn't kept, by provider/id.

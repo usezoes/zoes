@@ -57,7 +57,7 @@ func (d *Daemon) Switch(agentID, account string) error {
 // at one, to a backup model. With switching off or no backup, the agent's own
 // error stands.
 func (d *Daemon) limitHit(pr *presence) {
-	if d.Accounts == nil || pr.provider == providers.Claude.ID && !d.canReportClaudeUsage(pr.env) {
+	if !d.knowsLimits(pr) {
 		return
 	}
 	// Before the refresh, which a move may outlast: the account is the one that refused.
@@ -86,6 +86,11 @@ func (d *Daemon) limitHit(pr *presence) {
 	d.switchPending(pr)
 }
 
+// knowsLimits is whether pr's limits are those of the account it is listed on.
+func (d *Daemon) knowsLimits(pr *presence) bool {
+	return d.Accounts != nil && (pr.provider != providers.Claude.ID || d.canReportClaudeUsage(pr.env))
+}
+
 // KeepAccount has agent id, launched on an account the user named, stay there until its limit.
 func (d *Daemon) KeepAccount(id string) {
 	if pr := d.presenceOf(id); pr != nil {
@@ -109,8 +114,7 @@ func (d *Daemon) readAccounts(ctx context.Context, pr *presence) {
 // which start, when given, is called before.
 func (d *Daemon) Route(ctx context.Context, id, text string, start func()) (sent bool, err error) {
 	pr := d.presenceOf(id)
-	if pr == nil || pr.typed || d.Resume == nil || d.Accounts == nil || !d.Accounts.AutoSwitch() ||
-		pr.provider == providers.Claude.ID && !d.canReportClaudeUsage(pr.env) || !d.between(pr) {
+	if pr == nil || pr.typed || d.Resume == nil || !d.knowsLimits(pr) || !d.between(pr) {
 		return false, nil
 	}
 	if _, _, ok := slashCommand(text); ok {
@@ -127,6 +131,9 @@ func (d *Daemon) Route(ctx context.Context, id, text string, start func()) (sent
 		if pr = d.presenceOf(id); pr == nil {
 			return false, nil
 		}
+	}
+	if !d.Accounts.AutoSwitch() {
+		return false, nil
 	}
 	s := pr.a.Summary()
 	account := storeAccount(s.Account)

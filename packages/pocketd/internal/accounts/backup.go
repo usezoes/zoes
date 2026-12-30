@@ -158,8 +158,8 @@ func (s *Store) Standing(provider, id, model string) Standing {
 	return st
 }
 
-// Forgive forgets the turns provider's accounts refused, but for those a
-// reading still shows at a limit: they are tried again.
+// Forgive forgets the turns provider's accounts refused, so they are tried
+// again, except on accounts a reading shows at a limit of the whole account.
 func (s *Store) Forgive(provider string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

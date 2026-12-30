@@ -39,7 +39,7 @@ type stream struct {
 	// connector's does; claude learns it finished only on a reconnect.
 	signIns     map[string]bool
 	reportUsage func(accounts.Usage)
-	limit       accounts.Limit // what claude said it reached this turn
+	limit       accounts.Limit // what claude said it reached, until a turn goes through
 }
 
 func newStream() *stream {
@@ -205,9 +205,6 @@ func (s *stream) stopped(starting bool) bool {
 	defer s.mu.Unlock()
 	stopped := s.stopping
 	s.stopping = false
-	if starting {
-		s.limit = accounts.Limit{}
-	}
 	return stopped && !starting
 }
 
@@ -408,9 +405,15 @@ func (d *Daemon) streamLine(pr *presence, text string) {
 			pr.stream.reportUsage(u)
 		}
 	case l.Type == "result":
+		failed := l.IsError || l.Subtype != "success"
+		if !failed {
+			s.mu.Lock()
+			s.limit = accounts.Limit{}
+			s.mu.Unlock()
+		}
 		// A stop already ended the turn it ends.
 		if !s.stopped(false) {
-			d.turnEnded(pr, l.IsError || l.Subtype != "success")
+			d.turnEnded(pr, failed)
 		}
 	}
 }

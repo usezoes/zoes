@@ -71,25 +71,17 @@ func (d *Daemon) toBackup(ctx context.Context, pr *presence, text string, start 
 	for _, b := range d.Accounts.Backups()[left.Provider] {
 		note := "Left " + modelName(pr.provider, s.Model) + " at its limit" + resets(at) + ". Continuing on " + modelName(b.Provider, b.Model) + "."
 		if b.Provider == pr.provider {
-			if b.Model == s.Model || whole {
+			to, ok := d.roomFor(pr.provider, account, b.Model)
+			if b.Model == s.Model || !ok {
 				continue
 			}
-			if _, full := d.Accounts.AtLimit(b.Provider, account, b.Model); full {
-				continue
+			if err = d.runOn(pr, to, b.Model, b.Effort, &left); err == nil {
+				pr.a.Record(timeline.Event{Kind: "notice", Text: note})
+				return true, false, nil
 			}
-			if err := pr.a.Driver().Settings(b.Model, b.Effort); err != nil {
-				log.Printf("backup %s: %s: %v", s.ID, b.Model, err)
-				continue
-			}
-			pr.leave(&left)
-			pr.a.Record(timeline.Event{Kind: "notice", Text: note})
-			return true, false, nil
-		}
-		if start == nil || !d.ready(b) {
+		} else if start == nil || !d.ready(pr, b) {
 			continue
-		}
-		sent, err := d.handOver(ctx, pr, state.Launch{Model: b.Model, Effort: b.Effort}, b.Provider, &left, text, note, start)
-		if err == nil || sent {
+		} else if sent, err = d.handOver(ctx, pr, state.Launch{Model: b.Model, Effort: b.Effort}, b.Provider, &left, text, note, start); err == nil || sent {
 			return true, sent, err
 		}
 		log.Printf("backup %s: %s %s: %v", s.ID, b.Provider, b.Model, err)
@@ -100,13 +92,46 @@ func (d *Daemon) toBackup(ctx context.Context, pr *presence, text string, start 
 	return false, false, nil
 }
 
-// ready is whether b's agent has an account that is signed in and not at a
-// limit, as far as pocketd knows.
-func (d *Daemon) ready(b accounts.Backup) bool {
+// roomFor is the account a session on account can run model on: that one, else the one with the most left.
+func (d *Daemon) roomFor(provider, account, model string) (string, bool) {
+	if whole, own := d.Accounts.AtLimit(provider, account, model); !whole && !own {
+		return account, true
+	}
+	return d.Accounts.Best(provider, account, model)
+}
+
+// runOn puts pr on another model of its own agent, on account.
+func (d *Daemon) runOn(pr *presence, account, model, effort string, left *state.Left) error {
+	s, want := pr.a.Summary(), summaryAccount(account)
+	// No setting takes an effort back to the model's own.
+	if s.Account == want && (effort != "" || s.Effort == "") {
+		if err := pr.a.Driver().Settings(model, effort); err != nil {
+			return err
+		}
+		pr.leave(left)
+		return nil
+	}
+	err := d.replaceNow(pr, func(e *state.Terminal) {
+		if e.Account != want {
+			d.shareHistory(pr, *e)
+			e.Account, e.AccountPicked = want, false
+		}
+		e.Launch.Model, e.Launch.Effort, e.Left = model, effort, left
+	}, restartable)
+	if err == nil {
+		pr.a.SetModel(model)
+		pr.a.SetEffort(effort)
+	}
+	return err
+}
+
+// ready is whether b's agent has an account for pr's folder that is signed in
+// and not at a limit, as far as pocketd knows.
+func (d *Daemon) ready(pr *presence, b accounts.Backup) bool {
 	if !accounts.Managed(b.Provider) {
 		return true
 	}
-	id, err := d.Accounts.Pick(b.Provider, "", "")
+	id, err := d.accountIn(terminalEntry(pr.t.Info()).LaunchDir, b.Provider)
 	if err != nil || !d.Accounts.SignedIn(b.Provider, id) {
 		return false
 	}
@@ -117,25 +142,22 @@ func (d *Daemon) ready(b accounts.Backup) bool {
 // goBack returns pr to the model it left. A return that fails leaves pr on
 // its backup, and the next try waits longer.
 func (d *Daemon) goBack(ctx context.Context, pr *presence, l state.Left, text string, start func()) (back, sent bool, err error) {
+	other := l.Provider != pr.provider
+	if other && start == nil {
+		return false, false, nil
+	}
 	s, home := pr.a.Summary(), l
 	home.Back = true
 	note := "Back on " + modelName(l.Provider, l.Model) + "."
 	d.Accounts.Forgive(l.Provider)
-	switch {
-	case l.Provider != pr.provider:
-		if start == nil {
-			return false, false, nil
-		}
+	if other {
 		sent, err = d.handOver(ctx, pr, state.Launch{Model: l.Model, Effort: l.Effort, Options: l.Options}, l.Provider, &home, text, note, start)
-	case l.Effort == "" && s.Effort != "":
-		// No setting takes an effort back to the model's own.
-		if err = d.replaceNow(pr, func(e *state.Terminal) { e.Launch.Model, e.Launch.Effort, e.Left = l.Model, "", &home }, restartable); err == nil {
-			pr.a.SetModel(l.Model)
+	} else {
+		account := storeAccount(s.Account)
+		if to, ok := d.roomFor(l.Provider, account, l.Model); ok && d.Accounts.AutoSwitch() {
+			account = to
 		}
-	default:
-		if err = pr.a.Driver().Settings(l.Model, l.Effort); err == nil {
-			pr.leave(&home)
-		}
+		err = d.runOn(pr, account, l.Model, l.Effort, &home)
 	}
 	if err != nil && !sent {
 		log.Printf("return %s: %s %s: %v", s.ID, l.Provider, l.Model, err)
@@ -173,7 +195,7 @@ func (d *Daemon) handOver(ctx context.Context, pr *presence, to state.Launch, pr
 	}
 }
 
-// unstick moves pr to a backup, once the turn its limit ended has, and continues that turn there.
+// unstick continues a turn a limit ended on a backup, once pr is between turns.
 func (d *Daemon) unstick(pr *presence) {
 	if !d.between(pr) {
 		return
@@ -201,9 +223,11 @@ func (pr *presence) leave(l *state.Left) {
 	pr.mu.Unlock()
 }
 
-// kept ends the watch over a return whose first turn went through.
+// kept notes that a turn went through: a limit hit before it is over, and so
+// is the watch over a return.
 func (pr *presence) kept() {
 	pr.mu.Lock()
+	pr.stuck = false
 	if pr.left != nil && pr.left.Back {
 		pr.left = nil
 	}

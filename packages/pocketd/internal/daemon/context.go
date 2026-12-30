@@ -67,6 +67,13 @@ func (d *Daemon) prepareContext(pr *presence, provider, model string) (proto.Con
 	return d.contextFrom(pr.a, source, provider, model)
 }
 
+// accountIn is the account a new session of provider in dir runs on.
+func (d *Daemon) accountIn(dir, provider string) (string, error) {
+	f := d.Registry.Load()
+	project, _ := worktree.Project(f, dir)
+	return d.Accounts.Pick(provider, "", f.Repos[project].Accounts[provider])
+}
+
 func (d *Daemon) contextFrom(a *agent.Agent, source state.Terminal, provider, model string) (proto.ContextPreview, state.Terminal, error) {
 	var empty proto.ContextPreview
 	var dst state.Terminal
@@ -94,9 +101,7 @@ func (d *Daemon) contextFrom(a *agent.Agent, source state.Terminal, provider, mo
 	account := ""
 	cwd := source.LaunchDir
 	if d.Accounts != nil && accounts.Managed(provider) {
-		f := d.Registry.Load()
-		project, _ := worktree.Project(f, cwd)
-		picked, err := d.Accounts.Pick(provider, "", f.Repos[project].Accounts[provider])
+		picked, err := d.accountIn(cwd, provider)
 		if err != nil {
 			return empty, dst, err
 		}
@@ -140,7 +145,7 @@ func (c codexChatDriver) Handoff(ctx context.Context, h proto.ChatHandoff, text 
 	return c.d.transferContext(ctx, c.pr, h, text, start, nil)
 }
 
-// transferContext takes edit, when it has one, for what the destination is saved with.
+// edit, when not nil, changes what the destination is saved with.
 func (d *Daemon) transferContext(ctx context.Context, pr *presence, h proto.ChatHandoff, text string, start func(), edit func(*state.Terminal)) error {
 	if _, _, ok := slashCommand(text); ok {
 		return errors.New("Send a message first, then run the command on the new provider")
