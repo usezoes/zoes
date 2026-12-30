@@ -195,7 +195,7 @@ func TestAProposedSkillIsTheBotsOnceTheUserAddsIt(t *testing.T) {
 	noted(b, "a1")
 	propose := func(name, body string) proto.BotSkillProposal {
 		t.Helper()
-		p, _, err := b.Propose("a1", Proposal{Name: name, When: "When it fits", Text: body, Source: "the wiki"})
+		p, err := b.Propose("a1", Proposal{Name: name, When: "When it fits", Text: body, Source: "the wiki"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -224,7 +224,7 @@ func TestAProposedSkillIsTheBotsOnceTheUserAddsIt(t *testing.T) {
 	if got := noted(b, "a1"); !strings.Contains(got, "> triage: When it fits Read ") {
 		t.Fatal(got)
 	}
-	if _, _, err := b.Propose("a1", Proposal{Name: "triage", When: "When it fits", Text: "Ask for the version"}); !errors.Is(err, ErrSkillSame) {
+	if _, err := b.Propose("a1", Proposal{Name: "triage", When: "When it fits", Text: "Ask for the version"}); !errors.Is(err, ErrSkillSame) {
 		t.Fatal(err)
 	}
 
@@ -236,12 +236,23 @@ func TestAProposedSkillIsTheBotsOnceTheUserAddsIt(t *testing.T) {
 	if err := b.Answer(x.ID, first.ID, true); !errors.Is(err, ErrNoProposal) {
 		t.Fatalf("one the bot replaced can be added: %v", err)
 	}
-	if _, _, err := b.Propose("a1", Proposal{Name: "fourth", When: "w", Text: "t"}); !errors.Is(err, ErrProposals) {
+	if _, err := b.Propose("a1", Proposal{Name: "fourth", When: "w", Text: "t"}); !errors.Is(err, ErrProposals) {
 		t.Fatalf("a fourth on one day: %v", err)
 	}
 	if err := b.Answer(x.ID, second.ID, false); err != nil {
 		t.Fatal(err)
 	}
+	b.db.Exec(`UPDATE zoes_bot_skill_proposals SET at = at - ?`, proposalWindow.Milliseconds())
+	var dropped []string
+	b.DropCard = func(id string) { dropped = append(dropped, id) }
+	old := propose("triage", "Ask for the phone")
+	if err := b.SetSkill(x.ID, "triage", "When it fits", "Ask me"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Answer(x.ID, old.ID, true); !errors.Is(err, ErrNoProposal) || !slices.Equal(dropped, []string{old.ID}) {
+		t.Fatalf("what the user wrote since would be lost: %v %v", err, dropped)
+	}
+	b.db.Exec(`UPDATE zoes_bot_skills SET body = 'Ask for the version', author = 'bot'`)
 	if skills, _ := b.Skills(x.ID); len(skills) != 1 || skills[0].Text != "Ask for the version" || skills[0].By != byBot {
 		t.Fatalf("%+v", skills)
 	}

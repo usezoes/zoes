@@ -2,6 +2,7 @@ package bots
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -101,8 +102,12 @@ func (b *Bots) SetSkill(bot, name, when, text string) error {
 		return err
 	}
 	b.tooling.Lock()
-	defer b.tooling.Unlock()
-	return b.putSkill(bot, proto.BotSkill{Name: name, When: when, Text: text, By: byUser})
+	err = b.putSkill(bot, proto.BotSkill{Name: name, When: when, Text: text, By: byUser})
+	b.tooling.Unlock()
+	if err != nil {
+		return err
+	}
+	return b.outdate(bot, name)
 }
 
 // putSkill keeps s and writes it where the bot's sessions, also the running ones, read it. The caller holds b.tooling.
@@ -130,7 +135,24 @@ func (b *Bots) putSkill(bot string, s proto.BotSkill) error {
 	return nil
 }
 
+// outdate settles what the bot proposed for a skill that the user changed since: its card shows the text from before.
+func (b *Bots) outdate(bot, name string) error {
+	ids, err := replaceOpen(b.db, bot, name)
+	if len(ids) > 0 {
+		b.toolsChanged(bot)
+	}
+	b.dropCards(ids)
+	return err
+}
+
 func (b *Bots) DeleteSkill(bot, name string) error {
+	if err := b.dropSkill(bot, name); err != nil {
+		return err
+	}
+	return b.outdate(bot, name)
+}
+
+func (b *Bots) dropSkill(bot, name string) error {
 	b.tooling.Lock()
 	defer b.tooling.Unlock()
 	if _, err := b.db.Exec(`DELETE FROM zoes_bot_skills WHERE bot_id = ? AND name = ?`, bot, name); err != nil {
@@ -194,73 +216,101 @@ func (b *Bots) setAside(bot string) error {
 // Proposal is a skill a session asks the user for. Source is where the text comes from, when that isn't the user.
 type Proposal struct{ Name, When, Text, Source string }
 
-// Propose keeps what session's bot proposes until the user answers, in the place of the proposal replaced, if any. One
-// that waits already is the same proposal.
-func (b *Bots) Propose(session string, p Proposal) (x proto.BotSkillProposal, replaced string, err error) {
+// Propose keeps what session's bot proposes until the user answers. One that waits already is the same proposal.
+func (b *Bots) Propose(session string, p Proposal) (proto.BotSkillProposal, error) {
 	none := proto.BotSkillProposal{}
 	when, text, err := checkSkill(p.Name, p.When, p.Text)
 	if err != nil {
-		return none, "", err
+		return none, err
 	}
 	bot := b.ID(session)
 	if bot == "" {
-		return none, "", ErrUnknown
+		return none, ErrUnknown
 	}
+	var replaced []string
+	defer func() { b.dropCards(replaced) }()
 	b.tooling.Lock()
 	defer b.tooling.Unlock()
 	skills, err := b.Skills(bot)
 	if err != nil {
-		return none, "", err
+		return none, err
 	}
 	was, had := skillNamed(skills, p.Name)
 	switch {
 	case had && was.When == when && was.Text == text:
-		return none, "", ErrSkillSame
+		return none, ErrSkillSame
 	case !had && len(skills) >= MaxSkills:
-		return none, "", ErrSkills
+		return none, ErrSkills
 	}
 	open, err := b.proposals(bot, skills)
 	if err != nil {
-		return none, "", err
+		return none, err
 	}
 	for _, o := range open {
-		if o.Name != p.Name {
-			continue
-		}
-		replaced = o.ID
-		if o.When == when && o.Text == text {
+		if o.Name == p.Name && o.When == when && o.Text == text {
 			_, err := b.db.Exec(`UPDATE zoes_bot_skill_proposals SET session = ? WHERE id = ?`, session, o.ID)
-			return o, "", err
+			return o, err
 		}
 	}
 	now := time.Now()
 	var today int
 	if err := b.db.QueryRow(`SELECT count(*) FROM zoes_bot_skill_proposals WHERE bot_id = ? AND at > ?`, bot, now.Add(-proposalWindow).UnixMilli()).Scan(&today); err != nil {
-		return none, "", err
+		return none, err
 	}
 	if today >= MaxProposals {
-		return none, "", ErrProposals
+		return none, ErrProposals
 	}
 	raw := make([]byte, 8)
 	rand.Read(raw)
-	x = proto.BotSkillProposal{ID: hex.EncodeToString(raw), Name: p.Name, When: when, Text: text, Was: was.Text, Source: short(oneLine(p.Source), proto.MaxSkillWhen), At: now.UnixMilli()}
+	x := proto.BotSkillProposal{ID: hex.EncodeToString(raw), Name: p.Name, When: when, Text: text, Was: was.Text, Source: short(oneLine(p.Source), proto.MaxSkillWhen), At: now.UnixMilli()}
 	tx, err := b.db.Begin()
 	if err != nil {
-		return none, "", err
+		return none, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`UPDATE zoes_bot_skill_proposals SET state = ? WHERE id = ?`, ProposalReplaced, replaced); err != nil {
-		return none, "", err
+	ids, err := replaceOpen(tx, bot, x.Name)
+	if err != nil {
+		return none, err
 	}
 	if _, err := tx.Exec(`INSERT INTO zoes_bot_skill_proposals (id, bot_id, session, name, use_when, body, source, state, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		x.ID, bot, session, x.Name, x.When, x.Text, x.Source, ProposalOpen, x.At); err != nil {
-		return none, "", err
+		return none, err
 	}
 	if err := tx.Commit(); err != nil {
-		return none, "", err
+		return none, err
 	}
+	replaced = ids
 	b.toolsChanged(bot)
-	return x, replaced, nil
+	return x, nil
+}
+
+// replaceOpen settles the open proposals of bot's skill name, which something newer takes the place of.
+func replaceOpen(db interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+}, bot, name string) ([]string, error) {
+	rows, err := db.Query(`UPDATE zoes_bot_skill_proposals SET state = ? WHERE bot_id = ? AND name = ? AND state = ? RETURNING id`, ProposalReplaced, bot, name, ProposalOpen)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// dropCards shuts the cards of proposals. The caller holds no lock: shutting one writes to its chat.
+func (b *Bots) dropCards(proposals []string) {
+	for _, id := range proposals {
+		if b.DropCard != nil {
+			b.DropCard(id)
+		}
+	}
 }
 
 // proposals are the bot's that wait for the user, oldest first. skills are what it has.

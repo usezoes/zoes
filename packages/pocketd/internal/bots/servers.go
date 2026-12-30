@@ -162,14 +162,13 @@ func (b *Bots) SetServer(bot string, s proto.BotServer) error {
 	if err != nil {
 		return badTool("%s", err.Error())
 	}
-	if err := b.saveServer(bot, s); err != nil {
+	var since int64
+	if !same {
+		since = time.Now().UnixMilli()
+	}
+	if err := b.saveServer(bot, s, since); err != nil {
 		undo()
 		return err
-	}
-	if !same {
-		if _, err := b.db.Exec(`UPDATE zoes_bot_servers SET since = ? WHERE bot_id = ? AND name = ?`, time.Now().UnixMilli(), bot, s.Name); err != nil {
-			return err
-		}
 	}
 	for _, name := range kept {
 		if !slices.Contains(secretsOf(s), name) {
@@ -219,9 +218,11 @@ func (b *Bots) setSecrets(bot string, given map[string]string) (undo func(), err
 	return undo, nil
 }
 
-func (b *Bots) saveServer(bot string, s proto.BotServer) error {
+// saveServer keeps s, which got its address or command at since; 0 for one that has the same as before.
+func (b *Bots) saveServer(bot string, s proto.BotServer, since int64) error {
 	raw, _ := json.Marshal(s)
-	_, err := b.db.Exec(`INSERT INTO zoes_bot_servers (bot_id, name, server, since) VALUES (?, ?, ?, 0) ON CONFLICT (bot_id, name) DO UPDATE SET server = excluded.server`, bot, s.Name, string(raw))
+	_, err := b.db.Exec(`INSERT INTO zoes_bot_servers (bot_id, name, server, since) VALUES (?, ?, ?, ?)
+		ON CONFLICT (bot_id, name) DO UPDATE SET server = excluded.server, since = max(since, excluded.since)`, bot, s.Name, string(raw), since)
 	return err
 }
 
@@ -436,7 +437,7 @@ func (b *Bots) AllowTool(session, server, tool string) error {
 		return nil
 	}
 	s.Allowed = append(s.Allowed, tool)
-	if err := b.saveServer(bot, s); err != nil {
+	if err := b.saveServer(bot, s, 0); err != nil {
 		return err
 	}
 	b.toolsChanged(bot)

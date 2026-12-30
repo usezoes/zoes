@@ -357,6 +357,7 @@ func serve(sock, handed string) error {
 	if err != nil {
 		return err
 	}
+	botStore.DropCard = func(proposal string) { d.Broker.Drop(bots.ProposalKey(proposal)) }
 	botStore.Secrets, botStore.Restarts = secrets.Open(filepath.Join(home, "state", "bot-secrets.json")), d
 	d.Tools, d.Restarted = botStore, botStore.Restarted
 	botSessions := orchhost.BotSessions{Host: o.host}

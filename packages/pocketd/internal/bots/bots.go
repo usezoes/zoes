@@ -57,6 +57,8 @@ type Bots struct {
 	Secrets secrets.Store
 	// Restarts start the bots' sessions again with their servers as they are now. Set it before a session starts.
 	Restarts Restarts
+	// DropCard shuts the card of a skill proposal that is no longer open.
+	DropCard func(proposal string)
 
 	mu       sync.Mutex
 	bots     []proto.Bot

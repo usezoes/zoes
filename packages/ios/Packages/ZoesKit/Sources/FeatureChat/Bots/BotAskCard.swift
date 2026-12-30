@@ -300,6 +300,11 @@ private struct SkillAsk: View {
                 if let diff = said.diff, !diff.lines.isEmpty {
                     Palette.line.color.frame(height: Border.width)
                     RequestDiff(diff: diff)
+                    let more = diff.additions + diff.deletions - diff.lines.count { $0.kind != .context }
+                    if more > 0 {
+                        Text("\(more) more changed lines. The desktop shows them all.").font(Typography.footnote).foregroundStyle(Palette.text2.color)
+                            .padding([.horizontal, .bottom], Space.m)
+                    }
                 }
             }
             .codeCard()

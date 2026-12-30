@@ -173,30 +173,27 @@ func (h *Host) AskUser(ctx context.Context, session string, question proto.ToolD
 
 // AskMay is mcp's.
 func (h *Host) AskMay(ctx context.Context, session, tool string, what proto.ToolDetail) broker.Answer {
-	return h.ask(ctx, proto.PermissionRequest{AgentID: session, ToolName: tool, Detail: what}, session+"\x00"+tool, nil)
+	defer h.needsYou(session)()
+	return h.Broker.Ask(ctx, proto.PermissionRequest{AgentID: session, ToolName: tool, Detail: what}, session+"\x00"+tool)
 }
 
 // AskSkill is mcp's.
-func (h *Host) AskSkill(ctx context.Context, session string, p proto.BotSkillProposal, replaced string) broker.Answer {
-	// Another session may ask the same already: one card at a time, so that an answer leaves none behind.
-	for _, id := range []string{replaced, p.ID} {
-		h.Broker.Dismiss(bots.ProposalKey(id), "deny")
-	}
-	open := func() bool { return h.Bots.Proposed(p.ID) == bots.ProposalOpen }
-	if !open() {
-		return broker.Answer{}
-	}
+func (h *Host) AskSkill(ctx context.Context, session string, p proto.BotSkillProposal) broker.Answer {
 	// The clients that don't know of skills show it as an edit.
 	what := proto.ToolDetail{Kind: "edit", Path: p.Name, Diff: timeline.FileDiff(p.Was, p.Text)}
-	return h.ask(ctx, proto.PermissionRequest{AgentID: session, ToolName: "skill", Detail: what, Skill: &p}, bots.ProposalKey(p.ID), open)
+	defer h.needsYou(session)()
+	return h.Broker.AskOnce(ctx, proto.PermissionRequest{AgentID: session, ToolName: "skill", Detail: what, Skill: &p}, bots.ProposalKey(p.ID),
+		func() bool { return h.Bots.Proposed(p.ID) == bots.ProposalOpen })
 }
 
-func (h *Host) ask(ctx context.Context, req proto.PermissionRequest, key string, open func() bool) broker.Answer {
-	if a, err := h.Registry.Get(req.AgentID); err == nil {
-		a.NeedsYou()
-		defer a.Unblocked()
+// needsYou shows session waiting for the user until what it gives is called.
+func (h *Host) needsYou(session string) func() {
+	a, err := h.Registry.Get(session)
+	if err != nil {
+		return func() {}
 	}
-	return h.Broker.AskWhile(ctx, req, key, open)
+	a.NeedsYou()
+	return a.Unblocked
 }
 
 // BotChats is mcp's: the bots, whose tools work on their threads.

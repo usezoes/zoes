@@ -253,10 +253,10 @@ func TestANewerProposalTakesThePlaceOfTheOneStillAsked(t *testing.T) {
 	}
 	first := o.WaitFor("the main chat's card", func(m Message) bool { return m.Type == "permission.request" })
 	o.say("again", again.ID, `mcp skill {"action":"propose","name":"ship","when":"A release","text":"Tag it"}`)
+	same := o.WaitFor("the same from another thread", func(m Message) bool { return m.Type == "permission.request" })
 	shuts(first)
-	first = o.WaitFor("the same from another thread", func(m Message) bool { return m.Type == "permission.request" })
 	o.say("thread", thread.ID, `mcp skill {"action":"propose","name":"ship","when":"A release","text":"Tag it twice"}`)
-	shuts(first)
+	shuts(same)
 	second := o.WaitFor("the thread's card", func(m Message) bool { return m.Type == "permission.request" })
 	h.eventually("the other thread to go on", func() bool {
 		said := o.chat(threadOf(again.ID))

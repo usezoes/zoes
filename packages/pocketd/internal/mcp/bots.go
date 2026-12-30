@@ -27,9 +27,8 @@ type botHost interface {
 	AskUser(ctx context.Context, session string, question proto.ToolDetail) broker.Answer
 	// AskMay asks the user whether session may do what tool does, and waits for the answer.
 	AskMay(ctx context.Context, session, tool string, what proto.ToolDetail) broker.Answer
-	// AskSkill asks the user whether session's bot may have the skill it proposes, and waits for the answer. The card of
-	// the proposal it replaced shuts.
-	AskSkill(ctx context.Context, session string, p proto.BotSkillProposal, replaced string) broker.Answer
+	// AskSkill asks the user whether session's bot may have the skill it proposes, and waits for the answer.
+	AskSkill(ctx context.Context, session string, p proto.BotSkillProposal) broker.Answer
 }
 
 // roleOf is what session is to its bot, "" for one that isn't a bot's.
@@ -449,11 +448,11 @@ func skill(ctx context.Context, c *Call) (any, error) {
 		}
 		return map[string]any{"skills": lines}, err
 	}
-	x, replaced, err := chats.Propose(c.Caller.ID, bots.Proposal{Name: p.Name, When: p.When, Text: p.Text, Source: p.Source})
+	x, err := chats.Propose(c.Caller.ID, bots.Proposal{Name: p.Name, When: p.When, Text: p.Text, Source: p.Source})
 	if err != nil {
 		return nil, err
 	}
-	if a := h.AskSkill(ctx, c.Caller.ID, x, replaced); a.Decision != "" && !a.Gone {
+	if a := h.AskSkill(ctx, c.Caller.ID, x); a.Decision != "" && !a.Gone {
 		// It may be answered in the bot's tab at the same moment; the first answer holds.
 		if err := chats.Answer(bot, x.ID, a.Decision == "allow"); err != nil && !errors.Is(err, bots.ErrNoProposal) {
 			return nil, err
@@ -465,7 +464,7 @@ func skill(ctx context.Context, c *Call) (any, error) {
 	case bots.ProposalDeclined:
 		return map[string]any{"added": false, "note": "The user said not now. Go on without it, and don't propose it again unless they ask."}, nil
 	case bots.ProposalReplaced:
-		return map[string]any{"added": false, "note": "Another of your chats proposed a newer version, which the user answers instead. Go on without it."}, nil
+		return map[string]any{"added": false, "note": "The user changed this skill meanwhile, or another of your chats proposed a newer version. Go on without it."}, nil
 	}
 	return map[string]any{"added": false, "note": "It waits for the user in your Tools tab. Go on without it, and don't propose it again."}, nil
 }
