@@ -30,6 +30,7 @@ type Usage struct {
 	ExtraAvailable *bool        `json:"extraAvailable,omitempty"`
 	Week           *Window      `json:"week,omitempty"`
 	At             int64        `json:"at"`
+	ModelsAt       int64        `json:"-"` // when Models was read, which a chat's report keeps
 	Stale          bool         `json:"stale,omitempty"`
 }
 

@@ -104,11 +104,14 @@ func (d *Daemon) roomFor(provider, account, model string) (string, bool) {
 func (d *Daemon) runOn(pr *presence, account, model, effort string, left *state.Left) error {
 	s, want := pr.a.Summary(), summaryAccount(account)
 	// No setting takes an effort back to the model's own.
-	if s.Account == want && (effort != "" || s.Effort == "") {
-		if err := pr.a.Driver().Settings(model, effort); err != nil {
-			return err
+	// One that fails may have changed the model already; a restart sets both.
+	if s.Account == want && (effort != "" || s.Effort == "") && pr.a.Driver().Settings(model, effort) == nil {
+		pr.mu.Lock()
+		// Another model since is the user's pick.
+		if model == "" || pr.launch.Model == model {
+			pr.left = left
 		}
-		pr.leave(left)
+		pr.mu.Unlock()
 		return nil
 	}
 	err := d.replaceNow(pr, func(e *state.Terminal) {
@@ -133,7 +136,7 @@ func (d *Daemon) ready(pr *presence, b accounts.Backup) bool {
 	}
 	e := terminalEntry(pr.t.Info())
 	pr.save(&e)
-	id, err := d.accountFor(e, b.Provider)
+	id, err := d.accountFor(e, b.Provider, b.Model)
 	if err != nil || !d.Accounts.SignedIn(b.Provider, id) {
 		return false
 	}
@@ -203,14 +206,17 @@ func (d *Daemon) unstick(pr *presence) {
 		return
 	}
 	pr.mu.Lock()
-	stuck := pr.stuck
+	stuck, start := pr.stuck, func() {}
 	pr.stuck = false
+	if pr.woken {
+		start = nil
+	}
 	pr.mu.Unlock()
 	if !stuck {
 		return
 	}
 	// Not pr.ctx, which ends with the process a backup replaces.
-	moved, sent, err := d.toBackup(context.Background(), pr, limitContinue, func() {})
+	moved, sent, err := d.toBackup(context.Background(), pr, limitContinue, start)
 	if err == nil && moved && !sent {
 		err = pr.a.Driver().Prompt(limitContinue)
 	}

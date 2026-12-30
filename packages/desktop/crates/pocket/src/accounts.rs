@@ -165,6 +165,12 @@ impl Accounts {
         true
     }
 
+    /// Notes the lists a backups op sets before pocketd answers, so the next edit starts from them.
+    fn set_backups(&mut self, host: &Host, msg: &Value) {
+        let Ok(set) = serde_json::from_value::<BTreeMap<String, Vec<daemon::Backup>>>(msg["backups"].clone()) else { return };
+        self.backups.entry(host.clone()).or_default().extend(set);
+    }
+
     /// Shows a machine's accounts as its pocketd answered with them.
     fn take(&mut self, host: &Host, m: Msg) {
         self.flash.seen(host, &m.accounts, Instant::now());
@@ -538,7 +544,11 @@ impl Desktop {
     /// Runs an accounts op on the machine and shows the list it answers with, or its error.
     pub(crate) fn account_op(&mut self, host: Host, msg: Value, cx: &mut Context<Self>) {
         let Some(reach) = self.machine(&host) else { return };
-        let change = msg["op"] == "accounts.claudeusage";
+        let backups = msg["op"] == "accounts.backups";
+        let change = backups || msg["op"] == "accounts.claudeusage";
+        if backups {
+            self.accounts.set_backups(&host, &msg);
+        }
         let refresh = msg["op"] == "accounts.usage" && msg["key"] == "claude";
         if refresh && !self.accounts.reading_claude.insert(host.clone()) {
             return;
@@ -559,7 +569,12 @@ impl Desktop {
                             d.accounts.next_revision(&host);
                         }
                     }
-                    Err(e) => d.fail(e, cx),
+                    Err(e) => {
+                        d.fail(e, cx);
+                        if backups {
+                            d.check_accounts(host.clone(), false, cx);
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -769,6 +784,19 @@ mod tests {
         assert!(!accounts.take_current(&None, before, older()));
         assert!(!accounts.claude_usage[&None]);
         assert!(accounts.list(&None).is_empty());
+    }
+
+    #[test]
+    fn a_second_backup_edit_starts_from_the_first_and_no_older_read_undoes_it() {
+        let mut accounts = Accounts::default();
+        let reply = || serde_json::from_value(json!({"backups":{"claude":[{"provider":"claude","model":"a"},{"provider":"claude","model":"b"}]}})).unwrap();
+        let read = accounts.revision(&None);
+        assert!(accounts.take_current(&None, read, reply()));
+
+        accounts.next_revision(&None);
+        accounts.set_backups(&None, &json!({"op":"accounts.backups","key":"claude","backups":{"claude":[{"provider":"claude","model":"b"}]}}));
+        assert!(!accounts.take_current(&None, read, reply()));
+        assert_eq!(accounts.backups[&None]["claude"], [daemon::Backup { provider: "claude".into(), model: "b".into(), ..Default::default() }]);
     }
 
     #[test]

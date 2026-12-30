@@ -53,3 +53,25 @@ func TestAMessageThatCantGoHomeLeavesTheLimitsKnown(t *testing.T) {
 		t.Fatal("forgot the limit")
 	}
 }
+
+func TestAChatIsHandedToAnAccountThatCanRunItsModel(t *testing.T) {
+	s := onBuiltIn(t)
+	s.d.Accounts.Hit("claude", accounts.BuiltIn, accounts.Limit{Model: "opus", ResetsAt: time.Now().Add(time.Hour).UnixMilli()})
+	for model, want := range map[string]string{"fake-opus": "work", "fake-sonnet": accounts.BuiltIn} {
+		if got, err := s.d.accountFor(state.Terminal{}, "claude", model); err != nil || got != want {
+			t.Errorf("%s: %q %v", model, got, err)
+		}
+	}
+}
+
+func TestOnlyAUsersMessageLetsItsTurnGoToAnotherAgent(t *testing.T) {
+	s := onBuiltIn(t)
+	s.d.Route(t.Context(), "a-1", "wake up", nil)
+	if !s.pr.woken {
+		t.Fatal("a wake's turn could go to another agent")
+	}
+	s.d.Route(t.Context(), "a-1", "/review", func() {})
+	if s.pr.woken {
+		t.Fatal("a user's turn couldn't")
+	}
+}

@@ -112,7 +112,7 @@ pub struct Account {
 }
 
 /// A model an agent's sessions continue on once every account is at its limit.
-#[derive(Serialize, Deserialize, Default, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Default, Debug, Clone, PartialEq, Hash)]
 #[serde(default)]
 pub struct Backup {
     pub provider: String,

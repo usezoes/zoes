@@ -212,6 +212,10 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
         "A session near its limit continues on the account with the most left. If you picked its account, it moves only at the limit.",
         "한도에 가까워진 세션은 남은 사용량이 가장 많은 계정에서 계속되며, 직접 고른 계정은 한도에 도달했을 때만 바뀝니다",
     ),
+    (
+        "At a limit, a session continues on a backup model. Add a second account of the same agent to switch between them too.",
+        "한도에 도달하면 세션이 예비 모델에서 계속됩니다. 같은 에이전트의 계정을 하나 더 추가하면 계정 간에도 전환할 수 있습니다.",
+    ),
     ("Add a second account of the same agent to switch between them", "같은 에이전트의 계정을 하나 더 추가하면 계정 간에 전환할 수 있습니다"),
     ("Switch accounts near a limit", "한도에 가까워지면 계정 전환"),
     ("Backup models for {}", "{}의 예비 모델"),

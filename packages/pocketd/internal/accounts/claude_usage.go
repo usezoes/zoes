@@ -175,6 +175,7 @@ func (s *Store) RefreshClaude(parent context.Context, id string, manual bool) {
 		u.Week = latest.Week
 	}
 	u.At = time.Now().UnixMilli()
+	u.ModelsAt = u.At
 	s.saveClaudeUsage(id, u)
 }
 
@@ -199,7 +200,7 @@ func (s *Store) Reporter(provider, id string) func(Usage) {
 		old := s.usage[provider+"/"+id]
 		u.Session = cmp.Or(u.Session, old.Session)
 		u.Week = cmp.Or(u.Week, old.Week)
-		u.Models, u.ExtraAvailable = old.Models, old.ExtraAvailable
+		u.Models, u.ModelsAt, u.ExtraAvailable = old.Models, old.ModelsAt, old.ExtraAvailable
 		s.saveClaudeUsage(id, u)
 	}
 }

@@ -51,6 +51,7 @@ type Limit struct {
 }
 
 type hit struct {
+	at    int64
 	until int64
 	told  bool // until is the agent's word, not a guess
 }
@@ -116,17 +117,17 @@ func (s *Store) Standing(provider, id, model string) Standing {
 		}
 		free, told := int64(0), true
 		stop := func(at int64) { free, told = max(free, at), told && at > 0 }
-		full := false
+		full, seen := false, int64(0)
 		if u := a.Usage; u != nil {
 			for _, w := range []*Window{u.Session, u.Week} {
 				if w.full(now) {
-					full = true
+					full, seen = true, u.At
 					stop(w.ResetsAt)
 				}
 			}
 			for _, m := range u.Models {
 				if isFor(m.Name, model) && m.full(now) {
-					full = true
+					full, seen = true, max(seen, u.ModelsAt)
 					stop(m.ResetsAt)
 				}
 			}
@@ -143,8 +144,8 @@ func (s *Store) Standing(provider, id, model string) Standing {
 		switch {
 		case full:
 			st.Shown = true
-			if st.FullAt == 0 || a.Usage.At < st.FullAt {
-				st.FullAt = a.Usage.At
+			if st.FullAt == 0 || seen < st.FullAt {
+				st.FullAt = seen
 			}
 		case a.Usage != nil:
 			all, st.FreedAt = false, max(st.FreedAt, a.Usage.At)
@@ -159,14 +160,20 @@ func (s *Store) Standing(provider, id, model string) Standing {
 }
 
 // Forgive forgets the turns provider's accounts refused, so they are tried
-// again, except on accounts a reading shows at a limit of the whole account.
+// again. One a reading still shows at its limit stays, as does a reset an agent
+// told of, unless a reading shows the account free since.
 func (s *Store) Forgive(provider string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for k := range s.hits {
+	for k, h := range s.hits {
 		if p, rest, _ := strings.Cut(k, "/"); p == provider {
-			id, _, _ := strings.Cut(rest, "/")
-			if u, ok := s.usage[p+"/"+id]; !ok || !u.Limited() {
+			id, model, _ := strings.Cut(rest, "/")
+			u := s.usage[p+"/"+id]
+			free := u.At > h.at
+			if model != "" {
+				free = u.ModelsAt > h.at && !u.ModelFull(model)
+			}
+			if !u.Limited() && (!h.told || free) {
 				delete(s.hits, k)
 			}
 		}

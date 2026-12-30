@@ -23,9 +23,45 @@ func TestAModelsOwnLimitStopsOnlyThatModel(t *testing.T) {
 	if st := s.Standing("claude", work, "claude-opus-5-6"); st.FreeAt != reset {
 		t.Fatalf("%+v", st)
 	}
+}
+
+func TestForgivingKeepsTheResetsAnAgentToldOf(t *testing.T) {
+	s := store(t)
+	signInClaude(t, s, BuiltIn, "me@home.dev")
+	work := add(t, s, "claude", "me@work.dev")
+	s.Hit("claude", BuiltIn, Limit{})
+	s.Hit("claude", work, Limit{Model: "opus", ResetsAt: time.Now().Add(time.Hour).UnixMilli()})
+
+	s.Forgive("claude")
+	if full, _ := s.AtLimit("claude", BuiltIn, "opus"); full {
+		t.Fatal("a guessed limit still stands")
+	}
+	if _, own := s.AtLimit("claude", work, "opus"); !own {
+		t.Fatal("forgot a limit whose reset is an hour away")
+	}
+
+	later := time.Now().Add(time.Second).UnixMilli()
+	s.mu.Lock()
+	s.saveClaudeUsage(work, Usage{Session: &Window{Percent: 10}, At: later, ModelsAt: later})
+	s.mu.Unlock()
 	s.Forgive("claude")
 	if _, own := s.AtLimit("claude", work, "opus"); own {
-		t.Fatal("a forgiven limit still stands")
+		t.Fatal("kept a limit a later reading shows free")
+	}
+}
+
+func TestAChatsReportIsntANewReadingOfAModelsLimit(t *testing.T) {
+	s := store(t)
+	signInClaude(t, s, BuiltIn, "me@home.dev")
+	if err := s.SetClaudeUsage(true); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.saveClaudeUsage(BuiltIn, Usage{Models: []ModelLimit{{"Opus", Window{Percent: 100}}}, At: 1000, ModelsAt: 1000})
+	s.mu.Unlock()
+	s.Reporter("claude", BuiltIn)(Usage{Session: &Window{Percent: 20}, At: 5000})
+	if st := s.Standing("claude", BuiltIn, "claude-opus-5-6"); st.FullAt != 1000 {
+		t.Fatalf("%+v", st)
 	}
 }
 

@@ -127,7 +127,7 @@ func (s *Store) best(provider, except string, full func(Account) bool) (string, 
 // limited until its 5-hour window resets, else for 5 hours.
 func (s *Store) Hit(provider, id string, l Limit) {
 	now := time.Now()
-	h := hit{until: l.ResetsAt, told: l.ResetsAt > now.UnixMilli()}
+	h := hit{at: now.UnixMilli(), until: l.ResetsAt, told: l.ResetsAt > now.UnixMilli()}
 	if !h.told {
 		h.until = now.Add(5 * time.Hour).UnixMilli()
 	}

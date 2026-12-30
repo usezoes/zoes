@@ -197,6 +197,10 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
         "A session near its limit continues on the account with the most left. If you picked its account, it moves only at the limit.",
         "接近上限的会话会在剩余额度最多的账户上继续；你为它选定的账户只在达到上限时才会更换",
     ),
+    (
+        "At a limit, a session continues on a backup model. Add a second account of the same agent to switch between them too.",
+        "达到上限时，会话会在备用模型上继续。为同一智能体再添加一个账户，还可以在账户之间切换。",
+    ),
     ("Add a second account of the same agent to switch between them", "为同一智能体添加第二个账户即可在两者之间切换"),
     ("Switch accounts near a limit", "接近上限时切换账户"),
     ("Backup models for {}", "{} 的备用模型"),

@@ -252,7 +252,7 @@ func TestABackupRunsOnTheAccountThatHasRoomForIt(t *testing.T) {
 }
 
 func TestAPromptQueuedBehindTheTurnThatHitTheLimitEndsOnTheBackupToo(t *testing.T) {
-	h, phone, _, agent := chatOnWork(t, onlyWork)
+	h, phone, term, agent := chatOnWork(t, onlyWork)
 	setModel(phone, agent, "fake-opus")
 	phone.Prompt(agent, "first")
 	phone.WaitAll("the first turn", streamOf(agent, "result", ""), between(agent))
@@ -261,7 +261,10 @@ func TestAPromptQueuedBehindTheTurnThatHitTheLimitEndsOnTheBackupToo(t *testing.
 
 	phone.Prompt(agent, "go on")
 	phone.Prompt(agent, "queued one")
-	phone.WaitWithin(20*time.Second, "a turn on the backup", all(onModel(agent, "claude", "fake-sonnet"), statusOf(agent, "done")))
+	phone.WaitWithin(20*time.Second, "a turn on the backup", all(streamOf(agent, "user", "queued one"), onModel(agent, "claude", "fake-sonnet"), streamOf(agent, "assistant", "echo: continue"), statusOf(agent, "done")))
+	if got := h.Screen(term); strings.Count(got, "prompt: queued one") != 1 {
+		t.Fatalf("screen:\n%s", got)
+	}
 }
 
 func TestWithNoBackupTheLimitsErrorStands(t *testing.T) {

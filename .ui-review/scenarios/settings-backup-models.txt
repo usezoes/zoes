@@ -11,7 +11,7 @@ click #accounts-backup-1
 wait 600
 click #backup-add--claude-0
 wait 400
-click #accounts-backup-5
+click #accounts-backup-4
 wait 600
 shot backup-models-two
 click #backup-up--claude-1

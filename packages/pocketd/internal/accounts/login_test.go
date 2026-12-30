@@ -162,3 +162,20 @@ func TestAnIndexFromBeforeOrganizationsStillListsItsDuplicates(t *testing.T) {
 		t.Fatalf("%+v", a)
 	}
 }
+
+func TestARefusedAccountThatWontSignOutCantBeUsed(t *testing.T) {
+	s := store(t)
+	play := add(t, s, "claude", "play@x.com")
+	work := add(t, s, "claude", "work@x.com")
+	if err := s.Renew("claude", play, 0); err != nil {
+		t.Fatal(err)
+	}
+	signInClaude(t, s, play, "work@x.com")
+	s.Finish("claude", play, func() {})
+
+	for _, a := range s.List(func(string, string) int { return 0 }) {
+		if a.ID == play && (a.SignedIn || a.Error == "") || a.ID == work && (!a.SignedIn || a.Same != "") {
+			t.Errorf("%+v", a)
+		}
+	}
+}

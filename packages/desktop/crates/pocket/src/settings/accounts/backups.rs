@@ -7,6 +7,7 @@ use daemon::Backup;
 use gpui_kit::*;
 use i18n::{t, tf};
 use serde_json::{Value, json};
+use std::hash::Hash;
 use theme::*;
 
 /// The agents that tell pocketd a turn ended at a usage limit.
@@ -77,7 +78,7 @@ impl Settings {
             choices(&offered, list)
         };
         let (host, agent, list) = (slot.host.clone(), slot.agent, list.to_vec());
-        let from = self.side.models.revision;
+        let from = (self.side.models.revision, list.clone());
         self.backup_menu(slot, button, from, rows, "", cx, move |value, cx| {
             let Some(added) = picked(&value) else { return };
             let list: Vec<Backup> = list.iter().cloned().chain([added]).collect();
@@ -90,7 +91,7 @@ impl Settings {
         &self,
         slot: Slot,
         button: Stateful<Div>,
-        from: u64,
+        from: impl Hash,
         rows: impl FnOnce() -> Vec<Row>,
         chosen: &str,
         cx: &mut Context<Self>,
@@ -147,7 +148,7 @@ impl Settings {
         Some(self.backup_menu(
             slot,
             button,
-            self.side.models.revision,
+            (self.side.models.revision, b.clone()),
             || dropdown::picks(options),
             &b.effort,
             cx,

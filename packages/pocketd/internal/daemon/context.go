@@ -68,15 +68,21 @@ func (d *Daemon) prepareContext(pr *presence, provider, model string) (proto.Con
 }
 
 // accountFor is the account e's chat runs on once handed to provider: the one
-// it left there at a limit, else a new session's.
-func (d *Daemon) accountFor(e state.Terminal, provider string) (string, error) {
+// it left there at a limit, else a new session's, or one with room for model.
+func (d *Daemon) accountFor(e state.Terminal, provider, model string) (string, error) {
 	f := d.Registry.Load()
 	project, _ := worktree.Project(f, e.LaunchDir)
 	prefer := f.Repos[project].Accounts[provider]
 	if prev, ok := e.Previous[provider]; ok && e.Left != nil && e.Left.Provider == provider {
 		prefer = storeAccount(prev.Account)
 	}
-	return d.Accounts.Pick(provider, "", prefer)
+	id, err := d.Accounts.Pick(provider, "", prefer)
+	if err == nil && d.Accounts.AutoSwitch() {
+		if to, ok := d.roomFor(provider, id, model); ok {
+			return to, nil
+		}
+	}
+	return id, err
 }
 
 func (d *Daemon) contextFrom(a *agent.Agent, source state.Terminal, provider, model string) (proto.ContextPreview, state.Terminal, error) {
@@ -106,7 +112,7 @@ func (d *Daemon) contextFrom(a *agent.Agent, source state.Terminal, provider, mo
 	account := ""
 	cwd := source.LaunchDir
 	if d.Accounts != nil && accounts.Managed(provider) {
-		picked, err := d.accountFor(source, provider)
+		picked, err := d.accountFor(source, provider, model)
 		if err != nil {
 			return empty, dst, err
 		}

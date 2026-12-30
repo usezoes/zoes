@@ -368,20 +368,24 @@ impl Settings {
             .child(clear)
     }
 
-    /// Whether the machine moves a session at its account's limit to another; off while no agent has a second account there.
+    /// Whether the machine moves a session at its account's limit to another or to a backup model; off while neither could help there.
     fn auto_switch_row(&self, m: &MachineSide, named: bool, cx: &mut Context<Self>) -> Div {
         let (host, list) = (&m.host, m.list.as_slice());
         let many = LaunchPick::PROVIDERS.into_iter().any(|p| accounts::shared(list, p));
-        let on = many && m.auto_switch == Some(true);
+        // One account still has its backup models.
+        let usable = many || m.backups.is_some();
+        let on = usable && m.auto_switch == Some(true);
         let hint = if many {
             t("A session near its limit continues on the account with the most left. If you picked its account, it moves only at the limit.")
+        } else if usable {
+            t("At a limit, a session continues on a backup model. Add a second account of the same agent to switch between them too.")
         } else {
             t("Add a second account of the same agent to switch between them")
         };
         let id = SharedString::from(format!("accounts-auto-{}", host.as_deref().unwrap_or_default()));
         let host = host.clone();
         let switch = switch(SharedString::from(format!("{id}-switch")), on);
-        let toggle = div().id(id).flex_none().child(switch).when(!many, |d| d.opacity(0.45)).when(many, |d| {
+        let toggle = div().id(id).flex_none().child(switch).when(!usable, |d| d.opacity(0.45)).when(usable, |d| {
             d.cursor_pointer()
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Accounts(AccountsAct::SetAuto { host: host.clone(), on: !on }))))
         });

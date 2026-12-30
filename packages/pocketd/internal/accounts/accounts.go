@@ -306,6 +306,8 @@ func (s *Store) list(running func(provider, id string) int, refresh bool) []Acco
 				}
 				in, expired = loginOf(p).status(s, e.ID)
 			}
+			// Signing it out may have failed.
+			in = in && s.refused[p+"/"+e.ID] == ""
 			a := Account{ID: e.ID, Provider: p, Label: e.Label, Email: e.Email, Plan: e.Plan, SignedIn: in, Expired: in && expired, Default: e.ID == def, Running: running(p, e.ID)}
 			if in {
 				if i := slices.IndexFunc(signedIn, func(o entry) bool { return o.person().same(e.person()) }); i >= 0 {

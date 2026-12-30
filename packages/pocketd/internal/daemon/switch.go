@@ -114,7 +114,13 @@ func (d *Daemon) readAccounts(ctx context.Context, pr *presence) {
 // which start, when given, is called before.
 func (d *Daemon) Route(ctx context.Context, id, text string, start func()) (sent bool, err error) {
 	pr := d.presenceOf(id)
-	if pr == nil || pr.typed || d.Resume == nil || !d.knowsLimits(pr) || !d.between(pr) {
+	if pr == nil {
+		return false, nil
+	}
+	pr.mu.Lock()
+	pr.woken = start == nil
+	pr.mu.Unlock()
+	if pr.typed || d.Resume == nil || !d.knowsLimits(pr) || !d.between(pr) {
 		return false, nil
 	}
 	if _, _, ok := slashCommand(text); ok {

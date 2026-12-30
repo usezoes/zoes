@@ -60,6 +60,7 @@ type presence struct {
 	picked     bool // the user picked its account
 	left       *state.Left
 	stuck      bool   // its turn ended at a limit, with no account to move to
+	woken      bool   // an agent or an automation sent its last message, which can't go to another agent
 	resend     string // what it is sent once it switches at its account's limit
 	drafted    bool   // Claude's input may hold text the user typed
 	stashed    bool   // Claude holds a draft put aside with Ctrl+S
