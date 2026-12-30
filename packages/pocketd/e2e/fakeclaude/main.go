@@ -245,16 +245,29 @@ func runTool(s *session, id, command string, desktop bool) {
 
 // plan keeps a task list as Claude does: two TaskCreates, then a TaskUpdate finishing the first.
 func plan(s *session, id string) {
-	call := func(use, name string, input map[string]any, result string) {
-		s.write(assistant(map[string]any{"type": "tool_use", "id": use, "name": name, "input": input}))
-		s.write(toolResult(use, result, false))
-	}
-	for n, subject := range []string{"Read the code", "Fix it"} {
-		call(fmt.Sprintf("%s_create%d", id, n+1), "TaskCreate", map[string]any{"subject": subject, "description": subject, "activeForm": subject},
-			fmt.Sprintf("Task #%d created successfully: %s", n+1, subject))
-	}
-	call(id+"_update", "TaskUpdate", map[string]any{"taskId": "1", "status": "completed"}, "Updated task #1 status")
+	createTask(s, id, 1, "Read the code")
+	createTask(s, id, 2, "Fix it")
+	completeTask(s, id, 1)
 	fmt.Println("planned")
+}
+
+// planNext finishes what plan left open, then adds a task for new work.
+func planNext(s *session, id string) {
+	completeTask(s, id, 2)
+	createTask(s, id, 3, "Build the next feature")
+	fmt.Println("planned next")
+}
+
+func createTask(s *session, id string, n int, subject string) {
+	use := fmt.Sprintf("%s_create%d", id, n)
+	s.write(assistant(map[string]any{"type": "tool_use", "id": use, "name": "TaskCreate", "input": map[string]any{"subject": subject, "description": subject, "activeForm": subject}}))
+	s.write(toolResult(use, fmt.Sprintf("Task #%d created successfully: %s", n, subject), false))
+}
+
+func completeTask(s *session, id string, n int) {
+	use := fmt.Sprintf("%s_update%d", id, n)
+	s.write(assistant(map[string]any{"type": "tool_use", "id": use, "name": "TaskUpdate", "input": map[string]any{"taskId": fmt.Sprint(n), "status": "completed"}}))
+	s.write(toolResult(use, fmt.Sprintf("Updated task #%d status", n), false))
 }
 
 // nextMessage answers a request to guess the user's next message, read on stdin, with one built from the session's last reply.
@@ -318,6 +331,8 @@ func main() {
 			runTool(s, id, strings.TrimPrefix(line, "desk "), true)
 		case line == "plan":
 			plan(s, id)
+		case line == "plan next":
+			planNext(s, id)
 		case line == "hang":
 			time.Sleep(time.Hour)
 		case line == "quiet":

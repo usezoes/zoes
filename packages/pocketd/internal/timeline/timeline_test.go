@@ -113,6 +113,78 @@ func TestClaudesTaskToolsBecomeTasks(t *testing.T) {
 	}
 }
 
+func createTask(tl *Timeline, id, subject string) proto.Item {
+	tl.Apply(Event{Kind: "tool_start", ToolUseID: "c", Name: "TaskCreate", Input: json.RawMessage(`{"subject":"` + subject + `"}`)}, 1)
+	it, _ := tl.Apply(Event{Kind: "tool_end", ToolUseID: "c", OK: true, Output: str("Task #" + id + " created successfully: " + subject)}, 2)
+	return it
+}
+
+func completeTask(tl *Timeline, id string) proto.Item {
+	tl.Apply(Event{Kind: "tool_start", ToolUseID: "u", Name: "TaskUpdate", Input: json.RawMessage(`{"taskId":"` + id + `","status":"completed"}`)}, 3)
+	it, _ := tl.Apply(Event{Kind: "tool_end", ToolUseID: "u", OK: true}, 4)
+	return it
+}
+
+func TestATaskCreatedOnceAllAreDoneStartsANewList(t *testing.T) {
+	tl := New()
+	createTask(tl, "1", "read")
+	createTask(tl, "2", "fix")
+	completeTask(tl, "1")
+	completeTask(tl, "2")
+	it := createTask(tl, "3", "next feature")
+	if want := []proto.TaskItem{{ID: "3", Text: "next feature", Status: "pending"}}; !reflect.DeepEqual(it.Tasks, want) {
+		t.Fatalf("%+v", it.Tasks)
+	}
+}
+
+func TestATaskCreatedWhileOneIsOpenJoinsItsList(t *testing.T) {
+	tl := New()
+	createTask(tl, "1", "read")
+	createTask(tl, "2", "fix")
+	completeTask(tl, "1")
+	it := createTask(tl, "3", "ship")
+	if want := []proto.TaskItem{{ID: "1", Text: "read", Status: "completed"}, {ID: "2", Text: "fix", Status: "pending"}, {ID: "3", Text: "ship", Status: "pending"}}; !reflect.DeepEqual(it.Tasks, want) {
+		t.Fatalf("%+v", it.Tasks)
+	}
+}
+
+func TestAReusedTaskIDStartsANewListAndUpdatesReachIt(t *testing.T) {
+	tl := New()
+	createTask(tl, "1", "read")
+	createTask(tl, "2", "left open")
+	completeTask(tl, "1")
+	createTask(tl, "1", "react")
+	it := completeTask(tl, "1")
+	if want := []proto.TaskItem{{ID: "1", Text: "react", Status: "completed"}}; !reflect.DeepEqual(it.Tasks, want) {
+		t.Fatalf("%+v", it.Tasks)
+	}
+}
+
+func TestTasksNumberedFromOneAgainStartANewListWhileAnOldOneIsOpen(t *testing.T) {
+	tl := New()
+	createTask(tl, "1", "read")
+	completeTask(tl, "1")
+	createTask(tl, "2", "tune")
+	createTask(tl, "1", "react")
+	it := createTask(tl, "2", "group chat")
+	if want := []proto.TaskItem{{ID: "1", Text: "react", Status: "pending"}, {ID: "2", Text: "group chat", Status: "pending"}}; !reflect.DeepEqual(it.Tasks, want) {
+		t.Fatalf("%+v", it.Tasks)
+	}
+}
+
+func TestAnUpdateOfATaskFromAnEarlierListShowsNothing(t *testing.T) {
+	tl := New()
+	createTask(tl, "1", "read")
+	completeTask(tl, "1")
+	createTask(tl, "2", "next feature")
+	if it, ok := tl.Apply(Event{Kind: "tool_start", ToolUseID: "late", Name: "TaskUpdate", Input: json.RawMessage(`{"taskId":"1","status":"completed"}`)}, 5); ok {
+		t.Fatalf("its start produced %+v", it)
+	}
+	if it, ok := tl.Apply(Event{Kind: "tool_end", ToolUseID: "late", OK: true}, 6); ok {
+		t.Fatalf("its end produced %+v", it)
+	}
+}
+
 func TestATaskUpdateThatChangesNothingShownAddsNoTasks(t *testing.T) {
 	tl := New()
 	tl.Apply(Event{Kind: "tool_start", ToolUseID: "c1", Name: "TaskCreate", Input: json.RawMessage(`{"subject":"read"}`)}, 1)
