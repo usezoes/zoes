@@ -2212,8 +2212,11 @@ async fn bench_type(cx: &mut AsyncApp, window: AnyWindowHandle, text: &str) -> R
     let mut took: Vec<Duration> = Vec::new();
     for k in typed_keys(text) {
         let t = Instant::now();
-        cx.update_window(window, |_, window, cx| window.dispatch_keystroke(k, cx)).map_err(|e| e.to_string())?;
+        let taken = cx.update_window(window, |_, window, cx| window.dispatch_keystroke(k, cx)).map_err(|e| e.to_string())?;
         took.push(t.elapsed());
+        if !taken {
+            return Err("bench-type: nothing focused takes typing".into());
+        }
         cx.background_executor().timer(Duration::from_millis(16)).await;
     }
     took.sort();
