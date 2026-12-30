@@ -1,0 +1,42 @@
+# A markdown file scrolled halfway stays there after a look at another session: one with no file open, one in
+# another project, then one with another file in the same pane. The click on Chats takes the keys off the terminal, whose
+# own Ctrl+K it is on Linux.
+fixture sessions
+env FIXTURE_PREVIEWS=1
+click #aside-tree:*/chore-rn-081
+wait 1000
+click #aside-scratch-head
+key cmd-k
+wait 500
+type guide.md
+wait 700
+key enter
+wait 1500
+shot markdown-scroll-opened
+scroll #pane:1 0 -2400
+shot markdown-scroll-left
+click #aside-tree:*/feat-haptics
+wait 1500
+shot markdown-scroll-no-file
+click #aside-tree:*/chore-rn-081
+wait 1500
+shot markdown-scroll-back
+click #aside-tree:*/app-ios
+wait 1500
+shot markdown-scroll-other-project
+click #aside-tree:*/chore-rn-081
+wait 1500
+shot markdown-scroll-back-from-project
+click #aside-tree:*/feat-haptics
+wait 1000
+click #aside-scratch-head
+key cmd-k
+wait 500
+type diagram.md
+wait 700
+key enter
+wait 1500
+shot markdown-scroll-other-file
+click #aside-tree:*/chore-rn-081
+wait 1500
+shot markdown-scroll-back-again
