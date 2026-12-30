@@ -73,6 +73,14 @@ impl Form {
         (Self { title, time, every, composer, branch_search, branches: None, v: Values::new(String::new()), open: false }, subs)
     }
 
+    pub(crate) fn folder(&self) -> &str {
+        &self.v.folder
+    }
+
+    pub(crate) fn editing(&self) -> bool {
+        self.v.id.is_some()
+    }
+
     /// The choices with the texts and chips as they stand.
     pub fn values(&self, cx: &App) -> Values {
         let mut v = Values {
@@ -141,12 +149,15 @@ impl Automations {
     }
 
     /// Moves the draft to `folder`, keeping what its chips picked; its branch is the new folder's default.
-    fn set_folder(&mut self, folder: String, cx: &mut Context<Self>) {
+    pub(crate) fn set_folder(&mut self, folder: String, cx: &mut Context<Self>) {
+        self.shut(cx);
         let f = &mut self.form;
+        if f.v.folder == folder {
+            return;
+        }
         let pick = f.pick(cx);
         (f.v.folder, f.v.base) = (folder.clone(), String::new());
         f.composer.update(cx, |c, _| c.draft.choose(project_key(&folder), pick));
-        self.shut(cx);
         cx.emit(AutomationsEvent::LoadBranches(folder));
         cx.notify();
     }
@@ -171,12 +182,14 @@ impl Automations {
         let editing = v.id.is_some();
         let crumb =
             if editing { format!("Edit · {}", if v.title.trim().is_empty() { "Untitled" } else { v.title.trim() }) } else { "New automation".to_string() };
-        let ready = draft.is_ok();
+        let machine = self.side.machine.as_ref().and_then(|c| c.blocked.map(|b| b.line(&c.machine.name)));
+        let why = draft.err().map(String::from).or(machine);
+        let ready = why.is_none();
         let right = div()
             .flex()
             .items_center()
             .gap(px(8.))
-            .children(draft.as_ref().err().map(|why| div().text_size(px(12.)).text_color(TEXT_3).child(*why)))
+            .children(why.map(|why| div().text_size(px(12.)).text_color(TEXT_3).child(why)))
             .child(pill("editor-cancel", Variant::Secondary, None, "Cancel").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_editor(cx))))
             .child(
                 pill("editor-save", Variant::Primary, None, if editing { "Save" } else { "Create" })
@@ -266,13 +279,14 @@ impl Automations {
             .child(bar)
     }
 
-    /// Under the prompt box, as under a session's: the project, then where each run starts.
+    /// Under the prompt box, as under a session's: the machine and project, then where each run starts.
     fn runs_in(&self, v: &Values, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
             .items_center()
             .gap(px(2.))
             .text_size(px(13.))
+            .children(self.machine_chip(v.id.is_some(), cx))
             .child(self.project_chip(&v.folder, cx))
             .child(div().px(px(4.)).text_color(TEXT_4).child("·"))
             .child(self.checkout_chip(v.new_worktree, cx))
@@ -286,14 +300,15 @@ impl Automations {
             .children((!folder.is_empty()).then(|| self.repo_tile_for(folder, 16.)))
             .child(div().font_weight(FontWeight::MEDIUM).child(name))
             .child(icon("chevron-down", 12., TEXT_4));
+        let project = &self.side.project;
         let rows: Vec<_> = self
-            .folder_choices(folder)
+            .folder_choices(project)
             .into_iter()
             .enumerate()
             .map(|(i, p)| {
-                let chosen = p == folder;
+                let chosen = p == *project;
                 ui::menu_pick(("editor-project-row", i), self.repo_tile_for(&p, 14.), &self.repo_name(&p), chosen)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_folder(p.clone(), cx)))
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(AutomationsEvent::PickProject(p.clone()))))
             })
             .collect();
         let none = rows

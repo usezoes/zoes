@@ -36,6 +36,8 @@
 // FIXTURE_HOST_BROWSER=1 (with FIXTURE_HOST_AGENTS and FIXTURE_ONE_SIDEBAR) has devbox's agent "search" use the desktop's browser once its chat is on
 // screen, its localhost:5173 being a page only devbox serves, behind a SOCKS port as pocketd's; each answer goes to stdout.
 // FIXTURE_HOST_LOCALS=1 (with FIXTURE_HOST_AGENTS) has devbox's pocketd keep Locals (locals.v1): it lists them and makes, renames and deletes them.
+// FIXTURE_HOST_AUTOMATIONS=1 (with FIXTURE_HOST_AGENTS) has devbox's pocketd run automations (automations.v1): it lists its own and saves, enables, runs and deletes them.
+// =offline drops the link to devbox once it has listed them.
 // FIXTURE_CHAT=host-images (with FIXTURE_ONE_SIDEBAR and FIXTURE_MOVE=moved) gives the session on devbox a chat whose images are only there.
 // FIXTURE_CHAT=host-files (with the same) gives it a chat whose reply links a PDF that is only there.
 // FIXTURE_CHAT=worst-pdfs (with the same) links every PDF of pdfs.ts there instead, in /srv/pdfs, kept as files in <dir>/pdfs so a run can change
@@ -1698,6 +1700,12 @@ if (process.env.FIXTURE_HOST_AGENTS) {
   const log = process.env.FIXTURE_LOG?.replace(/\.jsonl$/, "-devbox-ws.jsonl");
   const agents: typeof summaries = ONE_SIDEBAR ? [{ ...summaries[0], id: "search", terminalId: "search", cwd: "/home/dev/code/app-android-search", title: process.env.FIXTURE_MOVE === "moved" ? summaries[0].title : "Search sessions on every machine", status: "idle", chatOnly: true }] : [];
   let locals: { id: string; project: string; name: string }[] = [];
+  const HOST_AUTOMATIONS = !!process.env.FIXTURE_HOST_AUTOMATIONS;
+  let hostAutomations: Record<string, unknown>[] = [
+    { id: "au1", name: "Nightly index rebuild", prompt: "Rebuild the search index and report what changed.", provider: "claude", folder: "/home/dev/code/app-ios", schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "02:00" }, enabled: true, nextRunAt: now + 12 * 60 * MIN },
+  ];
+  const hostRuns = [run("r1", "au1", "succeeded", 60, "Weekdays 02:00", "Rebuilt 3 shards.", 4)];
+  const automationSnapshot = () => JSON.stringify({ type: "automations", automations: hostAutomations, runs: hostRuns.filter((r) => hostAutomations.some((a) => a.id === r.automationId)) });
   let backThreads = process.env.FIXTURE_BACK_HOST ? [BACK_THREAD] : [];
   movedTo = (path) => {
     agents.push({ ...summaries[0], id: "moved", terminalId: "moved", cwd: path, status: "idle", chatOnly: true });
@@ -1716,10 +1724,12 @@ if (process.env.FIXTURE_HOST_AGENTS) {
         if (f.type === "hello") {
           if (process.env.FIXTURE_HOST_BROWSER && f.caps?.includes("browser.v1")) setTimeout(() => driveFromHost(ws as unknown as Ws), 500);
           devboxSockets.add(ws as unknown as Ws);
-          ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "devbox", hostname: "devbox", protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "access.v1", "workspace.v1", ...(ONE_SIDEBAR ? ["project-setup.v1"] : []), ...(process.env.FIXTURE_HOST_BROWSER && f.caps?.includes("browser.v1") ? ["browser.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_HOST_LOCALS ? ["locals.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+          ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "devbox", hostname: "devbox", protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "access.v1", "workspace.v1", ...(ONE_SIDEBAR ? ["project-setup.v1"] : []), ...(process.env.FIXTURE_HOST_BROWSER && f.caps?.includes("browser.v1") ? ["browser.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_HOST_LOCALS ? ["locals.v1"] : []), ...(HOST_AUTOMATIONS ? ["automations.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
           ws.send(JSON.stringify({ type: "agent.list", agents }));
           if (ONE_SIDEBAR) ws.send(JSON.stringify({ type: "agent.providers", providers: ["claude", "codex", "pi"].map(id => ({ id, available: true })) }));
           if (process.env.FIXTURE_HOST_LOCALS) ws.send(JSON.stringify({ type: "local.list", locals }));
+          if (HOST_AUTOMATIONS) ws.send(automationSnapshot());
+          if (process.env.FIXTURE_HOST_AUTOMATIONS === "offline") setTimeout(() => hostsWs && setLink(hostsWs, "devbox", { state: "retrying", failure: "not_running" }), 500);
           if (process.env.FIXTURE_REGISTRY) ws.send(JSON.stringify({ type: "registry.list", projects: backThreads.map((path) => ({ id: path, path, repo: {} })), tracked: [], settings: registrySettings }));
           // Without worktrees.v1: devbox lists its worktrees but can't delete them.
           const listed = [...hostProjects.filter((p) => p.startsWith("//devbox/")).map((p) => p.slice("//devbox".length)), ...backThreads];
@@ -1761,6 +1771,16 @@ if (process.env.FIXTURE_HOST_AGENTS) {
           if (f.type === "local.delete") locals = locals.filter((l) => l.id !== f.localId);
           ws.send(JSON.stringify({ type: "ack", id: f.id }));
           ws.send(JSON.stringify({ type: "local.list", locals }));
+        }
+        if (HOST_AUTOMATIONS && f.type.startsWith("automation.")) {
+          const { id = `au${hostAutomations.length + 1}`, ...draft } = f.automation ?? {};
+          if (f.type === "automation.save" && !hostProjects.includes(`//devbox${draft.folder}`)) return ws.send(JSON.stringify({ type: "error", id: f.id, code: "unknown_project", message: "Unknown project" }));
+          if (f.type === "automation.save") hostAutomations = [...hostAutomations.filter((a) => a.id !== id), { ...draft, id, nextRunAt: now + 60 * MIN }];
+          if (f.type === "automation.enable") hostAutomations = hostAutomations.map((a) => (a.id === f.automationId ? { ...a, enabled: f.enabled } : a));
+          if (f.type === "automation.delete") hostAutomations = hostAutomations.filter((a) => a.id !== f.automationId);
+          if (f.type === "automation.run") hostRuns.unshift(run(`r${hostRuns.length + 1}`, f.automationId, "running", 0, "Run now", ""));
+          ws.send(JSON.stringify({ type: "ack", id: f.id }));
+          ws.send(automationSnapshot());
         }
         if (f.type === "agent.create") {
           const { project, provider, prompt, checkout, fork } = f.spec;

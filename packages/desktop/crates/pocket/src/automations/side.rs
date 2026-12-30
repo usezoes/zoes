@@ -1,3 +1,4 @@
+use super::machine::Choice;
 use agents::Permission;
 use std::collections::HashMap;
 use store::prefs::Automations as Defaults;
@@ -11,7 +12,15 @@ pub(crate) struct Project {
 pub(crate) struct Side {
     pub(crate) labels: HashMap<String, String>,
     pub(crate) projects: HashMap<String, Project>,
+    /// Each project once, by its id, however many machines hold a checkout of it.
     pub(crate) folders: Vec<String>,
+    /// The id of the project the editor's folder is a checkout of.
+    pub(crate) project: String,
+    pub(crate) machine: Option<Choice>,
+    /// Filled while the machine menu is open.
+    pub(crate) machines: Vec<Choice>,
+    /// Host names by id.
+    pub(crate) hosts: HashMap<String, String>,
     /// Session titles by id, for the sessions automations post into.
     pub(crate) titles: HashMap<String, String>,
     pub(crate) asks: HashMap<String, Permission>,

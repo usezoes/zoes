@@ -696,7 +696,7 @@ mod tests {
         assert_eq!((done[0].status, done[0].summary.as_str(), done[0].finished_at > done[0].started_at), (Succeeded, "echo: review the diff", true));
         let (two, both) = runs(include_str!("../testdata/real/waiting.json"));
         let mut a = automations::Automations::default();
-        a.apply(two, both);
+        a.apply(None, two, both);
         assert_eq!(a.waiting().count(), 1);
         let busy = automation_event(&frame(include_str!("../testdata/real/error_busy.json")));
         assert!(matches!(busy, Some(Event::AutomationError(message)) if message == "This automation is already working"));

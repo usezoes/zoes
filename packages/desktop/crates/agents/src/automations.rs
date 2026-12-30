@@ -1,3 +1,4 @@
+use crate::host_of_id;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -191,23 +192,34 @@ pub fn valid_time(time: &str) -> bool {
     part(h, 24) && part(m, 60)
 }
 
-/// The automations and runs from pocketd's last snapshot; runs are newest first.
-#[derive(Default, Debug)]
+/// Each linked pocketd's automations and runs from its last snapshot: this computer's, then each host's by its id.
+/// A pocketd's runs are newest first.
+#[derive(Default, Clone, Debug)]
 pub struct Automations {
     pub items: Vec<Automation>,
     pub runs: Vec<Run>,
-    /// A snapshot has arrived, so an empty list means none rather than not yet known.
+    /// This computer's snapshot has arrived, so an empty list means none rather than not yet known.
     pub loaded: bool,
 }
 
 impl Automations {
-    pub fn apply(&mut self, items: Vec<Automation>, runs: Vec<Run>) {
-        self.items = items;
-        self.runs = runs;
-        self.loaded = true;
+    /// Takes the snapshot of host `source`, already tagged, or of this computer for `None`, in place of its last one.
+    pub fn apply(&mut self, source: Option<&str>, items: Vec<Automation>, runs: Vec<Run>) {
+        self.items.retain(|a| host_of_id(&a.id) != source);
+        self.items.extend(items);
+        self.items.sort_by(|a, b| host_of_id(&a.id).cmp(&host_of_id(&b.id)));
+        self.runs.retain(|r| host_of_id(&r.id) != source);
+        self.runs.extend(runs);
+        self.runs.sort_by(|a, b| host_of_id(&a.id).cmp(&host_of_id(&b.id)));
+        self.loaded |= source.is_none();
     }
 
-    /// Runs whose agent needs the user, newest first.
+    /// The automations this computer's pocketd runs.
+    pub fn local(&self) -> &[Automation] {
+        &self.items[..self.items.partition_point(|a| host_of_id(&a.id).is_none())]
+    }
+
+    /// Runs whose agent needs the user.
     pub fn waiting(&self) -> impl Iterator<Item = &Run> {
         self.runs.iter().filter(|r| r.status == RunStatus::Waiting)
     }
@@ -265,11 +277,33 @@ mod tests {
         let mut a = Automations::default();
         assert!(!a.loaded);
         let snapshot: crate::Frame = serde_json::from_str(include_str!("../../../../pocketd/internal/proto/testdata/golden/server/automations.json")).unwrap();
-        a.apply(snapshot.automations, snapshot.runs);
+        a.apply(None, snapshot.automations, snapshot.runs);
         assert!(a.loaded);
         assert_eq!((a.items.len(), a.runs.len()), (1, 2));
-        a.apply(vec![], vec![]);
+        a.apply(None, vec![], vec![]);
         assert!(a.loaded && a.items.is_empty() && a.runs.is_empty());
+    }
+
+    #[test]
+    fn a_hosts_snapshot_replaces_only_its_own_automations_and_lists_them_after_this_computers() {
+        let auto = |id: &str| -> Automation {
+            let json = r#"{"id":"","name":"n","prompt":"p","provider":"claude","folder":"/f","schedule":{"kind":"webhook"},"enabled":true}"#;
+            Automation { id: id.into(), ..serde_json::from_str(json).unwrap() }
+        };
+        let done = |id: &str, automation: &str| run(id, automation, RunStatus::Succeeded);
+        let ids = |a: &Automations| a.items.iter().map(|x| x.id.clone()).collect::<Vec<_>>();
+        let mut a = Automations::default();
+        a.apply(Some("vps"), vec![auto("vps/au1")], vec![done("vps/r1", "vps/au1")]);
+        assert!(!a.loaded && a.local().is_empty(), "only this computer's snapshot says the page can show");
+        a.apply(Some("box"), vec![auto("box/au1")], vec![]);
+        a.apply(None, vec![auto("au1"), auto("au2")], vec![done("r2", "au1"), done("r1", "au1")]);
+        assert_eq!(ids(&a), ["au1", "au2", "box/au1", "vps/au1"]);
+        assert_eq!(a.local().len(), 2);
+        assert_eq!(a.last_run("au1").map(|r| r.id.as_str()), Some("r2"));
+        a.apply(Some("box"), vec![auto("box/au2")], vec![]);
+        assert_eq!(ids(&a), ["au1", "au2", "box/au2", "vps/au1"]);
+        a.apply(Some("vps"), vec![], vec![]);
+        assert_eq!((ids(&a), a.runs.len()), (vec!["au1".into(), "au2".into(), "box/au2".into()], 2));
     }
 
     #[test]

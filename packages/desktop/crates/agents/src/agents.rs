@@ -165,6 +165,7 @@ impl Agents {
         self.clear_connection(Some(source));
         self.machine_caps.remove(source);
         self.apply_from(Some(source), Event::Projects(Vec::new()));
+        self.apply_from(Some(source), Event::Automations { automations: Vec::new(), runs: Vec::new() });
         self.host_providers.remove(source);
         self.timeline_prefixes.retain(|id, _| host_of_id(id) != Some(source));
         self.timelines.retain(|id, _| host_of_id(id) != Some(source));
@@ -293,11 +294,7 @@ impl Agents {
                 self.projects.retain(|path, _| !my_name(path));
                 self.projects.extend(projects.into_iter().map(|p| (p.path, p.worktrees)));
             }
-            Event::Automations { automations, runs } => {
-                let mut snapshot = Automations::default();
-                snapshot.apply(automations, runs);
-                self.automations = Arc::new(snapshot);
-            }
+            Event::Automations { automations, runs } => Arc::make_mut(&mut self.automations).apply(source, automations, runs),
             Event::Board { tickets, limit, labels } => self.board = Arc::new(Board { tickets, limit, labels }),
             Event::Delegations { agent, items } => self.delegations.replace(&agent, items),
             Event::Delegated { agent, delegation } => self.delegations.update(&agent, delegation),
@@ -573,6 +570,11 @@ impl Agents {
     /// pocketd runs automations and takes their messages.
     pub fn automations_offered(&self) -> bool {
         self.local_can(AUTOMATIONS_CAP)
+    }
+
+    /// Whether the pocketd on `machine` ("" for this Mac) runs automations; none until it has said hello.
+    pub fn automations_on(&self, machine: &str) -> Option<bool> {
+        self.machine_caps.get(machine).map(|caps| caps.contains(AUTOMATIONS_CAP))
     }
 
     /// pocketd starts a session as a copy of a provider session.

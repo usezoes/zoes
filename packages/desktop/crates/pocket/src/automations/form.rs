@@ -178,6 +178,12 @@ impl Values {
         Self { access: or(self.access.clone(), access), model: or(self.model.clone(), model), effort, ..self }
     }
 
+    /// Gives a new schedule on another machine `here`'s zone; a days schedule already `saved` keeps its own.
+    pub fn zoned(self, saved: Option<&Schedule>, here: impl FnOnce() -> String) -> Self {
+        let keeps = matches!(saved, Some(Schedule::Days { .. })) || !self.time_zone.is_empty();
+        if hosts::split(&self.folder).0.is_none() || keeps { self } else { Self { time_zone: here(), ..self } }
+    }
+
     /// Set under the trigger once its field has text that can't be right; an empty field is the header's to point out.
     pub fn field_error(&self) -> Option<&'static str> {
         if self.repeat {
@@ -279,6 +285,16 @@ mod tests {
             }
         );
         assert_eq!(Values { title: " Mine ".into(), ..ready() }.draft().unwrap().name, "Mine");
+    }
+
+    #[test]
+    fn a_new_time_of_day_on_another_machine_is_in_this_computers_zone() {
+        let zone = |folder: &str, saved: Option<&Schedule>| Values { folder: folder.into(), ..ready() }.zoned(saved, || "Asia/Tokyo".into()).time_zone;
+        let days = Schedule::Days { days: vec![1], time: "09:00".into() };
+        assert_eq!(zone("//vps/app", None), "Asia/Tokyo");
+        assert_eq!(zone("//vps/app", Some(&Schedule::Interval { every_min: 60 })), "Asia/Tokyo");
+        assert_eq!(zone("//vps/app", Some(&days)), "", "it was set on that machine's clock");
+        assert_eq!(zone("/code/app", None), "", "this computer's pocketd already reads it on this clock");
     }
 
     #[test]
