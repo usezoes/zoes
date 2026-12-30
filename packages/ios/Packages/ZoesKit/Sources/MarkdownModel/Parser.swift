@@ -184,8 +184,8 @@ struct Reader {
 
     mutating func inlines(of node: CNode) -> [MDInline] {
         guard inlineDepth < Self.maxDepth else { return [.text(plain(node))] }
-        inlineDepth += 1
-        defer { inlineDepth -= 1 }
+        let outer = inlineDepth
+        defer { inlineDepth = outer }
         var out: [MDInline] = []
         var open: [Open] = []
         func push(_ inline: MDInline) {
@@ -194,6 +194,7 @@ struct Reader {
         var child = cmark_node_first_child(node)
         while let c = child {
             child = cmark_node_next(c)
+            inlineDepth = outer + 1 + open.count
             guard cmark_node_get_type(c) == CMARK_NODE_HTML_INLINE else {
                 inline(c).map(push)
                 continue
@@ -214,7 +215,7 @@ struct Reader {
             case "br": push(.hardBreak)
             case "img": HTML.image(tag).map { push(.image($0)) }
             default:
-                if !tag.selfClosing, !HTML.void.contains(tag.name), open.count < Self.maxDepth { open.append(Open(tag: tag)) }
+                if !tag.selfClosing, !HTML.void.contains(tag.name), inlineDepth < Self.maxDepth { open.append(Open(tag: tag)) }
             }
         }
         while let unclosed = open.popLast() { unclosed.content.forEach(push) }
@@ -270,7 +271,7 @@ struct Reader {
         while case let event = cmark_iter_next(walk), event != CMARK_EVENT_DONE {
             guard event == CMARK_EVENT_ENTER, let at = cmark_iter_get_node(walk) else { continue }
             switch cmark_node_get_type(at) {
-            case CMARK_NODE_TEXT, CMARK_NODE_CODE, CMARK_NODE_CODE_BLOCK: out += string(cmark_node_get_literal(at))
+            case CMARK_NODE_TEXT, CMARK_NODE_CODE, CMARK_NODE_CODE_BLOCK, CMARK_NODE_HTML_BLOCK: out += string(cmark_node_get_literal(at))
             case CMARK_NODE_SOFTBREAK, CMARK_NODE_LINEBREAK: out += " "
             default: break
             }

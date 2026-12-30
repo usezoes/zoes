@@ -17,6 +17,34 @@ struct HostileMarkdownTests {
     func deepTextIsKept() {
         #expect("\(Markdown.parse(String(repeating: ">", count: 200) + " kept").blocks)".contains("kept"))
         #expect("\(Markdown.parse(String(repeating: "<div>", count: 200) + "kept").blocks)".contains("kept"))
+        #expect("\(Markdown.parse(String(repeating: ">", count: 200) + " <div>kept</div>").blocks)".contains("kept"))
+    }
+
+    @Test("markdown and HTML formatting share one limit")
+    func mixedNesting() {
+        func depth(_ inlines: [MDInline]) -> Int {
+            inlines.map { inline in
+                switch inline {
+                case .strong(let inside), .emphasis(let inside): 1 + depth(inside)
+                default: 0
+                }
+            }.max() ?? 0
+        }
+        let source = String(repeating: "*a " + String(repeating: "<b>", count: 20), count: 20) + "x" + String(repeating: String(repeating: "</b>", count: 20) + " a*", count: 20)
+        guard case .paragraph(let inlines)? = Markdown.parse(source).blocks.first?.block else {
+            Issue.record("not a paragraph")
+            return
+        }
+        #expect(depth(inlines) <= Reader.maxDepth)
+    }
+
+    @Test("an HTML list can count up from a negative number")
+    func negativeListStart() throws {
+        guard case .list(let list) = try #require(Markdown.parse("<ol start=\"-2\"><li>a</ol>").blocks.first).block else {
+            Issue.record("not a list")
+            return
+        }
+        #expect(list.start == -2)
     }
 
     @Test("an HTML list starts at a number that can be counted from")

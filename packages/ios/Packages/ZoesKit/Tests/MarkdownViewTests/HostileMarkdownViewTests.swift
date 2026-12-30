@@ -18,11 +18,14 @@ struct HostileMarkdownViewTests {
         }
     }
 
-    @Test("quotes nested as deep as they are drawn fit the stack")
-    func deepQuotes() async {
-        await #expect(processExitsWith: .success) {
+    @Test("blocks nested as deep as they are drawn fit the stack", arguments: [
+        String(repeating: ">", count: 3000) + " a",
+        String(repeating: ">", count: 30) + " " + String(repeating: "<blockquote>", count: 3000) + "a",
+    ])
+    func deepBlocks(_ source: String) async {
+        await #expect(processExitsWith: .success) { [source] in
             await MainActor.run {
-                _ = ImageRenderer(content: MarkdownView(String(repeating: ">", count: 3000) + " a").frame(width: 300)).cgImage
+                _ = ImageRenderer(content: MarkdownView(source).frame(width: 300)).cgImage
             }
         }
     }

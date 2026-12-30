@@ -264,7 +264,7 @@ enum HTML {
                 let items = node.children.filter { $0.name == "li" }.map { MDListItem(blocks: blocks(of: $0.children)) }
                 if !items.isEmpty {
                     let start = node.attribute("start").flatMap { Int($0) } ?? 1
-                    out.append(.list(MDList(ordered: tag.name == "ol", start: min(max(start, 0), 999_999_999), items: items)))
+                    out.append(.list(MDList(ordered: tag.name == "ol", start: min(start, 999_999_999), items: items)))
                 }
             case "li":
                 out.append(.list(MDList(ordered: false, items: [MDListItem(blocks: blocks(of: node.children))])))
