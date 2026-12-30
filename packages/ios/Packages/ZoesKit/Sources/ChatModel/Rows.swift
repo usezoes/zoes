@@ -273,7 +273,7 @@ public func reported(_ t: Transcript, _ ix: Int) -> [Call] {
             guard case .tool(let c) = b, c.status != .running, let ms = c.durationMs else { continue }
             switch c.kind {
             case .agent, .shell:
-                let done = c.at &+ ms
+                let done = c.at + ms
                 if done > end && done > since && done <= at { out.append(c) }
             default: break
             }
@@ -289,7 +289,7 @@ func start(_ turn: Turn) -> Int? {
 
 func endedAt(_ turn: Turn) -> Int? {
     guard let end = turn.end, let s = start(turn) else { return nil }
-    return s &+ end.durationMs
+    return s + end.durationMs
 }
 
 /// Whether `b` is a sub-agent still at work.
@@ -313,9 +313,9 @@ public func worked(_ t: Transcript, _ turns: Range<Int>) -> (ms: Int, usage: Usa
     var sum: Usage?
     for turn in t.turns[turns] {
         guard case .done(let d, let u)? = turn.end else { continue }
-        ms &+= d
+        ms += d
         if let a = sum, let b = u {
-            sum = Usage(input: a.input &+ b.input, output: a.output &+ b.output, cacheRead: a.cacheRead &+ b.cacheRead)
+            sum = Usage(input: a.input + b.input, output: a.output + b.output, cacheRead: a.cacheRead + b.cacheRead)
         } else {
             sum = sum ?? u
         }

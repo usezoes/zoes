@@ -10,6 +10,7 @@ struct HostileTimelineTests {
         await #expect(processExitsWith: .success) { [json] in
             let t = fold([item(1, #"{"kind":"user","text":"a"}"#), item(2, json), item(3, #"{"kind":"result","ok":true,"durationMs":1}"#), item(4, #"{"kind":"assistant","text":"hi"}"#)])
             _ = rows(t, pending: 0, sending: false)
+            precondition(t.turns.allSatisfy { ($0.end?.durationMs ?? 0) < Int.max / 2 })
         }
     }
 
@@ -18,7 +19,7 @@ struct HostileTimelineTests {
         await #expect(processExitsWith: .success) {
             let done = #"{"kind":"result","ok":true,"durationMs":1,"usage":{"inputTokens":9223372036854775807,"outputTokens":1}}"#
             let t = fold([item(1, #"{"kind":"user","text":"a"}"#), item(2, done), item(3, #"{"kind":"user","text":"b"}"#), item(4, done)])
-            precondition(worked(t, 0..<t.turns.count)?.usage != nil)
+            precondition(worked(t, 0..<t.turns.count)!.usage!.input > 0)
         }
     }
 

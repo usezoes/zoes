@@ -1,3 +1,4 @@
+import DesignSystem
 import Foundation
 
 /// Repo images by scope and source, decoded once.
@@ -10,7 +11,10 @@ enum RepoImageCache {
     }
 
     static func load(_ repo: RepoImages, _ source: String) async -> PlatformImage? {
-        guard let data = await repo.load(source), let image = PlatformImage(drawing: data) else { return nil }
+        guard let data = await repo.load(source),
+            let decoded = await Task.detached(operation: { ZoomableImage.decode(data, maxPixels: ZoomableImage.maxPixels) }).value
+        else { return nil }
+        let image = PlatformImage(cgImage: decoded)
         cache.setObject(image, forKey: key(repo, source))
         return image
     }

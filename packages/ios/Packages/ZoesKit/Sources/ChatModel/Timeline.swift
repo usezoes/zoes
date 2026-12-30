@@ -130,6 +130,9 @@ func foldLevel(_ items: [TimelineItem], _ children: inout [String: [TimelineItem
     return t
 }
 
+/// A count or duration off the wire, small enough that adding up a chat's worth can't overflow.
+private func summable(_ n: Int) -> Int { min(max(n, 0), 1 << 48) }
+
 /// Folds one item into `t`; `tools` finds each call (turn, block) by use id, so a later item refreshes it in place.
 /// Returns the use id it added to `tools`, if any.
 @discardableResult
@@ -140,8 +143,8 @@ func step(_ t: inout Transcript, _ tools: inout [String: (Int, Int)], _ item: Ti
     case .result(let ok, let durationMs, let error, let usage):
         open(&t, item)
         t.turns[t.turns.count - 1].end = ok
-            ? .done(durationMs: max(durationMs, 0), usage: usage.map { Usage(input: $0.inputTokens, output: $0.outputTokens, cacheRead: $0.cacheReadTokens ?? 0) })
-            : .failed(error: error ?? "", durationMs: max(durationMs, 0))
+            ? .done(durationMs: summable(durationMs), usage: usage.map { Usage(input: summable($0.inputTokens), output: summable($0.outputTokens), cacheRead: summable($0.cacheReadTokens ?? 0)) })
+            : .failed(error: error ?? "", durationMs: summable(durationMs))
     case .tool(let wire):
         let id = toolId(item, wire)
         let block = Block.tool(call(id, item, wire))
@@ -239,7 +242,7 @@ func call(_ id: String, _ item: TimelineItem, _ c: Wire.ToolCall) -> Call {
         }
     var kind = kind(name, c.detail)
     if case .page(let title, let html, _) = kind { kind = .page(title: title, html: html, path: pagePath(c.output)) }
-    return Call(id: id, name: name, kind: kind, status: status, output: c.output, durationMs: c.durationMs, at: item.ts)
+    return Call(id: id, name: name, kind: kind, status: status, output: c.output, durationMs: c.durationMs.map(summable), at: item.ts)
 }
 
 /// Whether `name` is Zoes's `html_render`, as Claude and Codex name a tool of its MCP server. Transcripts from before the rename call the server `anywhere`.
