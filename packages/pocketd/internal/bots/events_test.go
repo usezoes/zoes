@@ -24,6 +24,7 @@ type gitHub struct {
 	started []Happened
 	busy    bool
 	fails   error       // what starting it ends in
+	run     proto.Run   // what became of each run
 	acted   []time.Time // when the bot worked on GitHub
 	down    error
 }
@@ -34,7 +35,7 @@ func onPulls(t *testing.T, on ...string) *gitHub {
 	t.Helper()
 	a, bot, w := scoutAtWork(t)
 	a.start(t, bot, "fix")
-	g := &gitHub{agents: a, t: t, bot: bot, now: enabled.Add(10 * time.Minute)}
+	g := &gitHub{agents: a, t: t, bot: bot, now: enabled.Add(10 * time.Minute), run: proto.Run{Status: "running", AgentID: "main"}}
 	g.auto = proto.Automation{ID: "a1", Name: "Watch", BotID: bot, Enabled: true, EnabledAt: enabled.UnixMilli(), Schedule: proto.Schedule{Kind: "pr", On: on}}
 	g.pr = proto.PRNews{Branch: "fix/a", Title: "Fix it", URL: "https://github.com/acme/app/pull/7", State: "OPEN", Head: "h1", Number: 7, Created: enabled.Add(time.Minute).UnixMilli()}
 	if _, err := w.db.Exec(`INSERT INTO automations (id, zoes_bot_id, name, prompt, provider, schedule, position) VALUES ('a1', ?, 'Watch', 'x', 'claude', '{}', 0)`, bot); err != nil {
@@ -63,13 +64,14 @@ func (g *gitHub) wire(b *Bots, project string) {
 			return []proto.PRNews{g.pr}, g.down
 		},
 		Acted: func(_ []string, d Deed) bool { return slices.ContainsFunc(g.acted, d.At.Equal) },
-		Start: func(id string, h Happened) (bool, error) {
+		Start: func(id string, h Happened) (string, error) {
 			if g.busy || g.fails != nil {
-				return false, g.fails
+				return "", g.fails
 			}
 			g.started = append(g.started, h)
-			return true, nil
+			return fmt.Sprint("run", len(g.started)), nil
 		},
+		Run: func(string) (proto.Run, bool) { return g.run, true },
 	}
 }
 
@@ -157,6 +159,95 @@ func TestWhatCouldNotStartTheBotIsToldOnceItCan(t *testing.T) {
 	g.fails = nil
 	g.after(10 * time.Minute)
 	g.shows("- @maya commented: Why here?\n- Checks failed: lint")
+}
+
+func TestWhatARunNeverToldTheBotIsToldAgainLater(t *testing.T) {
+	const both = "- @maya commented: One\n- Checks failed: test"
+	for name, c := range map[string]struct {
+		run   proto.Run
+		after time.Duration
+	}{
+		"it failed":             {proto.Run{Status: "failed", Why: "gone"}, retryEvery},
+		"the bot was paused":    {proto.Run{Status: "skipped"}, gathers},
+		"pocketd was restarted": {proto.Run{Status: "failed", Why: "Interrupted"}, retryEvery},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := onPulls(t, proto.PREvents...)
+			told := g.run
+			g.comments("c1", "maya", "One", false)
+			g.pr.Failed = []string{"test"}
+			g.run = proto.Run{Status: "pending"}
+			g.after(20 * time.Minute)
+			g.shows(both)
+			g.run = c.run
+			g.after(upkeepTick)
+			g.run = told
+			g.after(c.after - time.Minute)
+			g.shows(both)
+			g.after(time.Hour)
+			g.shows(both, both)
+		})
+	}
+}
+
+func TestRunsThatNeverTellTheBotRestAndDontCountForTheDay(t *testing.T) {
+	g := onPulls(t, proto.PREvents...)
+	told := g.run
+	g.run = proto.Run{Status: "failed"}
+	g.comments("c1", "maya", "One", false)
+	g.after(12 * time.Hour)
+	if n := len(g.started); n < maxEvents || n > 25 {
+		t.Fatalf("started %d times in twelve hours", n)
+	}
+	g.run = told
+	before := len(g.started)
+	g.after(2 * retryEvery)
+	if got := g.started[before:]; len(got) != 1 {
+		t.Fatalf("then %q", got)
+	}
+}
+
+func TestWhatWasHandedOverWithNoRunIsToldAfterARestart(t *testing.T) {
+	g := onPulls(t, proto.PREvents...)
+	g.comments("c1", "maya", "One", false)
+	g.after(time.Minute)
+	all, err := g.b.followed("a1")
+	if err != nil || len(all) != 1 {
+		t.Fatalf("%v %v", all, err)
+	}
+	for _, f := range all {
+		f.handOver()
+		if err := g.b.follow("a1", f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.after(10 * time.Minute)
+	g.shows("- @maya commented: One")
+}
+
+func TestWhatFailsNoMoreIsNotToldAgain(t *testing.T) {
+	g := onPulls(t, proto.PREvents...)
+	g.pr.Failed = []string{"test"}
+	g.run = proto.Run{Status: "failed"}
+	g.after(4 * time.Minute)
+	g.shows("- Checks failed: test")
+	g.pr.Failed = nil
+	g.after(time.Hour)
+	g.shows("- Checks failed: test")
+}
+
+func TestADoneThreadsPullRequestIsFollowed(t *testing.T) {
+	g := onPulls(t, proto.PREvents...)
+	for _, th := range g.b.Threads(g.bot) {
+		if th.AgentID == "s-fix" {
+			if err := g.b.SetDone(g.bot, th.ID, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	g.comments("c1", "maya", "One", false)
+	g.after(5 * time.Minute)
+	g.shows("- @maya commented: One")
 }
 
 func TestWhatWaitedIsNotToldOnceTheAutomationWasOffOrIsForSomethingElse(t *testing.T) {

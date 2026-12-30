@@ -554,10 +554,11 @@ func postBound(reg *agent.Registry, e *orch.Engine) func(string, proto.Automatio
 	}
 }
 
-// How long a bot's main chat has to be back when an automation is due, and to take its prompt.
+// How long a bot's main chat has to be back when an automation is due, and to take its prompt. A prompt given up on may
+// still arrive, and what happened on a pull request is then told twice.
 const (
 	botChatBack  = 2 * time.Minute
-	botChatTakes = time.Minute
+	botChatTakes = 10 * time.Minute
 )
 
 // postBot is automation.Scheduler.PostBot. The prompt waits for the turn under way, so the run has one of its own.

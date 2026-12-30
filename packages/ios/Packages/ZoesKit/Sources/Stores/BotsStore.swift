@@ -208,14 +208,14 @@ public final class BotsStore: HostStore {
         canWrite = !Composer.observeOnly(hello.scopes ?? [])
         canApprove = Composer.canApprove(hello.scopes ?? [])
         outbox.relinked()
-        for chat in chats.values { (chat.asked, chat.landed, chat.asksOlder, chat.answering, chat.stopping) = (false, false, false, [], false) }
+        for chat in chats.values { chat.relinked() }
         guard !served else { return }
         (bots, threads, groups, waitings, chats, listed) = ([], [], [], [], [:], false)
     }
 
     public func disconnected() {
         online = false
-        for chat in chats.values { (chat.doing, chat.work) = (nil, nil) }
+        for chat in chats.values { chat.unlinked() }
     }
 
     public func apply(_ message: ServerMessage) -> Bool {
@@ -279,10 +279,13 @@ public final class BotsStore: HostStore {
         tellViewed()
     }
 
-    public func disappear(_ place: BotPlace) {
-        guard let chat = chats[place.chat] else { return }
+    /// Whether no screen shows the chat any more: a group's own may be under one of its exchanges.
+    @discardableResult
+    public func disappear(_ place: BotPlace) -> Bool {
+        guard let chat = chats[place.chat] else { return true }
         chat.viewers = max(chat.viewers - 1, 0)
         tellViewed()
+        return chat.viewers == 0
     }
 
     /// The sessions of the chats on screen, whose ends the user sees.
@@ -356,7 +359,12 @@ public final class BotsStore: HostStore {
     /// Brings the message `id` into view, with the pages it takes to reach it. The newest page seeks it when it comes.
     public func show(_ id: String, in chat: BotChatModel) {
         chat.target = id
-        if chat.landed { Task { await seek(chat) } }
+        guard chat.landed else { return }
+        if chat.talk.message(id) == nil {
+            // The link may be down unnoticed, and then only the page that comes once it is back has the message.
+            (chat.asked, chat.landed) = (false, false)
+            load(chat.place)
+        }
     }
 
     private func seek(_ chat: BotChatModel) async {

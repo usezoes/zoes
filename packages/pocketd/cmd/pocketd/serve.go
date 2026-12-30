@@ -568,13 +568,16 @@ func serve(sock, handed string) error {
 	botStore.Happenings = bots.Happenings{
 		Automations: func() []proto.Automation { list, _ := autos.Snapshot(); return list },
 		Code:        o.host.Code, Follow: gh.Follow, Acted: o.host.ActedOnGitHub,
-		Start: func(id string, h bots.Happened) (bool, error) {
-			_, err := scheduler.RunOn(id, automation.Event(h))
+		Start: func(id string, h bots.Happened) (string, error) {
+			run, err := scheduler.RunOn(id, automation.Event(h))
 			if errors.Is(err, automation.ErrBusy) {
-				return false, nil
+				return "", nil
+			} else if err != nil {
+				return "", err
 			}
-			return err == nil, err
+			return run.ID, nil
 		},
+		Run: autos.Run,
 	}
 	if every, err := time.ParseDuration(os.Getenv("POCKETD_EVENTS_EVERY")); err == nil {
 		botStore.Happenings.Every = every

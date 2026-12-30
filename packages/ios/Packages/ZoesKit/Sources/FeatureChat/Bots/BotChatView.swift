@@ -96,8 +96,7 @@ private struct Hosted: View {
             takeAdditions()
         }
         .onDisappear {
-            host.bots.disappear(chat.place)
-            if PushCenter.shared.visibleChat == chat.place.chat { PushCenter.shared.visibleChat = nil }
+            if host.bots.disappear(chat.place), PushCenter.shared.visibleChat == chat.place.chat { PushCenter.shared.visibleChat = nil }
         }
     }
 

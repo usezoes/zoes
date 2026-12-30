@@ -70,7 +70,8 @@ func (b *Bots) Shows(session, path string) bool {
 		return false
 	}
 	of, said, at := "bot_id", "zoes_bot_messages", m.bot
-	if m.group != "" {
+	// What is said in a thread is the bot's, also in one that a group started.
+	if m.group != "" && m.thread == "" {
 		of, said, at = "group_id", "zoes_group_messages", m.group
 	}
 	among := func(table string) string {

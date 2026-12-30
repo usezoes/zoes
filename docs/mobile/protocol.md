@@ -304,6 +304,7 @@ PR = {number, title, url, state:"OPEN"|"CLOSED"|"MERGED", draft, base, head,
    //   or the exact .html/.htm path returned by a successful Zoes html_render call in that session,
    //   or the exact .html/.htm path the agent's reply links as [text](path) or names in a code span.
    //   Nothing in a code block counts as a link.
+   //   In a session of a bot, also an image the user sent in its chat, or that waits to be sent there.
    //   This grants no access to sibling files. Other paths return outside_tree.
 ← {type:"fs.read", id, tree, path, kind:"text"|"image"|"binary"|"tooLarge"|"unreadable", size, mtime,
    text?, truncated?:bool, language?, mime?, data?}             // data = base64 image bytes (≤20 MB)
@@ -385,11 +386,13 @@ POST /v1/send      headers X-Anywhere-Timestamp: <unix>, X-Anywhere-Signature: b
  "e":"<base64 nonce‖ciphertext‖tag, aad = serverId>"}
 ```
 
-`e` opens to `Notice = {mac, agent, kind:"needsYou"|"done"|"failed"|"automation"|"test", title, place, line, request?, badge}` (mac = the `hello.ok` serverId). Categories: `PERM` (Allow, Deny), `PERM_NOTE` (Allow, Deny, Deny with note), `QUESTION` (Open), `DONE` and `FAILED` (Reply), `AUTOMATION`. Levels: needsYou time-sensitive, others active, automation passive unless failed. `apns-collapse-id` = opaque per agent.
+`e` opens to `Notice = {mac, agent, kind:"needsYou"|"done"|"failed"|"automation"|"test", title, place, line, request?, badge, bot?, group?, thread?, message?}` (mac = the `hello.ok` serverId). Categories: `PERM` (Allow, Deny), `PERM_NOTE` (Allow, Deny, Deny with note), `QUESTION` (Open), `DONE` and `FAILED` (Reply), `AUTOMATION`. Levels: needsYou time-sensitive, others active, automation passive unless failed. `apns-collapse-id` = opaque per agent.
 
 Triggers: →needsYou (debounce 1.5 s), working→done (3 s, Failed picks FAILED), automation run end. Nothing is pushed for an agent that is Seen at send time, to a device with a foreground connection, or twice for one `(agent, status, updatedAt)`. A connection counts as foreground from its hello until it sends `agent.view{agentIds:[]}` (the app going to the background), and again from its next non-empty `agent.view`.
 
 With `front.v1`, `agent.view {id, agentIds, front?:bool}` says so outright, so leaving a chat in the app isn't read as the app leaving: pocketd stores background = !front. The phone sends its current ids with `front:true` when the scene becomes active and when it leaves a chat, and `front:false` when the scene goes to the background. A view without `front`, or `front` from a conn without the cap, is read from its ids as above.
+
+A bot's alert names where it is found: `bot`, `group` in a group, `thread` in a thread, and `message` to show there. `title` is the bot's name and `place` the group's or the thread's. It follows the bot's or the group's own notification switch. A thread that reports to its bot and what bots say to each other push nothing.
 
 ### Live Activity
 
@@ -399,6 +402,41 @@ With `front.v1`, `agent.view {id, agentIds, front?:bool}` says so outright, so l
 
 The phone offers `board.v1` in its hello. pocketd then sends an owner's phone `board` whole on each change; no new verb is added.
 
+## bots.v3
+
+Bots, their threads and groups of bots. The types are `internal/proto/bots.go` and `groups.go`, and `Wire/Bots.swift` and `Groups.swift`.
+
+| Verb | Scope |
+|---|---|
+| `bots.chat.get`, `bots.steps.get`, `groups.chat.get`, `groups.steps.get` | observe |
+| `bots.send`, `bots.unsend`, `bots.stop`, `bots.react`, `bots.pin`, `bots.thread.done`, `groups.send`, `groups.unsend`, `groups.stop`, `groups.react`, `groups.pin` | drive |
+| every other `bots.*` and `groups.*` | owner |
+
+An ask is answered with `permission.resolve` (approve), as a session's.
+
+```
+← {type:"bots.list", bots:[Bot], threads:[BotThread]}           // these three whole, on hello and on each change
+← {type:"groups.list", groups:[BotGroup]}
+← {type:"bots.waiting", messages:[BotWaiting]}                  // what the user wrote to a paused bot; in no chat yet
+
+→ {type:"bots.chat.get", id, botId, threadId?, before?, limit?, words?, pinned?}   // no threadId is the main chat; before is a seq, limit 1..200;
+   // words and pinned leave out the messages that don't match
+← {type:"bots.chat", id, botId, threadId?, messages, older:bool} // oldest first
+→ {type:"bots.send", id, botId, threadId?, messageId, text?, images?, replyTo?}  ← ack
+   // the phone picks messageId, so a retry says nothing twice; images are up to 10 paths attach.put returned,
+   //   with text or alone; replyTo is the message of the same chat it answers
+→ {type:"bots.unsend", id, botId, messageId}  ← ack             // takes back what the bot has yet to read
+→ {type:"bots.react", id, botId, messageId, emoji}  ← ack       // one of 14; "" takes it off
+→ {type:"bots.pin", id, botId, messageId, pinned:bool}  ← ack
+→ {type:"bots.stop", id, botId, threadId?}  ← ack
+→ {type:"bots.steps.get", id, botId, messageId}
+← {type:"bots.steps", id, botId, messageId, items}              // the tool calls before the message
+← {type:"bots.message", botId, message}                         // added, or changed when its id is held
+← {type:"bots.doing", botId, threadId?, item?}                  // what it does now; no item is nothing with a name
+```
+
+`groups.*` has the same messages with `groupId` for `botId` and no `threadId`. `groups.doing {groupId, choosing?, bots:[{botId, waits?, item?}]}` is all that goes on in a group.
+
 ## Deep links
 
-`anywhere://pair?v=1&h=…&c=…&n=…` (pairing, unchanged), `anywhere://mac/<serverId>`, `anywhere://mac/<serverId>/agent/<agentId>`.
+`anywhere://pair?v=1&h=…&c=…&n=…` (pairing, unchanged), `anywhere://mac/<serverId>`, `anywhere://mac/<serverId>/agent/<agentId>`, `anywhere://mac/<serverId>/bot/<botId>[/thread/<threadId>][?message=<id>]`, `anywhere://mac/<serverId>/group/<groupId>[?message=<id>]`. `zoes://` opens the same.

@@ -43,13 +43,17 @@ public final class BotChatModel {
 
     /// Its newest page was asked for on this link.
     @ObservationIgnored var asked = false
-    /// That page came.
     @ObservationIgnored var landed = false
     public internal(set) var asksOlder = false
     @ObservationIgnored var uploads: [String: Data] = [:]
     @ObservationIgnored var viewers = 0
 
     init(_ place: BotPlace) { self.place = place }
+
+    func relinked() { (asked, landed, asksOlder, answering, stopping) = (false, false, false, [], false) }
+
+    /// What the computer does now isn't known, and a message it sent meanwhile is only in a page still to come.
+    func unlinked() { (doing, work, landed) = (nil, nil, false) }
 
     public func wizard(_ ask: PermissionRequest) -> Wizard { wizards[ask.requestId] ?? Wizard(ChatModel.ask(ask)) }
 

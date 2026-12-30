@@ -125,9 +125,8 @@ struct BotsStoreTests {
         s.appear(group)
         s.appear(group)
         #expect(s.viewing == ["s-g-scout", "s-g-patch", "s-g-tally"] && told == 1)
-        s.disappear(group)
-        #expect(!s.viewing.isEmpty)
-        s.disappear(group)
+        #expect(!s.disappear(group) && !s.viewing.isEmpty, "the group's chat is still under its exchange")
+        #expect(s.disappear(group))
         #expect(s.viewing.isEmpty && told == 2)
     }
 
@@ -260,6 +259,37 @@ struct BotsStoreTests {
             s.show("m2", in: chat)
             try await until { chat.talk.message("m2") != nil }
             #expect(chat.target == "m2")
+        }
+    }
+
+    @Test("a message to show that was said while the link was down is waited for")
+    func showsWhatWasMissed() async throws {
+        try await linked({ peer, frame in
+            guard case .botChatGet(let get) = frame.message, get.botId == SampleBots.scout else { return }
+            peer.send(ServerFrame(id: frame.id, .botChat(BotChat(botId: get.botId, messages: [said("m1", seq: 1)], older: false))))
+        }) { s, _ in
+            let chat = s.chat(scout)
+            try await until { chat.talk.loaded }
+            s.disconnected()
+            s.show("m2", in: chat)
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(chat.target == "m2")
+        }
+    }
+
+    @Test("a message to show that was said since the newest page came is asked for")
+    func showsWhatCameSince() async throws {
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        try await linked({ peer, frame in
+            guard case .botChatGet(let get) = frame.message, get.botId == SampleBots.scout else { return }
+            let n = asked.withLock { $0 += 1; return $0 }
+            peer.send(ServerFrame(id: frame.id, .botChat(BotChat(botId: get.botId, messages: (1...n).map { said("m\($0)", seq: $0) }, older: false))))
+        }) { s, _ in
+            let chat = s.chat(scout)
+            try await until { chat.landed }
+            s.show("m2", in: chat)
+            try await until { chat.landed }
+            #expect(chat.talk.message("m2") != nil && chat.target == "m2")
         }
     }
 

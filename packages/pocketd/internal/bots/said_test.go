@@ -173,8 +173,9 @@ func TestASessionShowsOnlyTheImagesSentToItsBotOrGroup(t *testing.T) {
 	}
 	a.b.mu.Lock()
 	a.b.group("g").seats[0].AgentID = "seat"
+	a.b.threads["tg"] = &thread{BotThread: proto.BotThread{ID: "tg", BotID: bot, GroupID: "g", AgentID: "s-group"}}
 	a.b.mu.Unlock()
-	for session, want := range map[string][]string{"main": {sent, waits}, "s-look": {sent, waits}, "seat": {grouped}, "tally": nil, "nobody": nil, "": nil} {
+	for session, want := range map[string][]string{"main": {sent, waits}, "s-look": {sent, waits}, "seat": {grouped}, "s-group": {sent, waits}, "tally": nil, "nobody": nil, "": nil} {
 		var got []string
 		for _, path := range []string{sent, waits, grouped, unsent} {
 			if a.b.Shows(session, path) {
