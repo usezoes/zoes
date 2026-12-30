@@ -14,6 +14,7 @@ const (
 	NeedsYou   = "needsYou"
 	Done       = "done"
 	Failed     = "failed"
+	Waiting    = "waiting" // at its account's usage limit; a phone hears of it as Failed
 	Automation = "automation"
 	Test       = "test"
 )

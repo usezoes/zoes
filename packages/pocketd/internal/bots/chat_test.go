@@ -31,6 +31,9 @@ type agents struct {
 	seats  int
 	late   bool          // the start of a turn isn't heard of
 	hold   chan struct{} // what Send waits for
+	// until is when an account has room, and asked who asked.
+	until time.Time
+	asked []string
 	// setup holds a launch until it is closed, before its session shows up; nil for none.
 	setup chan struct{}
 }
@@ -133,6 +136,13 @@ func (a *agents) Stop(session string) error {
 	return nil
 }
 
+func (a *agents) Free(session string, refused bool) (time.Time, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.asked = append(a.asked, fmt.Sprint(session, " ", refused))
+	return a.until, nil
+}
+
 func (a *agents) Narrow(session, access string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -173,9 +183,11 @@ func (a *agents) says(session, text string, end orch.TurnChange) {
 		a.b.Heard(session, proto.Item{ID: item, Kind: "assistant", Text: text})
 	}
 	a.mu.Lock()
-	if a.ends[session] = (End{Over: true}); text != "" {
-		a.ends[session] = End{Item: item, Over: true}
+	last := End{Over: true, Limited: end.Error == limitWords}
+	if text != "" {
+		last.Item = item
 	}
+	a.ends[session] = last
 	a.status[session] = "done"
 	a.mu.Unlock()
 	end.Session, end.From, end.To = session, "working", "done"

@@ -203,6 +203,10 @@ struct BotLineTests {
         #expect(BotPhase(thread(), status: .working, online: false) == .away)
         #expect(BotPhase(thread(true), status: .working, online: false) == .done)
         #expect(BotPhase(thread(agent: nil), status: nil, online: true) == .working)
+        var limited = thread()
+        limited.limitedUntil = 9
+        #expect([Status.failed, .working].map { BotPhase(limited, status: $0, online: true) } == [.limited, .working])
+        #expect(!BotPhase.limited.wantsYou)
         #expect(BotPhase(thread(agent: nil, error: "no git"), status: nil, online: true) == .failed)
         #expect(BotPhase(thread(agent: "gone"), status: nil, online: true) == .idle)
     }
@@ -219,6 +223,8 @@ struct BotLineTests {
         #expect(line(phases: [.needs, .failed, .working]) == .need(2))
         #expect(line(nil, .failed, error: "No space left") == .failed("No space left"))
         #expect(line(nil, .failed, error: " ") == .said("Fixed, main #2"))
+        #expect(line(.limited(9), .failed, error: "limit reached", phases: [.working]) == .limited(9))
+        #expect(line(.limited(9), .failed, phases: [.needs], ask: "Which?") == .asks("Which?", 1))
         #expect(line(phases: [.working]) == .running(1))
         #expect(line(last: says("Look", .user)) == .you("Look"))
         #expect(line(last: nil) == .said(""))
@@ -344,5 +350,7 @@ struct BotNearTests {
     func waits() {
         #expect(BotAway.paused.until(2, who: "Tally") == "2 messages wait until Tally is resumed.")
         #expect(BotAway.offline.until(0, who: "Studio") == "What you write waits until Studio is back.")
+        let at = TimeText.soon(ms: 9)
+        #expect([0, 1, 2].map { BotAway.limited(9).until($0, who: "Tally") } == ["Goes on at \(at).", "1 message waits until \(at).", "2 messages wait until \(at)."])
     }
 }

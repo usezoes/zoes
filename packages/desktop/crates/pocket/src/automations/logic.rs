@@ -43,6 +43,12 @@ fn weekday<Tz: TimeZone>(ms: i64, tz: &Tz) -> &'static str {
     DAYS[local(ms, tz).weekday().num_days_from_sunday() as usize]
 }
 
+/// "03:00", or "Mon 03:00" when that is more than a day after `now`.
+pub fn soon<Tz: TimeZone>(ms: i64, now: i64, tz: &Tz) -> String {
+    let clock = clock(ms, tz);
+    if ms - now > 24 * 60 * 60_000 { format!("{} {clock}", i18n::t(weekday(ms, tz))) } else { clock }
+}
+
 /// "Today 09:00", "Tomorrow 09:00", "Mon 09:00" within the week either way, otherwise "Mon 5 Oct 09:00", or "5 Oct 2025 09:00" in another year.
 pub fn stamp<Tz: TimeZone>(ms: i64, now: i64, tz: &Tz) -> String
 where
@@ -269,6 +275,8 @@ mod tests {
             webhook_url: String::new(),
             time_zone: String::new(),
             bot_id: String::new(),
+            check: String::new(),
+            check_approved: false,
         }
     }
 
@@ -444,5 +452,11 @@ mod tests {
     #[test]
     fn as_many_cards_fit_across_as_their_least_width_allows_and_never_none() {
         assert_eq!([columns(1124., 330.), columns(700., 330.), columns(300., 330.), columns(1124., 260.)], [3, 2, 1, 4]);
+    }
+
+    #[test]
+    fn a_time_within_a_day_goes_without_its_day() {
+        let at = |hours: i64| soon(hours * HOUR, 22 * HOUR, &utc());
+        assert_eq!([at(27), at(46), at(51)], ["03:00", "22:00", "Sat 03:00"]);
     }
 }

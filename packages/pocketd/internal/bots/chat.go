@@ -35,6 +35,9 @@ type Sessions interface {
 	Stop(session string) error
 	// Narrow lowers what session may do to access, once it runs, unless that is no less than it may do now.
 	Narrow(session, access string)
+	// Free is zero once an account has room for session, which it then runs on, else when one has. refused says that its
+	// account just ended a turn at its limit.
+	Free(session string, refused bool) (time.Time, error)
 	// Status is "" for a session that isn't running.
 	Status(session string) string
 	// Ended waits for what session said in turn to reach its timeline.
@@ -536,7 +539,7 @@ func (b *Bots) StopTurn(bot, thread string) error {
 		}
 		session = t.AgentID
 	}
-	if session == "" {
+	if session == "" || b.endStall(session) && !busy(b.Sessions.Status(session)) {
 		return nil
 	}
 	return b.Sessions.Stop(session)

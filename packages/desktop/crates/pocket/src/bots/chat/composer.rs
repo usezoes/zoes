@@ -243,11 +243,20 @@ impl Desktop {
         true
     }
 
-    fn stop_talk(&mut self, chat: &str, cx: &mut Context<Self>) {
+    pub(super) fn stop_talk(&mut self, chat: &str, cx: &mut Context<Self>) {
         if self.agents.bots.group(chat).is_some() {
             self.ask_group(chat, GroupVerb::Stop {}, cx);
         } else if let Some((bot, thread_id)) = self.talk_of(chat) {
             self.ask_bot(&bot.id, Verb::Stop { thread_id }, cx);
+        }
+    }
+
+    /// Has what waits in `chat` for a usage limit to reset go on now.
+    pub(super) fn go_on_talk(&mut self, chat: &str, cx: &mut Context<Self>) {
+        if self.agents.bots.group(chat).is_some() {
+            self.ask_group(chat, GroupVerb::GoOn {}, cx);
+        } else if let Some((bot, thread_id)) = self.talk_of(chat) {
+            self.ask_bot(&bot.id, Verb::GoOn { thread_id }, cx);
         }
     }
 

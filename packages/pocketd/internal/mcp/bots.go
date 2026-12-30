@@ -3,6 +3,7 @@ package mcp
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -23,6 +24,8 @@ type botHost interface {
 	Remember(session string, r bots.Remember) error
 	// AskUser shows a question of session's to the user and waits for the answer.
 	AskUser(ctx context.Context, session string, question proto.ToolDetail) broker.Answer
+	// AskMay asks the user whether session may do what tool does, and waits for the answer.
+	AskMay(ctx context.Context, session, tool string, what proto.ToolDetail) broker.Answer
 }
 
 // roleOf is what session is to its bot, "" for one that isn't a bot's.
@@ -86,6 +89,17 @@ func (c *Call) botSchedule(a *proto.Automation) bool {
 	}
 	a.BotID, a.Folder, a.Bound, a.Provider, a.Access = b.ID, "", "", b.Provider, b.Access
 	return true
+}
+
+// mayCheck asks the user whether a's check may run, which from then on it does with no one asked.
+func (c *Call) mayCheck(ctx context.Context, a proto.Automation) error {
+	h := c.Host.(botHost)
+	answer := h.AskMay(ctx, c.Caller.ID, "schedule_task", proto.ToolDetail{Kind: "shell", Command: a.Check,
+		Description: fmt.Sprintf("Runs by itself before each run of “%s”", a.Name)})
+	if answer.Decision == "allow" {
+		return nil
+	}
+	return fail(orch.CodeForbidden, cmp.Or(h.BotChats().Refusal(c.Caller.ID, "schedule_task", answer), "This session is over."))
 }
 
 // errThreads refuses a main chat and a seat the tools that start sessions it wouldn't be told of.

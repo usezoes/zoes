@@ -108,9 +108,18 @@ public final class BotsStore: HostStore {
     /// Why nobody takes what is written at `place` now.
     public func away(_ place: BotPlace) -> BotAway? {
         switch place {
-        case .bot(let id), .thread(let id, _): BotAway(online: online, paused: [bot(id)?.paused == true])
+        case .bot(let id): BotAway(online: online, paused: [bot(id)?.paused == true]) ?? bot(id)?.limitedUntil.map(BotAway.limited)
+        case .thread(let bot, let id): BotAway(online: online, paused: [self.bot(bot)?.paused == true]) ?? thread(id)?.limitedUntil.map(BotAway.limited)
         case .group(let id): BotAway(online: online, paused: members(id).compactMap { bot($0.botId) }.map { $0.paused == true })
         }
+    }
+
+    /// The bots of the group at `place` that wait for their account's usage limit, while the others answer, and when the first goes on.
+    public func limited(_ place: BotPlace) -> (names: [String], until: Int)? {
+        guard case .group(let id) = place else { return nil }
+        let waits = members(id).filter { $0.limitedUntil != nil }
+        guard let until = waits.compactMap(\.limitedUntil).min() else { return nil }
+        return (waits.compactMap { face($0.botId, in: id)?.name }, until)
     }
 
     public func isWorking(_ place: BotPlace) -> Bool {
@@ -177,7 +186,7 @@ public final class BotsStore: HostStore {
         let line = BotLine(away: away(place), status: status, error: session?.summary.error, last: talk.lastSaid, phases: phases, ask: ask)
         let moved = threads.map { $0.agentId.flatMap(sessions.session)?.summary.updatedAt ?? $0.createdAt } + [session?.summary.updatedAt].compactMap(\.self)
         return BotListRow(
-            place: place, name: bot.name, looks: looks(place), at: moved.max() ?? 0, line: line, failed: status == .failed,
+            place: place, name: bot.name, looks: looks(place), at: moved.max() ?? 0, line: line, failed: status == .failed && bot.limitedUntil == nil,
             unread: status == .done && !talk.workedForTeammate, waits: waiting(place).count, works: status == .working || phases.contains(.working))
     }
 
@@ -191,13 +200,14 @@ public final class BotsStore: HostStore {
             if let author = m.author, !author.isEmpty { m.text = "\(face(author, in: group.id)?.name ?? ""): \(m.text ?? "")" }
             return m
         }
+        let works = chat(place).work?.bots.contains { $0.waits != true } ?? false
         let line = BotLine(
-            away: away(place), status: waiting.isEmpty ? nil : .needsYou, error: nil, last: last,
+            away: away(place) ?? (works ? nil : limited(place).map { .limited($0.until) }), status: waiting.isEmpty ? nil : .needsYou, error: nil, last: last,
             phases: Array(repeating: .needs, count: max(waiting.count - 1, 0)), ask: waiting.lazy.compactMap { self.asks($0.0.agentId) }.first)
         return BotListRow(
             place: place, name: name(place), looks: looks(place), at: last?.at ?? group.createdAt, line: line,
             unread: seats.contains { $0.1 == .done && !talk.workedForMate($0.0.botId) }, waits: self.waiting(place).count,
-            works: chat(place).work?.bots.contains { $0.waits != true } ?? false)
+            works: works)
     }
 
     // MARK: HostStore
@@ -520,6 +530,15 @@ public final class BotsStore: HostStore {
         attempt(chat) {
             defer { chat.stopping = false }
             _ = try await self.request(verb)
+        }
+    }
+
+    /// Has what waits for the usage limit go on now.
+    public func goOn(_ chat: BotChatModel) {
+        switch chat.place {
+        case .group(let id): act(chat, .groupGoOn(.init(groupId: id)))
+        case .bot(let id): act(chat, .botGoOn(.init(botId: id)))
+        case .thread(let bot, let id): act(chat, .botGoOn(.init(botId: bot, threadId: id)))
         }
     }
 

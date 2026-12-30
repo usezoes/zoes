@@ -42,6 +42,8 @@ pub struct Bot {
     /// It looks around in the daytime for what needs the user, last at `checked_at`, in unix ms.
     pub check_in: bool,
     pub checked_at: i64,
+    /// When its main chat, whose turn the account's usage limit ended, goes on by itself, in unix ms; 0 while it doesn't wait.
+    pub limited_until: i64,
 }
 
 /// One piece of a bot's work, with its own chat, session and worktree.
@@ -59,6 +61,8 @@ pub struct Thread {
     pub done: bool,
     /// Unix ms.
     pub created_at: i64,
+    /// As [`Bot::limited_until`].
+    pub limited_until: i64,
 }
 
 /// One thing a bot remembers.
@@ -437,6 +441,13 @@ impl Bots {
         self.0.values().flat_map(|h| &h.threads).find(|t| t.id == id)
     }
 
+    /// When the bot's session `agent` goes on by itself, as [`Bot::limited_until`]; `None` while it doesn't wait.
+    pub fn limited_until(&self, agent: &str) -> Option<i64> {
+        let seat = || self.group_of(agent)?.members.iter().find(|m| m.agent_id == agent).map(|m| m.limited_until);
+        let main = self.iter().find(|b| !agent.is_empty() && b.agent_id == agent).map(|b| b.limited_until);
+        main.or_else(|| self.thread_of(agent).map(|t| t.limited_until)).or_else(seat).filter(|at| *at > 0)
+    }
+
     /// The thread the session `agent` runs.
     pub fn thread_of(&self, agent: &str) -> Option<&Thread> {
         self.0.values().flat_map(|h| &h.threads).find(|t| !agent.is_empty() && t.agent_id == agent)
@@ -724,6 +735,12 @@ pub enum Verb {
         #[serde(skip_serializing_if = "String::is_empty")]
         thread_id: String,
     },
+    /// Has the thread, or the main chat for "", go on now instead of when its usage limit resets.
+    #[serde(rename = "bots.goOn")]
+    GoOn {
+        #[serde(skip_serializing_if = "String::is_empty")]
+        thread_id: String,
+    },
     #[serde(rename = "bots.steps.get")]
     Steps { message_id: String },
     /// Puts the user's `emoji` on a message in the place of the one there, or takes it off for "".
@@ -967,6 +984,7 @@ mod tests {
             ("bots_unsend.json", Verb::Unsend { message_id: "m1".into() }),
             ("bots_pin.json", Verb::Pin { message_id: "a2/7".into(), pinned: true }),
             ("bots_stop.json", Verb::Stop { thread_id: String::new() }),
+            ("bots_goOn.json", Verb::GoOn { thread_id: String::new() }),
             ("bots_steps_get.json", Verb::Steps { message_id: "a2/7".into() }),
             ("bots_react.json", Verb::React { message_id: "a2/7".into(), emoji: "🎉".into() }),
             ("bots_thread_rename.json", Verb::ThreadRename { thread_id: "bt1".into(), title: "Uploads stall".into() }),

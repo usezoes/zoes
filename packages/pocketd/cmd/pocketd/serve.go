@@ -366,10 +366,12 @@ func serve(sock, handed string) error {
 	botStore.Peers, botStore.Sessions, botStore.Aside = o.host.Peers, botSessions, botSessions.Aside
 	o.sink.OnItem = botStore.Heard
 	l.Bots, o.host.Bots, notifier.Bots = botStore, botStore, botStore.Alert
+	botStore.OnWait = notifier.Waits
 	d.Agents.Bot, d.Agents.OnForgot, d.Agents.OnThought = botStore.ID, botStore.Forgot, o.sink.Thought
 	ofBot := func(session string) bool { return botStore.ID(session) != "" }
 	h.OfBot = ofBot
 	worktreeNames.SetOfBot(ofBot)
+	d.Waits, o.host.Room = ofBot, d.Room
 	d.Arrived, d.Lasts, d.Note = botStore.Arrived, botStore.Lasts, botStore.Note
 	d.Instructions, d.Refusal = botStore.InstructionsOf, botStore.Refusal
 	d.Unheard = func(session string, messages []agent.Steer) {
@@ -407,8 +409,10 @@ func serve(sock, handed string) error {
 		Post:    postBound(d.Agents, o.engine),
 		PostBot: postBot(d.Agents, o.engine, botStore),
 		Turn: func(after int64, prompt, entry string) automation.Watcher {
-			return automation.TurnWatcher(d.Agents, after, prompt, entry, queuedEntry(o.store))
+			return automation.TurnWatcher(d.Agents, after, prompt, entry, queuedEntry(o.store), automation.Limits{Waits: botStore.WaitsIn, GoesOn: bots.GoesOn})
 		},
+		Hold:  botStore.Waits,
+		Check: checkBot(d, botStore),
 		Start: func(runID string, a proto.Automation) launch.Result {
 			return l.Create(launch.Who{Owner: true, Key: "automation:" + a.ID}, runID, automation.Spec(a, runID), func(string, string) {}, func(launch.Creating) {})
 		},
@@ -578,6 +582,9 @@ func serve(sock, handed string) error {
 			return run.ID, nil
 		},
 		Run: autos.Run,
+	}
+	if url := os.Getenv("POCKETD_USAGE_URL"); url != "" {
+		accounts.ClaudeUsageURL, accounts.CodexUsageURL = url, url
 	}
 	if every, err := time.ParseDuration(os.Getenv("POCKETD_EVENTS_EVERY")); err == nil {
 		botStore.Happenings.Every = every

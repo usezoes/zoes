@@ -1,0 +1,31 @@
+# A bot and one of its threads at their usage limit, what waits for them, the bot going on early; then the check an automation makes first, one of them not agreed to yet.
+fixture sessions
+env FIXTURE_BOTS=1 FIXTURE_LIMIT=1
+click #nav-bots
+wait 1500
+shot limit-chat
+click #talk-b1 #input-state
+type Look at the crash first
+key enter
+wait 800
+type And tell me how many people it hit
+key enter
+wait 1000
+shot limit-waits
+click #talk-limit-go
+wait 2500
+shot limit-went-on
+click #Automations
+wait 700
+shot check-rows
+click #bot-auto-0
+wait 700
+shot check-dialog
+click #bot-dialog-cancel
+wait 500
+click #bot-auto-1
+wait 700
+shot check-needs-ok
+click #bot-dialog-go
+wait 1000
+shot check-agreed

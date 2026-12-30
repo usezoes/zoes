@@ -97,3 +97,26 @@ func TestARunOfABotNeverStartsASession(t *testing.T) {
 		})
 	}
 }
+
+func TestWhatComesDueWhileItsBotIsHeldUpRunsOnceAfterwardsHoweverLate(t *testing.T) {
+	_, s, a := withBot(t)
+	due := time.UnixMilli(a.NextRunAt)
+	now, hold := due, true
+	posted := make(chan string, 4)
+	sched := &Scheduler{Store: s, Now: func() time.Time { return now }, Poll: 5 * time.Millisecond, Hold: func(bot string) bool { return hold && bot == "b1" }}
+	sched.PostBot = func(a proto.Automation, _ string) Posted { posted <- a.ID; return Posted{Skipped: "enough"} }
+	for range 3 {
+		sched.check()
+		now = now.Add(26 * time.Hour)
+	}
+	if _, runs := s.Snapshot(); len(runs) != 0 || len(posted) != 0 {
+		t.Fatalf("%+v", runs)
+	}
+	hold = false
+	sched.check()
+	eventually(t, "the run", func() bool { return len(posted) == 1 })
+	sched.check()
+	if got, _ := s.Automation(a.ID); got.NextRunAt <= now.UnixMilli() || len(posted) != 1 {
+		t.Fatalf("next %v, %d runs", time.UnixMilli(got.NextRunAt), len(posted))
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"pocketd/internal/machine"
 	"reflect"
 	"slices"
@@ -134,7 +135,7 @@ func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 	f.Version = Version
 	rows, err := db.Query(`SELECT a.id, COALESCE(a.tree, p.path, ''), COALESCE(a.zoes_bot_id, ''), a.name, a.prompt, a.provider, a.schedule, a.enabled, a.next_run_at, a.access, a.new_worktree,
 		a.base, a.model, a.effort, a.created_by, a.bound, a.webhook, a.webhook_secret, a.webhook_token,
-		a.enabled_at, a.time_zone, a.position
+		a.enabled_at, a.time_zone, a.check_command, a.check_approved, a.check_failing, a.went_on_at, a.position
 		FROM automations a LEFT JOIN projects p ON p.id = a.project_id ORDER BY a.position`)
 	if err != nil {
 		return f, 0, 0, err
@@ -146,7 +147,7 @@ func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 		var pos int64
 		if err := rows.Scan(&a.ID, &a.Folder, &a.BotID, &a.Name, &a.Prompt, &a.Provider, &schedule, &a.Enabled, &a.NextRunAt, &a.Access, &a.NewWorktree,
 			&a.Base, &a.Model, &a.Effort, &a.CreatedBy, &a.Bound, &a.Webhook, &a.WebhookSecret, &a.WebhookToken,
-			&a.EnabledAt, &a.TimeZone, &pos); err != nil {
+			&a.EnabledAt, &a.TimeZone, &a.Check, &a.CheckApproved, &a.CheckFailing, &a.WentOnAt, &pos); err != nil {
 			return f, 0, 0, err
 		}
 		if err := json.Unmarshal([]byte(schedule), &a.Schedule); err != nil {
@@ -365,10 +366,11 @@ func insert(tx *sql.Tx, files registry.File, a proto.Automation, pos int64) erro
 		return err
 	}
 	_, err = tx.Exec(`INSERT INTO automations (id, project_id, tree, zoes_bot_id, name, prompt, provider, schedule, enabled, next_run_at, access, new_worktree,
-		base, model, effort, created_by, bound, webhook, webhook_secret, webhook_token, enabled_at, time_zone, position)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		base, model, effort, created_by, bound, webhook, webhook_secret, webhook_token, enabled_at, time_zone, check_command, check_approved, check_failing, went_on_at, position)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, project, tree, bot, a.Name, a.Prompt, a.Provider, scheduleJSON(a.Schedule), a.Enabled, a.NextRunAt, a.Access, a.NewWorktree,
-		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken, a.EnabledAt, a.TimeZone, pos)
+		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken, a.EnabledAt, a.TimeZone,
+		a.Check, a.CheckApproved, a.CheckFailing, a.WentOnAt, pos)
 	return err
 }
 
@@ -385,10 +387,10 @@ func update(tx *sql.Tx, files registry.File, a, was proto.Automation) error {
 	}
 	_, err := tx.Exec(`UPDATE automations SET name = ?, prompt = ?, provider = ?, schedule = ?, enabled = ?, next_run_at = ?, access = ?, new_worktree = ?,
 		base = ?, model = ?, effort = ?, created_by = ?, bound = ?, webhook = ?, webhook_secret = ?, webhook_token = ?,
-		enabled_at = ?, time_zone = ? WHERE id = ?`,
+		enabled_at = ?, time_zone = ?, check_command = ?, check_approved = ?, check_failing = ?, went_on_at = ? WHERE id = ?`,
 		a.Name, a.Prompt, a.Provider, scheduleJSON(a.Schedule), a.Enabled, a.NextRunAt, a.Access, a.NewWorktree,
 		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken,
-		a.EnabledAt, a.TimeZone, a.ID)
+		a.EnabledAt, a.TimeZone, a.Check, a.CheckApproved, a.CheckFailing, a.WentOnAt, a.ID)
 	return err
 }
 
@@ -411,7 +413,8 @@ func nextRunAt(a proto.Automation, now time.Time) int64 {
 // run from now. An empty ID gets a new one. One turned off stays off unless a
 // has a new EnabledAt.
 func (s *Store) Save(a proto.Automation, now time.Time) (proto.Automation, error) {
-	a.Name = strings.TrimSpace(a.Name)
+	a.Name, a.Check, a.CheckUnsent = strings.TrimSpace(a.Name), strings.TrimSpace(a.Check), false
+	a.CheckApproved = a.CheckApproved && a.Check != ""
 	if !a.Valid() {
 		return a, ErrInvalid
 	}
@@ -428,6 +431,7 @@ func (s *Store) Save(a proto.Automation, now time.Time) (proto.Automation, error
 		case i < 0:
 			return ErrUnknown
 		default:
+			a.CheckFailing, a.WentOnAt = f.Automations[i].CheckFailing && a.Check == f.Automations[i].Check, f.Automations[i].WentOnAt
 			// Turning it on stamps EnabledAt: an edit that doesn't was read before it was turned off.
 			if was := f.Automations[i]; a.Enabled && !was.Enabled && a.EnabledAt == was.EnabledAt {
 				a.Enabled, a.NextRunAt = false, 0
@@ -479,8 +483,8 @@ func (s *Store) Delete(id string) error {
 // next run is still due and the automation is on, so of two claims on the same
 // time one fails, also across a restart. It moves the next run to after now
 // and records the run: skipped when later than the grace allows or while another run
-// is active, else pending.
-func (s *Store) Claim(id string, due, now time.Time) (proto.Run, bool) {
+// is active, else pending. held says that its bot was held up since it was due, which is no lateness.
+func (s *Store) Claim(id string, due, now time.Time, held bool) (proto.Run, bool) {
 	var run proto.Run
 	err := s.commit(func(f *File) error {
 		i := f.find(id)
@@ -490,7 +494,7 @@ func (s *Store) Claim(id string, due, now time.Time) (proto.Run, bool) {
 		f.Automations[i].NextRunAt = nextRunAt(f.Automations[i], now)
 		run = proto.Run{ID: terminal.NewID(), AutomationID: id, Status: "pending", Trigger: "schedule", StartedAt: now.UnixMilli()}
 		switch {
-		case late(due, now, s.grace()):
+		case !held && late(due, now, s.grace()):
 			run.Status, run.Why, run.StartedAt = "skipped", machine.Word+" asleep", due.UnixMilli()
 		case f.active(id):
 			run.Status, run.Why, run.StartedAt = "skipped", "Still working", due.UnixMilli()
@@ -532,7 +536,35 @@ func (s *Store) history() int {
 	return s.History()
 }
 
-// addRun appends r and drops the automation's oldest runs beyond keep.
+// checked records whether check, the automation's, failed, and answers whether that it did is news.
+func (s *Store) checked(id, check string, failed bool) (news bool) {
+	err := s.commit(func(f *File) error {
+		i := f.find(id)
+		if i < 0 || f.Automations[i].Check != check || f.Automations[i].CheckFailing == failed {
+			return errNoChange
+		}
+		f.Automations[i].CheckFailing, news = failed, failed
+		return nil
+	})
+	if err != nil {
+		log.Printf("automations: check of %s: %v", id, err)
+	}
+	return news
+}
+
+// wentOn records that a run of the automation, which looked at at, went on past its check.
+func (s *Store) wentOn(id string, at time.Time) error {
+	return s.commit(func(f *File) error {
+		i := f.find(id)
+		if i < 0 {
+			return errNoChange
+		}
+		f.Automations[i].WentOnAt = at.UnixMilli()
+		return nil
+	})
+}
+
+// addRun appends r and drops the automation's runs beyond keep: those that found nothing new first, then the oldest.
 func (f *File) addRun(r proto.Run, keep int) {
 	f.Runs = append(f.Runs, r)
 	over := 0
@@ -542,13 +574,15 @@ func (f *File) addRun(r proto.Run, keep int) {
 		}
 	}
 	over -= keep
-	f.Runs = slices.DeleteFunc(f.Runs, func(x proto.Run) bool {
-		if x.AutomationID != r.AutomationID || over <= 0 {
-			return false
-		}
-		over--
-		return true
-	})
+	for _, quiet := range []bool{true, false} {
+		f.Runs = slices.DeleteFunc(f.Runs, func(x proto.Run) bool {
+			if x.AutomationID != r.AutomationID || over <= 0 || quiet && !(x.Status == "skipped" && x.Why == nothingNew) {
+				return false
+			}
+			over--
+			return true
+		})
+	}
 }
 
 // Update changes a run in place; a run deleted meanwhile is left alone.

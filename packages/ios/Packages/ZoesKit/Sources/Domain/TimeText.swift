@@ -60,6 +60,11 @@ public enum TimeText {
         return "\(days[calendar.component(.weekday, from: at) - 1]) \(time)"
     }
 
+    /// "03:00", or "Fri 03:00" when that is more than a day after `now`.
+    public static func soon(ms: Int, now: Int = Int(Date().timeIntervalSince1970 * 1000), timeZone: TimeZone = .current) -> String {
+        ms - now > 86_400_000 ? when(ms: ms, now: now, timeZone: timeZone) : paddedClock(ms: ms, timeZone: timeZone)
+    }
+
     private static func date(_ ms: Int) -> Date { Date(timeIntervalSince1970: Double(ms) / 1000) }
 
     private static func parts(_ ms: Int, _ timeZone: TimeZone) -> (Int, Int) {

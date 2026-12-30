@@ -121,6 +121,19 @@ public enum SampleBots {
     public static let doing = TimelineItem(
         id: "d", seq: 1, ts: 0, body: .tool(ToolCall(toolUseId: "d", name: "Bash", detail: .shell(command: "pnpm build --filter ferry", description: "Building the release"), status: .running)))
 
+    /// The same with Scout at its usage limit, in its chat, one of its threads and the group, and a message that waits for that to end.
+    public static func limited() -> [ServerMessage] {
+        var bots = bots, threads = threads, groups = groups, sessions = sessions
+        let until = minutes(-237)
+        (bots[0].limitedUntil, threads[1].limitedUntil, groups[0].members[0].limitedUntil) = (until, until, until)
+        for i in [0, 5, 6] { (sessions[i].status, sessions[i].failed) = (.done, true) }
+        let waits = BotWaiting(id: "w-limit", chatId: scout, text: "Also check the refunds", at: minutes(1))
+        return messages(ending: []) + [
+            .agentList(AgentList(agents: Sample.agents + sessions)),
+            .botList(BotList(bots: bots, threads: threads)), .groupList(GroupList(groups: groups)), .botWaitings(BotWaitings(messages: [waits])),
+        ]
+    }
+
     /// All a computer sends a phone of its bots; `ending` closes Scout's chat, which `chat` replaces whole.
     public static func messages(ending: [BotMessage] = [asking], chat: [BotMessage]? = nil) -> [ServerMessage] {
         let asks = ending.compactMap(\.ask)

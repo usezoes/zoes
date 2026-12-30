@@ -167,11 +167,16 @@ func (h *Host) Remember(session string, r bots.Remember) error { return h.Bots.R
 
 // AskUser is mcp's.
 func (h *Host) AskUser(ctx context.Context, session string, question proto.ToolDetail) broker.Answer {
+	return h.AskMay(ctx, session, "AskUserQuestion", question)
+}
+
+// AskMay is mcp's.
+func (h *Host) AskMay(ctx context.Context, session, tool string, what proto.ToolDetail) broker.Answer {
 	if a, err := h.Registry.Get(session); err == nil {
 		a.NeedsYou()
 		defer a.Unblocked()
 	}
-	return h.Broker.Ask(ctx, proto.PermissionRequest{AgentID: session, ToolName: "AskUserQuestion", Detail: question}, session+"\x00ask_user")
+	return h.Broker.Ask(ctx, proto.PermissionRequest{AgentID: session, ToolName: tool, Detail: what}, session+"\x00"+tool)
 }
 
 // BotChats is mcp's: the bots, whose tools work on their threads.
@@ -322,6 +327,13 @@ func (h BotSessions) Narrow(session, access string) {
 	}
 }
 
+func (h BotSessions) Free(session string, refused bool) (time.Time, error) {
+	if h.Room == nil {
+		return time.Time{}, nil
+	}
+	return h.Room(session, refused)
+}
+
 func (h BotSessions) Status(session string) string {
 	a, err := h.Registry.Get(session)
 	if err != nil {
@@ -332,7 +344,7 @@ func (h BotSessions) Status(session string) string {
 
 func (h BotSessions) Ended(session string, turn int64) bots.End {
 	reply, over, cut := h.engine.Ended(session, turn)
-	return bots.End{Item: reply, Over: over, Cut: cut}
+	return bots.End{Item: reply, Over: over, Cut: cut, Limited: h.engine.Limited(session, turn)}
 }
 
 func (h BotSessions) Steps(session, item string) []proto.Item {

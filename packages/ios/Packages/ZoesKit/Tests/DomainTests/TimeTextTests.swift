@@ -50,5 +50,7 @@ struct TimeTextTests {
         let wednesday = 1_782_920_700_000 // 2026-07-01 15:45 UTC
         #expect(TimeText.when(ms: wednesday, now: wednesday + 3_600_000, timeZone: utc) == "15:45")
         #expect(TimeText.when(ms: wednesday, now: wednesday + 2 * 86_400_000, timeZone: utc) == "Wed 15:45")
+        #expect(TimeText.soon(ms: wednesday, now: wednesday - 20 * 3_600_000, timeZone: utc) == "15:45")
+        #expect(TimeText.soon(ms: wednesday, now: wednesday - 25 * 3_600_000, timeZone: utc) == "Wed 15:45")
     }
 }

@@ -27,6 +27,7 @@ import (
 	"pocketd/internal/bots"
 	"pocketd/internal/checkpoint"
 	"pocketd/internal/config"
+	"pocketd/internal/daemon"
 	"pocketd/internal/github"
 	"pocketd/internal/gitview"
 	"pocketd/internal/handoff"
@@ -575,6 +576,11 @@ func postBot(reg *agent.Registry, e *orch.Engine, store *bots.Bots) func(proto.A
 			if b.Paused {
 				return automation.Posted{Skipped: bots.ErrPaused.Message}
 			}
+			if store.Waits(b.ID) {
+				// Time at the limit doesn't count toward the deadline.
+				deadline = time.Now().Add(botChatBack)
+				continue
+			}
 			chat, err := reg.Get(b.AgentID)
 			if err == nil {
 				_, after := chat.Timeline.State()
@@ -603,6 +609,28 @@ func postBot(reg *agent.Registry, e *orch.Engine, store *bots.Bots) func(proto.A
 				return failed(err)
 			}
 		}
+	}
+}
+
+// checkBot runs the check of a bot's automation, in its project or its home, if the user agreed to it or the bot may do anything.
+func checkBot(d *daemon.Daemon, store *bots.Bots) func(proto.Automation) automation.Checked {
+	return func(a proto.Automation) automation.Checked {
+		b, ok := store.Get(a.BotID)
+		switch {
+		case !ok:
+			return automation.Checked{Skipped: bots.ErrUnknown.Message}
+		case b.Paused:
+			return automation.Checked{Skipped: bots.ErrPaused.Message}
+		case !a.CheckApproved && b.Access != "full":
+			return automation.Checked{Skipped: "Its check needs your OK"}
+		}
+		dir := cmp.Or(b.Project, store.Dir(b.ID))
+		var since time.Time
+		if a.WentOnAt > 0 {
+			since = time.UnixMilli(a.WentOnAt)
+		}
+		out, err := automation.RunCheck(a.Check, dir, d.GhEnv(d.UserEnv(), dir), since)
+		return automation.Checked{Err: err, Found: automation.Event(bots.Checked(out))}
 	}
 }
 

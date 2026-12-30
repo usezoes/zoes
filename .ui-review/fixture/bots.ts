@@ -13,6 +13,7 @@ const MATES = process.env.FIXTURE_BOTS === "mates";
 const GROUPS = process.env.FIXTURE_BOTS === "groups";
 const BOX = process.env.FIXTURE_BOTS === "box";
 const LATE = process.env.FIXTURE_LATE === "1";
+const LIMIT = process.env.FIXTURE_LIMIT === "1";
 
 const said = (id: string, kind: string, text: string) => ({ id, kind, text });
 const done = (id: string) => ({ id, kind: "result", ok: true, durationMs: 42_000, usage: { inputTokens: 9000, outputTokens: 900 } });
@@ -158,7 +159,7 @@ const WORK: [number, object | undefined][] = [
   [6000, undefined],
 ];
 
-type Bot = { id: string; name: string; project?: string; provider: string; model?: string; effort?: string; access: string; agentId?: string; paused?: boolean; shape?: string; color?: string; notifyNeeds?: boolean; notifyDone?: boolean; queue?: boolean; tidy?: string; followUps?: boolean; checkIn?: boolean; checkedAt?: number };
+type Bot = { id: string; name: string; project?: string; provider: string; model?: string; effort?: string; access: string; agentId?: string; paused?: boolean; limitedUntil?: number; shape?: string; color?: string; notifyNeeds?: boolean; notifyDone?: boolean; queue?: boolean; tidy?: string; followUps?: boolean; checkIn?: boolean; checkedAt?: number };
 
 /** `opened` has `gh` know of the pull request of a session from then on. `demo` has an agent open a page and work through it, and gives its address. */
 export const botVerbs = (seeded: boolean, project: string, now: number, opened: (agentId: string) => void, demo: (agentId: string, dark: boolean) => string) => {
@@ -180,6 +181,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
     ],
   };
   let threads: any[] = !seeded ? [] : THREADS.map(({ ago, ...t }) => ({ ...t, createdAt: now - ago * MIN }));
+  if (LIMIT) for (const x of [bots[0], threads.find((t) => t.id === "bt-dark")]) if (x) x.limitedUntil = day(0, 18);
   let seq = 0;
   let refused = false;
   const busy = new Set<string>();
@@ -206,8 +208,8 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
     },
   };
   let automations = !seeded ? [] : WORST ? worst.AUTOMATIONS : [
-    { id: "ba1", botId: "b1", name: "Morning bug digest", prompt: "Read the new bug reports and tell me which ones matter", provider: "claude", folder: "", schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "09:00" }, enabled: true, nextRunAt: now + 3_600_000 },
-    { id: "ba2", botId: "b1", name: "Stale threads", prompt: "Close what is merged", provider: "claude", folder: "", schedule: { kind: "interval", everyMin: 60 }, enabled: false, nextRunAt: 0 },
+    { id: "ba1", botId: "b1", name: "Morning bug digest", prompt: "Read the new bug reports and tell me which ones matter", provider: "claude", folder: "", schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "09:00" }, enabled: true, nextRunAt: now + 3_600_000, ...(LIMIT && { check: "gh issue list --label bug --search 'created:>=yesterday'", checkApproved: true }) },
+    { id: "ba2", botId: "b1", name: "Stale threads", prompt: "Close what is merged", provider: "claude", folder: "", schedule: { kind: "interval", everyMin: 60 }, enabled: LIMIT, nextRunAt: LIMIT ? now + 1_800_000 : 0, ...(LIMIT && { check: "gh pr list --state merged --json number" }) },
     { id: "ba3", botId: "b1", name: "Look after pull requests", prompt: "Find out why, fix it and tell me what you changed", provider: "claude", folder: "", schedule: { kind: "pr", on: ["review", "checks"] }, enabled: true, nextRunAt: 0 },
     { id: "ba4", botId: "b1", name: "Crash alerts", prompt: "Look into the crash and say how bad it is", provider: "claude", folder: "", schedule: { kind: "webhook" }, webhook: true, webhookUrl: "http://127.0.0.1:47615/hooks/ba4/q7Xw2mVd9KfLr3", enabled: true, nextRunAt: 0 },
   ] as any[];
@@ -249,11 +251,16 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
     }, 3000);
   };
   const grouped = groups.groupVerbs(GROUPS || BOX, BOX ? box.TALK : groups.TALK, now, () => bots, demo, quote);
+  if (LIMIT && GROUPS) grouped.list().groups[0].members[0].limitedUntil = day(0, 18);
   /** Answers `f` when it is a bots.* or groups.* message, or one about a bot's automation. */
   const verb = (f: any, send: (msg: object) => void, create: (id: string, botId: string, title: string) => object, status: (agentId: string, status: string) => void) => {
+    if (f.type === "groups.goOn") {
+      grouped.list().groups.find((g: any) => g.id === f.groupId).members.forEach((m: any) => delete m.limitedUntil);
+      return send({ type: "ack", id: f.id }), send(grouped.list()), true;
+    }
     if (grouped.verb(f, send)) return true;
     if (f.type === "automation.save" && f.automation?.botId) {
-      const saved = { nextRunAt: now + 3_600_000, ...f.automation, id: f.automation.id || `ba${Date.now()}` };
+      const saved = { nextRunAt: now + 3_600_000, ...f.automation, id: f.automation.id || `ba${Date.now()}`, ...(f.automation.check && { checkApproved: true }) };
       automations = [...automations.filter((a) => a.id !== saved.id), saved];
       send({ type: "ack", id: f.id });
       return send(told()), true;
@@ -310,6 +317,16 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
         if (mine.length) setTimeout(() => say(send, f.botId, { from: "bot", text: "I'm back, and I have all of that." }), 1500);
         return changed();
       }
+      case "bots.goOn": {
+        const [chat, at] = f.threadId ? [f.threadId, threads.find((t) => t.id === f.threadId)] : [f.botId, bot];
+        delete at.limitedUntil;
+        const mine = waiting.filter((w) => w.chatId === chat);
+        waiting = waiting.filter((w) => !mine.includes(w));
+        send(waits());
+        mine.forEach(({ chatId, ...w }) => say(send, f.botId, { ...w, threadId: f.threadId, from: "user", at: Date.now() }));
+        setTimeout(() => say(send, f.botId, { threadId: f.threadId, from: "bot", text: "I'm going on where I stopped." }), 1500);
+        return changed();
+      }
       case "bots.unsend": return (waiting = waiting.filter((w) => w.id !== f.messageId)), send(waits()), send({ type: "ack", id: f.id }), true;
       case "bots.pin": {
         const m = messages.find((m) => m.id === f.messageId);
@@ -331,7 +348,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
         send({ type: "ack", id: f.id });
         const chat = f.threadId ?? f.botId;
         const reply = quote(messages, f.botId, f.replyTo);
-        if (bot!.paused) return waiting.push({ id: f.messageId, chatId: chat, text: f.text, images: f.images, reply, at: Date.now() }), send(waits()), true;
+        if (bot!.paused || (f.threadId ? threads.find((t) => t.id === f.threadId) : bot).limitedUntil) return waiting.push({ id: f.messageId, chatId: chat, text: f.text, images: f.images, reply, at: Date.now() }), send(waits()), true;
         const queued = !!bot!.queue && busy.has(chat);
         say(send, f.botId, { id: f.messageId, threadId: f.threadId, from: "user", text: f.text, images: f.images, reply, ...(queued && { queued }) });
         if (queued) return true;

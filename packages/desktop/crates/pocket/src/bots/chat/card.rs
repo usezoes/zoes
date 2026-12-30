@@ -44,7 +44,7 @@ impl Desktop {
     fn thread_line(&self, id: SharedString, t: ThreadNow, end: AnyElement, cx: &mut Context<Self>) -> Stateful<Div> {
         let host = self.agents.bots.get(&t.thread.bot_id).map(|b| self.phase_text(t.phase, b)).unwrap_or_default();
         let state = match t.phase {
-            Phase::Done => host,
+            Phase::Done | Phase::Limited(_) => host,
             _ => format!("{host} · {}", ago_long(t.moved_at(), now_ms())),
         };
         let stat = t.session.and_then(|a| {

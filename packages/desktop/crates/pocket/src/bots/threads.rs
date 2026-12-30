@@ -1,10 +1,12 @@
 use super::logic::{Phase, Row, Section, Tab, ThreadNow, run_time, thread_rows};
 use super::menu::{Menu, more_button};
 use super::panel::empty;
+use crate::automations::logic::soon;
 use crate::desktop::Desktop;
 use crate::util::{ago, now_ms};
 use agents::bot_chat::Says;
 use agents::bots::{Bot, Verb};
+use chrono::Local;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -20,11 +22,16 @@ pub(super) fn mark(id: impl Into<ElementId>, phase: Phase, size: f32) -> AnyElem
         }
         Phase::Needs => ("status-needs", WAITING),
         Phase::Failed => ("circle-x", FAILED_TEXT),
-        Phase::Away => ("clock", TEXT_3),
+        Phase::Away | Phase::Limited(_) => ("clock", TEXT_3),
         Phase::Idle => ("status-paused", TEXT_3),
         Phase::Done => ("circle-check", SUCCESS_TEXT),
     };
     icon(name, size, ink).into_any_element()
+}
+
+/// When what waits for its account's usage limit goes on, `until` in unix ms.
+pub(super) fn goes_on(until: i64) -> String {
+    i18n::tf("Goes on at {}", &[&soon(until, now_ms(), &Local)])
 }
 
 /// The head of a section of `held` rows, which a click folds.
@@ -62,6 +69,7 @@ impl Desktop {
             Phase::Needs => i18n::t("Needs you").into(),
             Phase::Failed => i18n::t("Stopped by an error").into(),
             Phase::Working => i18n::t("Working").into(),
+            Phase::Limited(until) => goes_on(until),
             Phase::Away => i18n::tf("{} is offline", &[&self.bot_host_name(&bot.id)]),
             Phase::Idle => i18n::t("Idle").into(),
             Phase::Done => i18n::t("Done").into(),

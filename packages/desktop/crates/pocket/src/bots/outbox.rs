@@ -18,9 +18,11 @@ pub(super) type Going = HashMap<String, String>;
 
 /// Why what is written to a bot or a group waits.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Away {
+pub(crate) enum Away {
     Offline,
     Paused,
+    /// Its account is at its usage limit until then, in unix ms.
+    Limited(i64),
 }
 
 /// Why bots nobody takes a message for are away: their computer isn't `online`, or every one is `paused`.
@@ -55,7 +57,8 @@ impl Desktop {
             return why_away(self.group_online(g), g.bots().filter_map(|b| self.agents.bots.get(b)).map(|b| b.paused));
         }
         let Some((bot, _)) = self.talk_of(chat) else { return Some(Away::Offline) };
-        why_away(self.bot_online(&bot), std::iter::once(bot.paused))
+        let limited = self.agents.bots.thread(chat).map_or(bot.limited_until, |t| t.limited_until);
+        why_away(self.bot_online(&bot), std::iter::once(bot.paused)).or((limited > 0).then_some(Away::Limited(limited)))
     }
 
     /// Asks for `page` of `chat`.

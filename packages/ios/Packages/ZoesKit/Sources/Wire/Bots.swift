@@ -12,6 +12,8 @@ public struct Bot: Codable, Hashable, Sendable, Identifiable {
     public var agentId: String?
     /// What is written to a paused bot waits, and its automations are skipped.
     public var paused: Bool?
+    /// When its main chat, whose turn the account's usage limit ended, goes on by itself, in Unix milliseconds.
+    public var limitedUntil: Int?
     public var notifyNeeds: Bool?
     public var notifyDone: Bool?
     /// The user's messages wait for the end of its turn; nil, they join the turn under way.
@@ -29,7 +31,7 @@ public struct Bot: Codable, Hashable, Sendable, Identifiable {
 
     public init(
         id: String, name: String, project: String? = nil, provider: String, model: String? = nil, effort: String? = nil, access: String,
-        agentId: String? = nil, paused: Bool? = nil, notifyNeeds: Bool? = nil, notifyDone: Bool? = nil, queue: Bool? = nil, shape: String? = nil,
+        agentId: String? = nil, paused: Bool? = nil, limitedUntil: Int? = nil, notifyNeeds: Bool? = nil, notifyDone: Bool? = nil, queue: Bool? = nil, shape: String? = nil,
         color: String? = nil, tidy: String? = nil, followUps: Bool? = nil, checkIn: Bool? = nil, checkedAt: Int? = nil
     ) {
         self.id = id
@@ -41,6 +43,7 @@ public struct Bot: Codable, Hashable, Sendable, Identifiable {
         self.access = access
         self.agentId = agentId
         self.paused = paused
+        self.limitedUntil = limitedUntil
         self.notifyNeeds = notifyNeeds
         self.notifyDone = notifyDone
         self.queue = queue
@@ -70,6 +73,8 @@ public struct BotThread: Codable, Hashable, Sendable, Identifiable {
     public var botId: String
     /// The session that runs it; nil until that has started.
     public var agentId: String?
+    /// As the bot's, for this session.
+    public var limitedUntil: Int?
     /// Why it never started; it has no session then.
     public var error: String?
     public var title: String
@@ -79,10 +84,14 @@ public struct BotThread: Codable, Hashable, Sendable, Identifiable {
     /// Unix milliseconds.
     public var createdAt: Int
 
-    public init(id: String, botId: String, agentId: String? = nil, error: String? = nil, title: String, groupId: String? = nil, done: Bool? = nil, createdAt: Int) {
+    public init(
+        id: String, botId: String, agentId: String? = nil, limitedUntil: Int? = nil, error: String? = nil, title: String, groupId: String? = nil,
+        done: Bool? = nil, createdAt: Int
+    ) {
         self.id = id
         self.botId = botId
         self.agentId = agentId
+        self.limitedUntil = limitedUntil
         self.error = error
         self.title = title
         self.groupId = groupId

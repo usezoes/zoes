@@ -28,7 +28,7 @@ struct BotBox: View {
             } else {
                 BotNames(context: context) { caret = $0 }
                 VStack(spacing: 0) {
-                    if let away {
+                    if let away = away ?? store.limited(context.place).map({ .limited($0.until) }) {
                         BotTray(context: context, away: away) { waiting in
                             store.edit(waiting, in: chat)
                             focus.wrappedValue = true

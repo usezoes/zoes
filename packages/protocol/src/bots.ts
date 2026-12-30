@@ -22,6 +22,8 @@ export const Bot = Schema.Struct({
   agentId: Schema.optional(Schema.String),
   /** What is written to a paused bot waits, and its automations are skipped. */
   paused: Schema.optional(Schema.Boolean),
+  /** When its main chat, whose turn the account's usage limit ended, goes on by itself. */
+  limitedUntil: Schema.optional(Schema.Number),
   /** Tell the user when one of its threads needs them, and when one is done. */
   notifyNeeds: Schema.optional(Schema.Boolean),
   notifyDone: Schema.optional(Schema.Boolean),
@@ -95,6 +97,8 @@ export const BotThread = Schema.Struct({
   botId: Schema.String,
   /** The session that runs it; absent until that has started. */
   agentId: Schema.optional(Schema.String),
+  /** As the bot's, for this session. */
+  limitedUntil: Schema.optional(Schema.Number),
   /** Why it never started; it has no session then. */
   error: Schema.optional(Schema.String),
   /** Empty for the session's own. */
@@ -281,6 +285,8 @@ export const BotsClient = [
   verb("bots.unsend", { messageId: Schema.NonEmptyString }),
   verb("bots.pin", { messageId: Schema.NonEmptyString, pinned: Schema.Boolean }),
   verb("bots.stop", { threadId: Schema.optional(Schema.String) }),
+  /** Has what waits for the usage limit go on now. */
+  verb("bots.goOn", { threadId: Schema.optional(Schema.String) }),
   verb("bots.steps.get", { messageId: Schema.NonEmptyString }),
   /** Takes the place of the user's emoji there; an empty one takes it off. */
   verb("bots.react", { messageId: Schema.NonEmptyString, emoji: Schema.Union(BotEmoji, Schema.Literal("")) }),

@@ -53,11 +53,16 @@ type Scheduler struct {
 	// PostBot puts a bot's automation into its main chat, waiting for one that is still starting. shown is what the user
 	// sees of its prompt.
 	PostBot func(a proto.Automation, shown string) Posted
+	// Check runs the check of a bot's automation, if it may.
+	Check func(a proto.Automation) Checked
 	// Turn follows a posted run's own turn, as TurnWatcher finds it, not the session's earlier ones.
 	Turn func(after int64, prompt, entry string) Watcher
+	// Hold is whether a bot takes nothing for now; what comes due starts once it does again.
+	Hold func(bot string) bool
 	// OnFinish runs once a run has finished, with it as stored.
 	OnFinish func(proto.Run)
 
+	held    map[string]bool // automations that came due under Hold; only s.check touches it
 	stopped atomic.Bool
 }
 
@@ -85,7 +90,15 @@ func (s *Scheduler) check() {
 		if !a.Enabled || a.NextRunAt == 0 || a.NextRunAt > now.UnixMilli() {
 			continue
 		}
-		run, ok := s.Store.Claim(a.ID, time.UnixMilli(a.NextRunAt), now)
+		if a.BotID != "" && s.Hold != nil && s.Hold(a.BotID) {
+			if s.held == nil {
+				s.held = map[string]bool{}
+			}
+			s.held[a.ID] = true
+			continue
+		}
+		run, ok := s.Store.Claim(a.ID, time.UnixMilli(a.NextRunAt), now, s.held[a.ID])
+		delete(s.held, a.ID)
 		if !ok || run.Status != "pending" {
 			continue
 		}
@@ -102,10 +115,17 @@ type Event struct {
 }
 
 // RunNow starts a run of the automation now, ahead of its schedule.
-func (s *Scheduler) RunNow(id string) (proto.Run, error) { return s.RunOn(id, Event{}) }
+func (s *Scheduler) RunNow(id string) (proto.Run, error) { return s.begin(id, s.launch) }
 
-// RunOn is RunNow for a run that starts on e.
+// RunOn is RunNow for a run that starts on e, which leaves nothing for its check to look for.
 func (s *Scheduler) RunOn(id string, e Event) (proto.Run, error) {
+	return s.begin(id, func(run proto.Run, a proto.Automation) {
+		a.Check = ""
+		s.launchOn(run, a, e)
+	})
+}
+
+func (s *Scheduler) begin(id string, launch func(proto.Run, proto.Automation)) (proto.Run, error) {
 	run, err := s.Store.Begin(id, s.Now())
 	if err != nil {
 		return run, err
@@ -114,7 +134,7 @@ func (s *Scheduler) RunOn(id string, e Event) (proto.Run, error) {
 	if !ok {
 		return run, ErrUnknown
 	}
-	go s.launchOn(run, a, e)
+	go launch(run, a)
 	return run, nil
 }
 
@@ -132,7 +152,20 @@ func (s *Scheduler) Resume() {
 	}
 }
 
-func (s *Scheduler) launch(run proto.Run, a proto.Automation) { s.launchOn(run, a, Event{}) }
+func (s *Scheduler) launch(run proto.Run, a proto.Automation) {
+	// It may have changed since a was read, and only the check it has now may run.
+	if now, ok := s.Store.Automation(a.ID); ok {
+		a = now
+	}
+	var e Event
+	if a.Check != "" {
+		var ok bool
+		if e, ok = s.lookFirst(run, a); !ok {
+			return
+		}
+	}
+	s.launchOn(run, a, e)
+}
 
 func (s *Scheduler) launchOn(run proto.Run, a proto.Automation, e Event) {
 	if a.BotID != "" {
@@ -203,6 +236,11 @@ func (s *Scheduler) post(run proto.Run, a proto.Automation, shown string) {
 	case p.Err != nil:
 		s.finished(run.ID)
 	default:
+		if a.Check != "" {
+			if err := s.Store.wentOn(a.ID, time.UnixMilli(run.StartedAt)); err != nil {
+				log.Printf("automations: run %s: %v", run.ID, err)
+			}
+		}
 		s.observe(run.ID, s.Turn(p.After, a.Prompt, p.Entry), false, 0)
 	}
 }

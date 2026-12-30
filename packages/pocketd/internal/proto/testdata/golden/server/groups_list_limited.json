@@ -1,0 +1,20 @@
+{
+  "type": "groups.list",
+  "groups": [
+    {
+      "id": "g1",
+      "lead": "b1",
+      "createdAt": 5,
+      "members": [
+        {
+          "botId": "b1",
+          "agentId": "a7",
+          "limitedUntil": 1791450000000
+        },
+        {
+          "botId": "b2"
+        }
+      ]
+    }
+  ]
+}

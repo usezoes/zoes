@@ -61,6 +61,10 @@ func (b *Bots) tellNext(c chat) {
 		return
 	}
 	b.mu.Lock()
+	if b.stalled(member{chat: c}) {
+		b.mu.Unlock()
+		return
+	}
 	b.setTurns(c, nil)
 	b.mu.Unlock()
 	if b.tellReports(c, x.AgentID) || b.tellAnswers(c, x.AgentID) {

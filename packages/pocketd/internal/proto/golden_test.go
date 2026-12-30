@@ -227,6 +227,9 @@ var serverGolden = map[string]any{
 		{ID: "b1", Name: "Scout", Project: "/Users/me/dev/pocket", Provider: "claude", Model: "opus", Effort: "medium", Access: "auto", AgentID: "a1", NotifyNeeds: true, NotifyDone: true, Shape: "cloud", Color: "green", Tidy: TidyNight, FollowUps: true, CheckIn: true, CheckedAt: 7},
 		{ID: "b2", Name: "Tally", Provider: "codex", Access: "ask", Paused: true, Queue: true, Tidy: TidyOff},
 	}, []BotThread{{ID: "bt1", BotID: "b1", AgentID: "a4", Title: "Uploads stall at 99%", Done: true, CreatedAt: 5}, {ID: "bt2", BotID: "b1", Error: "no git here", Title: "Back skips the settings page", GroupID: "g1", CreatedAt: 6}}),
+	"bots_list_limited": NewBotList([]Bot{
+		{ID: "b1", Name: "Scout", Provider: "claude", Access: "auto", AgentID: "a1", LimitedUntil: 1791450000000, Tidy: TidyOff},
+	}, []BotThread{{ID: "bt1", BotID: "b1", AgentID: "a4", LimitedUntil: 1791450060000, Title: "Uploads stall at 99%", CreatedAt: 5}}),
 	"bots_list_empty": NewBotList(nil, nil),
 	"bots_chat": NewBotChat("ch", "b1", "", []BotMessage{
 		{ID: "m1", Seq: 4, From: FromUser, Kind: SaysText, Text: "Uploads stall at 99%", At: 5},
@@ -258,6 +261,9 @@ var serverGolden = map[string]any{
 	"bots_waiting_none": NewBotWaitings(nil),
 	"groups_list": NewGroupList([]BotGroup{
 		{ID: "g1", Name: "Release crew", Purpose: "Get 2.4 out", Lead: "b1", Notify: true, CreatedAt: 5, Members: []GroupMember{{BotID: "b1", AgentID: "a7"}, {BotID: "b2"}, {BotID: "b3", Left: true, Name: "Wren", Shape: "cloud", Color: "green"}}},
+	}),
+	"groups_list_limited": NewGroupList([]BotGroup{
+		{ID: "g1", Lead: "b1", CreatedAt: 5, Members: []GroupMember{{BotID: "b1", AgentID: "a7", LimitedUntil: 1791450000000}, {BotID: "b2"}}},
 	}),
 	"groups_list_empty": NewGroupList(nil),
 	"groups_chat": NewGroupChat("gc", "g1", []BotMessage{
@@ -297,6 +303,9 @@ var serverGolden = map[string]any{
 	"agent_update_bot":    NewAgentUpdate(with(func(s *AgentSummary) { s.BotID = "b1" })),
 	"automations_bot": NewAutomations([]Automation{
 		{ID: "au4", Name: "Morning digest", Prompt: "read the new reports", Provider: "claude", BotID: "b1", Schedule: Schedule{Kind: "days", Days: []int{1}, Time: "09:00"}, Enabled: true, NextRunAt: 1791450000000},
+	}, nil),
+	"automations_check": NewAutomations([]Automation{
+		{ID: "au5", Name: "New bugs", Prompt: "sort the new bugs", Provider: "claude", BotID: "b1", Schedule: Schedule{Kind: "interval", EveryMin: 60}, Enabled: true, Check: "gh issue list --label bug", CheckApproved: true},
 	}, nil),
 	"bots_created": NewBotCreated("c1", "b1", "a1"),
 	"delegation_update_steps": NewDelegationUpdate("a1", Delegation{TaskID: "task1", ParentID: "a1", ChildID: "a2", Title: "Retry uploads", Agent: "claude", Status: "working", CreatedAt: 1,

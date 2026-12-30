@@ -90,6 +90,11 @@ func (c *conn) automate(m proto.ClientMessage) error {
 		old, _ := store.Automation(a.ID)
 		a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken = old.CreatedBy, old.Bound, old.Webhook, old.WebhookSecret, old.WebhookToken
 		a.EnabledAt = old.EnabledAt
+		// They saw the command they saved.
+		a.CheckApproved = true
+		if a.CheckUnsent && a.Schedule.Clocked() {
+			a.Check, a.CheckApproved = old.Check, old.CheckApproved
+		}
 		switch {
 		case a.Schedule.Kind == "webhook":
 			a.Webhook = true

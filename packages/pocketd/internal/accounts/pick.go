@@ -177,15 +177,15 @@ func (s *Store) best(provider, except string, full func(Account) bool, used func
 	return best, ok
 }
 
-// Hit notes that provider's account id refused a turn at l, which its usage may
-// not show, as when its credits run out. With no reset told, it counts as
-// limited until its 5-hour window resets, else for 5 hours.
-func (s *Store) Hit(provider, id string, l Limit) {
+// unknownReset is how long an account counts as limited when it doesn't say.
+const unknownReset = 5 * time.Hour
+
+// Hit notes that provider's account id refused a turn at a limit its usage may
+// not show, as when its credits run out: it counts as limited until its 5-hour
+// window resets, else for 5 hours.
+func (s *Store) Hit(provider, id string) {
 	now := time.Now()
-	h := hit{at: now.UnixMilli(), until: l.ResetsAt, told: l.ResetsAt > now.UnixMilli()}
-	if !h.told {
-		h.until = now.Add(5 * time.Hour).UnixMilli()
-	}
+	until := now.Add(unknownReset).UnixMilli()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if provider == providers.Claude.ID {
@@ -204,14 +204,61 @@ func (s *Store) Hit(provider, id string, l Limit) {
 	s.hits[key] = h
 }
 
-// stops is whether a is at a limit that stops model, by its usage or a turn it refused.
-func (s *Store) stops(a Account, model string) bool {
-	account, own := s.hitsOf(a, model)
-	return a.Usage.Limited() || a.Usage.ModelFull(model) || len(account)+len(own) > 0
+// Unhit has provider's account id count as limited only by its usage: what Hit noted is over.
+func (s *Store) Unhit(provider, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.hits, provider+"/"+id)
 }
 
-// UsageOf is id's usage as last read; nil when it isn't known.
-func (s *Store) UsageOf(provider, id string) *Usage {
+// freeAt is when a's limits have all reset, unix ms; 0 for one at none.
+func (s *Store) freeAt(a Account) int64 {
+	s.mu.Lock()
+	hit := s.hits[a.Provider+"/"+a.ID]
+	s.mu.Unlock()
+	now, at := time.Now().UnixMilli(), int64(0)
+	if a.Usage != nil {
+		for _, w := range []*Window{a.Usage.Session, a.Usage.Week} {
+			if w != nil && w.Percent >= 100 && w.ResetsAt > now {
+				at = max(at, w.ResetsAt)
+			}
+		}
+	}
+	switch {
+	case at > 0:
+		return at
+	case hit > now:
+		return hit
+	case a.Usage.Limited():
+		// It gave no time for its reset.
+		return now + unknownReset.Milliseconds()
+	}
+	return 0
+}
+
+// FreeAt is when provider's account id has room, zero for now; with anyOf, the earliest of it and the other signed-in ones.
+func (s *Store) FreeAt(provider, id string, anyOf bool) time.Time {
+	var first int64
+	for _, a := range s.List(func(string, string) int { return 0 }) {
+		if a.Provider != provider || a.ID != id && (!anyOf || a.Pending || !a.SignedIn) {
+			continue
+		}
+		at := s.freeAt(a)
+		if at == 0 && a.ID == id {
+			return time.Time{}
+		}
+		if at > 0 && (first == 0 || at < first) {
+			first = at
+		}
+	}
+	if first == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(first)
+}
+
+// limited is whether a is at a limit, by its usage or a turn it refused.
+func (s *Store) limited(a Account) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if u, ok := s.usage[provider+"/"+id]; ok {

@@ -747,6 +747,7 @@ mod tests {
             effort: String::new(),
             time_zone: String::new(),
             bot_id: String::new(),
+            check: None,
         };
         out.automation_save(draft);
         out.automation_enable("au1", false);

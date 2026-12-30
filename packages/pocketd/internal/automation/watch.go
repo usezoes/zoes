@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -30,14 +31,26 @@ func AgentWatcher(reg *agent.Registry) Watcher {
 // Entry looks up a queued run's message: its text now and its queue state, "" once it is gone.
 type Entry func(agentID, entryID string) (text, state string)
 
+// Limits says how sessions go on by themselves with a turn that their account's usage limit ended; the zero one has none.
+type Limits struct {
+	Waits  func(agentID string) bool
+	GoesOn string
+}
+
+// limitLooks is how many looks it takes for a turn that ended at the limit to count as over: Waits tells of the wait a
+// moment later.
+const limitLooks = 3
+
 // TurnWatcher is AgentWatcher for a run that put its prompt into a session that already had turns.
 // after is the session's timeline seq before the prompt went in: nothing at or
 // before it says anything about the run. Seq keeps counting through a clear.
 // A prompt that queued behind other messages has its entry: its turn is the first with the entry's text now.
-func TurnWatcher(reg *agent.Registry, after int64, prompt, entry string, queued Entry) Watcher {
+func TurnWatcher(reg *agent.Registry, after int64, prompt, entry string, queued Entry, limits Limits) Watcher {
 	since := int64(-1)
 	// shown is whether the turn was there at the first look: only a turn shown before a restart can have been cut by it.
 	shown := false
+	// looks counts those at the result limited, which the limit ended.
+	limited, looks := "", 0
 	return func(id string) (Seen, bool) {
 		a, err := reg.Get(id)
 		if err != nil {
@@ -82,7 +95,16 @@ func TurnWatcher(reg *agent.Registry, after int64, prompt, entry string, queued 
 		seen := Seen{Status: sum.Status, Failed: sum.Failed}
 		// A message after this turn's result belongs to the next turn, and so does the session's status; one before
 		// it steers this turn.
-		if turn, ok := endedTurn(items); ok {
+		turn, ok := endedTurn(items, limits.GoesOn)
+		if last := lastResult(cmp.Or(len(turn), len(items)), items); limits.Waits != nil && last != nil && last.Limit {
+			if last.ID != limited {
+				limited, looks = last.ID, 0
+			}
+			if looks++; looks < limitLooks || limits.Waits(id) {
+				return Seen{Status: "working"}, true
+			}
+		}
+		if ok {
 			return Seen{Status: "done", Failed: !turn[len(turn)-1].OK, Summary: lastAssistantText(turn), Answered: Answered(turn)}, true
 		}
 		seen.Before = !slices.ContainsFunc(items, func(it proto.Item) bool { return it.Kind == "assistant" || it.Kind == "result" })
@@ -95,13 +117,26 @@ func TurnWatcher(reg *agent.Registry, after int64, prompt, entry string, queued 
 	}
 }
 
-// endedTurn is items cut where the next turn begins, ending at its last result; false while no message follows one.
-func endedTurn(items []proto.Item) ([]proto.Item, bool) {
+// lastResult is the last result of the first n items; nil for none.
+func lastResult(n int, items []proto.Item) *proto.Item {
+	for i := n - 1; i >= 0; i-- {
+		if items[i].Kind == "result" {
+			return &items[i]
+		}
+	}
+	return nil
+}
+
+// endedTurn is items cut where the next turn begins, ending at its last result; false while no message follows one. A
+// turn that its account's limit ended goes on with the message goesOn.
+func endedTurn(items []proto.Item, goesOn string) ([]proto.Item, bool) {
 	last := -1
 	for k, it := range items {
 		switch {
 		case it.Kind == "result":
 			last = k
+		case it.Kind == "user" && last >= 0 && items[last].Limit && goesOn != "" && strings.Contains(it.Text, goesOn):
+			last = -1
 		case it.Kind == "user" && k > 0 && last >= 0:
 			return items[:last+1], true
 		}

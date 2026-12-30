@@ -639,7 +639,7 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 				return *last, true
 			}
 		}
-		it := proto.Item{Kind: "result", OK: e.OK, DurationMs: e.DurationMs, Error: e.Error, Usage: e.Usage}
+		it := proto.Item{Kind: "result", OK: e.OK, DurationMs: e.DurationMs, Error: e.Error, Usage: e.Usage, Limit: e.Limit}
 		return t.append(it, e.ParentToolUseID, ts), true
 
 	// Claude went on after an error it ended the turn with, so the error only interrupted it.

@@ -64,6 +64,10 @@ public struct Automation: Codable, Hashable, Sendable, Identifiable {
     public var timeZone: String?
     /// The bot whose main chat a run posts into; `folder` is empty then.
     public var botId: String?
+    /// A shell command run before each run by the clock, which is skipped when it prints nothing.
+    public var check: String?
+    /// The user agreed to `check` as it reads; without it only a bot with full access has it run.
+    public var checkApproved: Bool?
 
     public init(
         id: String, name: String, prompt: String, provider: ProviderId, folder: String, schedule: Schedule, enabled: Bool,
@@ -102,6 +106,8 @@ public struct AutomationDraft: Codable, Hashable, Sendable {
     public var timeZone: String?
     /// The bot whose main chat a run posts into; `folder` is empty then.
     public var botId: String?
+    /// As the automation's; nil leaves the saved one.
+    public var check: String?
 
     public init(
         id: String? = nil, name: String, prompt: String, provider: ProviderId, folder: String, schedule: Schedule, enabled: Bool,

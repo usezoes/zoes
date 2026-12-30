@@ -32,7 +32,7 @@ func TestATurnWatcherIgnoresTheSessionsEarlierTurnsAndSeesItsOwn(t *testing.T) {
 	a := reg.Add("a1", "/w", "claude", idleDriver{})
 	answer(a, "earlier", "Earlier reply.")
 	_, after := a.Timeline.State()
-	watch := TurnWatcher(reg, after, "the run's prompt", "", nil)
+	watch := TurnWatcher(reg, after, "the run's prompt", "", nil, Limits{})
 
 	if seen, ok := watch("a1"); !ok || !seen.Before || seen.Status != "done" || seen.Summary != "" || seen.Answered {
 		t.Fatalf("before the prompt went in: %+v %v", seen, ok)
@@ -57,7 +57,7 @@ func TestATurnWatcherForAQueuedPromptIsNotEndedByAMessageQueuedAheadOfIt(t *test
 	reg := agent.NewRegistry(hub.New())
 	a := reg.Add("a1", "/w", "claude", idleDriver{})
 	_, after := a.Timeline.State()
-	watch := TurnWatcher(reg, after, "the run's prompt", "q1", entryAs("the run's prompt", "pending"))
+	watch := TurnWatcher(reg, after, "the run's prompt", "q1", entryAs("the run's prompt", "pending"), Limits{})
 	answer(a, "a message queued first", "Its reply.")
 	if seen, _ := watch("a1"); !seen.Before || seen.Summary != "" {
 		t.Fatalf("after the message ahead: %+v", seen)
@@ -77,7 +77,7 @@ func TestATurnWatcherFollowsTheEditedTextOfItsQueuedPrompt(t *testing.T) {
 	reg := agent.NewRegistry(hub.New())
 	a := reg.Add("a1", "/w", "claude", idleDriver{})
 	_, after := a.Timeline.State()
-	watch := TurnWatcher(reg, after, "the run's prompt", "q1", entryAs("the edited prompt", "pending"))
+	watch := TurnWatcher(reg, after, "the run's prompt", "q1", entryAs("the edited prompt", "pending"), Limits{})
 	answer(a, "the edited prompt", "Own reply.")
 	if seen, _ := watch("a1"); seen.Before || seen.Summary != "Own reply." {
 		t.Fatalf("%+v", seen)
@@ -89,7 +89,7 @@ func TestATurnWatcherWhoseQueuedPromptWasCancelledEndsTheRun(t *testing.T) {
 	a := reg.Add("a1", "/w", "claude", idleDriver{})
 	a.Working()
 	_, after := a.Timeline.State()
-	watch := TurnWatcher(reg, after, "the run's prompt", "q1", entryAs("the run's prompt", "cancelled"))
+	watch := TurnWatcher(reg, after, "the run's prompt", "q1", entryAs("the run's prompt", "cancelled"), Limits{})
 	if seen, _ := watch("a1"); seen.Cancel == "" {
 		t.Fatalf("%+v", seen)
 	}
@@ -107,7 +107,7 @@ func crashed() *agent.Registry {
 
 func TestATurnWatcherAfterACrashLostItsTurnEndsTheRunInsteadOfFollowingALaterTurn(t *testing.T) {
 	reg := crashed()
-	watch := TurnWatcher(reg, 7, "the run's prompt", "", nil)
+	watch := TurnWatcher(reg, 7, "the run's prompt", "", nil, Limits{})
 	if seen, _ := watch("a1"); !seen.Before || seen.Fail != "" {
 		t.Fatalf("before any turn: %+v", seen)
 	}
@@ -121,7 +121,7 @@ func TestATurnWatcherAfterACrashLostItsTurnEndsTheRunInsteadOfFollowingALaterTur
 func TestATurnWatcherAfterACrashFindsItsTurnWhenItComesAfterAll(t *testing.T) {
 	for _, entry := range []string{"", "q1"} {
 		reg := crashed()
-		watch := TurnWatcher(reg, 7, "the run's prompt", entry, entryAs("the run's prompt", "pending"))
+		watch := TurnWatcher(reg, 7, "the run's prompt", entry, entryAs("the run's prompt", "pending"), Limits{})
 		watch("a1")
 		a, _ := reg.Get("a1")
 		if entry != "" {
@@ -136,7 +136,7 @@ func TestATurnWatcherAfterACrashFindsItsTurnWhenItComesAfterAll(t *testing.T) {
 
 func TestATurnWatcherWhoseQueuedPromptWasSentOrGoneBeforeACrashLostItsTurnFailsTheRun(t *testing.T) {
 	for _, state := range []string{"sent", ""} {
-		watch := TurnWatcher(crashed(), 7, "the run's prompt", "q1", entryAs("the run's prompt", state))
+		watch := TurnWatcher(crashed(), 7, "the run's prompt", "q1", entryAs("the run's prompt", state), Limits{})
 		seen, _ := watch("a1")
 		if run, _ := Step(proto.Run{Status: "running"}, seen, true, true); run.Status != "failed" || run.Why != "Its turn was lost in a crash" {
 			t.Fatalf("entry %q: %+v from %+v", state, run, seen)
@@ -151,7 +151,7 @@ func TestATurnWatcherFailsTheRunWhoseTurnARestartCutButNotOnePostedSince(t *test
 	_, after := a.Timeline.State()
 	a.Record(timeline.Event{Kind: "user", Text: "the run's prompt"})
 	a.SetRestore(proto.RestoreInterrupted)
-	seen, _ := TurnWatcher(reg, after, "the run's prompt", "", nil)("a1")
+	seen, _ := TurnWatcher(reg, after, "the run's prompt", "", nil, Limits{})("a1")
 
 	if run, _ := Step(proto.Run{Status: "running"}, seen, true, true); run.Status != "failed" {
 		t.Fatalf("left going by the restart: %+v from %+v", run, seen)
@@ -167,7 +167,7 @@ func TestATurnWatcherKeepsARunLeftGoingWhosePromptWentOutOnlyAfterTheRestart(t *
 	answer(a, "earlier", "Earlier reply.")
 	_, after := a.Timeline.State()
 	a.SetRestore(proto.RestoreInterrupted)
-	watch := TurnWatcher(reg, after, "the run's prompt", "q1", entryAs("the run's prompt", "pending"))
+	watch := TurnWatcher(reg, after, "the run's prompt", "q1", entryAs("the run's prompt", "pending"), Limits{})
 	watch("a1")
 
 	a.Record(timeline.Event{Kind: "user", Text: "the run's prompt"})
@@ -183,7 +183,7 @@ func TestATurnWatcherWhoseQueuedPromptWentOutAsItBeganFollowsTheTurnItStarted(t 
 	a := reg.Add("a1", "/w", "claude", idleDriver{})
 	_, after := a.Timeline.State()
 	a.Working()
-	watch := TurnWatcher(reg, after, "the run's prompt", "q1", entryAs("the run's prompt", "sent"))
+	watch := TurnWatcher(reg, after, "the run's prompt", "q1", entryAs("the run's prompt", "sent"), Limits{})
 	if seen, _ := watch("a1"); !seen.Before || seen.Fail != "" {
 		t.Fatalf("as its turn starts: %+v", seen)
 	}
@@ -200,7 +200,7 @@ func TestATurnWatcherStillFindsItsTurnAfterTheTimelineWasCleared(t *testing.T) {
 	a := reg.Add("a1", "/w", "claude", idleDriver{})
 	answer(a, "earlier", "Earlier reply.")
 	_, after := a.Timeline.State()
-	watch := TurnWatcher(reg, after, "the run's prompt", "", nil)
+	watch := TurnWatcher(reg, after, "the run's prompt", "", nil, Limits{})
 	a.ClearTimeline()
 	answer(a, "the run's prompt", "Own reply.")
 	if seen, _ := watch("a1"); seen.Before || seen.Summary != "Own reply." {
@@ -209,7 +209,7 @@ func TestATurnWatcherStillFindsItsTurnAfterTheTimelineWasCleared(t *testing.T) {
 }
 
 func TestATurnWatcherReportsAMissingAgentAsAbsent(t *testing.T) {
-	if _, ok := TurnWatcher(agent.NewRegistry(hub.New()), 0, "p", "", nil)("nope"); ok {
+	if _, ok := TurnWatcher(agent.NewRegistry(hub.New()), 0, "p", "", nil, Limits{})("nope"); ok {
 		t.Fatal("found an agent that is not there")
 	}
 }
@@ -218,7 +218,7 @@ func TestATurnWatcherEndsItsTurnAtTheNextMessageInTheSession(t *testing.T) {
 	reg := agent.NewRegistry(hub.New())
 	a := reg.Add("a1", "/w", "claude", idleDriver{})
 	_, after := a.Timeline.State()
-	watch := TurnWatcher(reg, after, "the wake", "", nil)
+	watch := TurnWatcher(reg, after, "the wake", "", nil, Limits{})
 	a.Record(timeline.Event{Kind: "user", Text: "the wake"})
 	a.Working()
 	a.Record(timeline.Event{Kind: "user", Text: "a steer"})
@@ -232,5 +232,52 @@ func TestATurnWatcherEndsItsTurnAtTheNextMessageInTheSession(t *testing.T) {
 
 	if seen, _ := watch("a1"); seen.Before || seen.Status != "done" || !seen.Failed || seen.Summary != "Wake reply." || !seen.Answered {
 		t.Fatalf("with the next turn going: %+v", seen)
+	}
+}
+
+func TestATurnWatcherFollowsATurnAcrossTheLimitThatEndedIt(t *testing.T) {
+	reg := agent.NewRegistry(hub.New())
+	a := reg.Add("a1", "/w", "claude", idleDriver{})
+	waits := true
+	watch := TurnWatcher(reg, 0, "check the build", "", nil, Limits{Waits: func(string) bool { return waits }, GoesOn: "Go on."})
+	refused := func(prompt string) {
+		a.Record(timeline.Event{Kind: "user", Text: prompt})
+		a.Working()
+		a.Record(timeline.Event{Kind: "assistant_text", Text: "You've hit your limit"})
+		a.Record(timeline.Event{Kind: "result", Limit: true})
+		a.TurnEnded(true)
+	}
+	refused("check the build")
+	for range limitLooks + 2 {
+		if seen, _ := watch("a1"); seen.Status != "working" {
+			t.Fatalf("while it waits: %+v", seen)
+		}
+	}
+	waits = false
+	refused("Go on.")
+	if seen, _ := watch("a1"); seen.Status != "working" {
+		t.Fatalf("before its next wait is known: %+v", seen)
+	}
+	answer(a, "Go on.", "It is green.")
+	answer(a, "thanks", "Any time.")
+	if seen, _ := watch("a1"); seen.Status != "done" || seen.Failed || seen.Summary != "It is green." {
+		t.Fatalf("after it went on: %+v", seen)
+	}
+}
+
+func TestATurnThatEndedAtTheLimitForGoodFailsItsRun(t *testing.T) {
+	reg := agent.NewRegistry(hub.New())
+	a := reg.Add("a1", "/w", "claude", idleDriver{})
+	watch := TurnWatcher(reg, 0, "check the build", "", nil, Limits{Waits: func(string) bool { return false }, GoesOn: "Go on."})
+	a.Record(timeline.Event{Kind: "user", Text: "check the build"})
+	a.Working()
+	a.Record(timeline.Event{Kind: "result", Limit: true})
+	a.TurnEnded(true)
+	var seen Seen
+	for range limitLooks {
+		seen, _ = watch("a1")
+	}
+	if seen.Status != "done" || !seen.Failed {
+		t.Fatalf("%+v", seen)
 	}
 }

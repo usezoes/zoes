@@ -123,6 +123,17 @@ type Automation struct {
 	Bound string `json:"bound,omitempty"`
 	// BotID is the bot whose main chat a run posts into, on the bot's agent and access; Folder is empty then.
 	BotID string `json:"botId,omitempty"`
+	// Check is a shell command pocketd runs before a scheduled run of a bot's automation: the run is skipped when it
+	// prints nothing, and told what it printed otherwise.
+	Check string `json:"check,omitempty"`
+	// CheckApproved is whether the user agreed to Check as it reads. Without it only a bot with full access has it run.
+	CheckApproved bool `json:"checkApproved,omitempty"`
+	// CheckUnsent is a save from a client that doesn't know of Check, which then stays as it was.
+	CheckUnsent bool `json:"-"`
+	// CheckFailing is whether Check failed when it last ran, and WentOnAt when a run last went on past it, unix ms.
+	// Only the store sets them.
+	CheckFailing bool  `json:"-"`
+	WentOnAt     int64 `json:"-"`
 	// Webhook runs it on a POST to /hooks/<id>/<WebhookToken> on the loopback MCP port, signed with
 	// WebhookSecret (HMAC-SHA256 of the body, hex, in X-Anywhere-Signature) when one is set.
 	// A webhook-only automation has the schedule {"kind": "webhook"} and no next run.
@@ -140,7 +151,7 @@ type Automation struct {
 func (a Automation) Valid() bool {
 	name := utf8.RuneCountInString(strings.TrimSpace(a.Name))
 	return name >= 1 && name <= MaxName && a.Prompt != "" && len(a.Prompt) <= MaxPrompt &&
-		providers.Get(a.Provider) != nil && (a.Folder != "") != (a.BotID != "") && a.Schedule.ValidFor(a.Webhook) && (a.Schedule.Kind != "pr" || a.BotID != "") && a.validZone() &&
+		providers.Get(a.Provider) != nil && (a.Folder != "") != (a.BotID != "") && a.Schedule.ValidFor(a.Webhook) && (a.Schedule.Kind != "pr" || a.BotID != "") && a.validZone() && a.validCheck() &&
 		(a.Access == "" || slices.Contains(Accesses, a.Access)) && !strings.HasPrefix(a.Base, "-")
 }
 
@@ -151,6 +162,15 @@ func (a Automation) validZone() bool {
 	}
 	_, err := time.LoadLocation(a.TimeZone)
 	return a.Schedule.Kind == "days" && a.TimeZone != "Local" && err == nil
+}
+
+// Clocked is whether it runs by the clock, as an automation with a Check must.
+func (s Schedule) Clocked() bool { return s.Kind == "days" || s.Kind == "interval" }
+
+const MaxCheck = 4 << 10
+
+func (a Automation) validCheck() bool {
+	return a.Check == "" || a.BotID != "" && a.Schedule.Clocked() && len(a.Check) <= MaxCheck && !strings.Contains(a.Check, "\x00")
 }
 
 // Location is the zone a's clock times are in: its TimeZone, or nil for the clock of whoever asks.
@@ -203,7 +223,7 @@ func NewAutomations(autos []Automation, runs []Run) Automations {
 }
 
 func decodeAutomation(raw json.RawMessage, dst **Automation) bool {
-	f, ok := strictObject(raw, "id", "name", "prompt", "provider", "folder", "schedule", "enabled", "access", "newWorktree", "base", "model", "effort", "timeZone", "botId")
+	f, ok := strictObject(raw, "id", "name", "prompt", "provider", "folder", "schedule", "enabled", "access", "newWorktree", "base", "model", "effort", "timeZone", "botId", "check", "checkApproved")
 	if !ok {
 		return false
 	}
@@ -225,6 +245,8 @@ func decodeAutomation(raw json.RawMessage, dst **Automation) bool {
 	if !check.Valid() {
 		return false
 	}
+	_, sent := f["check"]
+	a.CheckUnsent, a.CheckApproved = !sent, false
 	*dst = &a
 	return true
 }

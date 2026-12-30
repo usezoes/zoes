@@ -1,0 +1,11 @@
+# A group with one bot at its usage limit, and the group going on early.
+fixture sessions
+env FIXTURE_BOTS=groups FIXTURE_LIMIT=1
+click #nav-bots
+wait 1200
+click #bot-g1
+wait 1500
+shot limit-group
+click #talk-limit-go
+wait 1000
+shot limit-group-went-on

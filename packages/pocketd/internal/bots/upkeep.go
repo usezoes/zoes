@@ -90,6 +90,7 @@ func (b *Bots) Run(ctx context.Context) {
 	defer tick.Stop()
 	for {
 		now := Now()
+		b.goOnDue(now)
 		b.BringUp(now)
 		b.rest(now)
 		if b.upkeep.working.CompareAndSwap(false, true) {
@@ -136,9 +137,12 @@ func (b *Bots) Upkeep(ctx context.Context, now time.Time) {
 	}
 }
 
+// awake are the bots that may do something of their own accord now.
 func (b *Bots) awake() []proto.Bot {
 	list, _ := b.List()
-	return slices.DeleteFunc(list, func(x proto.Bot) bool { return x.Paused || x.AgentID == "" || b.Sessions.Status(x.AgentID) == "" })
+	return slices.DeleteFunc(list, func(x proto.Bot) bool {
+		return x.Paused || x.AgentID == "" || b.Waits(x.ID) || b.Sessions.Status(x.AgentID) == ""
+	})
 }
 
 // since are the messages of all the bot's chats after mark, oldest first, and the mark after them. Without a mark they

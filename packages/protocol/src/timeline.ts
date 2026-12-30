@@ -100,6 +100,8 @@ export const TimelineBody = Schema.Union(
     durationMs: Schema.Number,
     error: Schema.optional(Schema.String),
     usage: Schema.optional(TurnUsage),
+    /** Whether the account's usage limit ended the turn. */
+    limit: Schema.optional(Schema.Boolean),
   }),
   /** Why the agent went on without a prompt, or an error it went on after. */
   Schema.Struct({

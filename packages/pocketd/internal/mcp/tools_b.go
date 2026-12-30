@@ -69,7 +69,7 @@ func groupB() []Tool {
 		{Name: "schedule_task", Group: "B",
 			Description: "Create or update a schedule: an Automation that runs a prompt on a schedule or a local webhook. Bound to a session, it posts there; a bot's posts in the bot's main chat. enabled false pauses it.",
 			Schema: `{"type":"object","required":["prompt"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"prompt":{"type":"string"},"agent":{"type":"string"},"schedule":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["days","interval","pr"]},"days":{"type":"array","items":{"type":"integer","minimum":0,"maximum":6},"description":"days only: 0 is Sunday, 6 is Saturday."},"time":{"type":"string","description":"days only: HH:MM, 24-hour, in timeZone, else this Mac's local time."},"everyMin":{"type":"integer","minimum":5,"maximum":10080,"description":"interval only: minutes between runs."},"on":{"type":"array","items":{"type":"string","enum":["review","checks","merged"]},"description":"pr only: what starts it."}},"description":"days: on the listed days of the week at time. interval: every everyMin minutes. pr: for a bot only, when someone comments on or reviews a pull request of its threads (review), its checks fail (checks) or it is merged (merged). Leave it out only with webhook true."},` +
-				`"timeZone":{"type":"string","description":"days only: the IANA zone time is in, such as Asia/Ho_Chi_Minh; omitted keeps the one it has, else this Mac's."},"bindToThisSession":{"type":"boolean"},"webhook":{"type":"boolean"},"webhookSecret":{"type":"string"},"enabled":{"type":"boolean"}}}`,
+				`"timeZone":{"type":"string","description":"days only: the IANA zone time is in, such as Asia/Ho_Chi_Minh; omitted keeps the one it has, else this Mac's."},"check":{"type":"string","description":"For a bot's days or interval schedule: a shell command (sh) that runs before each run, in the bot's project or its home. When it prints nothing the run is skipped at no cost; what it prints is given to the run. ZOES_LAST_RUN holds the time of the last run that went on, in RFC 3339, empty before the first. It must end with 0 also when it finds nothing, within a minute. The user may be asked to allow the command. An empty string removes it."},"bindToThisSession":{"type":"boolean"},"webhook":{"type":"boolean"},"webhookSecret":{"type":"string"},"enabled":{"type":"boolean"}}}`,
 			Run: scheduleTask},
 		{Name: "list_scheduled_tasks", Group: "B",
 			Description: "List schedules (Automations), with who made each.",
@@ -343,19 +343,22 @@ func schedule(c *Call, s Schedules, id string) (proto.Automation, error) {
 	return a, nil
 }
 
+type scheduleArgs struct {
+	ID            string          `json:"id"`
+	Name          string          `json:"name"`
+	Prompt        string          `json:"prompt"`
+	Agent         string          `json:"agent"`
+	Schedule      *proto.Schedule `json:"schedule"`
+	TimeZone      string          `json:"timeZone"`
+	Check         *string         `json:"check"`
+	Bind          bool            `json:"bindToThisSession"`
+	Webhook       bool            `json:"webhook"`
+	WebhookSecret string          `json:"webhookSecret"`
+	Enabled       *bool           `json:"enabled"`
+}
+
 func scheduleTask(ctx context.Context, c *Call) (any, error) {
-	var p struct {
-		ID            string          `json:"id"`
-		Name          string          `json:"name"`
-		Prompt        string          `json:"prompt"`
-		Agent         string          `json:"agent"`
-		Schedule      *proto.Schedule `json:"schedule"`
-		TimeZone      string          `json:"timeZone"`
-		Bind          bool            `json:"bindToThisSession"`
-		Webhook       bool            `json:"webhook"`
-		WebhookSecret string          `json:"webhookSecret"`
-		Enabled       *bool           `json:"enabled"`
-	}
+	var p scheduleArgs
 	if err := c.args(&p); err != nil {
 		return nil, err
 	}
@@ -363,11 +366,43 @@ func scheduleTask(ctx context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	a, err := p.automation(c, s)
+	if err != nil {
+		return nil, err
+	}
+	if p.Check != nil && a.Check != "" && !a.CheckApproved && a.Access != "full" {
+		if !a.Valid() {
+			return nil, fail(orch.CodeInvalid, "This automation isn't valid")
+		}
+		check := a.Check
+		if err := c.mayCheck(ctx, a); err != nil {
+			return nil, err
+		}
+		// The user may have changed it while the card was up.
+		if a, err = p.automation(c, s); err != nil {
+			return nil, err
+		}
+		a.CheckApproved = a.Check == check
+	}
+	saved, err := s.Save(a)
+	if errors.Is(err, registry.ErrUnknownProject) {
+		return nil, fail(proto.CodeUnknownProject, err.Error())
+	}
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
+}
+
+// automation is the one p asks for, with what p leaves out as it was.
+func (p scheduleArgs) automation(c *Call, s Schedules) (proto.Automation, error) {
+	none := proto.Automation{}
 	a := proto.Automation{Enabled: true, Access: c.Caller.Access, CreatedBy: c.Caller.ID}
 	wasOn := false
 	if p.ID != "" {
+		var err error
 		if a, err = schedule(c, s, p.ID); err != nil {
-			return nil, err
+			return none, err
 		}
 		wasOn = a.Enabled
 	}
@@ -377,16 +412,16 @@ func scheduleTask(ctx context.Context, c *Call) (any, error) {
 	a.Folder = cmp.Or(a.Folder, cmp.Or(c.Caller.Tree, c.Caller.Cwd))
 	ofBot := c.botSchedule(&a)
 	if ofBot && orch.Broader(a.Access, c.Caller.Access) {
-		return nil, fail(orch.CodeForbidden, "The bot's main chat runs with broader access than this session")
+		return none, fail(orch.CodeForbidden, "The bot's main chat runs with broader access than this session")
 	}
 	kinds := c.Host.Agents()
 	i := slices.IndexFunc(kinds, func(k AgentKind) bool { return k.ID == a.Provider })
 	if i < 0 {
-		return nil, fail(orch.CodeInvalid, "Unknown agent "+a.Provider)
+		return none, fail(orch.CodeInvalid, "Unknown agent "+a.Provider)
 	}
 	access, _, err := orch.Access(cmp.Or(a.Access, c.Caller.Access), orch.AgentInfo{Known: true, Access: kinds[i].Access, NeverAsks: kinds[i].NeverAsks})
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	// Empty stays empty: the run goes on the agent's own settings.
 	if a.Access != "" {
@@ -412,20 +447,22 @@ func scheduleTask(ctx context.Context, c *Call) (any, error) {
 	if p.TimeZone == "" && a.Schedule.Kind != "days" {
 		a.TimeZone = ""
 	}
+	switch {
+	case p.Check != nil && *p.Check != "" && !ofBot:
+		return none, fail(orch.CodeInvalid, "Only a bot's schedule can have a check")
+	case p.Check != nil:
+		check := strings.TrimSpace(*p.Check)
+		a.Check, a.CheckApproved = check, a.CheckApproved && a.Check == check
+	case !a.Schedule.Clocked():
+		a.Check = ""
+	}
 	if p.Enabled != nil {
 		a.Enabled = *p.Enabled
 	}
 	if a.Enabled && (!wasOn || p.Enabled != nil) {
 		a.EnabledAt = time.Now().UnixMilli()
 	}
-	saved, err := s.Save(a)
-	if errors.Is(err, registry.ErrUnknownProject) {
-		return nil, fail(proto.CodeUnknownProject, err.Error())
-	}
-	if err != nil {
-		return nil, err
-	}
-	return saved, nil
+	return a, nil
 }
 
 // HookBase is the webhook address prefix; serve sets it once the listener is up.

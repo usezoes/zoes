@@ -21,8 +21,8 @@ type waitings struct {
 	sending map[member]bool
 }
 
-// wait keeps m, which the user writes at a place, until its bot or group is resumed, and says whether that is all there is to do: what
-// is for one that isn't paused waits only behind what does. A message the bot has is done with, too.
+// wait keeps m, which the user writes at a place, while that place is held or others wait ahead of it there. true means
+// there is nothing left to do, as for a message the bot already has.
 func (b *Bots) wait(at member, m proto.BotMessage) (bool, error) {
 	b.waitings.mu.Lock()
 	defer b.waitings.mu.Unlock()
@@ -30,7 +30,7 @@ func (b *Bots) wait(at member, m proto.BotMessage) (bool, error) {
 	if had && !kept.Unsent {
 		return true, nil
 	}
-	if !b.paused(at.chat) {
+	if !b.held(at) {
 		if next, err := b.nextWaiting(at); err != nil || next == nil {
 			return false, err
 		}
@@ -43,7 +43,7 @@ func (b *Bots) wait(at member, m proto.BotMessage) (bool, error) {
 		m.ID, at.bot, at.thread, at.group, string(raw)); err != nil {
 		return false, err
 	}
-	if had {
+	if had && b.paused(at.chat) {
 		b.sentOnceResumed(at.chat, m.ID)
 	}
 	b.publishWaiting()
@@ -78,8 +78,8 @@ const (
 )
 
 // waiting is what waits where picks, and whom each is for.
-func (b *Bots) waiting(where string, args ...any) (list []proto.BotWaiting, to []chat, err error) {
-	rows, err := b.db.Query(`SELECT message, COALESCE(bot_id, ''), COALESCE(group_id, '') FROM zoes_waiting WHERE `+where, args...)
+func (b *Bots) waiting(where string, args ...any) (list []proto.BotWaiting, to []member, err error) {
+	rows, err := b.db.Query(`SELECT message, COALESCE(bot_id, ''), thread_id, COALESCE(group_id, '') FROM zoes_waiting WHERE `+where, args...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -87,11 +87,11 @@ func (b *Bots) waiting(where string, args ...any) (list []proto.BotWaiting, to [
 	for rows.Next() {
 		var raw string
 		var m proto.BotWaiting
-		var c chat
-		if err := errors.Join(rows.Scan(&raw, &c.bot, &c.group), json.Unmarshal([]byte(raw), &m)); err != nil {
+		var at member
+		if err := errors.Join(rows.Scan(&raw, &at.bot, &at.thread, &at.group), json.Unmarshal([]byte(raw), &m)); err != nil {
 			return nil, nil, err
 		}
-		list, to = append(list, m), append(to, c)
+		list, to = append(list, m), append(to, at)
 	}
 	return list, to, rows.Err()
 }
@@ -110,14 +110,15 @@ func (b *Bots) nextWaiting(at member) (*proto.BotWaiting, error) {
 	return &list[0], err
 }
 
-// Waiting is every message that waits for a paused bot or group, in the order written.
+// Waiting is every message that waits for a bot or group that is paused or waits for its account's limit, in the order
+// written.
 func (b *Bots) Waiting() (out []proto.BotWaiting) {
 	list, to, err := b.waiting(notSaid + ` ORDER BY seq`)
 	if err != nil {
 		log.Printf("bots: what waits for them: %v", err)
 	}
 	for i, m := range list {
-		if b.paused(to[i]) {
+		if b.held(to[i]) {
 			out = append(out, m)
 		}
 	}
@@ -153,7 +154,7 @@ func (b *Bots) waitingChanged() {
 	b.publishWaiting()
 }
 
-// sendAllWaiting gives out what waits for no paused bot or group any more.
+// sendAllWaiting gives out what waits for no reason any more.
 func (b *Bots) sendAllWaiting() {
 	rows, err := b.db.Query(`SELECT DISTINCT COALESCE(bot_id, ''), thread_id, COALESCE(group_id, '') FROM zoes_waiting`)
 	if err != nil {
@@ -173,7 +174,7 @@ func (b *Bots) sendAllWaiting() {
 	}
 }
 
-// sendWaiting gives out what waits at a place, one message at a time and in order, until its bot or group is paused.
+// sendWaiting gives out what waits at a place, one message at a time and in order, until its bot or group is held.
 func (b *Bots) sendWaiting(at member) {
 	w := &b.waitings
 	w.mu.Lock()
@@ -191,7 +192,7 @@ func (b *Bots) sendWaiting(at member) {
 		if err != nil {
 			log.Printf("bots: what waits for %v: %v", at, err)
 		}
-		if next == nil || !ready || b.paused(at.chat) {
+		if next == nil || !ready || b.held(at) {
 			return
 		}
 		m := saidBy(at, *next)

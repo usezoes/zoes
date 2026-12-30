@@ -57,6 +57,7 @@ type seatNow struct {
 	chat
 	session, runs string
 	taken, due    bool
+	stalled       bool
 	since         int64
 	status        string
 }
@@ -74,7 +75,7 @@ func (b *Bots) seatsOf(id string) (list []seatNow, choosing bool) {
 			}
 			c := chat{s.BotID, id}
 			since, due := b.dueSince(c)
-			list = append(list, seatNow{chat: c, session: s.AgentID, runs: s.runs, taken: b.taken(c, s), due: due, since: since})
+			list = append(list, seatNow{chat: c, session: s.AgentID, runs: s.runs, taken: b.taken(c, s), due: due, stalled: b.stalled(member{chat: c}), since: since})
 		}
 	}
 	b.mu.Unlock()
@@ -108,7 +109,7 @@ func (b *Bots) pump(id string) {
 		if working >= MaxSeats {
 			break
 		}
-		if a.due && !a.taken && !busy(a.status) {
+		if a.due && !a.taken && !a.stalled && !busy(a.status) {
 			b.serve(a)
 			working++
 		}
@@ -221,7 +222,7 @@ func (b *Bots) rest(now time.Time) {
 	for _, id := range groups {
 		list, _ := b.seatsOf(id)
 		for _, a := range list {
-			if a.session == "" || a.due || a.taken {
+			if a.session == "" || a.due || a.taken || a.stalled {
 				continue
 			}
 			b.mu.Lock()
@@ -390,6 +391,7 @@ func (b *Bots) StopGroup(id string) error {
 	b.moves(exTold, func(e *exchange) bool { return e.Group == id })
 	b.mu.Unlock()
 	for _, a := range list {
+		b.endStall(a.session)
 		if a.session != "" && (busy(a.status) || a.taken) {
 			err = errors.Join(err, b.Sessions.Stop(a.session))
 		}

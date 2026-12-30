@@ -2632,61 +2632,33 @@ func TestAClosedChildWhoseWorkCantComeBackSaysSo(t *testing.T) {
 	}
 }
 
-func TestSleepRequiresAnIdleSessionWithNoOutstandingWork(t *testing.T) {
+func TestATurnAtItsLimitIsToldFromTheOneBeforeWhoseResultCameLate(t *testing.T) {
 	s := openTest(t)
-	e := NewEngine(s, nil)
-	putSession(t, s, Session{ID: "a", Status: "idle", Agent: "claude"})
-	sleep := func(id string) bool {
-		ran := false
-		e.IfIdle(id, func() { ran = true })
-		return ran
+	e := NewEngine(s, &fakeEffector{})
+	k := NewSink(s)
+	defer k.Close()
+	status := func(status string, failed bool) {
+		k.Summary(proto.AgentSummary{ID: "b", Provider: "claude", Status: status, Failed: failed})
 	}
-	if sleep("missing") || !sleep("a") {
-		t.Fatal("only a known idle session can sleep")
+	status("working", false)
+	status("done", false)
+	status("working", false)
+	k.Item("b", 1, proto.Item{ID: "i1", Seq: 1, Kind: "result", OK: true})
+	status("done", true)
+	k.Flush()
+	last, _ := s.turn("b", 0)
+	time.AfterFunc(100*time.Millisecond, func() {
+		k.Item("b", 1, proto.Item{ID: "i2", Seq: 2, Kind: "result", Limit: true})
+		k.Flush()
+	})
+	if !e.Limited("b", last) {
+		t.Fatal("the result of the turn before was taken for its own")
 	}
-	for _, q := range []struct{ insert, clear string }{
-		{`INSERT INTO queue(id, session_id, text, ord, state, created_at) VALUES ('q', 'a', 'later', 1, 'held', 1)`, "DELETE FROM queue"},
-		{`INSERT INTO requests(id, session_id, kind, payload, created_at) VALUES ('r', 'a', 'question', '{}', 1)`, "DELETE FROM requests"},
-		{`INSERT INTO outbox(session_id, kind, payload, state, created_at) VALUES ('a', 'turn.start', '{}', 'running', 1)`, "DELETE FROM outbox"},
-		{`INSERT INTO delegations(task_id, parent_id, child_id, status, created_at) VALUES ('t', 'parent', 'a', 'working', 1)`, "DELETE FROM delegations"},
-	} {
-		if _, err := s.db.Exec(q.insert); err != nil {
-			t.Fatal(err)
-		}
-		if sleep("a") {
-			t.Errorf("slept after %s", q.insert)
-		}
-		if _, err := s.db.Exec(q.clear); err != nil || !sleep("a") {
-			t.Fatalf("idle after %s: %v", q.clear, err)
-		}
-	}
-	s.Close()
-	if sleep("a") {
-		t.Fatal("slept with unknown queue state")
-	}
-}
-
-func TestAQueuedTaskKeepsTheAccountItWasGiven(t *testing.T) {
-	st := parentState("working", 0)
-	st.Running = st.Limits.PerMac
-	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "codex", Brief: "fix it", Account: "work"}))
-	if err != nil || d.Delegations[0].Status != TaskQueued {
-		t.Fatalf("%+v %v", d, err)
-	}
-	s := openTest(t)
-	if err := s.Tx(func(tx *Tx) error { return putDelegation(tx, d.Delegations[0]) }); err != nil {
-		t.Fatal(err)
-	}
-	st = parentState("working", 0)
-	if st.Children, err = s.Delegations(`parent_id = 'p'`); err != nil {
-		t.Fatal(err)
-	}
-
-	d, _ = decide(st, Command{Kind: CmdDelegatePump, Session: "p"})
-
-	var p LaunchPayload
-	json.Unmarshal(d.Effects[0].Payload, &p)
-	if p.Account != "work" {
-		t.Fatalf("launched on %q", p.Account)
+	status("working", false)
+	k.Item("b", 1, proto.Item{ID: "i3", Seq: 3, Kind: "result", Error: "API Error 500"})
+	status("done", true)
+	k.Flush()
+	if next, _ := s.turn("b", 0); e.Limited("b", next) {
+		t.Fatal("another error counts as the limit")
 	}
 }

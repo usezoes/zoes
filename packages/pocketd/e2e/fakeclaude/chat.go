@@ -43,7 +43,8 @@ import (
 //	note         reply what Zoes put ahead of this prompt, which every command goes without
 //	history      reply the prompts the conversation holds before this one, as "echo: a | b"
 //
-// Like claude, a bogus model fails each turn rather than the start.
+// Like claude, a bogus model fails each turn rather than the start. While $HOME/limited exists, each turn ends at the
+// account's usage limit.
 type sentPrompt struct{ text, id string }
 
 type chatter struct {
@@ -87,6 +88,11 @@ func chat() {
 		c.took(p)
 		c.turn(p)
 	}
+}
+
+func atLimit() bool {
+	_, err := os.Stat(filepath.Join(os.Getenv("HOME"), "limited"))
+	return err == nil
 }
 
 func note(format string, a ...any) { fmt.Fprintf(os.Stderr, format+"\n", a...) }
@@ -258,6 +264,12 @@ func (c *chatter) turn(p sentPrompt) {
 		a["isApiErrorMessage"] = true
 		c.s.write(a)
 		c.send(map[string]any{"type": "assistant", "message": a["message"], "session_id": c.s.id})
+		failed = true
+	case atLimit():
+		a := assistant(map[string]any{"type": "text", "text": "You've hit your session limit · resets 3am"})
+		a["isApiErrorMessage"], a["error"] = true, "rate_limit"
+		c.s.write(a)
+		c.send(map[string]any{"type": "assistant", "message": a["message"], "error": "rate_limit", "session_id": c.s.id})
 		failed = true
 	case text == "/compact":
 		c.send(map[string]any{"type": "system", "subtype": "status", "status": "compacting"})

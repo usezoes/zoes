@@ -131,6 +131,7 @@ import { HOST_AGENT, hostHello, hostVerb as hostBotVerb } from "./bots-box.ts";
 import { BOT_AGENTS, BOT_ASKS, botPr, botVerbs } from "./bots.ts";
 
 // FIXTURE_BOTS=box is in bots-box.ts, and devbox has a bot then too with FIXTURE_HOST_FILES and FIXTURE_HOST_AGENTS.
+// FIXTURE_LIMIT=1 has Scout and one of its threads wait for their usage limit until 18:00, or Scout in the group with FIXTURE_BOTS=groups, and gives two automations a check, one the user has yet to agree to.
 // FIXTURE_BOTS=1 has three bots, with Scout's five threads on worktrees of their own, a memory, an automation and `gh` knowing their pull requests; 2 has none yet; rich has messages with links, quotes, code, tables and diagrams (bots-rich.ts), worst the longest and oddest values (bots-worst.ts; FIXTURE_PRS=n gives it n merged pull requests more), ship what threads made at every step to a merge (bots-ship.ts), groups a group chat (bots-groups.ts), and FIXTURE_THREADS=n finished threads more.
 
 let recording = { at: 0, given: 0 };

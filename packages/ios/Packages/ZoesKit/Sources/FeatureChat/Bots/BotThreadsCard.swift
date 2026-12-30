@@ -75,6 +75,7 @@ struct BotPhaseMark: View {
         case .failed: StatusGlyph(.failed, size: size)
         case .working: StatusGlyph(.working, size: size)
         case .away, .idle: StatusGlyph(.idle, size: size)
+        case .limited: Icon.clock.image(size: size).font(.system(size: size * 0.9)).foregroundStyle(Palette.text3.color)
         case .done: Image(systemName: "checkmark").font(.system(size: size * 0.8, weight: .semibold)).foregroundStyle(Palette.text3.color)
         }
     }

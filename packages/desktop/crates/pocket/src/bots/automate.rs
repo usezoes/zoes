@@ -41,6 +41,7 @@ impl Desktop {
         let late = match last {
             Some(RunStatus::Failed) => Some(("last run failed", FAILED_TEXT)),
             Some(RunStatus::Running | RunStatus::Pending) => Some(("working now", WORKING)),
+            _ if check_waits(a, &bot.access) => Some(("needs your OK", WAITING)),
             _ => None,
         };
         let (open, id, key, on) = (a.id.clone(), a.id.clone(), bot.id.clone(), a.enabled);
@@ -90,8 +91,10 @@ impl Desktop {
         let was = id.and_then(|id| self.agents.bots.automations(&bot.id).find(|a| a.id == id)).cloned();
         let start = Schedule::Days { days: vec![1, 2, 3, 4, 5], time: crate::automations::logic::DEFAULT_TIME.into() };
         let (when, time) = When::of(was.as_ref().map_or(&start, |a| &a.schedule));
+        let check = was.as_ref().map(|a| a.check.clone()).unwrap_or_default();
         self.open_bot_dialog(Dialog::Automation { bot: bot.id, was: was.map(Box::new), when, error: None }, window, cx);
         self.bots.fields.time.update(cx, |s, cx| s.set_value(time, window, cx));
+        self.bots.fields.check.update(cx, |s, cx| s.set_value(check, window, cx));
     }
 
     /// Saves the automation in the dialog; what stands in its way otherwise.
@@ -116,6 +119,7 @@ impl Desktop {
             effort: String::new(),
             time_zone: was.filter(|_| zoned).map(|a| a.time_zone.clone()).unwrap_or_default(),
             bot_id: hosts::session::untag(bot).1.to_string(),
+            check: check_to_save(&fields.check.read(cx).value(), was, when),
         };
         if let Some(problem) = draft.problem() {
             return Err(i18n::t(problem).to_string());
@@ -160,5 +164,43 @@ impl Desktop {
             })
             .collect();
         (!rows.is_empty()).then(|| boxed(rows))
+    }
+}
+
+/// Whether `a` can't run until the user agrees to its check, which a bot with this `access` wrote.
+pub(super) fn check_waits(a: &Automation, access: &str) -> bool {
+    !a.check.is_empty() && !a.check_approved && access != "full"
+}
+
+/// The check to save as `typed`; `None`, which leaves it out for an older pocketd, when there is none to set or clear.
+fn check_to_save(typed: &str, was: Option<&Automation>, when: &When) -> Option<String> {
+    let typed = typed.trim();
+    (when.clocked() && (!typed.is_empty() || was.is_some_and(|a| !a.check.is_empty()))).then(|| typed.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{When, check_to_save, check_waits};
+    use agents::automations::Automation;
+    use serde_json::json;
+
+    fn checked(check: &str, approved: bool) -> Automation {
+        let auto = json!({"id": "a", "name": "n", "prompt": "p", "provider": "claude", "folder": "", "schedule": {"kind": "interval", "everyMin": 60},
+            "enabled": true, "nextRunAt": 0, "check": check, "checkApproved": approved});
+        serde_json::from_value(auto).unwrap()
+    }
+
+    #[test]
+    fn a_check_the_bot_wrote_waits_for_the_user_unless_it_may_do_anything() {
+        assert!(check_waits(&checked("ls", false), "edits"));
+        assert!(!check_waits(&checked("ls", false), "full") && !check_waits(&checked("ls", true), "edits") && !check_waits(&checked("", false), "edits"));
+    }
+
+    #[test]
+    fn a_check_is_sent_only_by_the_clock_and_when_there_is_one_to_set_or_clear() {
+        let had = checked("ls", true);
+        assert_eq!(check_to_save(" gh pr list ", None, &When::Hourly).as_deref(), Some("gh pr list"));
+        assert_eq!(check_to_save("", Some(&had), &When::Hourly).as_deref(), Some(""));
+        assert_eq!([check_to_save(" ", None, &When::Hourly), check_to_save("ls", Some(&had), &When::Webhook)], [None, None]);
     }
 }

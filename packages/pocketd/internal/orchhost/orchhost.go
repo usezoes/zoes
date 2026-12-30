@@ -73,6 +73,8 @@ type Host struct {
 	PRs func(ctx context.Context, tree string) *proto.PR
 	// CloseTerminal ends a terminal here and its processes; nil leaves terminals be.
 	CloseTerminal func(id string)
+	// Room is bots.Sessions.Free; nil always has some.
+	Room func(session string, refused bool) (time.Time, error)
 	// Bots are the bots whose sessions run here; nil has none.
 	Bots *bots.Bots
 	// Checkpoints captures the work tree around each chat turn; nil captures nothing.

@@ -1,3 +1,4 @@
+use crate::automations::logic::soon;
 use crate::board::origin::{quiet_done, session_ticket, ticket_line};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Confirm, Screen};
@@ -5,18 +6,22 @@ use crate::desktop::dock::Badge;
 use crate::renames::Feed;
 use crate::status::{self, Alert, Status};
 use crate::terminals::link;
+use crate::util::now_ms;
 use agents::bot_chat::Chat;
 use agents::bots::{Bot, BotEvent};
 use agents::{Agents, Decision, Event, Host, Permission, Summary};
+use chrono::Local;
 use gpui_kit::*;
-use std::collections::HashMap;
-use std::time::Instant;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 use store::Notifications;
 use workspace::Tab;
 
 pub const ALLOW: &str = "allow";
 pub const DENY: &str = "deny";
 const LINE_MAX: usize = 240;
+/// How long a bot's failed turn isn't told of: pocketd says that it waits for the usage limit only once it has read the usage, for which it takes 10 seconds at most.
+const HOLD: Duration = Duration::from_secs(12);
 
 pub(crate) fn answer_row(scope: &str, id: &str) -> [(Stateful<Div>, Decision); 2] {
     let button = |name: &str| SharedString::from(format!("{scope}-{name}-{id}"));
@@ -63,6 +68,10 @@ pub struct Alerts {
     pub(crate) statuses: HashMap<String, Alert>,
     /// The ask each shown banner offers to answer, by agent.
     asks: HashMap<String, String>,
+    /// The bots' sessions that just failed, and since when.
+    held: HashMap<String, Instant>,
+    /// The bots the user was told wait for their usage limit, which each is told of once.
+    limited: HashSet<String>,
     /// The count on the Dock icon.
     pub(crate) badge: Badge,
 }
@@ -84,6 +93,7 @@ fn who(a: &Summary) -> String {
 fn line(agents: &Agents, a: &Summary, status: Status) -> String {
     let text = match status {
         Status::NeedsYou => agents.pending.iter().find(|p| p.agent_id == a.id).map(Permission::ask),
+        Status::Failed => agents.bots.limited_until(&a.id).map(|at| i18n::tf("Usage limit reached. Goes on at {}", &[&soon(at, now_ms(), &Local)])),
         Status::Done => a.recap.said.split("\n\n").map(|p| p.split_whitespace().collect::<Vec<_>>().join(" ")).find(|p| !p.is_empty()),
         _ => None,
     };
@@ -92,17 +102,25 @@ fn line(agents: &Agents, a: &Summary, status: Status) -> String {
 
 impl Alerts {
     pub fn new() -> Self {
-        Self { viewing: None, statuses: HashMap::new(), asks: HashMap::new(), badge: Badge::default() }
+        Self { viewing: None, statuses: HashMap::new(), asks: HashMap::new(), held: HashMap::new(), limited: HashSet::new(), badge: Badge::default() }
     }
 
     /// Takes the agents' new statuses and asks; returns the notifications to show, for the statuses `wanted` lets through.
     /// Sessions on screen get none unless `on_screen`.
     /// Shown ones stay until the user clears them or the agent's next one replaces them, as in Superset.
-    pub fn sync(&mut self, agents: &Agents, place: impl Fn(&Summary) -> String, wanted: impl Fn(&Summary, Status) -> bool, on_screen: bool) -> Vec<Notice> {
+    pub fn sync(
+        &mut self,
+        agents: &Agents,
+        place: impl Fn(&Summary) -> String,
+        wanted: impl Fn(&Summary, Status) -> bool,
+        on_screen: bool,
+        at: Instant,
+    ) -> Vec<Notice> {
         let ask = |id: &str| agents.pending.iter().find(|p| p.agent_id == id).map(|p| p.request_id.clone());
         let quiet = quiet_done(agents);
-        let now: HashMap<String, Alert> =
+        let mut now: HashMap<String, Alert> =
             agents.list.iter().filter_map(|a| Some((a.id.clone(), Alert { status: status::alert_status(a, &quiet)?, ask: ask(&a.id) }))).collect();
+        self.hold_failed(agents, &mut now, at);
         let viewing = if on_screen { &[] } else { self.viewing.as_deref().unwrap_or_default() };
         let show = status::alerts(&self.statuses, &now, viewing);
         let mut notices = Vec::new();
@@ -110,6 +128,9 @@ impl Alerts {
         for id in fresh {
             let Some(a) = agents.get(&id).filter(|a| wanted(a, now[&id].status)) else { continue };
             let Alert { status, ask } = now[&id].clone();
+            if status == Status::Failed && agents.bots.limited_until(&id).is_some() && !self.limited.insert(a.bot_id.clone()) {
+                continue;
+            }
             let title = session_ticket(a, agents).map_or_else(|| who(a), ticket_line);
             match &ask {
                 Some(q) => self.asks.insert(id.clone(), q.clone()),
@@ -119,6 +140,23 @@ impl Alerts {
         }
         self.statuses = now;
         notices
+    }
+
+    /// Leaves a bot's session that just failed as it was in `now` until it is known whether its turn goes on by itself.
+    fn hold_failed(&mut self, agents: &Agents, now: &mut HashMap<String, Alert>, at: Instant) {
+        let waits = |a: &Summary| agents.bots.limited_until(&a.id).is_some();
+        let going = |a: &Summary| waits(a) || matches!(Status::of(a), Some(Status::Working | Status::Failed));
+        self.limited.retain(|bot| agents.list.iter().any(|a| a.bot_id == *bot && going(a)));
+        let mut held = HashMap::new();
+        for a in agents.list.iter().filter(|a| !a.bot_id.is_empty() && !waits(a)) {
+            let (Some(alert), Some(was)) = (now.get_mut(&a.id), self.statuses.get(&a.id)) else { continue };
+            let since = self.held.get(&a.id).copied().unwrap_or(at);
+            if alert.status == Status::Failed && was.status != Status::Failed && at.duration_since(since) < HOLD {
+                *alert = was.clone();
+                held.insert(a.id.clone(), since);
+            }
+        }
+        self.held = held;
     }
 
     /// The ask `agent`'s banner showed, while it is still pending; never a newer one.
@@ -352,7 +390,15 @@ impl Desktop {
             self.board_sent_selection(window, cx);
         }
         self.activity_changed(cx);
+        let held = self.alerts.held.values().max().copied();
         self.sync_alerts(cx);
+        if self.alerts.held.values().max().copied() > held {
+            cx.spawn(async |this, cx| {
+                cx.background_executor().timer(HOLD).await;
+                this.update(cx, |d, cx| d.sync_alerts(cx)).ok();
+            })
+            .detach();
+        }
         self.follow_pushes();
         if !self.capturing {
             self.alerts.badge.show(&self.agents.list, self.store.notifications.badge, &quiet_done(&self.agents));
@@ -536,6 +582,7 @@ impl Desktop {
                 !self.capturing && wants_banner(n, s) && bot_wants(bots.get(&a.bot_id), a, s, for_teammate)
             },
             n.on_screen,
+            Instant::now(),
         );
         self.alerts = alerts;
         self.sync_island(&show, cx);
@@ -638,9 +685,13 @@ pub(crate) fn upgrade_toast(prev: Option<&Host>, next: &Host) -> Option<String> 
 
 #[cfg(test)]
 mod tests {
-    use super::{ALLOW, Alerts, DENY, Notice, body, bot_wants, exited_terminal, gone, group_wants, stop_failed, turn_changed, upgrade_toast, wants_banner};
+    use super::{
+        ALLOW, Alerts, DENY, HOLD, Notice, body, bot_wants, exited_terminal, gone, group_wants, stop_failed, turn_changed, upgrade_toast, wants_banner,
+    };
     use crate::status::Status;
+    use agents::bots::{Bot, BotEvent, Thread};
     use agents::{Agents, Event, Host, Permission, Summary};
+    use std::time::{Duration, Instant};
     use store::Notifications;
 
     fn agent(id: &str, status: &str) -> Summary {
@@ -720,7 +771,7 @@ mod tests {
             .iter()
             .map(|(agent, q)| Permission { request_id: q.to_string(), agent_id: agent.to_string(), tool_name: "Bash".into(), ..Default::default() })
             .collect();
-        alerts.sync(&Agents { list: list.to_vec(), pending, ..Default::default() }, |a| format!("app · {}", a.id), |_, _| !quiet, false)
+        alerts.sync(&Agents { list: list.to_vec(), pending, ..Default::default() }, |a| format!("app · {}", a.id), |_, _| !quiet, false, Instant::now())
     }
 
     fn notice(id: &str, line: &str, ask: Option<&str>) -> Notice {
@@ -745,6 +796,45 @@ mod tests {
         assert_eq!((first, again), (vec![notice("a", "Needs you", None)], vec![]));
     }
 
+    fn of_bot(id: &str, status: &str) -> Summary {
+        Summary { bot_id: "scout".into(), failed: status == "failed", ..agent(id, if status == "failed" { "done" } else { status }) }
+    }
+
+    /// The sessions of Scout as they are now, its main chat `main` and the thread `t` waiting for the usage limit until then.
+    fn scout(list: &[Summary], main: i64, t: i64) -> Agents {
+        let mut agents = Agents { list: list.to_vec(), ..Default::default() };
+        let bots = vec![Bot { id: "scout".into(), agent_id: "main".into(), limited_until: main, ..Default::default() }];
+        let threads = vec![Thread { id: "bt".into(), bot_id: "scout".into(), agent_id: "t".into(), limited_until: t, ..Default::default() }];
+        agents.apply_from(None, Event::Bot(BotEvent::List { bots, threads }));
+        agents
+    }
+
+    #[test]
+    fn a_bots_failed_turn_is_told_of_once_it_is_known_not_to_go_on_by_itself() {
+        let (mut alerts, start) = (Alerts::new(), Instant::now());
+        let mut at =
+            |list: &[Summary], after: Duration| alerts.sync(&scout(list, 0, 0), |a| format!("app · {}", a.id), |_, _| true, false, start + after).len();
+        assert_eq!(at(&[of_bot("main", "working")], Duration::ZERO), 0);
+        let failed = [of_bot("main", "failed")];
+        assert_eq!([at(&failed, Duration::ZERO), at(&failed, HOLD / 2), at(&failed, HOLD), at(&failed, HOLD * 2)], [0, 0, 1, 0]);
+    }
+
+    #[test]
+    fn a_bot_at_its_usage_limit_is_told_of_once_for_all_its_work_until_it_has_gone_on() {
+        let (mut alerts, now) = (Alerts::new(), Instant::now());
+        let mut at = |main: &str, t: &str, limits: (i64, i64)| {
+            let agents = scout(&[of_bot("main", main), of_bot("t", t)], limits.0, limits.1);
+            alerts.sync(&agents, |_| String::new(), |_, s| s == Status::Failed, false, now).into_iter().map(|n| n.body).collect::<Vec<_>>()
+        };
+        assert!(at("working", "working", (0, 0)).is_empty());
+        let told = at("failed", "working", (9, 0));
+        assert!(told.len() == 1 && told[0].starts_with("Usage limit reached. Goes on at "), "{told:?}");
+        assert!(at("failed", "failed", (9, 9)).is_empty(), "another of its sessions");
+        assert!(at("working", "failed", (0, 9)).is_empty() && at("failed", "failed", (9, 9)).is_empty(), "refused again");
+        assert!(at("done", "done", (0, 0)).is_empty() && at("working", "done", (0, 0)).is_empty());
+        assert_eq!(at("failed", "done", (9, 0)).len(), 1, "the next limit");
+    }
+
     #[test]
     fn viewing_an_agents_pane_marks_it_seen_instead_of_notifying() {
         let mut alerts = Alerts::new();
@@ -760,8 +850,9 @@ mod tests {
         let mut alerts = Alerts::new();
         let list = [agent("a", "working")];
         alerts.view(&["t-a".into()], &list);
-        alerts.sync(&Agents { list: list.to_vec(), ..Default::default() }, |a| format!("app · {}", a.id), |_, _| true, true);
-        let show = alerts.sync(&Agents { list: vec![agent("a", "done")], ..Default::default() }, |a| format!("app · {}", a.id), |_, _| true, true);
+        alerts.sync(&Agents { list: list.to_vec(), ..Default::default() }, |a| format!("app · {}", a.id), |_, _| true, true, Instant::now());
+        let show =
+            alerts.sync(&Agents { list: vec![agent("a", "done")], ..Default::default() }, |a| format!("app · {}", a.id), |_, _| true, true, Instant::now());
         assert_eq!(show, vec![notice("a", "Done", None)]);
     }
 

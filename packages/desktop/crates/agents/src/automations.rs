@@ -4,6 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 const MAX_NAME: usize = 80;
 const MAX_PROMPT: usize = 64 << 10;
+const MAX_CHECK: usize = 4 << 10;
 const EVERY_MIN: std::ops::RangeInclusive<u32> = 5..=10080;
 /// The accesses pocketd takes for a run; empty is the agent's own settings.
 const ACCESSES: [&str; 6] = ["", "settings", "ask", "edits", "auto", "full"];
@@ -74,6 +75,12 @@ pub struct Automation {
     /// The bot whose main chat each run posts into; `folder` is empty then.
     #[serde(default)]
     pub bot_id: String,
+    /// A shell command pocketd runs before each run by the clock, which is skipped when it prints nothing.
+    #[serde(default)]
+    pub check: String,
+    /// The user agreed to `check` as it reads. Without it only a bot with full access has it run.
+    #[serde(default)]
+    pub check_approved: bool,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -156,6 +163,9 @@ pub struct AutomationDraft {
     pub time_zone: String,
     #[serde(rename = "botId", skip_serializing_if = "String::is_empty")]
     pub bot_id: String,
+    /// `None` leaves the saved one as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
 }
 
 impl AutomationDraft {
@@ -176,6 +186,9 @@ impl AutomationDraft {
         }
         if self.folder.is_empty() && self.bot_id.is_empty() {
             return Some("Pick a folder");
+        }
+        if self.check.as_ref().is_some_and(|c| c.len() > MAX_CHECK) {
+            return Some("Shorten the check to 4 KB");
         }
         if !ACCESSES.contains(&self.access.as_str()) {
             return Some("Pick a permission mode");
@@ -269,6 +282,7 @@ mod tests {
             effort: String::new(),
             time_zone: String::new(),
             bot_id: String::new(),
+            check: None,
         }
     }
 

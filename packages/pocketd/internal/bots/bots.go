@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -48,6 +49,9 @@ type Bots struct {
 	Aside func(ctx context.Context, bot proto.Bot, a Aside) (string, error)
 	// Happenings start the bots on events. Set it before Run.
 	Happenings Happenings
+	// OnWait hears that session, a bot's, waits for its account's usage limit to reset, which is until then. Set it
+	// before Run; nil for nobody.
+	OnWait func(session string, until time.Time)
 
 	mu       sync.Mutex
 	bots     []proto.Bot
@@ -62,6 +66,9 @@ type Bots struct {
 	voice map[chat]string
 	// groups are in creation order.
 	groups []*group
+	// stalls are, by session, the turns the usage limit of their account ended, and goneOn those that went on and
+	// haven't ended since.
+	stalls, goneOn map[string]*stall
 	// recovered is once every session that comes back after a start is listed.
 	recovered bool
 
@@ -121,7 +128,7 @@ func (m member) role() Role {
 
 // Open reads the bots from db. Their folders are under home, pocketd's own.
 func Open(db *sql.DB, home string, files func() registry.File) (*Bots, error) {
-	b := &Bots{db: db, home: home, files: files, hub: hub.New(), threads: map[string]*thread{}, turns: map[chat][]turn{}, voice: map[chat]string{}, starting: map[string]member{}, ending: map[string]bool{}, chats: newChats(), waitings: waitings{sending: map[member]bool{}}, happening: happening{asked: map[string]time.Time{}, found: map[string]time.Time{}, down: map[string]time.Time{}, rests: map[string]time.Time{}}}
+	b := &Bots{db: db, home: home, files: files, hub: hub.New(), threads: map[string]*thread{}, turns: map[chat][]turn{}, voice: map[chat]string{}, starting: map[string]member{}, stalls: map[string]*stall{}, goneOn: map[string]*stall{}, ending: map[string]bool{}, chats: newChats(), waitings: waitings{sending: map[member]bool{}}, happening: happening{asked: map[string]time.Time{}, found: map[string]time.Time{}, down: map[string]time.Time{}, rests: map[string]time.Time{}}}
 	var err error
 	if b.bots, err = load(db); err == nil {
 		err = b.loadThreads()
@@ -135,6 +142,9 @@ func Open(db *sql.DB, home string, files func() registry.File) (*Bots, error) {
 	if err == nil {
 		err = b.loadTurns()
 	}
+	if err == nil {
+		err = b.loadStalls()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("bots: %w", err)
 	}
@@ -143,8 +153,9 @@ func Open(db *sql.DB, home string, files func() registry.File) (*Bots, error) {
 
 func load(db *sql.DB) ([]proto.Bot, error) {
 	rows, err := db.Query(`SELECT b.id, b.name, COALESCE(p.path, ''), b.provider, b.model, b.effort, b.access, b.session, b.paused, b.notify_needs, b.notify_done, b.queue, b.shape, b.color,
-			b.tidy, b.follow_ups, b.check_in, COALESCE(u.checked_at, 0)
-		FROM zoes_bots b LEFT JOIN projects p ON p.id = b.project_id LEFT JOIN zoes_bot_upkeep u ON u.bot_id = b.id ORDER BY b.created_at, b.rowid`)
+			b.tidy, b.follow_ups, b.check_in, COALESCE(u.checked_at, 0), COALESCE(s.until, 0)
+		FROM zoes_bots b LEFT JOIN projects p ON p.id = b.project_id LEFT JOIN zoes_bot_upkeep u ON u.bot_id = b.id
+			LEFT JOIN zoes_bot_stalls s ON s.session = b.session ORDER BY b.created_at, b.rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +164,7 @@ func load(db *sql.DB) ([]proto.Bot, error) {
 	for rows.Next() {
 		var x proto.Bot
 		if err := rows.Scan(&x.ID, &x.Name, &x.Project, &x.Provider, &x.Model, &x.Effort, &x.Access, &x.AgentID, &x.Paused, &x.NotifyNeeds, &x.NotifyDone, &x.Queue, &x.Shape, &x.Color,
-			&x.Tidy, &x.FollowUps, &x.CheckIn, &x.CheckedAt); err != nil {
+			&x.Tidy, &x.FollowUps, &x.CheckIn, &x.CheckedAt, &x.LimitedUntil); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -384,12 +395,12 @@ func (b *Bots) Update(id string, e proto.BotEdit) error {
 	if !ok {
 		return ErrUnknown
 	}
+	was := x
 	set(&x.Name, e.Name)
 	set(&x.Project, e.Project)
 	set(&x.Provider, e.Provider)
 	set(&x.Model, e.Model)
 	set(&x.Effort, e.Effort)
-	had := x.Access
 	set(&x.Access, e.Access)
 	set(&x.Tidy, e.Tidy)
 	set(&x.NotifyNeeds, e.NotifyNeeds)
@@ -417,8 +428,11 @@ func (b *Bots) Update(id string, e proto.BotEdit) error {
 	}
 	err = b.change(`UPDATE zoes_bots SET name = ?, project_id = ?, provider = ?, model = ?, effort = ?, access = ?, notify_needs = ?, notify_done = ?, queue = ?, tidy = ?, follow_ups = ?, check_in = ? WHERE id = ?`,
 		x.Name, project, x.Provider, x.Model, x.Effort, x.Access, x.NotifyNeeds, x.NotifyDone, x.Queue, x.Tidy, x.FollowUps, x.CheckIn, id)
-	if err == nil && orch.Broader(had, x.Access) {
+	if err == nil && orch.Broader(was.Access, x.Access) {
 		b.narrow(id, x.Access)
+	}
+	if err == nil && was.Provider != x.Provider {
+		b.endStalls(id)
 	}
 	return err
 }
@@ -570,6 +584,7 @@ func (b *Bots) Delete(id string) error {
 		}
 	}
 	b.dropExchanges(id)
+	maps.DeleteFunc(b.stalls, func(_ string, s *stall) bool { return s.at.bot == id })
 	return errors.Join(b.reload(), os.RemoveAll(b.Dir(id)), remove(b.instructions(id, RoleMain)), remove(b.instructions(id, RoleThread)), remove(b.instructions(id, RoleSeat)))
 }
 

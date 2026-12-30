@@ -27,14 +27,19 @@ public struct GroupMember: Codable, Hashable, Sendable {
     public var botId: String
     /// Its session in the group; nil while it has none.
     public var agentId: String?
+    /// When that session, whose turn the account's usage limit ended, goes on by itself, in Unix milliseconds.
+    public var limitedUntil: Int?
     public var left: Bool?
     public var name: String?
     public var shape: String?
     public var color: String?
 
-    public init(botId: String, agentId: String? = nil, left: Bool? = nil, name: String? = nil, shape: String? = nil, color: String? = nil) {
+    public init(
+        botId: String, agentId: String? = nil, limitedUntil: Int? = nil, left: Bool? = nil, name: String? = nil, shape: String? = nil, color: String? = nil
+    ) {
         self.botId = botId
         self.agentId = agentId
+        self.limitedUntil = limitedUntil
         self.left = left
         self.name = name
         self.shape = shape

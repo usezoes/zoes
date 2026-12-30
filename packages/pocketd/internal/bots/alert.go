@@ -9,11 +9,12 @@ import (
 )
 
 // Alert is where the user finds what session, a bot's, has for them, and whether they are told of it when they are away:
-// kind is push.NeedsYou, for the ask request, Done or Failed. A thread that reports to its bot and work for another bot are told by whoever
+// kind is push.NeedsYou, for the ask request, Done, Failed or Waiting. A thread that reports to its bot and work for another bot are told by whoever
 // takes the result.
 func (b *Bots) Alert(session, kind, request string) (push.Chat, bool) {
 	b.mu.Lock()
 	m, ok := b.member(session)
+	waits := b.stalls[session] != nil
 	var place string
 	var notify, reports bool
 	if g := b.group(m.group); g != nil {
@@ -24,7 +25,8 @@ func (b *Bots) Alert(session, kind, request string) (push.Chat, bool) {
 	}
 	b.mu.Unlock()
 	x, had := b.Get(m.bot)
-	if !ok || !had {
+	if !ok || !had || waits && kind == push.Failed {
+		// OnWait tells of a wait.
 		return push.Chat{}, false
 	}
 	if m.group == "" {
@@ -37,7 +39,7 @@ func (b *Bots) Alert(session, kind, request string) (push.Chat, bool) {
 	if request != "" {
 		at.Message = askID(request)
 	}
-	if !notify || kind == push.NeedsYou {
+	if !notify || kind == push.NeedsYou || kind == push.Waiting {
 		return at, notify
 	}
 	b.Flush()

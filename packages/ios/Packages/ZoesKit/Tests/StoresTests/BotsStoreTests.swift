@@ -85,6 +85,19 @@ struct BotsStoreTests {
         #expect(rows[0].looks.count == 3)
     }
 
+    @Test("a bot at its usage limit goes on by itself, and in a group the others still answer")
+    func limited() {
+        let s = store(SampleBots.messages(ending: []))
+        var bots = SampleBots.bots, groups = SampleBots.groups
+        bots[0].limitedUntil = 9
+        groups[0].members[0].limitedUntil = 7
+        s.take([.botList(BotList(bots: bots, threads: SampleBots.threads)), .groupList(GroupList(groups: groups))])
+        #expect(s.away(.bot(bots[0].id)) == .limited(9) && s.away(group) == nil)
+        #expect(s.limited(group).map { $0.names == ["Scout"] && $0.until == 7 } == true && s.limited(.bot(bots[0].id)) == nil)
+        s.disconnected()
+        #expect(s.away(.bot(bots[0].id)) == .offline)
+    }
+
     @Test("a computer that went away shows its bots offline and at nothing")
     func offline() {
         let s = store()

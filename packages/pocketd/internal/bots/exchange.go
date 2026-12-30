@@ -288,7 +288,9 @@ func (b *Bots) under(m member) string {
 // again has c told anew of what its turn, now lost, was about; mu is held.
 func (b *Bots) again(c chat) {
 	b.moves(exAnswered, func(e *exchange) bool { return e.from() == c && e.State == exHearing })
-	b.moves(exWaiting, func(e *exchange) bool { return e.to() == c && e.State == exHeard && !b.waitsForParts(e) })
+	b.moves(exWaiting, func(e *exchange) bool {
+		return e.to() == c && e.State == exHeard && !b.waitsForParts(e) && !b.stalledOn(e.ID)
+	})
 }
 
 // clear sorts out what these chats were asked or told that they can't get, so that nothing waits for them: what was lost
@@ -520,6 +522,8 @@ func (b *Bots) Mates(bot string) []Mate {
 			m.State = "not running"
 		case s == "needsYou":
 			m.State = "waiting for the user"
+		case y.LimitedUntil > 0:
+			m.State = "waiting for its usage limit to reset"
 		case s == "working":
 			m.State = "working"
 		}
@@ -731,7 +735,7 @@ func (b *Bots) sweep(c chat) {
 	b.mu.Lock()
 	var left []string
 	for _, e := range b.exchanges {
-		if e.to() == c && e.State == exHeard && !b.waitsForParts(e) && !slices.ContainsFunc(b.turns[c], func(t turn) bool { return t.Within == e.ID }) {
+		if e.to() == c && e.State == exHeard && !b.waitsForParts(e) && !b.stalledOn(e.ID) && !slices.ContainsFunc(b.turns[c], func(t turn) bool { return t.Within == e.ID }) {
 			left = append(left, e.ID)
 		}
 	}

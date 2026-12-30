@@ -155,6 +155,8 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 		}
 	case "bots.stop":
 		return later(func() error { return bots.StopTurn(v.ID, v.ThreadID) })
+	case "bots.goOn":
+		return later(func() error { return bots.GoOn(v.ID, v.ThreadID) })
 	}
 	if err == nil {
 		c.send(proto.NewAck(m.ID))
@@ -210,6 +212,8 @@ func (c *conn) groupVerb(m proto.ClientMessage) error {
 		err = bots.UnsendIn(v.ID, v.MessageID)
 	case "groups.stop":
 		return c.later(m.ID, func() error { return bots.StopGroup(v.ID) })
+	case "groups.goOn":
+		return c.later(m.ID, func() error { return bots.GoOnIn(v.ID) })
 	}
 	if err == nil {
 		c.send(proto.NewAck(m.ID))

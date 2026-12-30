@@ -1,0 +1,16 @@
+# As bots-limit.txt, in dark.
+fixture sessions
+env FIXTURE_BOTS=1 FIXTURE_LIMIT=1
+dark
+click #nav-bots
+wait 1500
+click #talk-b1 #input-state
+type Look at the crash first
+key enter
+wait 1000
+shot limit-waits-dark
+click #Automations
+wait 700
+click #bot-auto-1
+wait 700
+shot check-needs-ok-dark

@@ -2,6 +2,8 @@ use super::face::{Act, Looks, Stir, face, mascot, posing};
 use super::group::cluster;
 use super::logic::{Line, Phase, line};
 use super::menu::{Menu, more_button};
+use super::outbox::Away;
+use super::threads::goes_on;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Column, HAS_LIGHTS, HEADER, SEAM, TOGGLE, aside_head_pad, aside_title, drag_area, seam_grip};
 use crate::sidebar::rail::{bottom_bar, slot};
@@ -76,7 +78,7 @@ impl Row {
         let asked = own.into_iter().chain(waiting).find_map(|id| d.agents.pending.iter().find(|p| p.agent_id == id));
         let ask = asked.map(asks);
         let last = d.agents.bots.chat(&bot.id).and_then(|c| c.last_said());
-        let line = line(d.bot_online(bot), bot.paused, status, chat.map_or("", |a| &a.error), last, &phases, ask);
+        let line = line(d.away(&bot.id), status, chat.map_or("", |a| &a.error), last, &phases, ask);
         let unread = status == Some(Status::Done) && !d.agents.bots.chat(&bot.id).is_some_and(Chat::worked_for_teammate);
         let latest = threads.iter().map(|t| t.moved_at()).chain(chat.map(|a| a.updated_at)).max().unwrap_or_default();
         let works = status == Some(Status::Working) || phases.contains(&Phase::Working);
@@ -85,7 +87,7 @@ impl Row {
             name: bot.name.clone(),
             looks: vec![Looks::of(bot)],
             busy: Vec::new(),
-            act: act(&line, status == Some(Status::Failed), works, unread),
+            act: act(&line, status == Some(Status::Failed) && bot.limited_until == 0, works, unread),
             when: ago(latest, now),
             unread,
             waits: d.waits_in(&bot.id).len(),
@@ -104,9 +106,11 @@ impl Row {
         let status = (!waiting.is_empty()).then_some(Status::NeedsYou);
         // One of the waiting is the group's own, and the rest count as its threads do.
         let others = vec![Phase::Needs; waiting.len().saturating_sub(1)];
-        let line = line(d.group_online(g), false, status, "", last.as_ref(), &others, ask);
-        let unread = seats.iter().any(|(bot, _, s)| *s == Some(Status::Done) && !chat.is_some_and(|c| c.worked_for_mate(bot)));
         let at_work = |bot: &str| d.agents.bots.group_work(&g.id).is_some_and(|w| w.bots.iter().any(|b| b.bot_id == bot && !b.waits));
+        let limited = g.limited().map(|m| m.limited_until).min().filter(|_| !g.bots().any(at_work));
+        let away = if d.group_online(g) { limited.map(Away::Limited) } else { Some(Away::Offline) };
+        let line = line(away, status, "", last.as_ref(), &others, ask);
+        let unread = seats.iter().any(|(bot, _, s)| *s == Some(Status::Done) && !chat.is_some_and(|c| c.worked_for_mate(bot)));
         let latest = last.as_ref().map_or(g.created_at, |m| m.at);
         Self {
             id: g.id.clone(),
@@ -162,6 +166,7 @@ fn point(at: &mut Option<SharedString>, key: &SharedString, over: bool) -> bool 
 fn act(line: &Line, failed: bool, works: bool, unread: bool) -> Act {
     match line {
         Line::Offline | Line::Paused => Act::Asleep,
+        Line::Limited(_) if !works => Act::Asleep,
         Line::Asks(..) | Line::Need(_) => Act::Asking,
         _ if failed => Act::Sad,
         _ if works => Act::Busy,
@@ -184,6 +189,7 @@ fn says(row: &Row, host: impl Fn() -> String) -> String {
         Line::Offline | Line::Paused if row.waits > 0 => many("1 message waits", "{} messages wait", row.waits),
         Line::Offline => i18n::tf("{} is offline", &[&host()]),
         Line::Paused => i18n::t("Paused").into(),
+        Line::Limited(until) => goes_on(*until),
         Line::Asks(text, _) | Line::Failed(text) => text.clone(),
         Line::Need(n) => many("1 thread needs you", "{} threads need you", *n),
         Line::Running(n) => many("1 thread working", "{} threads working", *n),
@@ -232,7 +238,7 @@ fn two_lines(row: &Row, more: Option<(SharedString, bool)>, host: impl Fn() -> S
                 .gap(px(8.))
                 .text_size(px(12.5))
                 .text_color(ink)
-                .children((row.away() && row.waits > 0).then(|| icon("clock", 13., TEXT_3)))
+                .children((row.away() && row.waits > 0 || matches!(row.line, Line::Limited(_))).then(|| icon("clock", 13., TEXT_3)))
                 .child(div().flex_1().min_w_0().truncate().child(says(row, host)))
                 .children(waiting)
                 .when(row.unread, |d| d.child(ui::dot(7., ACCENT_FILL))),
@@ -557,6 +563,7 @@ mod tests {
     fn a_bots_face_says_what_its_row_does_most_urgent_first() {
         assert_eq!(act(&Line::Paused, true, true, true), Act::Asleep);
         assert_eq!(act(&Line::Need(1), true, true, false), Act::Asking);
+        assert_eq!([act(&Line::Limited(9), false, false, true), act(&Line::Limited(9), false, true, false)], [Act::Asleep, Act::Busy]);
         assert_eq!(act(&Line::Failed("No space left".into()), true, true, true), Act::Sad);
         assert_eq!(act(&Line::Asks("Which?".into(), 1), false, true, true), Act::Asking);
         assert_eq!(act(&Line::Said("On it".into()), false, true, true), Act::Busy);

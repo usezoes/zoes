@@ -150,7 +150,7 @@ func TestOnlyOneOfTwoClaimsOnTheSameDueTimeWins(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			if _, ok := s.Claim(a.ID, due, now); ok {
+			if _, ok := s.Claim(a.ID, due, now, false); ok {
 				mu.Lock()
 				wins++
 				mu.Unlock()
@@ -172,10 +172,10 @@ func TestAClaimSurvivesARestartSoTheSameDueTimeIsNotClaimedAgain(t *testing.T) {
 	s := open(t, db)
 	a := saved(t, s, at(9, 8, 0))
 	due, now := time.UnixMilli(a.NextRunAt), at(9, 9, 0)
-	if _, ok := s.Claim(a.ID, due, now); !ok {
+	if _, ok := s.Claim(a.ID, due, now, false); !ok {
 		t.Fatal("first claim lost")
 	}
-	if _, ok := open(t, db).Claim(a.ID, due, now); ok {
+	if _, ok := open(t, db).Claim(a.ID, due, now, false); ok {
 		t.Fatal("claimed twice across a restart")
 	}
 }
@@ -184,10 +184,10 @@ func TestAClaimOnAPausedOrDeletedAutomationLoses(t *testing.T) {
 	s := openNew(t)
 	a := saved(t, s, at(9, 8, 0))
 	s.Enable(a.ID, false, at(9, 8, 1))
-	if _, ok := s.Claim(a.ID, time.UnixMilli(a.NextRunAt), at(9, 9, 0)); ok {
+	if _, ok := s.Claim(a.ID, time.UnixMilli(a.NextRunAt), at(9, 9, 0), false); ok {
 		t.Fatal("claimed a paused automation")
 	}
-	if _, ok := s.Claim("nope", time.UnixMilli(a.NextRunAt), at(9, 9, 0)); ok {
+	if _, ok := s.Claim("nope", time.UnixMilli(a.NextRunAt), at(9, 9, 0), false); ok {
 		t.Fatal("claimed an unknown automation")
 	}
 }
@@ -197,7 +197,7 @@ func TestAClaimLaterThanTheGraceWindowIsSkipped(t *testing.T) {
 	a := saved(t, s, at(9, 8, 0))
 	due := time.UnixMilli(a.NextRunAt)
 	now := due.Add(Grace + time.Minute)
-	run, ok := s.Claim(a.ID, due, now)
+	run, ok := s.Claim(a.ID, due, now, false)
 	if !ok || run.Status != "skipped" || run.Why != machine.Word+" asleep" || run.StartedAt != due.UnixMilli() {
 		t.Fatalf("%v %+v", ok, run)
 	}
@@ -212,7 +212,7 @@ func TestAClaimWhileARunIsActiveIsSkipped(t *testing.T) {
 		a := saved(t, s, at(9, 8, 0))
 		first, _ := s.Begin(a.ID, at(9, 8, 30))
 		s.Update(first.ID, func(r *proto.Run) { r.Status = status })
-		run, ok := s.Claim(a.ID, time.UnixMilli(a.NextRunAt), at(9, 9, 0))
+		run, ok := s.Claim(a.ID, time.UnixMilli(a.NextRunAt), at(9, 9, 0), false)
 		if !ok || run.Status != "skipped" || run.Why != "Still working" {
 			t.Fatalf("%s: %v %+v", status, ok, run)
 		}
@@ -224,7 +224,7 @@ func TestAClaimAfterTheLastRunFinishedStarts(t *testing.T) {
 	a := saved(t, s, at(9, 8, 0))
 	first, _ := s.Begin(a.ID, at(9, 8, 30))
 	s.Update(first.ID, func(r *proto.Run) { r.Status = "succeeded" })
-	if run, ok := s.Claim(a.ID, time.UnixMilli(a.NextRunAt), at(9, 9, 0)); !ok || run.Status != "pending" {
+	if run, ok := s.Claim(a.ID, time.UnixMilli(a.NextRunAt), at(9, 9, 0), false); !ok || run.Status != "pending" {
 		t.Fatalf("%v %+v", ok, run)
 	}
 }
@@ -262,7 +262,7 @@ func TestAShorterGraceSkipsARunTheDefaultWouldStart(t *testing.T) {
 	s.Grace = func() time.Duration { return time.Hour }
 	a := saved(t, s, at(9, 8, 0))
 	due := time.UnixMilli(a.NextRunAt)
-	if run, ok := s.Claim(a.ID, due, due.Add(2*time.Hour)); !ok || run.Status != "skipped" {
+	if run, ok := s.Claim(a.ID, due, due.Add(2*time.Hour), false); !ok || run.Status != "skipped" {
 		t.Fatalf("%v %+v", ok, run)
 	}
 }
@@ -285,7 +285,7 @@ func TestSnapshotListsRunsNewestFirstAcrossAutomations(t *testing.T) {
 	a, b := saved(t, s, at(9, 8, 0)), saved(t, s, at(9, 8, 0))
 	r1, _ := s.Begin(a.ID, at(9, 8, 1))
 	r2, _ := s.Begin(b.ID, at(9, 8, 2))
-	skipped, _ := s.Claim(a.ID, time.UnixMilli(a.NextRunAt), at(9, 9, 0).Add(Grace+time.Hour))
+	skipped, _ := s.Claim(a.ID, time.UnixMilli(a.NextRunAt), at(9, 9, 0).Add(Grace+time.Hour), false)
 	_, runs := s.Snapshot()
 	var ids []string
 	for _, r := range runs {

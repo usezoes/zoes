@@ -22,10 +22,12 @@ type GroupMember struct {
 	BotID string `json:"botId"`
 	// AgentID is its session in the group; "" while it has none.
 	AgentID string `json:"agentId,omitempty"`
-	Left    bool   `json:"left,omitempty"`
-	Name    string `json:"name,omitempty"`
-	Shape   string `json:"shape,omitempty"`
-	Color   string `json:"color,omitempty"`
+	// LimitedUntil is Bot.LimitedUntil for that session.
+	LimitedUntil int64  `json:"limitedUntil,omitempty"`
+	Left         bool   `json:"left,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Shape        string `json:"shape,omitempty"`
+	Color        string `json:"color,omitempty"`
 }
 
 // GroupEdit is what groups.create and groups.update set; nil leaves a field as it is.
@@ -63,6 +65,7 @@ var groupVerbs = map[string]verbDecoder{
 		return f.text("messageId", &g.MessageID) && f.get("pinned", &g.Pinned)
 	}),
 	"groups.stop":      groupVerb(func(fields, *GroupVerb) bool { return true }),
+	"groups.goOn":      groupVerb(func(fields, *GroupVerb) bool { return true }),
 	"groups.steps.get": groupVerb(func(f fields, g *GroupVerb) bool { return f.text("messageId", &g.MessageID) }),
 	"groups.react": groupVerb(func(f fields, g *GroupVerb) bool {
 		return f.text("messageId", &g.MessageID) && f.get("emoji", &g.Emoji) && validReaction(g.Emoji)

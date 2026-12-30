@@ -4,6 +4,8 @@ import Wire
 /// How a thread is going, most urgent first.
 public enum BotPhase: Int, Hashable, Sendable {
     case needs, failed, working
+    /// It goes on by itself once its account's usage limit has reset.
+    case limited
     /// Its computer can't be reached, so nothing it says is current.
     case away
     case idle, done
@@ -17,6 +19,7 @@ public enum BotPhase: Int, Hashable, Sendable {
             case .needsYou: .needs
             case .working: .working
             case _ where done: .done
+            case _ where thread.limitedUntil != nil: .limited
             case .failed: .failed
             case nil where thread.error?.isEmpty == false: .failed
             case nil where thread.agentId?.isEmpty != false: .working
@@ -31,6 +34,7 @@ public enum BotPhase: Int, Hashable, Sendable {
         case .needs: "Needs you"
         case .failed: "Failed"
         case .working: "Working"
+        case .limited: "At its usage limit"
         case .away: "Offline"
         case .idle: "Idle"
         case .done: "Done"
@@ -41,6 +45,8 @@ public enum BotPhase: Int, Hashable, Sendable {
 /// Why what is written to a bot or a group waits.
 public enum BotAway: Hashable, Sendable {
     case offline, paused
+    /// Its account is at its usage limit until then, in Unix milliseconds.
+    case limited(Int)
 
     /// Why bots nobody takes a message for are away: their computer isn't `online`, or every one is paused.
     public init?(online: Bool, paused: [Bool]) {
@@ -55,7 +61,12 @@ public enum BotAway: Hashable, Sendable {
     /// When the `n` messages that wait for `who` go, or what is written if there are none.
     public func until(_ n: Int, who: String) -> String {
         let what = n == 0 ? "What you write waits" : n == 1 ? "1 message waits" : "\(n) messages wait"
-        return "\(what) until \(who) is \(self == .offline ? "back" : "resumed")."
+        return switch self {
+        case .offline: "\(what) until \(who) is back."
+        case .paused: "\(what) until \(who) is resumed."
+        case .limited(let until) where n == 0: "Goes on at \(TimeText.soon(ms: until))."
+        case .limited(let until): "\(what) until \(TimeText.soon(ms: until))."
+        }
     }
 }
 
@@ -66,6 +77,8 @@ public enum BotLine: Hashable, Sendable {
     case asks(String, Int)
     /// So many threads need the user, and none asks anything.
     case need(Int)
+    /// It goes on by itself then, in Unix milliseconds.
+    case limited(Int)
     /// Its last turn ended in this error.
     case failed(String)
     case running(Int)
@@ -77,12 +90,16 @@ public enum BotLine: Hashable, Sendable {
     public init(away: BotAway?, status: Status?, error: String?, last: BotMessage?, phases: [BotPhase], ask: String?) {
         let need = phases.count(where: \.wantsYou)
         let running = phases.count { $0 == .working }
-        if let away {
-            self = away == .offline ? .offline : .paused
+        if away == .offline {
+            self = .offline
+        } else if away == .paused {
+            self = .paused
         } else if let ask {
             self = .asks(Self.firstLine(ask), need + (status == .needsYou ? 1 : 0))
         } else if need > 0 {
             self = .need(need)
+        } else if case .limited(let until) = away {
+            self = .limited(until)
         } else if status == .failed, let error, !blank(error) {
             self = .failed(Self.firstLine(error))
         } else if running > 0 {
@@ -106,6 +123,7 @@ public enum BotLine: Hashable, Sendable {
         case .offline: return "\(machine) is offline"
         case .paused: return "Paused"
         case .asks(let text, _), .failed(let text): return text
+        case .limited(let until): return "Goes on at \(TimeText.soon(ms: until))"
         case .need(let n): return many(n, "thread needs you", "threads need you")
         case .running(let n): return many(n, "thread working", "threads working")
         case .you(let text): return "You: \(text)"
@@ -131,6 +149,7 @@ extension BotAct {
         self =
             switch line {
             case .offline, .paused: .asleep
+            case .limited where !works: .asleep
             case .asks, .need: .asking
             default: failed ? .sad : works ? .busy : unread ? .glad : .rest
             }

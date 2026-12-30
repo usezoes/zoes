@@ -36,6 +36,8 @@ pub struct Member {
     pub bot_id: String,
     /// Its session in the group; empty while it has none.
     pub agent_id: String,
+    /// As [`Bot::limited_until`].
+    pub limited_until: i64,
     pub left: bool,
     pub name: String,
     pub shape: String,
@@ -46,6 +48,11 @@ impl Group {
     /// The ids of the bots in it now.
     pub fn bots(&self) -> impl Iterator<Item = &str> {
         self.members.iter().filter(|m| !m.left).map(|m| m.bot_id.as_str())
+    }
+
+    /// The bots that wait for their account's usage limit to reset.
+    pub fn limited(&self) -> impl Iterator<Item = &Member> {
+        self.members.iter().filter(|m| !m.left && m.limited_until > 0)
     }
 
     pub fn member(&self, bot: &str) -> Option<&Member> {
@@ -113,6 +120,9 @@ pub enum GroupVerb {
     Pin { message_id: String, pinned: bool },
     #[serde(rename = "groups.stop")]
     Stop {},
+    /// Has every bot that waits for its usage limit go on now.
+    #[serde(rename = "groups.goOn")]
+    GoOn {},
     #[serde(rename = "groups.steps.get")]
     Steps { message_id: String },
     /// As `bots.react`.
@@ -396,6 +406,7 @@ mod tests {
             ("groups_unsend.json", GroupVerb::Unsend { message_id: "m1".into() }),
             ("groups_pin.json", GroupVerb::Pin { message_id: "a8/2".into(), pinned: false }),
             ("groups_stop.json", GroupVerb::Stop {}),
+            ("groups_goOn.json", GroupVerb::GoOn {}),
             ("groups_steps_get.json", GroupVerb::Steps { message_id: "a8/2".into() }),
             ("groups_react.json", GroupVerb::React { message_id: "a8/2".into(), emoji: "🎉".into() }),
         ];

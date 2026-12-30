@@ -1,3 +1,4 @@
+use super::automate::check_waits;
 use super::create::{Draft, clipped};
 use super::group::Making;
 use super::logic::{PULL_EVENTS, WHENS, When};
@@ -191,6 +192,11 @@ impl Desktop {
         ui::field_box().h_auto().min_h(px(76.)).px(px(2.)).py(px(2.)).items_start().child(div().flex_1().min_w_0().child(field))
     }
 
+    fn check_box(&self) -> Div {
+        let field = Textarea::new(&self.bots.fields.check).appearance(false).font_family(MONO).text_size(px(12.5)).line_height(px(19.));
+        ui::field_box().h_auto().px(px(2.)).py(px(1.)).items_start().child(div().flex_1().min_w_0().child(field))
+    }
+
     fn dialog_close(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         ui::icon_button("bot-dialog-close", "x").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)))
     }
@@ -230,6 +236,15 @@ impl Desktop {
                         .into_any_element(),
                     field("Do", self.text_box()).into_any_element(),
                 ]);
+                if when.clocked() {
+                    let access = self.agents.bots.get(&bot).map(|b| b.access.clone()).unwrap_or_default();
+                    let note = match was.as_deref() {
+                        Some(a) if check_waits(a, &access) => (i18n::tf("{} wrote this. It runs once you save it.", &[&name]), WAITING),
+                        _ => (i18n::t("A command to run first. When it prints nothing, there is nothing new and the run is skipped.").into(), TEXT_3),
+                    };
+                    let help = div().text_size(px(12.)).line_height(px(17.)).text_color(note.1).child(note.0);
+                    body.push(field("Check first", self.check_box()).child(help).into_any_element());
+                }
                 body.extend(was.as_ref().and_then(|a| self.automation_runs(&a.id, cx)).map(|r| field("Last runs", r).into_any_element()));
                 body.extend(failed(error));
                 let extra = was.as_ref().map(|a| self.automation_actions(&bot, &a.id, cx));

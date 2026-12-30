@@ -50,6 +50,8 @@ type Bot struct {
 	AgentID string `json:"agentId,omitempty"`
 	// What is written to a paused bot waits, and its automations are skipped.
 	Paused bool `json:"paused,omitempty"`
+	// LimitedUntil is when its main chat, whose turn the account's usage limit ended, goes on by itself, unix ms.
+	LimitedUntil int64 `json:"limitedUntil,omitempty"`
 	// NotifyNeeds and NotifyDone are when the user is told about its threads: one needs them, one is done.
 	NotifyNeeds bool `json:"notifyNeeds,omitempty"`
 	NotifyDone  bool `json:"notifyDone,omitempty"`
@@ -167,6 +169,7 @@ var botVerbs = map[string]verbDecoder{
 		return f.text("messageId", &b.MessageID) && f.get("pinned", &b.Pinned)
 	}),
 	"bots.stop":      botVerb(func(f fields, b *BotVerb) bool { return f.optionalString("threadId", &b.ThreadID) }),
+	"bots.goOn":      botVerb(func(f fields, b *BotVerb) bool { return f.optionalString("threadId", &b.ThreadID) }),
 	"bots.steps.get": botVerb(func(f fields, b *BotVerb) bool { return f.text("messageId", &b.MessageID) }),
 	"bots.react": botVerb(func(f fields, b *BotVerb) bool {
 		return f.text("messageId", &b.MessageID) && f.get("emoji", &b.Emoji) && validReaction(b.Emoji)
@@ -226,6 +229,8 @@ type BotThread struct {
 	BotID string `json:"botId"`
 	// AgentID is the session that runs it; "" until that has started.
 	AgentID string `json:"agentId,omitempty"`
+	// LimitedUntil is Bot.LimitedUntil for that session.
+	LimitedUntil int64 `json:"limitedUntil,omitempty"`
 	// Error is why it never started; it has no session then.
 	Error string `json:"error,omitempty"`
 	// GroupID is the group it was started from; "" for the main chat.

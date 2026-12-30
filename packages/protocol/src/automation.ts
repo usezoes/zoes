@@ -27,6 +27,8 @@ export const AutomationDraft = Schema.Struct({
   base: Schema.optional(Schema.String),
   model: Schema.optional(Schema.String),
   effort: Schema.optional(Schema.String),
+  /** A shell command run before each run of a bot's automation by the clock, which is skipped when it prints nothing. Absent leaves the saved one. */
+  check: Schema.optional(Schema.String),
 });
 
 export const Automation = Schema.Struct({
@@ -51,6 +53,10 @@ export const Automation = Schema.Struct({
   bound: Schema.optional(Schema.String),
   webhook: Schema.optional(Schema.Boolean),
   webhookUrl: Schema.optional(Schema.String),
+  /** A shell command run before each run of a bot's automation by the clock, which is skipped when it prints nothing. */
+  check: Schema.optional(Schema.String),
+  /** The user agreed to `check` as it reads; without it only a bot with full access has it run. */
+  checkApproved: Schema.optional(Schema.Boolean),
 });
 export type Automation = typeof Automation.Type;
 

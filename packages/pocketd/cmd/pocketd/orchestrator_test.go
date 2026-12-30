@@ -188,7 +188,7 @@ func TestABoundRunsQueuedPromptIsFoundEditedOrCancelledInTheQueue(t *testing.T) 
 	if _, state := queuedEntry(e.Store())("a1", entry); state != orch.EntryCancelled {
 		t.Fatalf("after the cancel: %s", state)
 	}
-	seen, _ := automation.TurnWatcher(reg, 0, "check the build", entry, queuedEntry(e.Store()))("a1")
+	seen, _ := automation.TurnWatcher(reg, 0, "check the build", entry, queuedEntry(e.Store()), automation.Limits{})("a1")
 	if run, _ := automation.Step(proto.Run{Status: "running"}, seen, true, true); run.Status != "cancelled" {
 		t.Fatalf("the run is %q after its queued prompt was cancelled", run.Status)
 	}
@@ -207,7 +207,7 @@ func TestABoundRunsPromptHeldByAStopWaitsUntilTheNextSendReleasesItAndThenFollow
 	if _, state := queuedEntry(e.Store())("a1", entry); state != orch.EntryHeld {
 		t.Fatalf("after the stop: %s", state)
 	}
-	watch := automation.TurnWatcher(reg, after, "check the build", entry, queuedEntry(e.Store()))
+	watch := automation.TurnWatcher(reg, after, "check the build", entry, queuedEntry(e.Store()), automation.Limits{})
 	run := proto.Run{Status: "running"}
 	seen, _ := watch("a1")
 	if run, _ = automation.Step(run, seen, true, true); run.Status != "running" {

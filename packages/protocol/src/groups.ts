@@ -8,6 +8,8 @@ export const GroupMember = Schema.Struct({
   botId: Schema.String,
   /** Its session in the group; absent while it has none. */
   agentId: Schema.optional(Schema.String),
+  /** When that session, whose turn the account's usage limit ended, goes on by itself. */
+  limitedUntil: Schema.optional(Schema.Number),
   left: Schema.optional(Schema.Boolean),
   name: Schema.optional(Schema.String),
   shape: Schema.optional(Schema.String),
@@ -61,6 +63,8 @@ export const GroupsClient = [
   verb("groups.pin", { messageId: Schema.NonEmptyString, pinned: Schema.Boolean }),
   /** Stops every bot of the group, with the threads they started for it. */
   verb("groups.stop", {}),
+  /** Has every bot that waits for its usage limit go on now. */
+  verb("groups.goOn", {}),
   verb("groups.steps.get", { messageId: Schema.NonEmptyString }),
   verb("groups.react", { messageId: Schema.NonEmptyString, emoji: Schema.Union(BotEmoji, Schema.Literal("")) }),
 ] as const;

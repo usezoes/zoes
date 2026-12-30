@@ -116,6 +116,8 @@ struct Fields {
     name: Entity<InputState>,
     /// A dialog's longer text.
     text: Entity<TextareaState>,
+    /// An automation's check.
+    check: Entity<TextareaState>,
     /// An automation's time of day.
     time: Entity<InputState>,
     /// The name in the bot's settings.
@@ -129,6 +131,7 @@ impl Bots {
         let fields = Fields {
             name: cx.new(|cx| InputState::new(window, cx)),
             text: cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 8)),
+            check: cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 5).placeholder("gh issue list --search 'is:open created:>2026-12-01'")),
             time: cx.new(|cx| InputState::new(window, cx).placeholder(crate::automations::logic::DEFAULT_TIME)),
             title: cx.new(|cx| InputState::new(window, cx)),
             soul: cx.new(|cx| TextareaState::new(window, cx).auto_grow(10, 24)),
@@ -149,6 +152,7 @@ impl Bots {
                 _ => cx.notify(),
             }),
             cx.subscribe(&fields.text, |_, _, _: &InputEvent, cx| cx.notify()),
+            cx.subscribe(&fields.check, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.subscribe(&fields.time, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.subscribe_in(&fields.title, window, |this, _, ev: &InputEvent, window, cx| match ev {
                 InputEvent::PressEnter { .. } => {
@@ -288,7 +292,7 @@ impl Desktop {
     pub(crate) fn bots_wait(&self) -> bool {
         self.agents.bots.iter().any(|b| {
             let chat = self.agents.get(&b.agent_id).filter(|_| self.bot_online(b)).and_then(Status::of);
-            matches!(chat, Some(Status::NeedsYou | Status::Failed)) || self.bot_threads(b).iter().any(|t| t.phase.wants_you())
+            chat == Some(Status::NeedsYou) || chat == Some(Status::Failed) && b.limited_until == 0 || self.bot_threads(b).iter().any(|t| t.phase.wants_you())
         }) || self.agents.bots.groups().any(|g| self.group_waits(g))
     }
 

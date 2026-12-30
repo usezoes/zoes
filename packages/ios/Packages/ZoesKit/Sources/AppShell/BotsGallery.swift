@@ -30,9 +30,12 @@ public enum BotsGallery {
             ("group", [home, group], []),
             ("between", [home, group, .exchange(mac: mac, group: SampleBots.group, message: "g3")], []),
         ]
+        let limits: [(String, [Route])] = [("limit", [home, bot(SampleBots.scout)]), ("limit-list", [home]), ("limit-group", [home, group])]
         return [false, true].flatMap { dark in
             frames.map { name, path, ending in
                 GalleryScene("bots-\(name)\(dark ? "-dark" : "")", size: AppShellGallery.phone, dark: dark) { AnyView(root(path, SampleBots.messages(ending: ending))) }
+            } + limits.map { name, path in
+                GalleryScene("bots-\(name)\(dark ? "-dark" : "")", size: AppShellGallery.phone, dark: dark) { AnyView(root(path, SampleBots.limited())) }
             } + [
                 GalleryScene("bots-empty\(dark ? "-dark" : "")", size: AppShellGallery.phone, dark: dark) {
                     AnyView(root([home, bot(SampleBots.scout)], SampleBots.messages(ending: [], chat: [])))

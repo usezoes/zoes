@@ -1,0 +1,24 @@
+{
+  "type": "bots.list",
+  "bots": [
+    {
+      "id": "b1",
+      "name": "Scout",
+      "provider": "claude",
+      "access": "auto",
+      "agentId": "a1",
+      "limitedUntil": 1791450000000,
+      "tidy": "off"
+    }
+  ],
+  "threads": [
+    {
+      "id": "bt1",
+      "botId": "b1",
+      "agentId": "a4",
+      "limitedUntil": 1791450060000,
+      "title": "Uploads stall at 99%",
+      "createdAt": 5
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "type": "automations",
+  "automations": [
+    {
+      "id": "au5",
+      "name": "New bugs",
+      "prompt": "sort the new bugs",
+      "provider": "claude",
+      "folder": "",
+      "schedule": {
+        "kind": "interval",
+        "everyMin": 60
+      },
+      "enabled": true,
+      "botId": "b1",
+      "check": "gh issue list --label bug",
+      "checkApproved": true
+    }
+  ],
+  "runs": []
+}

@@ -176,6 +176,8 @@ func (b *Bots) Overview(session string, all bool) []Seen {
 			state = "couldn't start"
 		case t.AgentID == "":
 			state = "starting"
+		case t.LimitedUntil > 0:
+			state = "waiting for the usage limit to reset"
 		case state == "":
 			state = "not running"
 		case state == "needsYou":
@@ -391,6 +393,9 @@ func (b *Bots) SendThread(from, id, text string) error {
 	if t.AgentID == "" || starting {
 		return &orch.Failure{Code: orch.CodeUnavailable, Message: "That thread is still starting; try again in a moment"}
 	}
+	if b.WaitsIn(t.AgentID) {
+		return errLimited
+	}
 	said := proto.BotMessage{ID: newID("bm_"), ThreadID: id, From: proto.FromMain, Kind: proto.SaysText, Text: text}
 	if m.thread != "" {
 		said.From, said.ThreadIDs = proto.FromThread, []string{m.thread}
@@ -478,7 +483,7 @@ func (b *Bots) StopThread(bot, id string) error {
 	if err := b.edit(bot, id, func(t *thread) { t.owed, t.untold = false, nil }); err != nil {
 		return err
 	}
-	if b.stopsLater(id) || t.AgentID == "" {
+	if b.stopsLater(id) || t.AgentID == "" || b.endStall(t.AgentID) && !busy(b.Sessions.Status(t.AgentID)) {
 		return nil
 	}
 	return b.Sessions.Stop(t.AgentID)
@@ -492,6 +497,8 @@ type End struct {
 	Over bool
 	// Cut is true when pocketd stops, and Item may have been missed.
 	Cut bool
+	// Limited is whether the usage limit of its account ended it.
+	Limited bool
 }
 
 // OnTurn hears each turn that started or ended. It is called in order, and doesn't wait for a turn's last words, which
@@ -503,6 +510,9 @@ func (b *Bots) OnTurn(c orch.TurnChange) {
 	if ok && m.thread == "" && !busy(c.From) && busy(c.To) {
 		b.hears(m.chat)
 	}
+	if ok && !busy(c.From) && busy(c.To) && b.begins(c.Session) {
+		go b.sendWaiting(m.place())
+	}
 	if ok && m.role() == RoleSeat && busy(c.To) {
 		// One that waits for the user makes room for another.
 		go b.tell(m.chat)
@@ -510,6 +520,7 @@ func (b *Bots) OnTurn(c orch.TurnChange) {
 	if !ok || c.Restarted || busy(c.To) {
 		return
 	}
+	failed := c.Failed && !c.Stopped && busy(c.From) && c.To != "closed"
 	if m.thread == "" {
 		b.chats.mu.Lock()
 		delete(b.chats.cards, m.chat)
@@ -521,8 +532,18 @@ func (b *Bots) OnTurn(c orch.TurnChange) {
 		if ended {
 			over = b.turnOver(m.chat, cut)
 		}
+		if failed {
+			b.mayStall(c.Session, m, over)
+		} else if c.To == "closed" {
+			b.mu.Lock()
+			if s := b.dropStall(c.Session); s != nil && over.Within == "" {
+				over = s.Turn
+			}
+			b.mu.Unlock()
+		}
 		go func() {
 			end := b.Sessions.Ended(c.Session, c.Turn)
+			stalls := b.sureOf(c.Session, over, failed && end.Limited, time.Now())
 			if end.Over || c.To == "closed" {
 				b.rests(c.Session, m)
 			}
@@ -531,11 +552,12 @@ func (b *Bots) OnTurn(c orch.TurnChange) {
 			// What it was told, asked or was asked is as it was when pocketd starts again, which has the bot told anew.
 			if !end.Cut {
 				b.forget(heard)
-				if ended && !cut {
+				if ended && !cut && !stalls {
 					b.finish(m.chat, over, c, end.Item)
 				}
 			}
 			b.tell(m.chat)
+			b.afterEnd(c.Session, m, failed)
 		}()
 		return
 	}
@@ -543,12 +565,24 @@ func (b *Bots) OnTurn(c orch.TurnChange) {
 		// It showed up, or the user looked at it: no turn ended.
 		return
 	}
+	if failed {
+		b.mayStall(c.Session, m, turn{})
+	} else if c.To == "closed" {
+		b.mu.Lock()
+		b.dropStall(c.Session)
+		b.mu.Unlock()
+	}
 	go func() {
 		end := b.Sessions.Ended(c.Session, c.Turn)
+		defer b.afterEnd(c.Session, m, failed)
+		stalls := b.sureOf(c.Session, turn{}, failed && end.Limited, time.Now())
 		if !end.Over && c.To != "closed" {
 			return
 		}
 		b.rests(c.Session, m)
+		if stalls {
+			return
+		}
 		r := report{Outcome: workDone}
 		switch {
 		case c.To == "closed":
@@ -563,6 +597,16 @@ func (b *Bots) OnTurn(c orch.TurnChange) {
 		}
 		b.settle(m.bot, m.thread, r)
 	}()
+}
+
+// afterEnd has session, whose turn is over, go on if its account's limit ended that turn. After any other failure it sends
+// what waited until the reason was known.
+func (b *Bots) afterEnd(session string, at member, failed bool) {
+	if b.WaitsIn(session) {
+		b.goOn(session, time.Now())
+	} else if failed {
+		b.sendWaiting(at.place())
+	}
 }
 
 // settle keeps r for the chat that started the thread when that asked for the work.
@@ -589,6 +633,7 @@ func (b *Bots) settle(bot, id string, r report) {
 // closes the asks nobody waits on. Every session that comes back is listed by then.
 func (b *Bots) Recover(asking []string) {
 	b.closeAsks(asking)
+	b.recoverStalls()
 	b.mu.Lock()
 	b.recovered = true
 	var chats []chat
@@ -602,7 +647,7 @@ func (b *Bots) Recover(asking []string) {
 	}
 	var owed []proto.BotThread
 	for _, t := range b.threads {
-		if t.owed {
+		if t.owed && !b.stalled(member{t.chat(), t.ID}) {
 			owed = append(owed, t.BotThread)
 		}
 	}

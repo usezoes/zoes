@@ -1,3 +1,4 @@
+use super::outbox::Away;
 use crate::status::Status;
 use agents::Summary;
 use agents::automations::{PullEvent, Schedule};
@@ -12,6 +13,8 @@ pub(crate) enum Phase {
     Needs,
     Failed,
     Working,
+    /// It goes on by itself then, in unix ms, once its account's usage limit has reset.
+    Limited(i64),
     /// Its computer can't be reached, so nothing it says is current.
     Away,
     Idle,
@@ -27,6 +30,7 @@ impl Phase {
             Some(Status::NeedsYou) => Phase::Needs,
             Some(Status::Working) => Phase::Working,
             _ if thread.done => Phase::Done,
+            _ if thread.limited_until > 0 => Phase::Limited(thread.limited_until),
             Some(Status::Failed) => Phase::Failed,
             None if !thread.error.is_empty() => Phase::Failed,
             None if thread.agent_id.is_empty() => Phase::Working,
@@ -41,7 +45,7 @@ impl Phase {
     pub(crate) fn section(self) -> Section {
         match self {
             Phase::Needs | Phase::Failed => Section::Needs,
-            Phase::Working => Section::Working,
+            Phase::Working | Phase::Limited(_) => Section::Working,
             Phase::Away | Phase::Idle => Section::Idle,
             Phase::Done => Section::Done,
         }
@@ -165,6 +169,8 @@ pub(crate) enum Line {
     Asks(String, usize),
     /// So many threads need the user, and none asks anything.
     Need(usize),
+    /// It goes on by itself then, in unix ms.
+    Limited(i64),
     /// Its last turn ended in this error.
     Failed(String),
     Running(usize),
@@ -177,15 +183,16 @@ fn plain(line: &str) -> String {
     line.trim_start_matches(['#', '>', ' ']).trim_start_matches("- ").replace("**", "").replace('`', "")
 }
 
-/// `status` is the main chat's, `error` what ended it and `last` what was said in it last, `phases` its threads' and `ask` what the first of all these that waits asks.
-pub(crate) fn line(online: bool, paused: bool, status: Option<Status>, error: &str, last: Option<&Message>, phases: &[Phase], ask: Option<String>) -> Line {
+/// `away` is why it takes no messages, `status` the main chat's, `error` what ended it and `last` what was said in it last, `phases` its threads' and `ask` what the first of all these that waits asks.
+pub(crate) fn line(away: Option<Away>, status: Option<Status>, error: &str, last: Option<&Message>, phases: &[Phase], ask: Option<String>) -> Line {
     let need = phases.iter().filter(|p| p.wants_you()).count();
     let running = phases.iter().filter(|p| **p == Phase::Working).count();
-    match (online, paused, need, ask) {
-        (false, ..) => Line::Offline,
-        (_, true, ..) => Line::Paused,
+    match (away, need, ask) {
+        (Some(Away::Offline), ..) => Line::Offline,
+        (Some(Away::Paused), ..) => Line::Paused,
         (.., Some(ask)) => Line::Asks(crate::util::first_line(&ask), need + usize::from(status == Some(Status::NeedsYou))),
-        (_, _, 1.., _) => Line::Need(need),
+        (_, 1.., _) => Line::Need(need),
+        (Some(Away::Limited(until)), ..) => Line::Limited(until),
         _ if status == Some(Status::Failed) && !error.trim().is_empty() => Line::Failed(crate::util::first_line(error)),
         _ if running > 0 => Line::Running(running),
         _ => match last {
@@ -336,6 +343,11 @@ impl When {
         matches!(self, When::Days(_) | When::Kept(Schedule::Days { .. }))
     }
 
+    /// Whether it runs by the clock, as an automation that is checked first must.
+    pub(crate) fn clocked(&self) -> bool {
+        matches!(self.schedule(""), Schedule::Interval { .. } | Schedule::Days { .. })
+    }
+
     /// Whether `other` is the same row of the dialog's menu.
     pub(crate) fn same_row(&self, other: &When) -> bool {
         self == other || matches!((self, other), (When::Pulls(_), When::Pulls(_)))
@@ -380,6 +392,7 @@ mod tests {
         assert_eq!(when, When::Pulls([false, true, true]));
         assert_eq!(when.schedule("09:00"), Schedule::Pr { on: vec![PullEvent::Checks, PullEvent::Merged] });
         assert!(when.same_row(&When::Pulls([true; 3])) && !when.same_row(&When::Webhook) && !when.takes_time());
+        assert!(!when.clocked() && !When::Webhook.clocked() && When::Hourly.clocked() && When::of(&Schedule::Interval { every_min: 90 }).0.clocked());
         assert_eq!(when_text(&some), "Pull request · Checks fail, Merged");
         assert_eq!(when_text(&When::Pulls([true; 3]).schedule("")), "Pull request");
         assert_eq!(when_text(&Schedule::Days { days: vec![1, 3], time: "09:30".into() }), "Mon, Wed at 09:30");
@@ -417,6 +430,19 @@ mod tests {
     }
 
     #[test]
+    fn a_thread_at_its_usage_limit_goes_on_by_itself_and_needs_nobody() {
+        let limited = |done| Thread { agent_id: "a".into(), limited_until: 9, done, ..Default::default() };
+        let failed = Summary { failed: true, ..agent("a", "b", "done") };
+        let of = |done, session: &Summary, online| Phase::of(&limited(done), Some(session), online);
+        assert_eq!(of(false, &failed, true), Phase::Limited(9));
+        assert!(!Phase::Limited(9).wants_you() && Phase::Limited(9).section() == Section::Working);
+        assert_eq!(
+            [of(true, &failed, true), of(false, &failed, false), of(false, &agent("a", "b", "working"), true)],
+            [Phase::Done, Phase::Away, Phase::Working]
+        );
+    }
+
+    #[test]
     fn a_thread_without_a_session_is_starting_unless_it_never_will_or_has_closed() {
         let of = |t: Thread| Phase::of(&t, None, true);
         assert_eq!(of(Thread::default()), Phase::Working);
@@ -439,22 +465,26 @@ mod tests {
         let said = |from, text: &str| Message { from, text: text.into(), ..Default::default() };
         let last = said(From::Bot, "\nFixed it.\nMore");
         let all = [Phase::Needs, Phase::Failed, Phase::Working];
-        let row = |online, paused, phases: &[Phase], ask: Option<&str>| line(online, paused, idle, "", Some(&last), phases, ask.map(str::to_string));
-        assert_eq!(row(false, true, &all, None), Line::Offline);
-        assert_eq!(row(true, true, &all, None), Line::Paused);
-        assert_eq!(row(true, false, &[Phase::Needs, Phase::Working], Some("Which one?")), Line::Asks("Which one?".into(), 1));
-        assert_eq!(row(true, false, &all, Some("Which one?\nOr both?")), Line::Asks("Which one?".into(), 2));
-        let own = |phases: &[Phase]| line(true, false, Some(Status::NeedsYou), "", Some(&last), phases, Some("Merge it?".into()));
+        let row = |away, phases: &[Phase], ask: Option<&str>| line(away, idle, "", Some(&last), phases, ask.map(str::to_string));
+        assert_eq!(row(Some(Away::Offline), &all, None), Line::Offline);
+        assert_eq!(row(Some(Away::Paused), &all, None), Line::Paused);
+        let limited =
+            |status, phases: &[Phase], ask: Option<&str>| line(Some(Away::Limited(9)), status, "limit reached", Some(&last), phases, ask.map(str::to_string));
+        assert_eq!(limited(Some(Status::Failed), &[Phase::Working], None), Line::Limited(9));
+        assert_eq!(limited(idle, &[Phase::Needs], Some("Which one?")), Line::Asks("Which one?".into(), 1));
+        assert_eq!(row(None, &[Phase::Needs, Phase::Working], Some("Which one?")), Line::Asks("Which one?".into(), 1));
+        assert_eq!(row(None, &all, Some("Which one?\nOr both?")), Line::Asks("Which one?".into(), 2));
+        let own = |phases: &[Phase]| line(None, Some(Status::NeedsYou), "", Some(&last), phases, Some("Merge it?".into()));
         assert_eq!([own(&[]), own(&all)], [Line::Asks("Merge it?".into(), 1), Line::Asks("Merge it?".into(), 3)]);
-        assert_eq!(row(true, false, &all, None), Line::Need(2));
-        let failed = |error| line(true, false, Some(Status::Failed), error, Some(&last), &[], None);
+        assert_eq!(row(None, &all, None), Line::Need(2));
+        let failed = |error| line(None, Some(Status::Failed), error, Some(&last), &[], None);
         assert_eq!([failed("No space left"), failed(" ")], [Line::Failed("No space left".into()), Line::Said("Fixed it.".into())]);
-        assert_eq!(line(true, false, Some(Status::Working), "", Some(&last), &[], None), Line::Said("Fixed it.".into()));
-        assert_eq!(row(true, false, &[Phase::Working], None), Line::Running(1));
-        assert_eq!(row(true, false, &[], None), Line::Said("Fixed it.".into()));
-        assert_eq!(line(true, false, idle, "", Some(&said(From::Bot, "## **Yes**, `main` #2")), &[], None), Line::Said("Yes, main #2".into()));
-        assert_eq!(line(true, false, idle, "", Some(&said(From::User, "Look")), &[], None), Line::You("Look".into()));
-        assert_eq!(line(true, false, None, "", None, &[], None), Line::Said(String::new()));
+        assert_eq!(line(None, Some(Status::Working), "", Some(&last), &[], None), Line::Said("Fixed it.".into()));
+        assert_eq!(row(None, &[Phase::Working], None), Line::Running(1));
+        assert_eq!(row(None, &[], None), Line::Said("Fixed it.".into()));
+        assert_eq!(line(None, idle, "", Some(&said(From::Bot, "## **Yes**, `main` #2")), &[], None), Line::Said("Yes, main #2".into()));
+        assert_eq!(line(None, idle, "", Some(&said(From::User, "Look")), &[], None), Line::You("Look".into()));
+        assert_eq!(line(None, None, "", None, &[], None), Line::Said(String::new()));
     }
 
     #[test]

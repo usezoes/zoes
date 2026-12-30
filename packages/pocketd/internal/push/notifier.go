@@ -138,6 +138,27 @@ func (n *Notifier) Ask(req proto.PermissionRequest) {
 	})
 }
 
+// Waits takes a bot's session that its account's usage limit holds up until then.
+func (n *Notifier) Waits(session string, until time.Time) {
+	n.post(func(l *loop) {
+		chat, tell := n.chat(session, Waiting, "")
+		if !tell {
+			return
+		}
+		notice := Notice{Mac: n.Mac, Agent: session, Kind: Failed, Title: chat.Title, Place: chat.Place, Line: LimitLine(until, n.now()), Chat: chat}
+		l.alert(Failed, fmt.Sprintf("%s|waits|%d", session, until.UnixMilli()), notice, Category(Failed, nil), Level(Failed, false))
+	})
+}
+
+// LimitLine says until when a bot waits, with the day when that is more than one away.
+func LimitLine(until, now time.Time) string {
+	at := "15:04"
+	if until.Sub(now) > 24*time.Hour {
+		at = "Mon 15:04"
+	}
+	return "Usage limit reached. Goes on at " + until.In(now.Location()).Format(at)
+}
+
 // Automation takes a run that finished; name is its automation's.
 func (n *Notifier) Automation(run proto.Run, name string) {
 	n.post(func(l *loop) { l.automation(run, name) })

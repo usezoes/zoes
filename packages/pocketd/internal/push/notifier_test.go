@@ -591,3 +591,31 @@ func TestABotsAlertNamesItsChatAndGoesOutOnlyWhenItSaysSo(t *testing.T) {
 	turn("For another bot.")
 	r.relay.await("alert-", 2, 3*quiet)
 }
+
+func TestABotAtItsLimitIsToldOfOnceWithWhenItGoesOn(t *testing.T) {
+	r := newRig(t, fast)
+	tell := true
+	r.n.Bots = func(session, kind, _ string) (Chat, bool) {
+		return Chat{Bot: "bot-scout", Title: "Scout"}, tell && kind == Waiting
+	}
+	r.register("d1", false)
+	until := r.n.now().Add(4 * time.Hour)
+	r.n.Waits("a1", until)
+	r.n.Waits("a1", until)
+	n, _ := r.notice(r.relay.await("alert-", 1, 2*quiet)[0])
+	if n.Kind != Failed || n.Bot != "bot-scout" || n.Title != "Scout" || n.Line != "Usage limit reached. Goes on at "+until.Format("15:04") {
+		t.Fatalf("%+v", n)
+	}
+}
+
+func TestALimitOfDaysNamesTheDayItEnds(t *testing.T) {
+	now := time.Date(2026, 12, 30, 22, 0, 0, 0, time.UTC)
+	for until, want := range map[time.Time]string{
+		now.Add(5 * time.Hour):  "Usage limit reached. Goes on at 03:00",
+		now.Add(53 * time.Hour): "Usage limit reached. Goes on at Sat 03:00",
+	} {
+		if got := LimitLine(until, now); got != want {
+			t.Fatalf("%q, want %q", got, want)
+		}
+	}
+}

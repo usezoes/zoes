@@ -409,7 +409,7 @@ Bots, their threads and groups of bots. The types are `internal/proto/bots.go` a
 | Verb | Scope |
 |---|---|
 | `bots.chat.get`, `bots.steps.get`, `groups.chat.get`, `groups.steps.get` | observe |
-| `bots.send`, `bots.unsend`, `bots.stop`, `bots.react`, `bots.pin`, `bots.thread.done`, `groups.send`, `groups.unsend`, `groups.stop`, `groups.react`, `groups.pin` | drive |
+| `bots.send`, `bots.unsend`, `bots.stop`, `bots.goOn`, `bots.react`, `bots.pin`, `bots.thread.done`, `groups.send`, `groups.unsend`, `groups.stop`, `groups.goOn`, `groups.react`, `groups.pin` | drive |
 | every other `bots.*` and `groups.*` | owner |
 
 An ask is answered with `permission.resolve` (approve), as a session's.
@@ -417,7 +417,8 @@ An ask is answered with `permission.resolve` (approve), as a session's.
 ```
 ← {type:"bots.list", bots:[Bot], threads:[BotThread]}           // these three whole, on hello and on each change
 ← {type:"groups.list", groups:[BotGroup]}
-← {type:"bots.waiting", messages:[BotWaiting]}                  // what the user wrote to a paused bot; in no chat yet
+   // limitedUntil on a Bot, a BotThread or a GroupMember: its turn hit the account's usage limit and goes on by itself then, unix ms
+← {type:"bots.waiting", messages:[BotWaiting]}                  // what the user wrote to a bot that is paused or at its limit; in no chat yet
 
 → {type:"bots.chat.get", id, botId, threadId?, before?, limit?, words?, pinned?}   // no threadId is the main chat; before is a seq, limit 1..200;
    // words and pinned leave out the messages that don't match
@@ -428,7 +429,8 @@ An ask is answered with `permission.resolve` (approve), as a session's.
 → {type:"bots.unsend", id, botId, messageId}  ← ack             // takes back what the bot has yet to read
 → {type:"bots.react", id, botId, messageId, emoji}  ← ack       // one of 14; "" takes it off
 → {type:"bots.pin", id, botId, messageId, pinned:bool}  ← ack
-→ {type:"bots.stop", id, botId, threadId?}  ← ack
+→ {type:"bots.stop", id, botId, threadId?}  ← ack             // ends a wait for the limit too
+→ {type:"bots.goOn", id, botId, threadId?}  ← ack             // tries now instead of at limitedUntil
 → {type:"bots.steps.get", id, botId, messageId}
 ← {type:"bots.steps", id, botId, messageId, items}              // the tool calls before the message
 ← {type:"bots.message", botId, message}                         // added, or changed when its id is held

@@ -1,9 +1,13 @@
 //! What waits for a bot or a group that is away, stacked on the box it was written in.
 
 use super::Desktop;
+use crate::automations::logic::soon;
 use crate::bots::outbox::Away;
 use crate::bots::page::small;
+use crate::util::now_ms;
 use agents::bot_chat::{Waiting, one_line};
+use agents::groups::{Group, Member};
+use chrono::Local;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -15,7 +19,7 @@ const ROW: f32 = 34.;
 /// How many rows show before they scroll.
 const ROWS: f32 = 5.;
 
-/// When the `n` messages in the tray go, or what is written if there are none.
+/// When the `n` messages in the tray go, or what is written if there are none: once `who` is back, or at that time for a usage limit.
 fn until(away: Away, n: usize, who: &str) -> String {
     let count = n.to_string();
     match (away, n) {
@@ -25,21 +29,40 @@ fn until(away: Away, n: usize, who: &str) -> String {
         (Away::Paused, 0) => i18n::tf("What you write waits until you resume {}.", &[who]),
         (Away::Paused, 1) => i18n::tf("1 message waits until you resume {}.", &[who]),
         (Away::Paused, _) => i18n::tf("{} messages wait until you resume {}.", &[&count, who]),
+        (Away::Limited(_), 0) => i18n::tf("Goes on at {}.", &[who]),
+        (Away::Limited(_), 1) => i18n::tf("1 message waits until {}.", &[who]),
+        (Away::Limited(_), _) => i18n::tf("{} messages wait until {}.", &[&count, who]),
     }
 }
 
+/// What holds up a group with these bots at their limit, though it takes messages: the first to go on.
+fn first_back(limited: &[&Member]) -> Option<Away> {
+    limited.iter().map(|m| m.limited_until).min().map(Away::Limited)
+}
+
 impl Desktop {
-    /// The tray of `chat`, `name` its bot's or its group's; none while whom it is for takes what is written.
+    /// The tray of `chat`, `name` its bot's or its group's; none while it takes messages and no bot of the group is at its limit.
     pub(in crate::bots) fn tray(&self, chat: &str, name: &str, cx: &mut Context<Self>) -> Option<Div> {
         if self.is_making(chat) {
             return None;
         }
-        let away = self.away(chat)?;
+        let group = self.agents.bots.group(chat);
+        let limited: Vec<&Member> = group.into_iter().flat_map(Group::limited).collect();
+        let away = self.away(chat).or_else(|| first_back(&limited))?;
         let waits = self.waits_in(chat);
-        let who = if self.agents.bots.group(chat).is_some() { i18n::t("the group") } else { name };
+        let who = match away {
+            Away::Limited(at) => soon(at, now_ms(), &Local),
+            _ if group.is_some() => i18n::t("the group").into(),
+            _ => name.into(),
+        };
         let is = match away {
             Away::Offline => i18n::tf("{} is offline.", &[name]),
             Away::Paused => i18n::tf("{} is paused.", &[name]),
+            Away::Limited(_) if limited.is_empty() => i18n::t("Usage limit reached.").into(),
+            Away::Limited(_) => {
+                let names: Vec<String> = limited.iter().filter_map(|m| self.bot_named(chat, &m.bot_id)).collect();
+                i18n::tf("{} reached the usage limit.", &[&names.join(", ")])
+            }
         };
         let strong = HighlightStyle { color: Some(TEXT.into()), font_weight: Some(FontWeight::MEDIUM), ..Default::default() };
         let says = div()
@@ -48,11 +71,28 @@ impl Desktop {
             .py(px(6.))
             .line_height(px(18.))
             .text_color(TEXT_2)
-            .child(StyledText::new(format!("{is} {}", until(away, waits.len(), who))).with_highlights([(0..is.len(), strong)]));
-        let own = chat.to_string();
-        let resume = (away == Away::Paused && !self.agents.observe_only()).then(|| {
-            small("talk-resume", ui::Variant::Secondary, i18n::t("Resume")).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.resume_chat(&own, cx)))
-        });
+            .child(StyledText::new(format!("{is} {}", until(away, waits.len(), &who))).with_highlights([(0..is.len(), strong)]));
+        let acts: Vec<Stateful<Div>> = if self.agents.observe_only() {
+            Vec::new()
+        } else {
+            let own = chat.to_string();
+            match away {
+                Away::Offline => Vec::new(),
+                Away::Paused => {
+                    let resume = small("talk-resume", ui::Variant::Secondary, i18n::t("Resume"));
+                    vec![resume.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.resume_chat(&own, cx)))]
+                }
+                Away::Limited(_) => {
+                    let (stop, go) =
+                        (small("talk-limit-stop", ui::Variant::Ghost, i18n::t("Stop")), small("talk-limit-go", ui::Variant::Secondary, i18n::t("Try now")));
+                    let same = own.clone();
+                    vec![
+                        stop.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.stop_talk(&own, cx))),
+                        go.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.go_on_talk(&same, cx))),
+                    ]
+                }
+            }
+        };
         let folded = self.bots.talks.get(chat).is_some_and(|t| t.folded);
         let own = chat.to_string();
         let fold = (!waits.is_empty()).then(|| {
@@ -67,7 +107,7 @@ impl Desktop {
                 }))
         });
         let head =
-            div().min_h(px(ROW)).pl(px(9.)).flex().items_center().gap(px(8.)).child(icon("clock", 15., TEXT_3)).child(says).children(resume).children(fold);
+            div().min_h(px(ROW)).pl(px(9.)).flex().items_center().gap(px(8.)).child(icon("clock", 15., TEXT_3)).child(says).children(acts).children(fold);
         let rows = (!folded && !waits.is_empty()).then(|| {
             let rows = waits.iter().enumerate().map(|(i, w)| self.waiting_row(chat, i, w, cx));
             div().id("talk-tray-rows").max_h(px(ROW * ROWS)).overflow_y_scroll().flex().flex_col().children(rows)
@@ -129,12 +169,23 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Away, until};
+    use super::{Away, Group, first_back, until};
+    use agents::groups::Member;
 
     #[test]
     fn the_tray_counts_what_waits_and_says_until_when() {
         assert_eq!(until(Away::Offline, 0, "Scout"), "What you write waits until Scout is back.");
         assert_eq!(until(Away::Offline, 1, "Scout"), "1 message waits until Scout is back.");
         assert_eq!(until(Away::Paused, 2, "the group"), "2 messages wait until you resume the group.");
+        let limited = |n| until(Away::Limited(1), n, "Mon 03:00");
+        assert_eq!([limited(0), limited(1), limited(2)], ["Goes on at Mon 03:00.", "1 message waits until Mon 03:00.", "2 messages wait until Mon 03:00."]);
+    }
+
+    #[test]
+    fn a_group_goes_on_when_the_first_of_its_bots_at_their_limit_does() {
+        let member = |limited_until, left| Member { limited_until, left, ..Default::default() };
+        let back = |members| first_back(&Group { members, ..Default::default() }.limited().collect::<Vec<_>>());
+        assert_eq!(back(vec![member(0, false), member(9, false), member(7, false), member(3, true)]), Some(Away::Limited(7)));
+        assert_eq!(back(vec![member(0, false)]), None);
     }
 }

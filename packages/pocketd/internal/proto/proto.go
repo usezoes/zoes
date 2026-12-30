@@ -157,6 +157,8 @@ type Item struct {
 	ParentToolUseID string
 	// Origin is who wrote a user item pocketd sent itself: wake, question or context. Empty for the user's own.
 	Origin string
+	// Limit marks a result that the account's usage limit ended.
+	Limit bool
 }
 
 func (it Item) MarshalJSON() ([]byte, error) {
@@ -202,7 +204,8 @@ func (it Item) MarshalJSON() ([]byte, error) {
 			DurationMs int64      `json:"durationMs"`
 			Error      string     `json:"error,omitempty"`
 			Usage      *TurnUsage `json:"usage,omitempty"`
-		}{h, it.OK, it.DurationMs, it.Error, it.Usage})
+			Limit      bool       `json:"limit,omitempty"`
+		}{h, it.OK, it.DurationMs, it.Error, it.Usage, it.Limit})
 	case "notice":
 		return json.Marshal(struct {
 			head
@@ -249,12 +252,13 @@ func (it *Item) UnmarshalJSON(b []byte) error {
 		DurationMs      int64      `json:"durationMs"`
 		Error           string     `json:"error"`
 		Usage           *TurnUsage `json:"usage"`
+		Limit           bool       `json:"limit"`
 	}
 	if err := json.Unmarshal(b, &w); err != nil {
 		return err
 	}
 	*it = Item{ContextChange: w.Handoff, ID: w.ID, Seq: w.Seq, Ts: w.Ts, Kind: w.Kind, Text: w.Text, Call: w.Call, Tasks: w.Items, Trigger: w.Trigger,
-		OK: w.OK, DurationMs: w.DurationMs, Error: w.Error, Usage: w.Usage, ParentToolUseID: w.ParentToolUseID, Origin: w.Origin}
+		OK: w.OK, DurationMs: w.DurationMs, Error: w.Error, Usage: w.Usage, ParentToolUseID: w.ParentToolUseID, Origin: w.Origin, Limit: w.Limit}
 	switch w.Kind {
 	case "delivery":
 		it.Delivery = &Delivery{}

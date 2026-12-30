@@ -319,10 +319,20 @@ func (a *appServer) start(t *liveTurn) {
 }
 
 // end ends turn t with status, and its error if it failed.
+func atLimit() bool {
+	_, err := os.Stat(filepath.Join(os.Getenv("HOME"), "limited"))
+	return err == nil
+}
+
+const limitWords = "You've hit your usage limit."
+
 func (a *appServer) end(t *liveTurn, status, e string) {
 	turn := map[string]any{"id": t.id, "status": status, "items": t.items, "durationMs": 5}
 	if e != "" {
 		turn["error"] = map[string]any{"message": e}
+		if e == limitWords {
+			turn["error"] = map[string]any{"message": e, "codexErrorInfo": "usageLimitExceeded"}
+		}
 	}
 	a.mu.Lock()
 	a.turn = nil
@@ -346,6 +356,10 @@ func (a *appServer) run(t *liveTurn, text string) {
 	a.user(t, text)
 	told, text := cutNote(text)
 	switch {
+	case atLimit():
+		a.notify("error", map[string]any{"threadId": a.thread.ID, "turnId": t.id, "error": map[string]any{"message": limitWords, "codexErrorInfo": "usageLimitExceeded"}})
+		a.end(t, "failed", limitWords)
+		return
 	case model == "bogus":
 		msg := "The 'bogus' model is not supported when using Codex with a ChatGPT account."
 		a.notify("error", map[string]any{"threadId": a.thread.ID, "turnId": t.id, "error": map[string]any{"message": msg}})

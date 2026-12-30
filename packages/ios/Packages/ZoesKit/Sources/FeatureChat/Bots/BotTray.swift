@@ -18,7 +18,7 @@ struct BotTray: View {
         let name = store.name(context.place)
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                Text("\(Text("\(name) is \(away == .offline ? "offline" : "paused").").fontWeight(.medium).foregroundStyle(Palette.text.color)) \(away.until(waits.count, who: context.place.isGroup ? "the group" : name))")
+                Text("\(Text(lead(name)).fontWeight(.medium).foregroundStyle(Palette.text.color)) \(away.until(waits.count, who: context.place.isGroup ? "the group" : name))")
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !waits.isEmpty {
                     Button { withAnimation(.snappy(duration: 0.2)) { folded.toggle() } } label: {
@@ -32,6 +32,13 @@ struct BotTray: View {
             .foregroundStyle(Palette.text2.color)
             .padding(.horizontal, Space.s)
             .padding(.vertical, 5)
+            if case .limited = away {
+                HStack(spacing: Space.s) {
+                    Button("Try now") { store.goOn(context.chat) }.buttonStyle(.action(.secondary, size: .small))
+                    Button("Stop") { store.stop(context.chat) }.buttonStyle(.action(.link, size: .small))
+                }
+                .padding(.horizontal, Space.s)
+            }
             if !folded && !waits.isEmpty {
                 ScrollView {
                     VStack(spacing: Space.xs) {
@@ -44,6 +51,14 @@ struct BotTray: View {
             }
         }
         .tray()
+    }
+
+    private func lead(_ name: String) -> String {
+        switch away {
+        case .offline: "\(name) is offline."
+        case .paused: "\(name) is paused."
+        case .limited: context.store.limited(context.place).map { "\(joinedNames($0.names)) reached the usage limit." } ?? "Usage limit reached."
+        }
     }
 
     private func line(_ i: Int, _ w: BotWaiting) -> some View {

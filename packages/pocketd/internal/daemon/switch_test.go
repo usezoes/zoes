@@ -479,3 +479,59 @@ func TestWithSwitchingAtALimitOffTheAgentStays(t *testing.T) {
 
 	noAsk(t, asks, "moved with switching off")
 }
+
+func TestAnAgentThatWaitsForItsLimitIsMovedOnlyByRoomAndSentNothing(t *testing.T) {
+	usageOf(t, 30)
+	s := onBuiltIn(t)
+	s.d.Waits = func(id string) bool { return id == s.pr.a.ID() }
+	asks := asking(s, settleOn(fakeAgent(t, "claude"), s.work, "--resume", "c1"))
+	appendLine(t, s.transcript, limitLine)
+	hookFrom(s.d, s.pr, `{"hook_event_name":"StopFailure","session_id":"c1"}`)
+	noAsk(t, asks, "moved by itself")
+
+	type answer struct {
+		until time.Time
+		err   error
+	}
+	room := make(chan answer, 1)
+	go func() {
+		until, err := s.d.Room(s.pr.a.ID(), true)
+		room <- answer{until, err}
+	}()
+	if asked := <-asks; asked.Account != "work" {
+		t.Fatalf("resumed %+v", asked)
+	}
+	next := s.next(t, s.pr)
+	select {
+	case got := <-room:
+		t.Fatalf("%+v before the move settled", got)
+	case <-time.After(200 * time.Millisecond):
+	}
+	s.settle(t, next)
+	if got := <-room; got.err != nil || !got.until.IsZero() || next.a.Summary().Account != "work" {
+		t.Fatalf("%+v on %q", got, next.a.Summary().Account)
+	}
+}
+
+func TestRoomIsWhenTheFirstAccountHasItWhichWithSwitchingOffIsTheAgentsOwn(t *testing.T) {
+	soon, later := time.Now().Add(time.Hour).Truncate(time.Second), time.Now().Add(3*time.Hour).Truncate(time.Second)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		at := later
+		if r.Header.Get("Authorization") == "Bearer tok-work" {
+			at = soon
+		}
+		fmt.Fprintf(w, `{"five_hour":{"utilization":100,"resets_at":%q},"seven_day":{"utilization":5}}`, at.UTC().Format(time.RFC3339))
+	}))
+	t.Cleanup(srv.Close)
+	old := accounts.ClaudeUsageURL
+	accounts.ClaudeUsageURL = srv.URL
+	t.Cleanup(func() { accounts.ClaudeUsageURL = old })
+	s := onBuiltIn(t)
+	if got, err := s.d.Room(s.pr.a.ID(), true); err != nil || !got.Equal(soon) {
+		t.Fatalf("%v, %v", got, err)
+	}
+	s.d.Accounts.SetAutoSwitch(false)
+	if got, err := s.d.Room(s.pr.a.ID(), false); err != nil || !got.Equal(later) {
+		t.Fatalf("%v, %v", got, err)
+	}
+}

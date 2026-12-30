@@ -88,6 +88,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case botChatGet(ClientMessage.BotChatGet)
     case botSend(ClientMessage.BotSend)
     case botStop(ClientMessage.BotStop)
+    case botGoOn(ClientMessage.BotStop)
     case botStepsGet(ClientMessage.BotStepsGet)
     case botReact(ClientMessage.BotReact)
     case botUnsend(ClientMessage.BotMessageRef)
@@ -98,6 +99,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case groupChatGet(ClientMessage.GroupChatGet)
     case groupSend(ClientMessage.GroupSend)
     case groupStop(GroupRef)
+    case groupGoOn(GroupRef)
     case groupStepsGet(ClientMessage.GroupStepsGet)
     case groupReact(ClientMessage.GroupReact)
     case groupUnsend(ClientMessage.GroupMessageRef)
@@ -281,6 +283,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "bots.chat.get": self = .botChatGet(try ClientMessage.BotChatGet(from: decoder))
         case "bots.send": self = .botSend(try ClientMessage.BotSend(from: decoder))
         case "bots.stop": self = .botStop(try ClientMessage.BotStop(from: decoder))
+        case "bots.goOn": self = .botGoOn(try ClientMessage.BotStop(from: decoder))
         case "bots.steps.get": self = .botStepsGet(try ClientMessage.BotStepsGet(from: decoder))
         case "bots.react": self = .botReact(try ClientMessage.BotReact(from: decoder))
         case "bots.unsend": self = .botUnsend(try ClientMessage.BotMessageRef(from: decoder))
@@ -291,6 +294,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "groups.chat.get": self = .groupChatGet(try ClientMessage.GroupChatGet(from: decoder))
         case "groups.send": self = .groupSend(try ClientMessage.GroupSend(from: decoder))
         case "groups.stop": self = .groupStop(try GroupRef(from: decoder))
+        case "groups.goOn": self = .groupGoOn(try GroupRef(from: decoder))
         case "groups.steps.get": self = .groupStepsGet(try ClientMessage.GroupStepsGet(from: decoder))
         case "groups.react": self = .groupReact(try ClientMessage.GroupReact(from: decoder))
         case "groups.unsend": self = .groupUnsend(try ClientMessage.GroupMessageRef(from: decoder))
@@ -472,6 +476,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botChatGet(let m): try m.encode(to: encoder)
         case .botSend(let m): try m.encode(to: encoder)
         case .botStop(let m): try m.encode(to: encoder)
+        case .botGoOn(let m): try m.encode(to: encoder)
         case .botStepsGet(let m): try m.encode(to: encoder)
         case .botReact(let m): try m.encode(to: encoder)
         case .botUnsend(let m): try m.encode(to: encoder)
@@ -482,6 +487,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .groupChatGet(let m): try m.encode(to: encoder)
         case .groupSend(let m): try m.encode(to: encoder)
         case .groupStop(let m): try m.encode(to: encoder)
+        case .groupGoOn(let m): try m.encode(to: encoder)
         case .groupStepsGet(let m): try m.encode(to: encoder)
         case .groupReact(let m): try m.encode(to: encoder)
         case .groupUnsend(let m): try m.encode(to: encoder)
@@ -659,6 +665,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botChatGet: "bots.chat.get"
         case .botSend: "bots.send"
         case .botStop: "bots.stop"
+        case .botGoOn: "bots.goOn"
         case .botStepsGet: "bots.steps.get"
         case .botReact: "bots.react"
         case .botUnsend: "bots.unsend"
@@ -669,6 +676,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .groupChatGet: "groups.chat.get"
         case .groupSend: "groups.send"
         case .groupStop: "groups.stop"
+        case .groupGoOn: "groups.goOn"
         case .groupStepsGet: "groups.steps.get"
         case .groupReact: "groups.react"
         case .groupUnsend: "groups.unsend"

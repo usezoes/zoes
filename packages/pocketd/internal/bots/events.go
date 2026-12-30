@@ -243,6 +243,14 @@ func Called(body string) Happened {
 
 const maxCalled = 4000
 
+// Checked is what the check before a scheduled run printed.
+func Checked(out string) Happened {
+	if out == "" {
+		return Happened{}
+	}
+	return Happened{Told: "Before this run your schedule's check looked for what is new. What it printed is in the tag." + noOrders + asData("check", out), Shown: short(out, maxHappenedLen)}
+}
+
 // Events takes in what happened on the pull requests of the bots' threads and starts the bots on it.
 func (b *Bots) Events(ctx context.Context, now time.Time) {
 	if b.Happenings.Automations == nil {
