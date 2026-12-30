@@ -23,7 +23,7 @@ use gpui_kit::*;
 use hosts::session::{Outboxes, untag};
 use logic::{after_escape, keep_open, reachable};
 use machine::{Blocked, Choice, folder_for, folder_on};
-use project::start::{Reach, checkout};
+use project::start::checkout;
 pub(crate) use side::{Project, Side};
 use std::sync::Arc;
 
@@ -301,14 +301,15 @@ impl Desktop {
         }
     }
 
-    /// Sends to `host`'s pocketd, or says it isn't connected: a channel that is down holds what it's given, so a run would start whenever it's back.
+    /// Sends to `host`'s pocketd, or says why it can't: a channel that is down holds what it's given, so a run would start whenever it's back.
     fn send_or_fail(&self, host: Option<&str>, send: impl FnOnce(&Outboxes) -> bool, cx: &mut Context<Self>) -> bool {
-        let up = self.machine_reach(host) == Reach::Online && host.is_none_or(|h| self.agents.automations_on(h).is_some());
-        let sent = up && send(&self.outbox);
-        if !sent {
-            self.fail(format!("{} isn't connected", self.host_name(host.unwrap_or_default())), cx);
+        let blocked = host.and_then(|h| Blocked::of(self.machine_reach(host), self.agents.automations_on(h), true));
+        if blocked.is_none() && send(&self.outbox) {
+            return true;
         }
-        sent
+        let name = self.host_name(host.unwrap_or_default());
+        self.fail(if blocked == Some(Blocked::Outdated) { Blocked::Outdated.line(&name) } else { format!("{name} isn't connected") }, cx);
+        false
     }
 
     fn automations_chips(&self, cx: &App) -> Option<Chips> {

@@ -1704,6 +1704,7 @@ if (process.env.FIXTURE_HOST_AGENTS) {
   let hostAutomations: Record<string, unknown>[] = [
     { id: "au1", name: "Nightly index rebuild", prompt: "Rebuild the search index and report what changed.", provider: "claude", folder: "/home/dev/code/app-ios", schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "02:00" }, enabled: true, nextRunAt: now + 12 * 60 * MIN },
   ];
+  let lastHostAutomation = 1;
   const hostRuns = [run("r1", "au1", "succeeded", 60, "Weekdays 02:00", "Rebuilt 3 shards.", 4)];
   const automationSnapshot = () => JSON.stringify({ type: "automations", automations: hostAutomations, runs: hostRuns.filter((r) => hostAutomations.some((a) => a.id === r.automationId)) });
   let backThreads = process.env.FIXTURE_BACK_HOST ? [BACK_THREAD] : [];
@@ -1773,7 +1774,7 @@ if (process.env.FIXTURE_HOST_AGENTS) {
           ws.send(JSON.stringify({ type: "local.list", locals }));
         }
         if (HOST_AUTOMATIONS && f.type.startsWith("automation.")) {
-          const { id = `au${hostAutomations.length + 1}`, ...draft } = f.automation ?? {};
+          const { id = `au${++lastHostAutomation}`, ...draft } = f.automation ?? {};
           if (f.type === "automation.save" && !hostProjects.includes(`//devbox${draft.folder}`)) return ws.send(JSON.stringify({ type: "error", id: f.id, code: "unknown_project", message: "Unknown project" }));
           if (f.type === "automation.save") hostAutomations = [...hostAutomations.filter((a) => a.id !== id), { ...draft, id, nextRunAt: now + 60 * MIN }];
           if (f.type === "automation.enable") hostAutomations = hostAutomations.map((a) => (a.id === f.automationId ? { ...a, enabled: f.enabled } : a));
