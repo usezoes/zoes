@@ -148,12 +148,12 @@ impl Automations {
         self.form.open.then(|| (self.form.composer.clone(), self.form.pick(cx), project_key(&self.form.v.folder)))
     }
 
-    /// Moves the draft to `folder`, keeping what its chips picked; its branch is the new folder's default.
+    /// Moves the draft to `folder`, keeping what its chips picked; its branch is the new folder's default. The same folder again only reads its branches again.
     pub(crate) fn set_folder(&mut self, folder: String, cx: &mut Context<Self>) {
         self.shut(cx);
         let f = &mut self.form;
         if f.v.folder == folder {
-            return;
+            return cx.emit(AutomationsEvent::LoadBranches(folder));
         }
         let pick = f.pick(cx);
         (f.v.folder, f.v.base) = (folder.clone(), String::new());

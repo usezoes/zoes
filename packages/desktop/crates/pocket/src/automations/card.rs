@@ -87,7 +87,8 @@ impl Automations {
         if let Some(name) = host.and_then(|h| self.side.hosts.get(h)) {
             rows.push(("Machine", name.clone().into_any_element()));
         }
-        rows.push(("Folder", tilde(folder).into_any_element()));
+        let folder = if host.is_some() { folder.to_string() } else { tilde(folder) };
+        rows.push(("Folder", folder.into_any_element()));
         if auto.schedule != Schedule::Webhook {
             rows.push(("If missed", "Skipped if over 12 hours late".into_any_element()));
         }
