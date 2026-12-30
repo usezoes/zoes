@@ -2,7 +2,7 @@ use super::editor::Form;
 use super::form::{EVERY_DAY, Values, WEEKDAYS, WEEKENDS};
 use super::logic::{WEEK, next_fire, stamp, when_label};
 use super::parts::{card, segmented};
-use super::{Automations, Menu};
+use super::{Automations, Menu, this_zone};
 use crate::util::now_ms;
 use chrono::Local;
 use gpui_kit::component::input::Input;
@@ -66,7 +66,8 @@ impl Automations {
             return webhook_trigger();
         }
         let now = now_ms();
-        let next = v.valid_schedule().and_then(|s| next_fire(&s, now, &Local)).map(|at| format!("· next {}", stamp(at, now, &Local)));
+        let schedule = v.valid_schedule().filter(|_| v.on_this_clock(this_zone));
+        let next = schedule.and_then(|s| next_fire(&s, now, &Local)).map(|at| format!("· next {}", stamp(at, now, &Local)));
         let head = div()
             .flex()
             .items_center()

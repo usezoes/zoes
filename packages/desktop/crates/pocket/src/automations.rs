@@ -206,6 +206,11 @@ impl Automations {
     }
 }
 
+/// This computer's IANA time zone, empty when it can't be told.
+fn this_zone() -> String {
+    iana_time_zone::get_timezone().unwrap_or_default()
+}
+
 impl Desktop {
     pub(crate) fn open_automations(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.agents.automations_offered() {
@@ -296,9 +301,10 @@ impl Desktop {
         }
     }
 
-    /// Sends to `host`'s pocketd, or says it's offline: a link that is down holds what it's given, so a run would start whenever it's back.
+    /// Sends to `host`'s pocketd, or says it isn't connected: a channel that is down holds what it's given, so a run would start whenever it's back.
     fn send_or_fail(&self, host: Option<&str>, send: impl FnOnce(&Outboxes) -> bool, cx: &mut Context<Self>) -> bool {
-        let sent = self.machine_reach(host) == Reach::Online && send(&self.outbox);
+        let up = self.machine_reach(host) == Reach::Online && host.is_none_or(|h| self.agents.automations_on(h).is_some());
+        let sent = up && send(&self.outbox);
         if !sent {
             self.fail(format!("{} isn't connected", self.host_name(host.unwrap_or_default())), cx);
         }
@@ -386,7 +392,7 @@ impl Desktop {
         let v = self.automations.read(cx).form.values(cx);
         let (own, efforts) = (self.store.agents.provider(v.provider), self.launch_efforts(v.provider, &v.model));
         let saved = self.agents.automations.items.iter().find(|a| Some(&a.id) == v.id.as_ref()).map(|a| &a.schedule);
-        let v = v.settled(self.store.agents.access(), &own.model, &own.effort, &efforts).zoned(saved, || iana_time_zone::get_timezone().unwrap_or_default());
+        let v = v.settled(self.store.agents.access(), &own.model, &own.effort, &efforts).zoned(saved, this_zone);
         let Ok(draft) = v.draft() else { return };
         if !self.send_or_fail(hosts::split(&v.folder).0, |o| o.automation_save(draft), cx) {
             return;

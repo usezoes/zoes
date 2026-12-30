@@ -184,6 +184,12 @@ impl Values {
         if hosts::split(&self.folder).0.is_none() || keeps { self } else { Self { time_zone: here(), ..self } }
     }
 
+    /// Whether its time is on this computer's clock, `here`'s zone, so its next run can be told; a time saved on another
+    /// machine with no zone is on that machine's clock.
+    pub fn on_this_clock(&self, here: impl FnOnce() -> String) -> bool {
+        self.repeat || if self.time_zone.is_empty() { self.id.is_none() || hosts::split(&self.folder).0.is_none() } else { self.time_zone == here() }
+    }
+
     /// Set under the trigger once its field has text that can't be right; an empty field is the header's to point out.
     pub fn field_error(&self) -> Option<&'static str> {
         if self.repeat {
@@ -295,6 +301,16 @@ mod tests {
         assert_eq!(zone("//vps/app", Some(&Schedule::Interval { every_min: 60 })), "Asia/Tokyo");
         assert_eq!(zone("//vps/app", Some(&days)), "", "it was set on that machine's clock");
         assert_eq!(zone("/code/app", None), "", "this computer's pocketd already reads it on this clock");
+    }
+
+    #[test]
+    fn the_next_run_is_told_only_for_a_time_on_this_computers_clock() {
+        let told = |v: Values| v.on_this_clock(|| "Asia/Tokyo".into());
+        let saved = |folder: &str, zone: &str| Values { id: Some("au1".into()), folder: folder.into(), time_zone: zone.into(), ..ready() };
+        assert!(told(Values { folder: "//vps/app".into(), ..ready() }), "a new one is saved in this zone");
+        assert!(told(saved("/code/app", "")) && told(saved("//vps/app", "Asia/Tokyo")));
+        assert!(!told(saved("//vps/app", "")) && !told(saved("//vps/app", "Europe/Paris")));
+        assert!(told(Values { repeat: true, ..saved("//vps/app", "") }), "an interval has no clock");
     }
 
     #[test]

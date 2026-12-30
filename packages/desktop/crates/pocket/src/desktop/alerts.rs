@@ -154,6 +154,8 @@ impl Desktop {
             Event::WorktreeDeleted { request, reply } => return self.on_deleted(request, reply, cx),
             Event::PortStopped { request, stopped } => return self.on_port_stopped(request, stopped, cx),
             Event::Down => {
+                self.agents.apply_from(host, Event::Down);
+                cx.notify();
                 if host.is_none() {
                     self.fleet.hosts.unreachable();
                 }
