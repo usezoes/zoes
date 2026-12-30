@@ -3,6 +3,8 @@
   stdenvNoCC,
   runtimeShell,
   gnused,
+  coreutils,
+  inotify-tools,
   fetchurl,
   autoPatchelfHook,
   makeDesktopItem,
@@ -87,6 +89,10 @@ stdenvNoCC.mkDerivation (finalAttrs: {
       --replace-fail "@shell@" "${runtimeShell}" \
       --replace-fail "@out@" "$out" \
       --replace-fail "@store@" "${builtins.storeDir}" \
+      --replace-fail "@version@" "${finalAttrs.version}" \
+      --replace-fail "@sort@" "${coreutils}/bin/sort" \
+      --replace-fail "@mkdir@" "${coreutils}/bin/mkdir" \
+      --replace-fail "@inotify@" "${inotify-tools}/bin/inotifywait" \
       --replace-fail "@sed@" "${gnused}/bin/sed"
     chmod +x "$out/bin/zoes-desktop"
     install -Dm644 ${../packages/desktop/assets/AppIcon.png} "$out/share/icons/hicolor/1024x1024/apps/zoes.png"

@@ -3,10 +3,12 @@ set -eu
 export HOME="$PWD/home" XDG_CONFIG_HOME="$PWD/config" XDG_DATA_HOME="$PWD/data"
 id=dev.mingo.anywhere
 menu=$XDG_DATA_HOME/applications/$id.desktop
+login=$XDG_CONFIG_HOME/autostart/$id.desktop
 unit=$XDG_CONFIG_HOME/systemd/user/$id.pocketd.service
-mkdir -p "$(dirname "$menu")" "$(dirname "$unit")"
+mkdir -p "$(dirname "$menu")" "$(dirname "$unit")" "$(dirname "$login")"
 old=/nix/store/00000000000000000000000000000000-zoes-0.1.108/lib/zoes
 echo "Exec=\"$old/pocket-desktop\"" > "$menu"
+echo 'Name=My workspace' >> "$menu"
 echo "ExecStart=\"$old/pocketd\" serve" > "$unit"
 echo 'Environment="POCKET_HOME=/custom"' >> "$unit"
 
@@ -15,29 +17,50 @@ systemctl() {
     [[ $2 != restart || -z ${failRestart:-} ]]
 }
 
-# Replace only the final handoff to the graphical process.
+# Simulate the release overwriting autostart after the wrapper hands off.
 exec() {
     test "$1" = "$zoes/lib/zoes/pocket-desktop"
     test "$XDG_DATA_HOME" = "$PWD/data/zoes"
     test "$XDG_DATA_DIRS" != "${XDG_DATA_DIRS#"$PWD/data:"}"
+    echo handoff >> handoffs
+    if [[ ${testLogin:-} ]]; then
+        echo "Exec=\"$1\"" > "$login"
+        for _ in {1..100}; do
+            grep -Fxq "Exec=$testLogin" "$login" && return 0
+            sleep 0.02
+        done
+        cat "$login"
+        return 1
+    fi
 }
 
 launcher=$zoes/bin/zoes-desktop
 if (failRestart=1; source "$launcher"); then exit 1; fi
 grep -F "$old/pocketd" "$unit"
+grep -Fx "Exec=$launcher" "$menu"
 : > actions
-(source "$launcher")
-(source "$launcher")
+sed -i "s#^Exec=.*#Exec=${old%/lib/zoes}/bin/zoes-desktop#" "$menu"
+(testLogin=$launcher; source "$launcher")
+grep -Fx "Exec=$launcher" "$menu"
+grep -Fx 'Name=My workspace' "$menu"
+mkdir profile
+ln -s "$launcher" profile/zoes-desktop
+(PATH="$PWD/profile:$PATH"; source "$launcher")
 grep -Fx 'Exec=zoes-desktop' "$menu"
 grep -Fx "ExecStart=\"$zoes/lib/zoes/pocketd\" serve" "$unit"
 grep -Fx 'Environment="POCKET_HOME=/custom"' "$unit"
 printf '%s\n' '--user daemon-reload' "--user restart $id.pocketd.service" | diff - actions
 
+echo "ExecStart=\"${old/0.1.108/999.0.0}/pocketd\" serve" > "$unit"
+: > actions
+(source "$launcher")
+grep -Fx "Exec=$launcher" "$menu"
+grep -F '999.0.0' "$unit"
 echo 'Exec=/custom/desktop' > "$menu"
 echo 'ExecStart=/custom/pocketd serve' > "$unit"
-: > actions
 (source "$launcher")
 test ! -s actions
 grep -Fx 'Exec=/custom/desktop' "$menu"
 grep -Fx 'ExecStart=/custom/pocketd serve' "$unit"
+test "$(wc -l < handoffs)" = 4
 touch "$out"
