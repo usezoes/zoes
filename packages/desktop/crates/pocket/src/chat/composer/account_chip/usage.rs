@@ -9,7 +9,7 @@ use i18n::{t, tf};
 use theme::*;
 
 /// A usage window: how much is used, the bar, what's left and when it resets.
-fn block(title: &'static str, w: &daemon::Window, now: i64) -> Div {
+fn block(title: impl Into<SharedString>, w: &daemon::Window, now: i64) -> Div {
     let percent = accounts::percent(w);
     let resets = (w.resets_at > 0).then(|| format!("Resets in {}", accounts::until(w.resets_at, now)));
     div()
@@ -21,7 +21,14 @@ fn block(title: &'static str, w: &daemon::Window, now: i64) -> Div {
         .rounded(px(10.))
         .bg(FILL_2)
         .child(
-            div().flex().justify_between().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title).child(format!("{percent}% used")),
+            div()
+                .flex()
+                .justify_between()
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(TEXT)
+                .child(title.into())
+                .child(format!("{percent}% used")),
         )
         .child(bar(percent, WIDTH - 48., 5.).w_full())
         .child(div().flex().justify_between().text_size(px(11.5)).text_color(TEXT_3).child(format!("{}% remaining", 100 - percent)).children(resets))
@@ -32,23 +39,28 @@ impl ComposerState {
     pub(super) fn account_usage(&self, chip: &Chip, cx: &mut Context<Self>) -> Div {
         let Chip { agent, host, account: a, switch, checking, more, .. } = chip;
         let now = now_ms();
-        let action = if chip.claude_usage == Some(false) {
-            let host = host.clone();
-            ui::button("chat-account-allow", ui::Variant::Primary, None, t("Allow"))
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatBoxEvent::Account(Ask::AllowClaudeUsage(host.clone())))))
-                .into_any_element()
-        } else if chip.claude_usage == Some(true) {
-            div().into_any_element()
-        } else if *checking {
+        let action = if *checking {
             div().size(px(26.)).flex().items_center().justify_center().child(spinner("chat-account-checking", 13., TEXT_3)).into_any_element()
         } else {
             let host = host.clone();
-            ui::icon_button_sized("chat-account-reload", "reload", 26., TEXT_3)
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatBoxEvent::Account(Ask::Check(host.clone())))))
-                .into_any_element()
+            let id = a.id.clone();
+            let access = chip.claude_usage;
+            let click = cx.listener(move |_, _: &ClickEvent, _, cx| {
+                let ask = match access {
+                    Some(on) => Ask::ClaudeUsage { host: host.clone(), id: id.clone(), allow: !on },
+                    None => Ask::Check(host.clone()),
+                };
+                cx.emit(ChatBoxEvent::Account(ask))
+            });
+            if access == Some(false) {
+                ui::button("chat-account-allow", ui::Variant::Primary, None, t("Allow")).on_click(click).into_any_element()
+            } else {
+                ui::icon_button_sized("chat-account-reload", "reload", 26., TEXT_3).on_click(click).into_any_element()
+            }
         };
         let checked = match chip.claude_usage {
             Some(false) => tf("Show usage on {}?", &[&chip.machine]),
+            Some(true) if a.usage.as_ref().is_some_and(|u| u.stale) => t("Showing last known usage").to_string(),
             Some(true) if a.usage.is_none() => t("No limits reported yet").to_string(),
             _ => accounts::checked(*checking, a.usage.as_ref().map_or(0, |u| u.at), now),
         };
@@ -89,13 +101,21 @@ impl ComposerState {
             .text_color(TEXT_2)
             .child(div().flex_none().child(label))
             .when(!a.email.is_empty(), |d| d.child(self.account_email(a, 12.5, TEXT_2, cx)));
-        let windows = a
-            .usage
-            .as_ref()
-            .into_iter()
-            .flat_map(|u| [("5-hour limit", &u.session), ("Weekly limit", &u.week)])
-            .filter_map(|(t, w)| w.as_ref().map(|w| block(t, w, now)));
-        let hero = div().px(px(12.)).flex().flex_col().gap(px(8.)).child(div().px(px(2.)).child(in_use)).children(windows.collect::<Vec<_>>());
+        let mut hero = div().px(px(12.)).flex().flex_col().gap(px(8.)).child(div().px(px(2.)).child(in_use));
+        if let Some(u) = &a.usage {
+            for (title, w) in [("5-hour limit", &u.session), ("Weekly limit", &u.week)] {
+                if let Some(w) = w {
+                    hero = hero.child(block(title, w, now));
+                }
+            }
+            for m in &u.models {
+                hero = hero.child(block(m.name.clone(), &m.window, now));
+            }
+            if let Some(extra) = u.extra_available {
+                let text = if extra { t("Extra usage available") } else { t("Extra usage unavailable") };
+                hero = hero.child(div().px(px(2.)).text_size(px(12.)).text_color(TEXT_3).child(text));
+            }
+        }
         let page = div().flex().flex_col().child(head);
         if !switch {
             return page.child(hero.pb(px(12.)));

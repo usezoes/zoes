@@ -1615,7 +1615,7 @@ impl Desktop {
             _ => {}
         }
         if section == Section::Accounts {
-            self.refresh_accounts(cx);
+            self.refresh_accounts(false, cx);
         }
         if matches!(section, Section::Cloud | Section::Phone | Section::Hosts) {
             self.refresh_cloud_on_open(cx);
@@ -1777,7 +1777,7 @@ impl Desktop {
 
     fn on_accounts_act(&mut self, act: &AccountsAct, window: &mut Window, cx: &mut Context<Self>) {
         match act {
-            AccountsAct::Reload => self.refresh_accounts(cx),
+            AccountsAct::Reload => self.refresh_accounts(true, cx),
             AccountsAct::SignIn(key) => self.sign_in_account(key.clone(), window, cx),
             AccountsAct::SetAuto { host, on } => self.set_auto_switch(host.clone(), *on, cx),
             AccountsAct::Menu(key) => {

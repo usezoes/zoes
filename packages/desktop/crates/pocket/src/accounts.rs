@@ -47,6 +47,13 @@ pub(crate) struct Rename {
     _sub: Subscription,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Read {
+    List,
+    Auto,
+    Manual,
+}
+
 #[derive(Default)]
 pub(crate) struct Accounts {
     /// Each machine's accounts, as its pocketd last listed them.
@@ -57,7 +64,9 @@ pub(crate) struct Accounts {
     /// Machines whose list or usage is being read.
     pub(crate) checking: HashSet<Host>,
     /// Machines to read again once their read in flight ends.
-    again: HashMap<Host, bool>,
+    again: HashMap<Host, Read>,
+    revision: HashMap<Host, u64>,
+    pub(crate) reading_claude: HashSet<Host>,
     /// When usage was last read, in ms.
     pub(crate) checked_at: i64,
     /// The account whose ⋯ menu is open.
@@ -134,6 +143,16 @@ impl SignIn {
 impl Accounts {
     pub(crate) fn list(&self, host: &Host) -> &[Account] {
         self.lists.get(host).map_or(&[], Vec::as_slice)
+    }
+
+    fn revision(&self, host: &Host) -> u64 {
+        self.revision.get(host).copied().unwrap_or_default()
+    }
+
+    fn take_current(&mut self, host: &Host, revision: u64, m: Msg) {
+        if self.revision(host) == revision {
+            self.take(host, m);
+        }
     }
 
     /// Shows a machine's accounts as its pocketd answered with them.
@@ -430,42 +449,54 @@ impl Desktop {
 
     /// Reads the machine's accounts, then, with `usage`, has its pocketd fetch their usage. A failed read keeps what was shown.
     pub(crate) fn check_accounts(&mut self, host: Host, usage: bool, cx: &mut Context<Self>) {
+        self.read_accounts(host, if usage { Read::Auto } else { Read::List }, cx);
+    }
+
+    fn read_accounts(&mut self, host: Host, read: Read, cx: &mut Context<Self>) {
         let Ok(client) = self.start_client(host.as_deref()) else { return };
         if !self.accounts.checking.insert(host.clone()) {
-            *self.accounts.again.entry(host).or_default() |= usage;
+            self.accounts.again.entry(host).and_modify(|old| *old = read.max(*old)).or_insert(read);
             return;
         }
+        let revision = self.accounts.revision(&host);
         let bg = cx.background_executor().clone();
-        let ask = move |op: &'static str| {
+        let ask = move |refresh: Option<&'static str>| {
             let client = client.clone();
-            bg.spawn(async move { client.accounts(op == "accounts.usage") })
-        };
-        let take = |host: &Host, reply: Result<Msg, String>, d: &mut Desktop| {
-            if let Ok(m) = reply {
-                d.accounts.take(host, m);
-            }
+            bg.spawn(async move { client.accounts(refresh) })
         };
         cx.spawn(async move |this, cx| {
-            let listed = ask("accounts").await;
+            let listed = ask(None).await;
             // Older daemons would also poll Claude Code on an accounts.usage request.
-            let can_refresh = listed.as_ref().is_ok_and(|m| m.claude_usage.is_some());
-            _ = this.update(cx, |d, cx| {
-                take(&host, listed, d);
-                cx.notify();
-            });
-            if usage && can_refresh {
-                let fetched = ask("accounts.usage").await;
-                _ = this.update(cx, |d, _| {
-                    if fetched.is_ok() {
-                        d.accounts.checked_at = now_ms();
+            let access = listed.as_ref().ok().and_then(|m| m.claude_usage);
+            let visible = this
+                .update(cx, |d, cx| {
+                    if let Ok(m) = listed {
+                        d.accounts.take_current(&host, revision, m);
                     }
-                    take(&host, fetched, d);
+                    cx.notify();
+                    !crate::desktop::close::hidden() && (d.capturing || cx.active_window().is_some())
+                })
+                .unwrap_or(false);
+            if read != Read::List && access.is_some() {
+                let mode = if access != Some(true) || !visible {
+                    ""
+                } else if read == Read::Manual {
+                    "manual"
+                } else {
+                    "auto"
+                };
+                let fetched = ask(Some(mode)).await;
+                _ = this.update(cx, |d, _| {
+                    if let Ok(m) = fetched {
+                        d.accounts.checked_at = now_ms();
+                        d.accounts.take_current(&host, revision, m);
+                    }
                 });
             }
             _ = this.update(cx, |d, cx| {
                 d.accounts.checking.remove(&host);
-                if let Some(usage) = d.accounts.again.remove(&host) {
-                    d.check_accounts(host, usage, cx);
+                if let Some(next) = d.accounts.again.remove(&host) {
+                    d.read_accounts(host, next, cx);
                 }
                 cx.notify();
             });
@@ -474,7 +505,7 @@ impl Desktop {
     }
 
     /// Reads this Mac's accounts and every connected host's, with their usage.
-    pub(crate) fn refresh_accounts(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn refresh_accounts(&mut self, manual: bool, cx: &mut Context<Self>) {
         let online: Vec<Host> = self
             .fleet
             .hosts
@@ -485,7 +516,7 @@ impl Desktop {
             .chain(self.fleet.cloud.reads.keys().filter(|id| !self.space_offline(&crate::spaces::Space::Host((*id).clone()))).map(|id| Some(id.clone())))
             .collect();
         for host in std::iter::once(None).chain(online) {
-            self.check_accounts(host, true, cx);
+            self.read_accounts(host, if manual { Read::Manual } else { Read::Auto }, cx);
         }
         cx.notify();
     }
@@ -493,12 +524,25 @@ impl Desktop {
     /// Runs an accounts op on the machine and shows the list it answers with, or its error.
     pub(crate) fn account_op(&mut self, host: Host, msg: Value, cx: &mut Context<Self>) {
         let Some(reach) = self.machine(&host) else { return };
+        let change = msg["op"] == "accounts.claudeusage";
+        let claude = (change && msg["text"] == "on") || (msg["op"] == "accounts.usage" && msg["key"] == "claude");
+        if claude && !self.accounts.reading_claude.insert(host.clone()) {
+            return;
+        }
+        let revision = self.accounts.revision(&host);
         let reply = cx.background_executor().spawn(async move { daemon::request_to(&endpoint(&reach), &msg, TIMEOUT) });
         cx.spawn(async move |this, cx| {
             let reply = reply.await;
             _ = this.update(cx, |d, cx| {
+                if claude {
+                    d.accounts.reading_claude.remove(&host);
+                }
                 match reply {
-                    Ok(m) => d.accounts.take(&host, m),
+                    Ok(m) if change && revision == d.accounts.revision(&host) => {
+                        *d.accounts.revision.entry(host.clone()).or_default() += 1;
+                        d.accounts.take(&host, m);
+                    }
+                    Ok(m) => d.accounts.take_current(&host, revision, m),
                     Err(e) => d.fail(e, cx),
                 }
                 cx.notify();
@@ -521,6 +565,7 @@ impl Desktop {
             return;
         }
         let Some(reach) = self.machine(&key.host) else { return };
+        let revision = self.accounts.revision(&key.host);
         let msg = key.op("accounts.signin");
         let signin = self.new_sign_in(key.clone(), window, cx);
         self.accounts.signins.push(signin);
@@ -532,7 +577,7 @@ impl Desktop {
                     Ok(m) if m.ev == "spawned" => d.sign_in_spawned(&key, m.id, m.text, cx),
                     Ok(m) => {
                         d.accounts.signins.retain(|s| !s.on(&key.host, &key.provider));
-                        d.accounts.take(&key.host, m);
+                        d.accounts.take_current(&key.host, revision, m);
                     }
                     Err(e) => {
                         d.accounts.signins.retain(|s| !s.on(&key.host, &key.provider));
@@ -692,6 +737,18 @@ mod tests {
         assert!(accounts.chip(&None, "codex", "", false).is_none());
         accounts.take(&remote, daemon::Msg::default());
         assert!(!accounts.claude_usage.contains_key(&remote));
+    }
+
+    #[test]
+    fn an_older_read_cannot_restore_revoked_usage() {
+        let mut accounts = Accounts::default();
+        let before = accounts.revision(&None);
+        accounts.revision.insert(None, before + 1);
+        accounts.take(&None, serde_json::from_value(json!({"claudeUsage":false})).unwrap());
+        let older = serde_json::from_value(json!({"claudeUsage":true,"accounts":[{"id":"builtin","provider":"claude","usage":{"at":1}}]})).unwrap();
+        accounts.take_current(&None, before, older);
+        assert!(!accounts.claude_usage[&None]);
+        assert!(accounts.list(&None).is_empty());
     }
 
     #[test]

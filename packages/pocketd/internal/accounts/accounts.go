@@ -143,6 +143,7 @@ type Store struct {
 	Home string
 	// ClaudeTokenFile holds the Claude login sent to a sandbox; on any other machine it isn't there.
 	ClaudeTokenFile string
+	ReadClaudeUsage func(ctx context.Context, id string) (json.RawMessage, error)
 	// Agy finds Antigravity's CLI as a launch would: its path and the login
 	// env. false when it isn't installed or is a shell function.
 	Agy func() (exe string, env []string, ok bool)
@@ -154,7 +155,9 @@ type Store struct {
 	mu           sync.Mutex
 	share        sync.Mutex // one Share at a time: launches and moves can overlap
 	usage        map[string]Usage
-	claudeLogins map[string]string
+	claudeLogins map[string]claudeProfile
+	claudeProbe  sync.Mutex
+	claudeReads  map[string]*claudeRead
 	pending      map[string]pending
 	// hits holds, by provider/id, until when an account that refused a turn at a limit counts as at one (unix ms).
 	hits map[string]int64
@@ -261,6 +264,7 @@ func (s *Store) list(running func(provider, id string) int, refresh bool) []Acco
 				rows = append(rows, e)
 			}
 		}
+		signedIn := make(map[string]string)
 		for i := range rows {
 			e := &rows[i]
 			var in, expired bool
@@ -277,8 +281,11 @@ func (s *Store) list(running func(provider, id string) int, refresh bool) []Acco
 				in, expired = loginOf(p).status(s, e.ID)
 			}
 			a := Account{ID: e.ID, Provider: p, Label: e.Label, Email: e.Email, Plan: e.Plan, SignedIn: in, Expired: in && expired, Default: e.ID == def, Running: running(p, e.ID)}
-			if j := slices.IndexFunc(rows[:i], func(o entry) bool { return e.Email != "" && o.Email == e.Email }); j >= 0 {
-				a.Same = rows[j].ID
+			if in && e.Email != "" {
+				a.Same = signedIn[e.Email]
+				if a.Same == "" {
+					signedIn[e.Email] = e.ID
+				}
 			}
 			if u, ok := s.usage[p+"/"+e.ID]; ok {
 				if p == providers.Claude.ID {
@@ -504,6 +511,7 @@ func (s *Store) forgetLimits(provider, id string) {
 	delete(s.hits, provider+"/"+id)
 	if provider == providers.Claude.ID {
 		delete(s.claudeLogins, id)
+		delete(s.claudeReads, id)
 	}
 }
 

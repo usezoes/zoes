@@ -2561,7 +2561,7 @@ fn accounts_sample() -> Vec<daemon::Account> {
             session: Some(Window { percent: session, resets_at: now + 2 * 3_600_000 }),
             week: Some(Window { percent: week, resets_at: now + 4 * 86_400_000 }),
             at: now,
-            stale: false,
+            ..Default::default()
         })
     };
     let claude = |id: &str| Account { id: id.into(), provider: "claude".into(), signed_in: true, ..Default::default() };
@@ -2579,7 +2579,7 @@ fn accounts_design() -> (Vec<daemon::Account>, Vec<daemon::Account>) {
     let hour = 3_600_000;
     let usage = |session: Option<(f64, i64)>, week: (f64, i64)| {
         let window = |(percent, hours): (f64, i64)| Window { percent, resets_at: now + hours * hour };
-        Some(Usage { session: session.map(window), week: Some(window(week)), at: now, stale: false })
+        Some(Usage { session: session.map(window), week: Some(window(week)), at: now, ..Default::default() })
     };
     let login = |provider: &str, id: &str, email: &str, plan: &str| Account {
         id: id.into(),

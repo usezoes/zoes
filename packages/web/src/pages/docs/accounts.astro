@@ -17,8 +17,9 @@ import Docs from "../../layouts/Docs.astro";
 		<p>Open the account menu and choose <strong>Use for new agents</strong>. The choice applies to new sessions. To give one project a different default, open <strong>Settings › Projects</strong> and choose the account for that project.</p>
 
 		<h2 id="usage">Check usage and switch at a limit</h2>
-		<p>In <strong>Settings › Accounts</strong>, turn on <strong>Claude Code usage access</strong> for the machine you use. Access is off by default. You can also open the account menu in a Claude Code chat and choose <strong>Allow</strong>. The <strong>5h</strong> and <strong>Week</strong> meters stay blank until Claude Code reports those limits in a chat on that account. Turning access off clears the meters.</p>
-		<p>Zoes checks Codex and Antigravity usage every five minutes while the app is open. Refreshing the list never requests usage from Anthropic.</p>
+		<p>In <strong>Settings › Accounts</strong>, turn on <strong>Claude Code usage access</strong> for the machine you use. Access is off by default. You can also open the account menu in a Claude Code chat and choose <strong>Allow</strong>. Zoes asks Claude Code for your limits without sending a chat message. Claude Code also reports limits as you chat. Turning access off clears the meters.</p>
+		<p>While Zoes is visible, it checks the default Claude Code login at most once every four minutes. Use the refresh button in a chat to check that login at most once a minute. If a check fails, Zoes keeps the last reading and waits five minutes before trying again. Each failure doubles the wait, up to an hour.</p>
+		<p>Zoes checks Codex and Antigravity usage every five minutes while the app is open.</p>
 		<p>With a second account for the same agent, <strong>Switch accounts at a limit</strong> resumes a session on the account with the most usage left when it reaches a limit. It is on until you turn it off.</p>
 
 		<h2 id="sign-out">Sign out or remove an account</h2>

@@ -29,6 +29,7 @@ import (
 	"pocketd/internal/awake"
 	"pocketd/internal/board"
 	"pocketd/internal/broker"
+	"pocketd/internal/catalog"
 	"pocketd/internal/cliskill"
 	"pocketd/internal/cloud"
 	"pocketd/internal/config"
@@ -317,6 +318,14 @@ func serve(sock, handed string) error {
 		return err
 	}
 	l := launch.New(d, reg, settings, evs)
+	d.Accounts.ReadClaudeUsage = func(ctx context.Context, id string) (json.RawMessage, error) {
+		env := d.Accounts.ClaudeUsageEnv(d.ShellLoginEnv(), id)
+		exe, ok := l.Find(providers.Claude.ID, env)
+		if !ok || !filepath.IsAbs(exe) {
+			return nil, accounts.ErrUnknown
+		}
+		return catalog.ClaudeUsage(ctx, exe, env)
+	}
 	d.Accounts.Agy = func() (string, []string, bool) {
 		env := d.LoginEnv()
 		exe, ok := l.Find(providers.Antigravity.ID, env)

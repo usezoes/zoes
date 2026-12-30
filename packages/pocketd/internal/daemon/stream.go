@@ -36,7 +36,8 @@ type stream struct {
 	messages int // messages claude has streamed, to name each block it drafts
 	// Servers whose sign-in went to a browser with no callback to claude, as a claude.ai
 	// connector's does; claude learns it finished only on a reconnect.
-	signIns map[string]bool
+	signIns     map[string]bool
+	reportUsage func(accounts.Usage)
 }
 
 func newStream() *stream {
@@ -305,6 +306,8 @@ type streamLine struct {
 	ThinkingDisplay string  `json:"thinking_display"`
 	ParentToolUseID *string `json:"parent_tool_use_id"`
 	RateLimitInfo   struct {
+		rateWindow
+		Type    string `json:"rateLimitType"`
 		Windows struct {
 			FiveHour *rateWindow `json:"five_hour"`
 			SevenDay *rateWindow `json:"seven_day"`
@@ -314,15 +317,19 @@ type streamLine struct {
 
 // rateWindow is a limit as claude reports it with a reply: the part used, of 1, and when it resets in unix seconds.
 type rateWindow struct {
-	Utilization float64 `json:"utilization"`
-	ResetsAt    int64   `json:"resetsAt"`
+	Utilization *float64 `json:"utilization"`
+	ResetsAt    int64    `json:"resetsAt"`
 }
 
 func (w *rateWindow) window() *accounts.Window {
-	if w == nil {
+	if w == nil || w.Utilization == nil || *w.Utilization < 0 {
 		return nil
 	}
-	return &accounts.Window{Percent: w.Utilization * 100, ResetsAt: w.ResetsAt * 1000}
+	reset := w.ResetsAt
+	if reset < 1e12 {
+		reset *= 1000
+	}
+	return &accounts.Window{Percent: *w.Utilization * 100, ResetsAt: reset}
 }
 
 type canUseTool struct {
@@ -362,8 +369,16 @@ func (d *Daemon) streamLine(pr *presence, text string) {
 			pr.a.Record(e)
 		}
 	case l.Type == "rate_limit_event":
-		if w := l.RateLimitInfo.Windows; d.Accounts != nil && (w.FiveHour != nil || w.SevenDay != nil) {
-			d.Accounts.Report(pr.provider, storeAccount(pr.a.Summary().Account), accounts.Usage{Session: w.FiveHour.window(), Week: w.SevenDay.window(), At: time.Now().UnixMilli()})
+		r := l.RateLimitInfo
+		u := accounts.Usage{Session: r.Windows.FiveHour.window(), Week: r.Windows.SevenDay.window(), At: time.Now().UnixMilli()}
+		switch r.Type {
+		case "five_hour":
+			u.Session = cmp.Or(u.Session, r.window())
+		case "seven_day":
+			u.Week = cmp.Or(u.Week, r.window())
+		}
+		if pr.stream.reportUsage != nil && (u.Session != nil || u.Week != nil) {
+			pr.stream.reportUsage(u)
 		}
 	case l.Type == "result":
 		// A stop already ended the turn it ends.

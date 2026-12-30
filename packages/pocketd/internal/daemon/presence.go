@@ -124,7 +124,11 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 		pr.a.SetModel(pr.launch.Model)
 	}
 	if d.Accounts != nil {
-		pr.a.SetAccount(d.Accounts.Of(provider, p.Env))
+		account := d.Accounts.Of(provider, p.Env)
+		pr.a.SetAccount(account)
+		if s != nil {
+			s.reportUsage = d.Accounts.Reporter(provider, storeAccount(account))
+		}
 	}
 	if origin != "" {
 		pr.a.SetOrigin(origin)

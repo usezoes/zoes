@@ -27,7 +27,19 @@ func (l *Launcher) Accounts(ctx context.Context, m ops.Msg) ops.Msg {
 	var err error
 	switch m.Op {
 	case "accounts.usage":
-		s.Refresh(ctx, m.ID)
+		if m.Key == providers.Claude.ID {
+			s.RefreshClaude(ctx, m.ID, true)
+		} else if m.Text == "auto" || m.Text == "manual" {
+			done := make(chan struct{})
+			go func() {
+				s.RefreshClaude(ctx, "", m.Text == "manual")
+				close(done)
+			}()
+			s.Refresh(ctx, m.ID)
+			<-done
+		} else {
+			s.Refresh(ctx, m.ID)
+		}
 	case "accounts.signin":
 		return l.signIn(m.Key, m.ID)
 	case "accounts.rename":
@@ -38,6 +50,9 @@ func (l *Launcher) Accounts(ctx context.Context, m ops.Msg) ops.Msg {
 		err = l.d.Switch(m.Text, m.ID)
 	case "accounts.claudeusage":
 		err = s.SetClaudeUsage(m.Text == "on")
+		if err == nil && m.Text == "on" {
+			s.RefreshClaude(ctx, m.ID, true)
+		}
 	case "accounts.autoswitch":
 		err = s.SetAutoSwitch(m.Text == "on")
 	case "accounts.signout":

@@ -395,7 +395,7 @@ impl Settings {
             },
         ));
         let title = self.policy_title(m, named, t("Claude Code usage access"));
-        row(title, Some(t("Show the limits Claude Code reports with replies. Turning this off clears the meters.")), toggle).min_h(px(57.5))
+        row(title, Some(t("Ask Claude Code for limits without sending a prompt. Turning this off clears the meters.")), toggle).min_h(px(57.5))
     }
 
     fn policy_title(&self, m: &MachineSide, named: bool, title: &'static str) -> AnyElement {

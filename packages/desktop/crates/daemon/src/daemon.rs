@@ -115,6 +115,8 @@ pub struct Account {
 pub struct Usage {
     pub session: Option<Window>,
     pub week: Option<Window>,
+    pub models: Vec<ModelLimit>,
+    pub extra_available: Option<bool>,
     /// Milliseconds since the epoch.
     pub at: i64,
     pub stale: bool,
@@ -126,6 +128,13 @@ pub struct Window {
     pub percent: f64,
     /// Milliseconds since the epoch; 0 when the provider gave none.
     pub resets_at: i64,
+}
+
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+pub struct ModelLimit {
+    pub name: String,
+    #[serde(flatten)]
+    pub window: Window,
 }
 
 /// Sends one op on its own connection and returns pocketd's reply, so it never reaches the terminal stream.

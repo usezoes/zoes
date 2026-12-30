@@ -183,13 +183,18 @@ func (d *Daemon) retryCapture() {
 
 // LoginEnv is pocketd's own environment until the first capture lands.
 func (d *Daemon) LoginEnv() []string {
+	return withClaudeToken(d.ShellLoginEnv(), d.ClaudeTokenFile())
+}
+
+// ShellLoginEnv excludes the login injected into a sandbox for agent turns.
+func (d *Daemon) ShellLoginEnv() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	env := os.Environ()
 	if d.env != nil {
 		env = d.env.Env
 	}
-	return withClaudeToken(env, d.ClaudeTokenFile())
+	return env
 }
 
 func (d *Daemon) ClaudeTokenFile() string { return filepath.Join(d.Home, "claude.token") }

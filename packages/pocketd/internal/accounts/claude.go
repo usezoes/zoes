@@ -35,35 +35,47 @@ func (claude) identity(s *Store, id string) (email, plan string) {
 	return cfg.OAuth.Email, title(strings.TrimPrefix(cfg.OAuth.Org, "claude_"))
 }
 
-func (c claude) status(s *Store, id string) (bool, bool) {
-	email, _ := c.identity(s, id)
-	return s.claudeSignedIn(id, email), false
+type claudeProfile struct {
+	email   string
+	sandbox os.FileInfo
+}
+
+func (p claudeProfile) signedIn() bool { return p.email != "" || p.sandbox != nil }
+
+func (p claudeProfile) same(other claudeProfile) bool {
+	if p.sandbox != nil || other.sandbox != nil {
+		return p.sandbox != nil && other.sandbox != nil && os.SameFile(p.sandbox, other.sandbox)
+	}
+	return p.email == other.email
+}
+
+func (s *Store) claudeProfile(id string) (claudeProfile, string) {
+	email, plan := s.identity(providers.Claude.ID, id)
+	p := claudeProfile{email: email}
+	if email == "" && id == BuiltIn && s.ClaudeTokenFile != "" {
+		// Sandbox logins are replaced by rename. File identity distinguishes them without reading a token.
+		p.sandbox, _ = os.Stat(s.ClaudeTokenFile)
+	}
+	return p, plan
+}
+
+func (claude) status(s *Store, id string) (bool, bool) {
+	p, _ := s.claudeProfile(id)
+	return p.signedIn(), false
 }
 
 // The CLI can change the login in place between replies, without a Zoes sign-out.
 // Call with s.mu held before reading or recording its limits.
 func (s *Store) claudeLogin(id string) (email, plan string, signedIn bool) {
-	email, plan = s.identity(providers.Claude.ID, id)
-	signedIn = s.claudeSignedIn(id, email)
-	if prev, ok := s.claudeLogins[id]; ok && (!signedIn || prev != email) {
+	profile, plan := s.claudeProfile(id)
+	if prev, ok := s.claudeLogins[id]; ok && !prev.same(profile) {
 		s.forgetLimits(providers.Claude.ID, id)
 	}
 	if s.claudeLogins == nil {
-		s.claudeLogins = map[string]string{}
+		s.claudeLogins = map[string]claudeProfile{}
 	}
-	s.claudeLogins[id] = email
-	return email, plan, signedIn
-}
-
-func (s *Store) claudeSignedIn(id, email string) bool {
-	if email != "" {
-		return true
-	}
-	if id != BuiltIn || s.ClaudeTokenFile == "" {
-		return false
-	}
-	_, err := os.Stat(s.ClaudeTokenFile)
-	return err == nil
+	s.claudeLogins[id] = profile
+	return profile.email, plan, profile.signedIn()
 }
 
 // projects is there so a session can resume on another account.

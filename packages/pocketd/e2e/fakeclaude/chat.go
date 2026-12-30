@@ -79,12 +79,13 @@ func (c *chatter) read(prompts chan<- string) {
 			Type      string `json:"type"`
 			RequestID string `json:"request_id"`
 			Request   struct {
-				Subtype  string         `json:"subtype"`
-				TaskID   string         `json:"task_id"`
-				Model    string         `json:"model"`
-				Mode     string         `json:"mode"`
-				Settings map[string]any `json:"settings"`
-				Enabled  bool           `json:"enabled"`
+				Subtype       string         `json:"subtype"`
+				SkipBehaviors bool           `json:"skip_behaviors"`
+				TaskID        string         `json:"task_id"`
+				Model         string         `json:"model"`
+				Mode          string         `json:"mode"`
+				Settings      map[string]any `json:"settings"`
+				Enabled       bool           `json:"enabled"`
 			} `json:"request"`
 			Response map[string]any `json:"response"`
 			Message  struct {
@@ -132,6 +133,13 @@ func (c *chatter) read(prompts chan<- string) {
 			response := map[string]any{}
 			if l.Request.Subtype == "initialize" {
 				response["models"] = []map[string]any{{"value": "default", "displayName": "Default"}, {"value": "fake-claude-opus", "displayName": "Fake Opus"}}
+			}
+			if l.Request.Subtype == "get_usage" && l.Request.SkipBehaviors && slices.Contains(os.Args, "--no-session-persistence") && slices.Contains(os.Args, "--strict-mcp-config") {
+				response["rate_limits_available"] = true
+				response["rate_limits"] = map[string]any{
+					"five_hour": map[string]int{"utilization": 23},
+					"seven_day": map[string]int{"utilization": 51},
+				}
 			}
 			if l.Request.Subtype == "remote_control" {
 				note("remote_control: %v", l.Request.Enabled)

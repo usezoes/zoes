@@ -407,8 +407,8 @@ func (s switchable) reportUsage(t *testing.T, home, work float64) {
 	if err := s.d.Accounts.SetClaudeUsage(true); err != nil {
 		t.Fatal(err)
 	}
-	s.d.Accounts.Report("claude", accounts.BuiltIn, accounts.Usage{Session: &accounts.Window{Percent: home}})
-	s.d.Accounts.Report("claude", "work", accounts.Usage{Session: &accounts.Window{Percent: work}})
+	s.d.Accounts.Reporter("claude", accounts.BuiltIn)(accounts.Usage{Session: &accounts.Window{Percent: home}})
+	s.d.Accounts.Reporter("claude", "work")(accounts.Usage{Session: &accounts.Window{Percent: work}})
 }
 
 const limitLine = `{"type":"assistant","isApiErrorMessage":true,"error":"rate_limit","message":{"model":"<synthetic>","content":[{"type":"text","text":"You've hit your session limit · resets 9:20am"}]}}`

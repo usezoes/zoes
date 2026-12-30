@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"pocketd/internal/accounts"
 	"pocketd/internal/proto"
 	"pocketd/internal/timeline"
 )
@@ -99,5 +100,22 @@ func TestABrowserSignInIsForgottenOnceItsServerNeedsNone(t *testing.T) {
 	s.signedIn([]proto.McpServer{{Name: "linear", Status: "connected"}, {Name: "asana", Status: "needsAuth"}})
 	if got := s.signingIn(); !reflect.DeepEqual(got, []string{"asana"}) {
 		t.Fatalf("%v", got)
+	}
+}
+
+func TestClaudeUsageReadsSingleAndUnifiedWindows(t *testing.T) {
+	d, pr := &Daemon{}, &presence{stream: newStream()}
+	var got []accounts.Usage
+	pr.stream.reportUsage = func(u accounts.Usage) { got = append(got, u) }
+	for _, info := range []string{
+		`{"rateLimitType":"seven_day","utilization":0.23,"resetsAt":1924992000000}`,
+		`{"unifiedWindows":{"five_hour":{"utilization":0,"resetsAt":1924992000},"seven_day":{}}}`,
+		`{"rateLimitType":"five_hour","utilization":-1}`,
+		`{"rateLimitType":"overage","utilization":0.85}`,
+	} {
+		d.streamLine(pr, `{"type":"rate_limit_event","rate_limit_info":`+info+`}`)
+	}
+	if len(got) != 2 || got[0].Week == nil || got[0].Week.Percent != 23 || got[0].Week.ResetsAt != 1924992000000 || got[1].Week != nil || got[1].Session == nil || got[1].Session.Percent != 0 || got[1].Session.ResetsAt != 1924992000000 {
+		t.Fatalf("usage reports: %+v", got)
 	}
 }

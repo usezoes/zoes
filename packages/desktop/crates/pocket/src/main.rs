@@ -199,7 +199,7 @@ fn main() {
                                 d.poll_git(tick, cx);
                             }
                             if tick % accounts::CHECK_EVERY == 0 {
-                                d.refresh_accounts(cx);
+                                d.refresh_accounts(false, cx);
                             }
                         };
                         if this.update(cx, refresh).is_err() {

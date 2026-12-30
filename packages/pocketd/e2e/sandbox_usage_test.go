@@ -48,14 +48,21 @@ func TestALocalClaudeTurnReportsUsageOnlyForItsAccount(t *testing.T) {
 	}
 	phone.Prompt(id, "report-usage")
 	phone.WaitAll("the turn without access", streamOf(id, "assistant", "echo: report-usage"), between(id))
-	if r := h.accountsOp(ops.Msg{Op: "accounts.claudeusage", Text: "on"}); r.ClaudeUsage == nil || !*r.ClaudeUsage {
+	if r := h.accountsOp(ops.Msg{Op: "accounts.claudeusage", Text: "on", ID: "work"}); r.ClaudeUsage == nil || !*r.ClaudeUsage {
 		t.Fatal("usage access not granted")
+	}
+	if u := h.claudeAccount("accounts", "work").Usage; u == nil || u.Session == nil || u.Session.Percent != 23 || u.Week == nil || u.Week.Percent != 51 {
+		t.Fatalf("before the first work turn: %+v", u)
 	}
 	h.switchTo(id, "work")
 	phone.WaitFor("the agent on work", isOn(t, term, id, "work"))
 	h.WaitScreen(term, "fake claude ready")
 	phone.Prompt(id, "report-usage")
 	phone.WaitAll("the turn", streamOf(id, "assistant", "echo: report-usage"))
+	h.eventually("work's reply replaces the initial limits", func() bool {
+		u := h.claudeAccount("accounts", "work").Usage
+		return u != nil && u.Session != nil && u.Session.Percent == 41
+	})
 	for _, op := range []string{"accounts", "accounts.usage"} {
 		work := h.claudeAccount(op, "work").Usage
 		if work == nil || work.Stale || work.Session == nil || work.Session.Percent != 41 || work.Week == nil || work.Week.Percent != 16 || work.Session.ResetsAt < work.At {

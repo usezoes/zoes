@@ -22,16 +22,17 @@ type Window struct {
 // Usage is an account's 5-hour and weekly limits, as of At (unix ms). Stale
 // ones are the last known: the token has expired, or the fetch failed.
 type Usage struct {
-	Session *Window `json:"session,omitempty"`
-	Week    *Window `json:"week,omitempty"`
-	At      int64   `json:"at"`
-	Stale   bool    `json:"stale,omitempty"`
+	Session        *Window      `json:"session,omitempty"`
+	Models         []ModelLimit `json:"models,omitempty"`
+	ExtraAvailable *bool        `json:"extraAvailable,omitempty"`
+	Week           *Window      `json:"week,omitempty"`
+	At             int64        `json:"at"`
+	Stale          bool         `json:"stale,omitempty"`
 }
 
 var client = &http.Client{Timeout: 10 * time.Second}
 
-// Refresh checks Codex and Antigravity, optionally limited to id. Claude Code
-// reports its own usage with replies.
+// Refresh checks Codex and Antigravity, optionally limited to id.
 func (s *Store) Refresh(ctx context.Context, id string) {
 	var wg sync.WaitGroup
 	// Antigravity's built-in row, and any sign-in agy refused, are known only from a probe.
@@ -75,28 +76,13 @@ func (s *Store) SetClaudeUsage(on bool) error {
 		return err
 	}
 	if !on {
+		// Invalidate in-flight results without resetting the retry intervals.
+		for id, read := range s.claudeReads {
+			s.claudeReads[id] = new(*read)
+		}
 		maps.DeleteFunc(s.usage, func(key string, _ Usage) bool { return strings.HasPrefix(key, providers.Claude.ID+"/") })
 	}
 	return nil
-}
-
-// Report keeps limits from Claude Code replies for signed-in accounts with usage access.
-func (s *Store) Report(provider, id string, u Usage) {
-	if provider != providers.Claude.ID {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.load().ClaudeUsage {
-		return
-	}
-	if _, _, in := s.claudeLogin(id); !in {
-		return
-	}
-	if s.usage == nil {
-		s.usage = map[string]Usage{}
-	}
-	s.usage[provider+"/"+id] = u
 }
 
 // open is u without the windows that have reset since, whose use nobody has reported.
@@ -106,6 +92,13 @@ func (u Usage) open(now int64) Usage {
 			*w = nil
 		}
 	}
+	var models []ModelLimit
+	for _, m := range u.Models {
+		if m.ResetsAt == 0 || m.ResetsAt >= now {
+			models = append(models, m)
+		}
+	}
+	u.Models = models
 	return u
 }
 

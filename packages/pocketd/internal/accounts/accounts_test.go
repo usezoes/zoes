@@ -250,8 +250,8 @@ func TestClaudeRefreshKeepsEachAccountsReportedUsageWithoutRequests(t *testing.T
 	t.Cleanup(func() { client.Transport = old })
 	client.Transport = rejectUsageRequests{t}
 
-	s.Report("claude", BuiltIn, Usage{Session: &Window{Percent: 30}})
-	s.Report("claude", work, Usage{Session: &Window{Percent: 80}})
+	s.Reporter("claude", BuiltIn)(Usage{Session: &Window{Percent: 30}})
+	s.Reporter("claude", work)(Usage{Session: &Window{Percent: 80}})
 	for _, id := range []string{"", BuiltIn, work} {
 		s.Refresh(context.Background(), id)
 		list := s.List(none)
@@ -400,28 +400,30 @@ func TestAnAccountSentToASandboxShowsTheUsageClaudeReports(t *testing.T) {
 		a, _ := find(s.List(none), BuiltIn)
 		return a.Usage
 	}
-	s.Report("claude", BuiltIn, report)
+	s.Reporter("claude", BuiltIn)(report)
 	if u := usage(); u != nil {
 		t.Fatalf("a signed-out account took a report: %+v", u)
 	}
 	if err := os.WriteFile(s.ClaudeTokenFile, []byte("tok"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s.Report("claude", "another", report)
-	s.Report("codex", BuiltIn, report)
+	s.Reporter("claude", "another")(report)
+	if s.Reporter("codex", BuiltIn) != nil {
+		t.Fatal("Claude reports allowed for Codex")
+	}
 	if u := usage(); u != nil {
 		t.Fatalf("took another login's report: %+v", u)
 	}
-	s.Report("claude", BuiltIn, report)
+	s.Reporter("claude", BuiltIn)(report)
 	s.Refresh(context.Background(), "")
 	if u := usage(); !reflect.DeepEqual(u, &report) {
 		t.Fatalf("after a refresh: %+v", u)
 	}
-	s.Report("claude", BuiltIn, Usage{Session: &Window{100, now.Add(-time.Minute).UnixMilli()}, Week: &Window{17, week}, At: now.UnixMilli()})
+	s.Reporter("claude", BuiltIn)(Usage{Session: &Window{100, now.Add(-time.Minute).UnixMilli()}, Week: &Window{17, week}, At: now.UnixMilli()})
 	if u := usage(); u == nil || u.Session != nil || u.Week == nil || u.Week.Percent != 17 {
 		t.Fatalf("a window that has reset still shows: %+v", u)
 	}
-	s.Report("claude", BuiltIn, Usage{Week: &Window{Percent: 18}, At: now.UnixMilli()})
+	s.Reporter("claude", BuiltIn)(Usage{Week: &Window{Percent: 18}, At: now.UnixMilli()})
 	if u := usage(); u == nil || u.Week == nil || u.Week.Percent != 18 {
 		t.Fatalf("a window with no reset time is gone: %+v", u)
 	}
@@ -438,7 +440,7 @@ func TestSigningOutClearsClaudeUsageForTheNextLogin(t *testing.T) {
 	s := store(t)
 	enableClaudeUsage(t, s)
 	signInClaude(t, s, BuiltIn, "me@example.com")
-	s.Report("claude", BuiltIn, Usage{Week: &Window{Percent: 3}})
+	s.Reporter("claude", BuiltIn)(Usage{Week: &Window{Percent: 3}})
 	s.Hit("claude", BuiltIn)
 	s.SignedOut("claude", BuiltIn)
 	signInClaude(t, s, BuiltIn, "other@example.com")
@@ -450,7 +452,7 @@ func TestSigningOutClearsClaudeUsageForTheNextLogin(t *testing.T) {
 func TestClaudeUsageNeedsPermissionOnThisMachine(t *testing.T) {
 	s := store(t)
 	signInClaude(t, s, BuiltIn, "me@example.com")
-	s.Report("claude", BuiltIn, Usage{Week: &Window{Percent: 3}})
+	s.Reporter("claude", BuiltIn)(Usage{Week: &Window{Percent: 3}})
 	if a, _ := find(s.List(none), BuiltIn); a.Usage != nil {
 		t.Fatalf("kept a report without permission: %+v", a)
 	}
@@ -459,7 +461,7 @@ func TestClaudeUsageNeedsPermissionOnThisMachine(t *testing.T) {
 	if !s.ClaudeUsage() || store(t).ClaudeUsage() {
 		t.Fatal("access must persist only on the machine that allowed it")
 	}
-	s.Report("claude", BuiltIn, Usage{Week: &Window{Percent: 5}})
+	s.Reporter("claude", BuiltIn)(Usage{Week: &Window{Percent: 5}})
 	if a, _ := find(s.List(none), BuiltIn); a.Usage.Peak() != 5 {
 		t.Fatal("no usage after granting access")
 	}
@@ -467,7 +469,7 @@ func TestClaudeUsageNeedsPermissionOnThisMachine(t *testing.T) {
 	if err := s.SetClaudeUsage(false); err != nil {
 		t.Fatal(err)
 	}
-	s.Report("claude", BuiltIn, Usage{Week: &Window{Percent: 7}})
+	s.Reporter("claude", BuiltIn)(Usage{Week: &Window{Percent: 7}})
 	enableClaudeUsage(t, s)
 	if a, _ := find(s.List(none), BuiltIn); a.Usage != nil {
 		t.Fatalf("kept usage after revoking access: %+v", a)
@@ -481,14 +483,14 @@ func TestClaudeUsageStaysWithTheLoginThatReportedIt(t *testing.T) {
 	s := store(t)
 	enableClaudeUsage(t, s)
 	signInClaude(t, s, BuiltIn, "me@example.com")
-	s.Report("claude", BuiltIn, Usage{Week: &Window{Percent: 3}})
+	s.Reporter("claude", BuiltIn)(Usage{Week: &Window{Percent: 3}})
 	signInClaude(t, s, BuiltIn, "other@example.com")
 	if a, _ := find(s.List(none), BuiltIn); a.Usage != nil {
 		t.Fatalf("the new CLI login inherited usage: %+v", a)
 	}
 	s.Hit("claude", BuiltIn)
 	signInClaude(t, s, BuiltIn, "next@example.com")
-	s.Report("claude", BuiltIn, Usage{Week: &Window{Percent: 14}})
+	s.Reporter("claude", BuiltIn)(Usage{Week: &Window{Percent: 14}})
 	if a, _ := find(s.List(none), BuiltIn); a.Usage.Peak() != 14 || s.limited(a) {
 		t.Fatalf("a reply on a new login inherited the old limit: %+v", a)
 	}
