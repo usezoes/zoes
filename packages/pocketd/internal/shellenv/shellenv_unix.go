@@ -87,7 +87,9 @@ func Capture(ctx context.Context, shell string, env []string, limit time.Duratio
 }
 
 // env -0 refuses to run a command, so it runs on its own between the markers.
-const script = `printf "%%s" B%[1]s; /usr/bin/env -0; printf "%%s" E%[1]s`
+// /bin/sh prints those: NixOS and Guix have no /usr/bin/printf, and the login
+// shell's own printf may be a function from its rc.
+const script = `/bin/sh -c "command printf %%s B%[1]s"; /usr/bin/env -0; /bin/sh -c "command printf %%s E%[1]s"`
 
 func run(ctx context.Context, shell string, flags, env []string, limit time.Duration) ([]string, error) {
 	var b [8]byte
