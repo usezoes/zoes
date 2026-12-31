@@ -16,7 +16,7 @@ A bot is useful while the user is away from the computer, starts work when somet
 | 1 | Small leftovers | Two of them lose or widen something without a word |
 | 2 | iPhone: alerts, then the chat, then groups | Bots already remind and speak up, and nobody away from the desktop sees it |
 | 3 | Work that starts on an event | Ordinary automations have part of it |
-| Later | Eight patches | See "The patches" below |
+| Later | Four patches | See "The patches" below |
 
 Steps 0 to 3 are done on `feat/zoes-bot`.
 
@@ -78,22 +78,18 @@ Done when: a failing check on a thread's pull request wakes the bot once, a rest
 
 ## The patches
 
-Steps 4 to 6 as first written here, and gaps found later, are eight patches with a plan each. One PR each unless its plan says more. Written 2026-12-30, on top of `feat/zoes-bot`, which has to be merged first.
+Steps 4 to 6 as first written here, and gaps found later, are four patches with a plan each. One PR each unless its plan says more. Written 2026-12-30, on top of `feat/zoes-bot`, which has to be merged first.
 
 | Patch | Plan | Size | Needs |
 |---|---|---|---|
 | 1. Keep going overnight | `2026-12-30-zoes-bot-1-overnight.md` | Medium | |
 | 2. Make and use one quickly | `2026-12-30-zoes-bot-2-quick-start.md` | Medium | |
 | 3. Skills and MCP servers | `2026-12-30-zoes-bot-3-skills-and-tools.md` | Medium | |
-| 4. Telegram | `2026-12-30-zoes-bot-4-telegram.md` | Large | 7 (cloud connection) |
-| 5. Mail and calendar | `2026-12-30-zoes-bot-5-mail-and-calendar.md` | Large | 3 (secret store), Zoes Cloud |
 | 6. Groups: schedules and memory | `2026-12-30-zoes-bot-6-group-upkeep.md` | Medium | |
-| 7. Webhooks from the internet | `2026-12-30-zoes-bot-7-public-webhooks.md` | Large | 3 (secret store), Zoes Cloud |
-| 9. Slack, more agents | `2026-12-30-zoes-bot-9-wider.md` | Large | 3 and 4 for Slack |
 
-The numbers are not the order where one needs another: 3, then 7, then 4, then Slack. There is no patch 8: bots on Android were dropped (2026-12-31).
+Telegram (4), mail and calendar (5), webhooks from the internet (7), and Slack and more agents (9) are not needed now, so their plans were removed on 2026-12-31. They are still in commit `15ec098a9`. Patch 8, bots on Android, was dropped.
 
-Patches 4 to 7 and 9 follow OpenBot where it and Orca differ (decided 2026-12-30): shared Telegram and Slack apps through Zoes Cloud, one bot that takes those chats, a memory for each group, and groups on one computer.
+Patch 6 follows OpenBot where it and Orca differ (decided 2026-12-30): a memory for each group, and groups on one computer.
 
 For all of them:
 
