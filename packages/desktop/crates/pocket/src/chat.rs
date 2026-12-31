@@ -118,9 +118,9 @@ pub(crate) struct ChatState {
 }
 
 impl ChatState {
-    pub(crate) fn new(window: &mut Window, cx: &mut Context<Desktop>) -> (Self, Vec<Subscription>) {
+    pub(crate) fn new(speech: Entity<crate::speech::Speech>, window: &mut Window, cx: &mut Context<Desktop>) -> (Self, Vec<Subscription>) {
         let input = composer::input(window, cx);
-        let (composer, mut subs) = composer::ComposerState::new(&input, window, cx);
+        let (composer, mut subs) = composer::ComposerState::new(&input, speech, window, cx);
         subs.push(cx.observe(&composer, |_, _, cx| cx.notify()));
         subs.push(cx.subscribe_in(&composer, window, |this, _, ev: &composer::ChatBoxEvent, window, cx| this.on_chat_box_event(ev, window, cx)));
         let map = cx.new(|cx| agent_map::AgentMap::new(cx));

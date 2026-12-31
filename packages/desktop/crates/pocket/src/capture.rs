@@ -945,6 +945,7 @@ const STEPS: &[(&str, Step)] = &[
     ("settings", |d, window, cx| d.open_settings(&crate::actions::OpenSettings, window, cx)),
     ("settings-appearance", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Appearance, cx))),
     ("settings-notifications", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Notifications, cx))),
+    ("settings-dictation", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Dictation, cx))),
     ("settings-keyboard", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Keyboard, cx))),
     ("settings-projects", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Projects, cx))),
     ("settings-agents", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Agents, cx))),

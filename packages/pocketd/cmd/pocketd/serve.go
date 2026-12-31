@@ -52,6 +52,7 @@ import (
 	"pocketd/internal/lock"
 	"pocketd/internal/logfile"
 	"pocketd/internal/machinepolicy"
+	"pocketd/internal/mic"
 	sessionmove "pocketd/internal/move"
 	"pocketd/internal/names"
 	"pocketd/internal/ops"
@@ -75,7 +76,6 @@ import (
 	"pocketd/internal/state"
 	"pocketd/internal/statedb"
 	"pocketd/internal/terminal"
-	"pocketd/internal/voice"
 	"pocketd/internal/workspace"
 	"pocketd/internal/worktree"
 	"pocketd/internal/wsserver"
@@ -694,32 +694,9 @@ func serve(sock, handed string) error {
 			Config: settings.Values(), Providers: l.Paths(),
 			HostID: hostID, OS: runtime.GOOS, Arch: runtime.GOARCH, UserHome: userHome, Shell: shellenv.LoginShell(), Name: ws.MacName, Caps: ops.HostCaps}
 	}
-	claudeVoice := voice.New(voice.Config{Dir: filepath.Join(home, "state", "voice"), Find: func() (string, []string, error) {
-		env := d.LoginEnv()
-		exe, ok := l.Find(providers.Claude.ID, env)
-		if !ok || !filepath.IsAbs(exe) {
-			return "", nil, voice.ErrNotInstalled
-		}
-		return exe, env, nil
-	}})
-	codexVoice := voice.NewCodex(voice.CodexConfig{Recorder: []string{exe, "record-mic"}, Find: func(to voice.To) (string, []string, error) {
-		env := d.LoginEnv()
-		codex, ok := l.Find(providers.Codex.ID, env)
-		if !ok || !filepath.IsAbs(codex) {
-			return "", nil, voice.ErrCodexNotInstalled
-		}
-		return codex, d.Accounts.SignIn(env, providers.Codex.ID, l.SessionAccount(providers.Codex.ID, to.Account, to.Project)), nil
-	}, Accounts: func() (ids []string) {
-		for _, a := range d.Accounts.List(func(string, string) int { return 0 }) {
-			if a.Provider == providers.Codex.ID && a.SignedIn {
-				ids = append(ids, a.ID)
-			}
-		}
-		return ids
-	}})
-	dictation := voice.NewDictation(claudeVoice, codexVoice)
+	recorder := mic.NewRecorder(exe, "record-mic")
 	srv := &ops.Server{
-		Voice: dictation,
+		Mic: recorder,
 		LinkTask: func(ctx context.Context, id string, data []byte) ([]byte, error) {
 			if len(data) > hostlink.MaxFrame {
 				return nil, errors.New("link request is too large")
@@ -804,7 +781,7 @@ func serve(sock, handed string) error {
 	if ctx.Err() != nil {
 		writer.Freeze()
 		defer o.close()
-		dictation.Close()
+		recorder.Cancel()
 		if d.Terminals.Holder == nil {
 			d.Terminals.CloseAll(terminal.CloseGrace)
 			return nil

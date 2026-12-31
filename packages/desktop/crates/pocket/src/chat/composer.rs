@@ -181,6 +181,7 @@ pub(crate) struct ComposerState {
     /// Whether the box's button is held down.
     pressing_send: bool,
     pub(crate) voice: voice::Voice<voice::Target>,
+    pub(crate) mic: voice::Mic,
 }
 
 pub(crate) enum ChatBoxEvent {
@@ -271,7 +272,9 @@ impl ComposerState {
     }
 
     pub(crate) fn close_draft(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.cancel_dictation(&voice::Target::Chat(agent.to_string()), window, cx);
+        let target = voice::Target::Chat(agent.to_string());
+        self.cancel_dictation(&target, window, cx);
+        self.drop_kept(&target, cx);
         self.transfers.remove(agent);
         if self.drafts.close(agent) {
             self.draft.clear();
@@ -324,7 +327,12 @@ impl ComposerState {
         f(&mut self.drafts.parked_mut(agent).1)
     }
 
-    pub(crate) fn new(input: &Entity<TextareaState>, window: &mut Window, cx: &mut Context<Desktop>) -> (Entity<Self>, Vec<Subscription>) {
+    pub(crate) fn new(
+        input: &Entity<TextareaState>,
+        speech: Entity<crate::speech::Speech>,
+        window: &mut Window,
+        cx: &mut Context<Desktop>,
+    ) -> (Entity<Self>, Vec<Subscription>) {
         let answer = cx.new(|cx| TextareaState::new(window, cx).placeholder(super::question::PLACEHOLDER).auto_grow(1, MAX_ROWS).submit_on_enter(true));
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search models"));
         let mut subs = vec![
@@ -368,9 +376,11 @@ impl ComposerState {
             clicked_send: None,
             pressing_send: false,
             voice: Default::default(),
+            mic: voice::Mic::new(speech, cx),
         };
-        subs.push(voice::watch(window, cx));
-        (cx.new(|_| state), subs)
+        let state = cx.new(|_| state);
+        subs.extend(voice::watch(&state, window, cx));
+        (state, subs)
     }
 }
 
@@ -527,6 +537,7 @@ impl ComposerState {
             && empty
             && !moving.as_ref().is_some_and(|m| m.waiting())
             && self.draft.menu.is_none()
+            && self.voice.quiet(&voice::Target::Chat(agent.id.clone()))
             && self.holds(&agent.id))
         .then(|| settled.as_deref().and_then(|turn| self.guesses.ready(&agent.id, turn)))
         .flatten()
@@ -564,6 +575,7 @@ impl ComposerState {
             matches!(mode, Mode::Prompt | Mode::ViewOnly).then(|| transcript.as_ref().and_then(|t| self.background_tray(&agent.id, t, stop, cx))).flatten();
         let btw = matches!(mode, Mode::Prompt).then(|| self.btw_card(&agent.id, cx)).flatten();
         let context = (mode == Mode::Prompt).then(|| self.context_card(&agent.id, cx)).flatten();
+        let dictated = (mode == Mode::Prompt).then(|| voice::card(&cx.entity(), self, &voice::Target::Chat(agent.id.clone()), cx)).flatten();
         let asking = matches!(mode, Mode::Permission { .. } | Mode::Question { .. });
         let machine_note = offline.as_ref().map(|n| self.offline_machine(hosts::split(&agent.cwd).0.unwrap_or_default(), n, cx));
         let heading = moving.as_ref().filter(|m| m.waiting() || m.moving()).map(|m| m.machine_name.clone());
@@ -628,7 +640,8 @@ impl ComposerState {
             .children(tray.map(&mut round_top))
             .children(context.map(&mut round_top))
             .children(move_tray.map(&mut round_top))
-            .children(sandbox_tray.map(round_top))
+            .children(sandbox_tray.map(&mut round_top))
+            .children(dictated.map(|row| fade_in(id(format!("chat-dictated:{terminal}")), round_top(queue::surface().child(row)))))
             .child(body)
             .children(footer)
             .children(machine_note)

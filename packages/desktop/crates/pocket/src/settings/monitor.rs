@@ -2,7 +2,7 @@
 //! processes. Readings are asked for once a second, only while the page is drawn.
 
 mod cards;
-mod chart;
+pub(crate) mod chart;
 mod procs;
 
 use super::Settings;

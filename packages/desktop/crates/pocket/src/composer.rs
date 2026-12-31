@@ -91,7 +91,7 @@ impl Composer {
     }
 
     pub(crate) fn frame(&mut self, textarea: Textarea, f: Frame, cx: &mut Context<Self>) -> Div {
-        let Frame { project, typing, chips, attachments, pills, cards, trailing, voice, send } = f;
+        let Frame { project, typing, chips, attachments, pills, cards, trailing, voice, hint, send } = f;
         let (prompt, search, menu, slider) = (self.prompt.clone(), self.search.clone(), self.draft.menu, self.draft.slider.clone());
         let remove = |id: ElementId, take: fn(&mut Draft, usize), i: usize| {
             file_card::remove_button(
@@ -155,7 +155,11 @@ impl Composer {
             })
             .children(cards)
             .children(attached)
-            .child(prompt_text().child(textarea).child(marks_overlay(prompt)))
+            .child(prompt_text().child(crate::chat::composer::voice::hinted(
+                div().child(textarea).child(marks_overlay(prompt.clone())),
+                hint,
+                prompt.read(cx).value().is_empty(),
+            )))
             .child(bar)
     }
 
@@ -186,6 +190,8 @@ pub(crate) struct Frame<'a> {
     pub(crate) cards: Vec<AnyElement>,
     pub(crate) trailing: Vec<AnyElement>,
     pub(crate) voice: Option<AnyElement>,
+    /// What the dictation says under the prompt.
+    pub(crate) hint: Option<Div>,
     pub(crate) send: Stateful<Div>,
 }
 

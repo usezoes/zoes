@@ -41,7 +41,7 @@ fn on_circle(cx: f32, cy: f32, r: f32, turn: f32) -> (f32, f32) {
 }
 
 /// A ring split into `slices` by their share of the whole, from twelve o'clock clockwise, over `track`.
-pub(super) fn donut(slices: Vec<(f32, Hsla)>, track: Hsla, thickness: f32) -> impl IntoElement {
+pub(crate) fn donut(slices: Vec<(f32, Hsla)>, track: Hsla, thickness: f32) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |b, _, window, _| {

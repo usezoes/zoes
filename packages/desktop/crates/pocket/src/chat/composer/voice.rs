@@ -1,21 +1,36 @@
-use super::send_button::stop_square;
+//! Dictating to a chat: pocketd records on this machine, and `dictation` writes down what it hears here, wherever the
+//! chat's project is.
+mod mic;
+mod notes;
+
+pub(crate) use mic::control;
+pub(crate) use notes::{card, folds, hint, hinted};
+
 use super::{ChatBoxEvent, ComposerState};
 use crate::desktop::Desktop;
+use crate::speech::{Speech, guess};
+use dictation::recording::Recording;
+use dictation::write::Written;
+use futures::StreamExt as _;
+use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui_kit::component::input::TextareaState;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
+use i18n::t;
 use serde_json::json;
 use std::ops::Range;
-use std::sync::LazyLock;
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-use theme::*;
 
-/// So coming back to the window doesn't start a check each time.
-const RECHECK: Duration = Duration::from_secs(60);
-const CHECK_WITHIN: Duration = Duration::from_secs(15);
 const START_WITHIN: Duration = Duration::from_secs(30);
 const END_WITHIN: Duration = Duration::from_secs(30);
 const HEAR_EVERY: Duration = Duration::from_millis(200);
+/// pocketd drops a recording nobody asks about for this long.
+const HEAR_WITHIN: Duration = Duration::from_secs(10);
+/// A mic left on stops here and keeps its words.
+const LONGEST: Duration = Duration::from_secs(600);
+/// How long the mic shows that its first language came.
+const CAME_FOR: Duration = Duration::from_millis(1600);
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Target {
@@ -24,45 +39,42 @@ pub(crate) enum Target {
     Prompt(Entity<TextareaState>),
 }
 
-/// The session a dictation is for, so pocketd uses its agent's own voice, on its account, when it can.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Recipient {
-    pub agent: String,
-    /// Empty for a new session, or one whose account is another machine's.
-    pub account: String,
-    pub project: String,
-}
-
-impl Recipient {
-    pub(crate) fn chat(agent: &agents::Summary) -> Self {
-        let account = match (hosts::session::untag(&agent.id).0, agent.account.as_str()) {
-            (Some(_), _) => "",
-            (None, "") => crate::accounts::BUILT_IN,
-            (None, id) => id,
-        };
-        Self { agent: agent.provider.clone(), account: account.to_string(), project: String::new() }
-    }
-}
-
 enum Phase<T> {
-    Unavailable,
     Idle,
-    Starting { target: T, cancelled: bool },
-    Listening { target: T, since: Instant },
-    Finishing { target: T, elapsed: Duration, insert: bool },
+    /// Nothing can write yet: the mic asks to download `lang`.
+    Asking {
+        target: T,
+        lang: &'static str,
+    },
+    Starting {
+        target: T,
+        cancelled: bool,
+    },
+    Listening {
+        target: T,
+        since: Instant,
+    },
+    /// `recorded` once pocketd gave the last of the sound, and only the writing is left.
+    Finishing {
+        target: T,
+        elapsed: Duration,
+        insert: bool,
+        recorded: bool,
+    },
 }
 
 /// Dictation on this machine, which pocketd lets one chat use at a time.
 pub(crate) struct Voice<T> {
     phase: Phase<T>,
-    checked: Option<Instant>,
+    /// Whose words couldn't be written, and how long the recording each keeps for another try is.
+    failed: Vec<(T, Duration)>,
     /// The words heard so far, put in the input of the dictation that listens.
     shown: Option<(T, Shown)>,
 }
 
 impl<T> Default for Voice<T> {
     fn default() -> Self {
-        Self { phase: Phase::Unavailable, checked: None, shown: None }
+        Self { phase: Phase::Idle, failed: Vec::new(), shown: None }
     }
 }
 
@@ -71,15 +83,23 @@ impl<T> Default for Voice<T> {
 struct Shown {
     at: usize,
     text: String,
+    /// How much of the input came after them.
+    after: usize,
     /// What the words were written over, which a dictation that ends without any puts back.
     under: String,
 }
 
 impl Shown {
-    /// Where the words are in `value`: where they were put, else their last place once an edit before them moved them.
+    /// Where the words are in `value`, counted from its start or, once an edit before them moved them, from its end.
+    fn place(&self, value: &str) -> Option<Range<usize>> {
+        let len = self.text.len();
+        let moved = value.len().checked_sub(self.after + len);
+        [Some(self.at), moved].into_iter().flatten().map(|at| at..at + len).find(|at| value.get(at.clone()) == Some(self.text.as_str()))
+    }
+
+    /// `place`, else the last of the same words, once edits on both sides moved them.
     fn find(&self, value: &str) -> Option<Range<usize>> {
-        let at = self.at..self.at + self.text.len();
-        if value.get(at.clone()) == Some(self.text.as_str()) {
+        if let Some(at) = self.place(value) {
             return Some(at);
         }
         value.rfind(&self.text).map(|i| i..i + self.text.len())
@@ -100,19 +120,22 @@ fn written(value: &str, selection: Range<usize>, shown: Option<&Shown>, said: &s
         _ => value[range.clone()].to_string(),
     };
     let text = if said.trim().is_empty() { under.clone() } else { spaced(&value[..range.start], &value[range.end..], said) };
-    let now = Shown { at: range.start, text, under };
-    (shown != Some(&now) || found.is_none()).then_some((range, now))
+    let same = found.is_some() && shown.is_some_and(|s| (s.at, &s.text) == (range.start, &text));
+    let now = Shown { at: range.start, after: value.len() - range.end, text, under };
+    (!same).then_some((range, now))
 }
 
 #[derive(Debug, PartialEq)]
-pub(super) enum Order {
+enum Order {
     Nothing,
     Stop,
     Cancel,
+    /// pocketd is done recording: only the sound is left to drop.
+    Drop,
 }
 
 #[derive(Debug, PartialEq)]
-pub(super) enum Started {
+enum Started {
     Listening,
     Failed(String),
     /// The press that cancelled came before pocketd began recording, so it is told to stop.
@@ -121,59 +144,64 @@ pub(super) enum Started {
 }
 
 #[derive(Debug, PartialEq)]
-pub(super) enum Done<T> {
-    Insert { target: T, text: String },
+enum Recorded {
+    Write,
     Failed(String),
     Nothing,
 }
 
+#[derive(Debug, PartialEq)]
+enum Done<T> {
+    Insert {
+        target: T,
+        text: String,
+    },
+    /// Nothing was said.
+    Silent,
+    /// The recording is kept.
+    Failed {
+        target: T,
+    },
+    Nothing,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Clock {
+enum Clock {
     Running(Instant),
     Stopped(Duration),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Pill {
+struct Pill {
     clock: Clock,
     lively: bool,
 }
 
 #[derive(Debug, PartialEq)]
-pub(super) enum Show {
+enum Show {
     Hidden,
     Mic,
+    Ask(&'static str),
     Pill(Pill),
 }
 
 impl<T: Clone + PartialEq> Voice<T> {
-    pub(super) fn due_check(&mut self, now: Instant) -> bool {
-        let due = matches!(self.phase, Phase::Unavailable | Phase::Idle) && self.checked.is_none_or(|at| now.duration_since(at) >= RECHECK);
-        if due {
-            self.checked = Some(now);
-        }
-        due
-    }
-
-    pub(super) fn checked(&mut self, usable: bool) {
-        match self.phase {
-            Phase::Unavailable if usable => self.phase = Phase::Idle,
-            Phase::Idle if !usable => self.phase = Phase::Unavailable,
-            _ => {}
-        }
-    }
-
     pub(crate) fn owns(&self, target: &T) -> bool {
         match &self.phase {
             Phase::Starting { target: of, .. } | Phase::Listening { target: of, .. } | Phase::Finishing { target: of, .. } => of == target,
-            Phase::Unavailable | Phase::Idle => false,
+            Phase::Idle | Phase::Asking { .. } => false,
         }
     }
 
-    pub(super) fn show(&self, target: &T) -> Show {
+    fn show(&self, target: &T) -> Show {
+        // The card over the box stands until it's answered; a mic there would lose the recording.
+        if self.failed(target).is_some() {
+            return Show::Hidden;
+        }
         match &self.phase {
-            Phase::Unavailable => Show::Hidden,
             Phase::Idle => Show::Mic,
+            Phase::Asking { target: of, lang } if of == target => Show::Ask(lang),
+            Phase::Asking { .. } => Show::Mic,
             _ if !self.owns(target) => Show::Hidden,
             Phase::Starting { .. } => Show::Pill(Pill { clock: Clock::Stopped(Duration::ZERO), lively: false }),
             Phase::Listening { since, .. } => Show::Pill(Pill { clock: Clock::Running(*since), lively: true }),
@@ -181,16 +209,40 @@ impl<T: Clone + PartialEq> Voice<T> {
         }
     }
 
-    pub(super) fn begin(&mut self, target: T) -> bool {
-        if !matches!(self.phase, Phase::Idle) {
-            return false;
-        }
-        self.phase = Phase::Starting { target, cancelled: false };
-        self.shown = None;
-        true
+    /// Whether `target`'s input has nothing to do with a dictation.
+    pub(super) fn quiet(&self, target: &T) -> bool {
+        !self.owns(target) && self.failed(target).is_none() && !matches!(&self.phase, Phase::Asking { target: of, .. } if of == target)
     }
 
-    pub(super) fn started(&mut self, reply: Result<(), String>, now: Instant) -> Started {
+    fn free(&self) -> bool {
+        matches!(self.phase, Phase::Idle | Phase::Asking { .. })
+    }
+
+    fn ask(&mut self, target: T, lang: &'static str) {
+        if self.free() {
+            self.phase = Phase::Asking { target, lang };
+        }
+    }
+
+    /// Folds the mic that asks, unless it is another chat's; returns whether it did.
+    fn fold(&mut self, target: &T) -> bool {
+        let asking = matches!(&self.phase, Phase::Asking { target: of, .. } if of == target);
+        if asking {
+            self.phase = Phase::Idle;
+        }
+        asking
+    }
+
+    fn begin(&mut self, target: T) -> bool {
+        let free = self.free();
+        if free {
+            self.phase = Phase::Starting { target, cancelled: false };
+            self.shown = None;
+        }
+        free
+    }
+
+    fn started(&mut self, reply: Result<(), String>, now: Instant) -> Started {
         let Phase::Starting { target, cancelled } = &self.phase else { return Started::Nothing };
         let (target, cancelled) = (target.clone(), *cancelled);
         match (reply, cancelled) {
@@ -199,7 +251,7 @@ impl<T: Clone + PartialEq> Voice<T> {
                 Started::Listening
             }
             (Ok(()), true) => {
-                self.phase = Phase::Finishing { target, elapsed: Duration::ZERO, insert: false };
+                self.phase = Phase::Finishing { target, elapsed: Duration::ZERO, insert: false, recorded: false };
                 Started::Cancel
             }
             (Err(error), false) => {
@@ -220,11 +272,19 @@ impl<T: Clone + PartialEq> Voice<T> {
         }
     }
 
-    pub(super) fn stop(&mut self, now: Instant) -> Order {
+    /// The input its words go in as they are heard, until it's cancelled.
+    fn hearing(&self) -> Option<&T> {
+        match &self.phase {
+            Phase::Listening { target, .. } | Phase::Finishing { target, insert: true, .. } => Some(target),
+            _ => None,
+        }
+    }
+
+    fn stop(&mut self, now: Instant) -> Order {
         self.leave(now, true)
     }
 
-    pub(super) fn cancel(&mut self, now: Instant) -> Order {
+    fn cancel(&mut self, now: Instant) -> Order {
         self.leave(now, false)
     }
 
@@ -236,37 +296,68 @@ impl<T: Clone + PartialEq> Voice<T> {
                 Order::Nothing
             }
             Phase::Listening { target, since } => {
-                self.phase = Phase::Finishing { target: target.clone(), elapsed: now.duration_since(*since), insert };
+                self.phase = Phase::Finishing { target: target.clone(), elapsed: now.duration_since(*since), insert, recorded: false };
                 if insert { Order::Stop } else { Order::Cancel }
+            }
+            Phase::Finishing { recorded: true, .. } if !insert => {
+                self.phase = Phase::Idle;
+                Order::Drop
             }
             Phase::Finishing { insert: kept, .. } => {
                 *kept &= insert;
                 Order::Nothing
             }
-            Phase::Unavailable | Phase::Idle => Order::Nothing,
+            Phase::Idle | Phase::Asking { .. } => Order::Nothing,
         }
     }
 
-    pub(super) fn finished(&mut self, reply: Result<String, String>) -> Done<T> {
-        let Phase::Finishing { target, insert, .. } = &self.phase else { return Done::Nothing };
-        let (target, insert) = (target.clone(), *insert);
-        self.phase = Phase::Idle;
+    /// pocketd gave the last of the sound, or says why there is none.
+    fn recorded(&mut self, reply: Result<(), String>) -> Recorded {
+        let Phase::Finishing { insert, recorded, .. } = &mut self.phase else { return Recorded::Nothing };
         match reply {
-            Err(error) => Done::Failed(error),
-            Ok(text) if insert && !text.trim().is_empty() => Done::Insert { target, text },
-            Ok(_) => Done::Nothing,
+            Ok(()) if *insert => {
+                *recorded = true;
+                Recorded::Write
+            }
+            Ok(()) => {
+                self.phase = Phase::Idle;
+                Recorded::Nothing
+            }
+            Err(error) => {
+                self.phase = Phase::Idle;
+                Recorded::Failed(error)
+            }
         }
     }
-}
 
-impl Pill {
-    /// Names the view that draws it, which keeps the first content it was given.
-    fn key(self, still: bool) -> usize {
-        let clock = match self.clock {
-            Clock::Running(_) => 0,
-            Clock::Stopped(at) => 1 + at.as_millis() as usize,
-        };
-        clock * 2 + usize::from(still)
+    /// The words of a recording that is over; before that there is nothing to finish.
+    fn wrote(&mut self, words: Result<String, String>) -> Done<T> {
+        let Phase::Finishing { target, elapsed, recorded: true, .. } = &self.phase else { return Done::Nothing };
+        let (target, elapsed) = (target.clone(), *elapsed);
+        self.phase = Phase::Idle;
+        match words {
+            Err(_) => {
+                self.failed.push((target.clone(), elapsed));
+                Done::Failed { target }
+            }
+            Ok(text) if text.trim().is_empty() => Done::Silent,
+            Ok(text) => Done::Insert { target, text },
+        }
+    }
+
+    fn failed(&self, target: &T) -> Option<Duration> {
+        self.failed.iter().find(|(of, _)| of == target).map(|(_, elapsed)| *elapsed)
+    }
+
+    /// Takes up `target`'s kept recording again; false while another dictation is on.
+    fn retry(&mut self, target: &T) -> bool {
+        let free = self.free();
+        if free && let Some(at) = self.failed.iter().position(|(of, _)| of == target) {
+            let (target, elapsed) = self.failed.remove(at);
+            self.phase = Phase::Finishing { target, elapsed, insert: true, recorded: true };
+            self.shown = None;
+        }
+        free
     }
 }
 
@@ -283,106 +374,88 @@ fn clock_label(at: Duration) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
-/// Each bar's period and how far into it the bar starts, in seconds.
-const BARS: [(f32, f32); 5] = [(0.74, 0.), (0.58, 0.17), (0.87, 0.32), (0.68, 0.46), (0.74, 0.61)];
-const LIVELY: [(f32, f32); 5] = [(0., 1.), (0.32, 3.8), (0.68, 1.6), (0.82, 2.3), (1., 1.)];
-const QUIET: [(f32, f32); 3] = [(0., 1.), (0.5, 1.32), (1., 1.)];
-const BAR_REST: f32 = 3.;
-
-/// How many times its resting height bar `bar` stands `secs` into the dance.
-fn bar_scale(bar: usize, secs: f32, lively: bool) -> f32 {
-    let (period, lead) = BARS[bar];
-    let at = ((secs + lead) / period).fract();
-    let keys: &[(f32, f32)] = if lively { &LIVELY } else { &QUIET };
-    let i = keys.windows(2).position(|w| at <= w[1].0).unwrap_or(0);
-    let ((from_at, from), (to_at, to)) = (keys[i], keys[i + 1]);
-    let k = (at - from_at) / (to_at - from_at);
-    from + (to - from) * k * k * (3. - 2. * k)
+/// What is recorded and written down for the dictation that is on, and what else the mic shows.
+pub(crate) struct Mic {
+    pub(crate) speech: Entity<Speech>,
+    take: Option<Take>,
+    /// The recordings of the dictations that failed.
+    kept: Vec<(Target, Take)>,
+    said: Option<Said>,
+    /// Whether the menu of languages is open.
+    choosing: bool,
+    /// Whether a dictation could be written the last time anything about that changed.
+    writes: bool,
+    /// A language just came, so the mic can be used.
+    came: bool,
 }
 
-static DANCE_BEGAN: LazyLock<Instant> = LazyLock::new(Instant::now);
-
-fn ink() -> Hsla {
-    rgb(if is_dark() { 0xf4f4f4 } else { 0x222222 }).into()
+struct Take {
+    recording: Arc<Recording>,
+    /// Held by each op that takes sound from pocketd, so the parts are added in the order they were spoken.
+    turn: Arc<futures::lock::Mutex<()>>,
+    writing: bool,
+    wrote: Option<Result<Option<Written>, String>>,
 }
 
-fn meter(lively: bool, still: bool) -> Div {
-    let secs = DANCE_BEGAN.elapsed().as_secs_f32();
-    div().h(px(16.)).flex().items_center().gap(px(2.)).opacity(0.68).children((0..BARS.len()).map(|bar| {
-        let scale = if still { 1. } else { bar_scale(bar, secs, lively) };
-        div().w(px(2.)).h(px(BAR_REST * scale)).rounded(px(2.)).bg(ink())
-    }))
+/// The first dictation, kept so it can be written again in the language it was really spoken in.
+struct Said {
+    target: Target,
+    lang: &'static str,
+    recording: Arc<Recording>,
+    again: Option<Again>,
 }
 
-fn timer(clock: Clock) -> Div {
-    let at = match clock {
-        Clock::Running(since) => since.elapsed(),
-        Clock::Stopped(at) => at,
-    };
-    let digits = FontFeatures::new([(FontFeatureTag::expect_valid(*b"tnum"), 1)]);
-    div().text_size(px(15.)).line_height(relative(1.)).font_features(digits).child(clock_label(at))
+struct Again {
+    lang: &'static str,
+    /// What is being written, once it is.
+    writing: Option<Arc<Recording>>,
+    /// The language dictations were set to before, put back when it isn't written in `lang` after all.
+    before: Option<&'static str>,
+    /// What this set it to; another by then is the user's own later choice, and stays.
+    set: Option<&'static str>,
+    /// Whether `lang` wasn't asked for until now.
+    added: bool,
 }
 
-fn content(pill: Pill, still: bool) -> AnyElement {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .text_color(ink())
-        .child(stop_square(ink()))
-        .child(div().flex().items_center().gap(px(6.)).with_animation(
-            "voice-pill",
-            Animation::new(Duration::from_secs(1)).repeat_synced().with_max_fps(30.),
-            move |d, _| d.child(timer(pill.clock)).child(meter(pill.lively, still)),
-        ))
-        .into_any_element()
-}
-
-fn mic(id: ElementId, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
-    div()
-        .id(id)
-        .size(px(32.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .bg(FILL_2)
-        .cursor_pointer()
-        .hover(|s| s.bg(SEPARATOR_STRONG))
-        .active(|s| s.bg(FILL_4))
-        .child(icon("mic", 18., TEXT))
-        .tooltip(|window, cx| Tooltip::new("Dictate").build(window, cx))
-        .on_click(press)
-}
-
-fn pill(id: ElementId, pill: Pill, still: bool, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
-    let (rest, hover) = if is_dark() { (0x303030, 0x383838) } else { (0xebebeb, 0xdedede) };
-    div()
-        .id(id)
-        .h(px(28.))
-        .px(px(10.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .rounded(px(14.))
-        .bg(rgb(rest))
-        .cursor_pointer()
-        .hover(move |s| s.bg(rgb(hover)))
-        .tooltip(|window, cx| Tooltip::new("Stop and edit · ⏎").build(window, cx))
-        .on_click(press)
-        .child(ui::own_view(("voice-pill", pill.key(still)), move || content(pill, still)))
-}
-
-/// `voice` is `host`'s own, passed in because the chat box draws this while `host` is being updated.
-pub(crate) fn control(host: &Entity<ComposerState>, voice: &Voice<Target>, target: Target, to: Recipient, id: ElementId, still: bool) -> Option<AnyElement> {
-    let (begin, end, of) = (host.clone(), host.clone(), target.clone());
-    match voice.show(&target) {
-        Show::Hidden => None,
-        Show::Mic => Some(mic(id, move |_, window, cx| begin.update(cx, |this, cx| this.dictate(target.clone(), &to, window, cx))).into_any_element()),
-        Show::Pill(shown) => {
-            Some(pill(id, shown, still, move |_, window, cx| _ = end.update(cx, |this, cx| this.stop_dictation(&of, window, cx))).into_any_element())
+impl Drop for Again {
+    fn drop(&mut self) {
+        if let Some(copy) = &self.writing {
+            copy.discard();
         }
+    }
+}
+
+enum Heard {
+    Words(String),
+    Done(Result<Option<Written>, String>),
+}
+
+/// Writes `recording` down on a thread of its own, as that takes as long as the dictation does.
+fn read(recording: Arc<Recording>, dir: PathBuf, langs: Vec<&'static str>) -> UnboundedReceiver<Heard> {
+    let (tx, rx) = unbounded();
+    std::thread::spawn(move || {
+        let wrote = dictation::write::write(&recording, &dir, &langs, |words| _ = tx.unbounded_send(Heard::Words(words.into())));
+        _ = tx.unbounded_send(Heard::Done(wrote));
+    });
+    rx
+}
+
+impl Mic {
+    pub(super) fn new(speech: Entity<Speech>, cx: &App) -> Self {
+        let writes = !speech.read(cx).writes().is_empty();
+        Self { speech, take: None, kept: Vec::new(), said: None, choosing: false, writes, came: false }
+    }
+
+    fn drop_take(&mut self) {
+        if let Some(take) = self.take.take() {
+            take.recording.discard();
+        }
+    }
+
+    /// Whether nothing here can write the recording and nothing that could is coming.
+    fn stranded(&self, cx: &App) -> bool {
+        let speech = self.speech.read(cx);
+        speech.writes().is_empty() && speech.awaited().is_none() && self.take.as_ref().is_some_and(|t| !t.writing && t.wrote.is_none())
     }
 }
 
@@ -395,35 +468,65 @@ impl Desktop {
 }
 
 impl ComposerState {
-    pub(crate) fn check_voice(&mut self, cx: &mut Context<Self>) {
-        if !self.voice.due_check(Instant::now()) {
-            return;
+    /// Dictates to `target`, or asks to download what that takes when nothing here can write.
+    fn press_mic(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_target(&target, window, cx);
+        let speech = self.mic.speech.read(cx);
+        if speech.writes().is_empty() && speech.awaited().is_none() {
+            self.voice.ask(target, guess());
+            self.mic.choosing = false;
+            return cx.notify();
         }
-        let reply = ask(json!({ "op": "voice.check" }), CHECK_WITHIN, cx);
-        cx.spawn(async move |this, cx| {
-            let usable = reply.await.is_ok();
-            _ = this.update(cx, |this, cx| {
-                this.voice.checked(usable);
-                cx.notify();
-            });
-        })
-        .detach();
+        if speech.shelf().stopped().is_some() {
+            self.mic.speech.update(cx, |s, cx| s.resume(cx));
+        }
+        self.dictate(target, window, cx);
     }
 
-    fn dictate(&mut self, target: Target, to: &Recipient, window: &mut Window, cx: &mut Context<Self>) {
+    /// Enter and Esc end a dictation from the input it goes in.
+    fn focus_target(&mut self, target: &Target, window: &mut Window, cx: &mut Context<Self>) {
+        match target {
+            Target::Prompt(prompt) => prompt.update(cx, |s, cx| s.focus(window, cx)),
+            Target::Chat(agent) => {
+                self.take_input(agent, window, cx);
+                self.input.update(cx, |s, cx| s.focus(window, cx));
+            }
+        }
+    }
+
+    /// Records right away and gets `lang` meanwhile.
+    fn start_talking(&mut self, target: Target, lang: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_target(&target, window, cx);
+        self.mic.speech.update(cx, |s, cx| s.start(lang, cx));
+        self.dictate(target, window, cx);
+    }
+
+    fn dictate(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
         if !self.voice.begin(target) {
             return;
         }
+        self.mic.drop_take();
+        (self.mic.said, self.mic.choosing, self.mic.came) = (None, false, false);
+        self.mic.take = Some(Take { recording: Arc::default(), turn: Arc::default(), writing: false, wrote: None });
         cx.notify();
-        let reply = ask(json!({ "op": "voice.start", "agent": to.agent, "key": to.account, "cwd": to.project }), START_WITHIN, cx);
+        let reply = ask(json!({ "op": "mic.start" }), START_WITHIN, cx);
         cx.spawn_in(window, async move |this, cx| {
             let reply = reply.await.map(|_| ());
             _ = this.update_in(cx, |this, window, cx| {
                 match this.voice.started(reply, Instant::now()) {
-                    Started::Listening => this.hear(window, cx),
-                    Started::Nothing => {}
-                    Started::Failed(error) => cx.emit(ChatBoxEvent::Failed(error)),
-                    Started::Cancel => this.end("voice.cancel", window, cx),
+                    Started::Listening => {
+                        this.hear(window, cx);
+                        this.write_take(window, cx);
+                    }
+                    Started::Nothing => this.mic.drop_take(),
+                    Started::Failed(error) => {
+                        this.mic.drop_take();
+                        cx.emit(ChatBoxEvent::Failed(error));
+                    }
+                    Started::Cancel => {
+                        this.mic.drop_take();
+                        this.end("mic.cancel", window, cx);
+                    }
                 }
                 cx.notify();
             });
@@ -432,22 +535,43 @@ impl ComposerState {
     }
 
     fn hear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((_, since)) = self.voice.listening() else { return };
+        let (Some((_, since)), Some(take)) = (self.voice.listening(), &self.mic.take) else { return };
+        let (recording, turn) = (take.recording.clone(), take.turn.clone());
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(HEAR_EVERY).await;
-                let Ok(reply) = this.update(cx, |_, cx| ask(json!({ "op": "voice.heard" }), HEAR_EVERY * 5, cx)) else { return };
-                let heard = reply.await;
-                let on = this.update_in(cx, |this, window, cx| {
-                    let Some(target) = this.voice.listening().filter(|(_, at)| *at == since).map(|(t, _)| t.clone()) else { return false };
-                    // An older pocketd has no voice.heard; its words come only when the dictation ends.
-                    let Ok(m) = heard else { return false };
-                    this.write_dictated(&target, &m.text, window, cx);
-                    true
+                let _turn = turn.lock().await;
+                let asked = this.update(cx, |this, cx| {
+                    let on = this.voice.listening().is_some_and(|(_, at)| at == since);
+                    on.then(|| ask(json!({ "op": "mic.heard" }), HEAR_WITHIN, cx))
                 });
-                if !matches!(on, Ok(true)) {
-                    return;
+                let Ok(Some(reply)) = asked else { return };
+                let heard = reply.await;
+                match &heard {
+                    Ok(m) => recording.push(&m.bytes()),
+                    Err(_) => {
+                        // pocketd may still be recording, and no other dictation can begin until this one is `recorded`.
+                        let lost = this.update(cx, |this, cx| {
+                            let on = this.voice.listening().is_some_and(|(_, at)| at == since);
+                            on.then(|| {
+                                this.voice.stop(Instant::now());
+                                cx.notify();
+                                ask(json!({ "op": "mic.cancel" }), HEAR_WITHIN, cx)
+                            })
+                        });
+                        let Ok(Some(cancelled)) = lost else { return };
+                        _ = cancelled.await;
+                    }
                 }
+                _ = this.update_in(cx, |this, window, cx| {
+                    if let Err(error) = heard {
+                        return this.recorded(Err(error), window, cx);
+                    }
+                    let Some(target) = this.voice.listening().filter(|(_, at)| *at == since).map(|(t, _)| t.clone()) else { return };
+                    if since.elapsed() >= LONGEST {
+                        this.stop_dictation(&target, window, cx);
+                    }
+                });
             }
         })
         .detach();
@@ -464,41 +588,292 @@ impl ComposerState {
     }
 
     fn leave_dictation(&mut self, target: &Target, keep: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !keep && self.voice.fold(target) {
+            cx.notify();
+            return true;
+        }
         if !self.voice.owns(target) {
             return false;
         }
         let now = Instant::now();
         match if keep { self.voice.stop(now) } else { self.voice.cancel(now) } {
             Order::Nothing => {}
-            Order::Stop => self.end("voice.stop", window, cx),
-            Order::Cancel => self.end("voice.cancel", window, cx),
+            Order::Stop => self.end("mic.stop", window, cx),
+            Order::Cancel => {
+                // First, so it waits for the sound still being asked for, which would else be the next dictation's.
+                self.end("mic.cancel", window, cx);
+                self.forget_take(window, cx);
+            }
+            Order::Drop => self.forget_take(window, cx),
         }
         cx.notify();
         true
     }
 
+    /// Lets the recording go and takes its words back out of the input.
+    fn forget_take(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.mic.drop_take();
+        self.erase(window, cx);
+    }
+
+    fn erase(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(target) = self.voice.shown.as_ref().map(|(target, _)| target.clone()) {
+            self.write_dictated(&target, "", window, cx);
+        }
+        self.voice.shown = None;
+    }
+
     fn end(&mut self, op: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-        let reply = ask(json!({ "op": op }), END_WITHIN, cx);
+        let take = self.mic.take.as_ref().map(|t| (t.recording.clone(), t.turn.clone()));
         cx.spawn_in(window, async move |this, cx| {
-            let reply = reply.await.map(|m| m.text);
-            _ = this.update_in(cx, |this, window, cx| {
-                let erase = this.voice.shown.as_ref().map(|(target, _)| target.clone());
-                match this.voice.finished(reply) {
-                    Done::Insert { target, text } => this.write_dictated(&target, &text, window, cx),
-                    done => {
-                        if let Some(target) = erase {
-                            this.write_dictated(&target, "", window, cx);
+            let _turn = match &take {
+                Some((_, turn)) => Some(turn.lock().await),
+                None => None,
+            };
+            let Ok(reply) = this.update(cx, |_, cx| ask(json!({ "op": op }), END_WITHIN, cx)) else { return };
+            let reply = reply.await.map(|m| {
+                if let Some((recording, _)) = &take {
+                    recording.push(&m.bytes());
+                }
+            });
+            _ = this.update_in(cx, |this, window, cx| this.recorded(reply, window, cx));
+        })
+        .detach();
+    }
+
+    fn recorded(&mut self, reply: Result<(), String>, window: &mut Window, cx: &mut Context<Self>) {
+        let reply = match reply {
+            // What was heard before pocketd was lost still gets written.
+            Err(error) if self.mic.take.as_ref().is_some_and(|t| !t.recording.silent()) => {
+                cx.emit(ChatBoxEvent::Failed(error));
+                Ok(())
+            }
+            reply => reply,
+        };
+        match self.voice.recorded(reply) {
+            Recorded::Write => {
+                if let Some(take) = &self.mic.take {
+                    take.recording.end();
+                }
+                self.write_take(window, cx);
+                self.settle(window, cx);
+                self.keep_stranded(window, cx);
+            }
+            Recorded::Failed(error) => {
+                self.forget_take(window, cx);
+                cx.emit(ChatBoxEvent::Failed(error));
+            }
+            Recorded::Nothing => self.forget_take(window, cx),
+        }
+        cx.notify();
+    }
+
+    /// Writes the recording down once a language is here for it, from its start, into the input as the words come.
+    fn write_take(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (langs, dir) = self.mic.speech.read_with(cx, |s, _| (s.writes(), s.dir().to_path_buf()));
+        let Some(take) = self.mic.take.as_mut().filter(|t| !t.writing && t.wrote.is_none()) else { return };
+        if langs.is_empty() || self.voice.hearing().is_none() {
+            return;
+        }
+        take.writing = true;
+        let recording = take.recording.clone();
+        let mut words = read(recording.clone(), dir, langs);
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(heard) = words.next().await {
+                let on = this.update_in(cx, |this, window, cx| {
+                    let Some(take) = this.mic.take.as_mut().filter(|t| Arc::ptr_eq(&t.recording, &recording)) else { return false };
+                    match heard {
+                        Heard::Words(text) => {
+                            if let Some(target) = this.voice.hearing().cloned() {
+                                this.write_dictated(&target, &text, window, cx);
+                            }
                         }
-                        if let Done::Failed(error) = done {
-                            cx.emit(ChatBoxEvent::Failed(error));
+                        Heard::Done(wrote) => {
+                            (take.writing, take.wrote) = (false, Some(wrote));
+                            this.settle(window, cx);
                         }
                     }
+                    true
+                });
+                if !matches!(on, Ok(true)) {
+                    return;
                 }
-                this.voice.shown = None;
+            }
+        })
+        .detach();
+    }
+
+    /// Ends the dictation once its recording is over and written down.
+    fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(wrote) = self.mic.take.as_ref().and_then(|t| t.wrote.clone()) else { return };
+        let lang = wrote.as_ref().ok().and_then(|w| w.as_ref()).map(|w| w.lang);
+        match self.voice.wrote(wrote.map(|w| w.map(|w| w.text).unwrap_or_default())) {
+            Done::Nothing => return,
+            Done::Insert { target, text } => {
+                self.write_dictated(&target, &text, window, cx);
+                let take = self.mic.take.take();
+                match (take, lang) {
+                    (Some(take), Some(lang)) if self.mic.speech.read(cx).unmet() => {
+                        self.mic.said = Some(Said { target, lang, recording: take.recording, again: None });
+                        self.mic.speech.update(cx, |s, cx| s.meet(cx));
+                    }
+                    _ => self.voice.shown = None,
+                }
+            }
+            Done::Silent => {
+                self.forget_take(window, cx);
+                cx.emit(ChatBoxEvent::Failed(t("No speech was heard").into()));
+            }
+            Done::Failed { target } => self.keep_take(target, window, cx),
+        }
+        cx.notify();
+    }
+
+    /// Fails a dictation that waits for a language given up in Settings.
+    fn keep_stranded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mic.stranded(cx)
+            && let Done::Failed { target } = self.voice.wrote(Err("no language to write in".into()))
+        {
+            self.keep_take(target, window, cx);
+        }
+    }
+
+    fn keep_take(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+        self.mic.kept.extend(self.mic.take.take().map(|take| (target, take)));
+        self.erase(window, cx);
+    }
+
+    fn retry_take(&mut self, target: &Target, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.voice.retry(target) {
+            return cx.emit(ChatBoxEvent::Failed(t("Another chat is being dictated to").into()));
+        }
+        self.mic.said = None;
+        let kept = self.mic.kept.iter().position(|(of, _)| of == target).map(|at| self.mic.kept.remove(at).1);
+        self.mic.take = kept.map(|kept| Take { wrote: None, ..kept });
+        if self.mic.stranded(cx) {
+            self.mic.speech.update(cx, |s, cx| s.start(guess(), cx));
+        }
+        self.write_take(window, cx);
+        cx.notify();
+    }
+
+    /// Lets go of the recording kept for `target`.
+    pub(super) fn drop_kept(&mut self, target: &Target, cx: &mut Context<Self>) {
+        self.voice.failed.retain(|(of, _)| of != target);
+        self.mic.kept.retain(|(of, _)| of != target);
+        cx.notify();
+    }
+
+    /// The first dictation was spoken in `lang`: writes it again, and the later ones, in that.
+    fn spoke(&mut self, lang: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.mic.choosing = false;
+        cx.notify();
+        let Some(said) = self.mic.said.as_mut().filter(|s| s.lang != lang) else { return };
+        let speech = self.mic.speech.read(cx);
+        // With its model here, telling the languages apart missed it.
+        let set = speech.writes().contains(&lang).then_some(lang);
+        said.again = Some(Again { lang, writing: None, before: speech.speak(), set, added: !speech.shelf().langs().contains(&lang) });
+        self.mic.speech.update(cx, |s, cx| {
+            s.set_speak(set, cx);
+            if set.is_none() {
+                s.add(lang, true, cx);
+            }
+        });
+        self.write_again(window, cx);
+    }
+
+    fn write_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let speech = self.mic.speech.read(cx);
+        let Some(said) = &mut self.mic.said else { return };
+        let Some(again) = said.again.as_mut().filter(|a| a.writing.is_none() && speech.shelf().ready(a.lang)) else { return };
+        let (lang, copy) = (again.lang, Arc::new(said.recording.copy()));
+        again.writing = Some(copy.clone());
+        let mut words = read(copy.clone(), speech.dir().to_path_buf(), vec![lang]);
+        cx.spawn_in(window, async move |this, cx| {
+            let wrote = loop {
+                match words.next().await {
+                    Some(Heard::Words(_)) => {}
+                    Some(Heard::Done(wrote)) => break wrote,
+                    None => return,
+                }
+            };
+            _ = this.update_in(cx, |this, window, cx| {
+                let still = |s: &&mut Said| s.again.as_ref().and_then(|a| a.writing.as_ref()).is_some_and(|w| Arc::ptr_eq(w, &copy));
+                let Some(said) = this.mic.said.as_mut().filter(still) else { return };
+                let again = said.again.take();
+                let target = said.target.clone();
+                match wrote {
+                    Ok(Some(words)) if !words.text.trim().is_empty() => {
+                        said.lang = lang;
+                        if this.still_said(&target, cx) {
+                            this.write_dictated(&target, &words.text, window, cx);
+                        }
+                    }
+                    _ => {
+                        this.give_up(again, cx);
+                        cx.emit(ChatBoxEvent::Failed(t("Couldn\u{2019}t write that down").into()));
+                    }
+                }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    fn keep_as_written(&mut self, cx: &mut Context<Self>) {
+        let again = self.mic.said.as_mut().and_then(|s| s.again.take());
+        self.give_up(again, cx);
+        cx.notify();
+    }
+
+    fn give_up(&mut self, again: Option<Again>, cx: &mut Context<Self>) {
+        let Some(again) = again else { return };
+        self.mic.speech.update(cx, |s, cx| {
+            let speak = s.speak();
+            if again.added && !s.shelf().ready(again.lang) && speak != Some(again.lang) {
+                s.remove(again.lang, cx);
+            }
+            if speak == again.set {
+                s.set_speak(again.before, cx);
+            }
+        });
+    }
+
+    /// Whether the first dictation's words are still in `target` as they were written.
+    fn still_said(&self, target: &Target, cx: &App) -> bool {
+        let value = match target {
+            Target::Prompt(prompt) => prompt.read(cx).value().to_string(),
+            Target::Chat(agent) => self.draft_of(agent, cx).0,
+        };
+        self.voice.shown.as_ref().is_some_and(|(of, shown)| of == target && shown.place(&value).is_some())
+    }
+
+    /// A language came, went or stopped coming.
+    fn speech_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let writes = !self.mic.speech.read(cx).writes().is_empty();
+        if writes && !self.mic.writes && self.voice.free() {
+            if matches!(self.voice.phase, Phase::Asking { .. }) {
+                self.voice.phase = Phase::Idle;
+            }
+            self.mic.came = true;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(CAME_FOR).await;
+                _ = this.update(cx, |this, cx| {
+                    this.mic.came = false;
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        self.mic.writes = writes;
+        self.write_take(window, cx);
+        self.keep_stranded(window, cx);
+        let again = self.mic.said.as_ref().and_then(|s| s.again.as_ref());
+        if again.is_some_and(|a| a.writing.is_none() && !self.mic.speech.read(cx).shelf().langs().contains(&a.lang)) {
+            self.keep_as_written(cx);
+        }
+        self.write_again(window, cx);
+        cx.notify();
     }
 
     /// Puts `text` in the input it was said for, over the words heard before it or at the cursor, or at the end of its
@@ -558,89 +933,110 @@ fn keep(target: &Target, before: Option<Shown>, written: Option<Shown>) -> Optio
     written.or(before).map(|s| (target.clone(), s))
 }
 
-/// An op of this machine's pocketd, answered off the UI thread: voice is always local, wherever the chat's project is.
+/// An op of this machine's pocketd, answered off the UI thread: the mic is always local, wherever the chat's project is.
 fn ask(request: serde_json::Value, within: Duration, cx: &mut Context<ComposerState>) -> Task<Result<daemon::Msg, String>> {
     cx.background_executor().spawn(async move { daemon::request_to(&daemon::Endpoint::own(), &request, within) })
 }
 
-/// Checks for voice at launch and again when the window is used, which is when Claude Code or Codex may have been installed or signed in.
-pub(super) fn watch(window: &mut Window, cx: &mut Context<Desktop>) -> Subscription {
-    let check = |d: &mut Desktop, cx: &mut App| d.chats.composer.update(cx, |c, cx| c.check_voice(cx));
-    cx.spawn(async move |this, cx| _ = this.update(cx, |d, cx| check(d, cx))).detach();
-    cx.observe_window_activation(window, move |d, window, cx| {
-        if window.is_window_active() {
-            check(d, cx);
-        }
-    })
+/// Keeps what the composer dictates, and what `desktop.json` remembers of it, in step with the languages here.
+pub(super) fn watch(composer: &Entity<ComposerState>, window: &mut Window, cx: &mut Context<Desktop>) -> [Subscription; 2] {
+    let speech = composer.read(cx).mic.speech.clone();
+    [
+        cx.observe_in(&speech, window, |d, _, window, cx| d.chats.composer.update(cx, |c, cx| c.speech_changed(window, cx))),
+        cx.subscribe(&speech, |d, speech, _: &crate::speech::SpeechChanged, cx| {
+            d.store.dictation = speech.read(cx).kept();
+            d.save_soon(cx);
+        }),
+    ]
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{BARS, Clock, Done, Order, Pill, Recipient, Show, Shown, Started, Voice, bar_scale, clock_label, outside, spaced, written};
+    use super::{Clock, Done, Order, Pill, Recorded, Show, Shown, Started, Voice, clock_label, outside, spaced, written};
     use std::time::{Duration, Instant};
 
-    fn ready() -> Voice<&'static str> {
-        let mut voice = Voice::default();
-        voice.checked(true);
-        voice
-    }
-
     fn listening(now: Instant) -> Voice<&'static str> {
-        let mut voice = ready();
+        let mut voice = Voice::<&str>::default();
         assert!(voice.begin("a"));
         assert_eq!(voice.started(Ok(()), now), Started::Listening);
         voice
     }
 
     #[test]
-    fn a_chat_is_dictated_to_on_the_account_it_runs_on() {
-        let on = |id: &str, account: &str| {
-            Recipient::chat(&agents::Summary { id: id.into(), provider: "codex".into(), account: account.into(), ..Default::default() }).account
-        };
-        assert_eq!(on("a1", "work"), "work");
-        assert_eq!(on("a1", ""), "builtin");
-        assert_eq!(on(&hosts::session::tag("devbox", "a1"), "work"), "");
-    }
-
-    #[test]
-    fn the_mic_stays_hidden_until_a_check_finds_voice_usable() {
+    fn a_mic_that_asks_first_folds_on_escape_and_never_takes_enter() {
         let mut voice = Voice::<&str>::default();
-        assert_eq!(voice.show(&"a"), Show::Hidden);
-        voice.checked(false);
-        assert_eq!(voice.show(&"a"), Show::Hidden);
-        voice.checked(true);
+        voice.ask("a", "vi");
+        assert_eq!((voice.show(&"a"), voice.show(&"b")), (Show::Ask("vi"), Show::Mic));
+        assert!(!voice.owns(&"a"), "Enter still sends");
+        assert!(!voice.fold(&"b"));
+        assert!(voice.fold(&"a"));
         assert_eq!(voice.show(&"a"), Show::Mic);
     }
 
     #[test]
-    fn checks_wait_a_minute_between_them() {
-        let (mut voice, t0) = (Voice::<&str>::default(), Instant::now());
-        assert!(voice.due_check(t0));
-        assert!(!voice.due_check(t0 + Duration::from_secs(59)));
-        assert!(voice.due_check(t0 + Duration::from_secs(60)));
-        voice.checked(true);
-        assert!(!voice.due_check(t0 + Duration::from_secs(119)));
-        assert!(voice.due_check(t0 + Duration::from_secs(120)));
-    }
-
-    #[test]
-    fn the_mic_hides_again_when_a_later_check_finds_voice_unusable() {
-        let mut voice = ready();
-        voice.checked(false);
-        assert_eq!(voice.show(&"a"), Show::Hidden);
-    }
-
-    #[test]
-    fn a_check_never_moves_a_dictation_on_its_way() {
+    fn words_written_before_the_recording_is_over_wait_for_it() {
         let t0 = Instant::now();
         let mut voice = listening(t0);
-        voice.checked(true);
+        assert_eq!(voice.wrote(Err("no model".into())), Done::Nothing);
         assert_eq!(voice.show(&"a"), Show::Pill(Pill { clock: Clock::Running(t0), lively: true }));
     }
 
     #[test]
+    fn a_recording_that_could_not_be_written_is_kept_until_it_is_tried_again_or_let_go() {
+        let t0 = Instant::now();
+        let failed = || {
+            let mut voice = listening(t0);
+            voice.stop(t0 + Duration::from_secs(5));
+            voice.recorded(Ok(()));
+            assert_eq!(voice.wrote(Err("no model".into())), Done::Failed { target: "a" });
+            voice
+        };
+        let mut voice = failed();
+        assert_eq!((voice.failed(&"a"), voice.failed(&"b")), (Some(Duration::from_secs(5)), None));
+        assert_eq!((voice.show(&"a"), voice.show(&"b")), (Show::Hidden, Show::Mic));
+        assert!(voice.retry(&"a"));
+        assert_eq!(voice.wrote(Ok("fix it".into())), Done::Insert { target: "a", text: "fix it".into() });
+        assert_eq!(voice.show(&"a"), Show::Mic);
+    }
+
+    #[test]
+    fn another_chats_dictation_leaves_a_kept_recording_alone() {
+        let t0 = Instant::now();
+        let mut voice = listening(t0);
+        voice.stop(t0 + Duration::from_secs(5));
+        voice.recorded(Ok(()));
+        voice.wrote(Err("no model".into()));
+        assert!(voice.begin("b"));
+        assert_eq!(voice.failed(&"a"), Some(Duration::from_secs(5)));
+        assert!(!voice.retry(&"a"), "one dictation at a time");
+        voice.cancel(t0);
+        voice.started(Err("gone".into()), t0);
+        voice.shown = Some(("b", Shown { at: 0, after: 0, text: "fix it".into(), under: String::new() }));
+        assert!(voice.retry(&"a"));
+        assert!(voice.owns(&"a"));
+        assert_eq!(voice.shown, None, "giving up on a's words leaves b's");
+    }
+
+    #[test]
+    fn two_chats_whose_dictations_failed_each_keep_their_recording() {
+        let t0 = Instant::now();
+        let mut voice = Voice::<&str>::default();
+        for (chat, secs) in [("a", 5), ("b", 9)] {
+            assert!(voice.begin(chat));
+            voice.started(Ok(()), t0);
+            voice.stop(t0 + Duration::from_secs(secs));
+            voice.recorded(Ok(()));
+            assert_eq!(voice.wrote(Err("no model".into())), Done::Failed { target: chat });
+        }
+        assert_eq!((voice.failed(&"a"), voice.failed(&"b")), (Some(Duration::from_secs(5)), Some(Duration::from_secs(9))));
+        assert!(voice.retry(&"b"));
+        assert!(voice.owns(&"b"));
+        assert_eq!(voice.failed(&"a"), Some(Duration::from_secs(5)));
+    }
+
+    #[test]
     fn pressing_the_mic_shows_a_quiet_pill_at_zero() {
-        let mut voice = ready();
+        let mut voice = Voice::<&str>::default();
         assert!(voice.begin("a"));
         assert_eq!(voice.show(&"a"), Show::Pill(Pill { clock: Clock::Stopped(Duration::ZERO), lively: false }));
     }
@@ -672,7 +1068,8 @@ mod tests {
         let mut voice = listening(t0);
         assert_eq!(voice.stop(t0 + Duration::from_secs(7)), Order::Stop);
         assert_eq!(voice.show(&"a"), Show::Pill(Pill { clock: Clock::Stopped(Duration::from_secs(7)), lively: false }));
-        assert_eq!(voice.finished(Ok("fix the bug".into())), Done::Insert { target: "a", text: "fix the bug".into() });
+        assert_eq!(voice.recorded(Ok(())), Recorded::Write);
+        assert_eq!(voice.wrote(Ok("fix the bug".into())), Done::Insert { target: "a", text: "fix the bug".into() });
         assert_eq!(voice.show(&"a"), Show::Mic);
     }
 
@@ -681,7 +1078,8 @@ mod tests {
         let t0 = Instant::now();
         let mut voice = listening(t0);
         assert_eq!(voice.cancel(t0 + Duration::from_secs(2)), Order::Cancel);
-        assert_eq!(voice.finished(Ok("said before escape".into())), Done::Nothing);
+        assert_eq!(voice.wrote(Ok("said before escape".into())), Done::Nothing);
+        assert_eq!(voice.recorded(Ok(())), Recorded::Nothing);
         assert_eq!(voice.show(&"a"), Show::Mic);
     }
 
@@ -690,23 +1088,25 @@ mod tests {
         let t0 = Instant::now();
         let mut voice = listening(t0);
         assert_eq!(voice.stop(t0 + Duration::from_secs(2)), Order::Stop);
-        assert_eq!(voice.cancel(t0 + Duration::from_secs(3)), Order::Nothing);
-        assert_eq!(voice.finished(Ok("said before escape".into())), Done::Nothing);
+        assert_eq!(voice.recorded(Ok(())), Recorded::Write);
+        assert_eq!(voice.cancel(t0 + Duration::from_secs(3)), Order::Drop);
+        assert_eq!(voice.wrote(Ok("said before escape".into())), Done::Nothing);
+        assert_eq!(voice.show(&"a"), Show::Mic);
     }
 
     #[test]
     fn escape_before_pocketd_listens_ends_the_recording_it_then_begins() {
-        let mut voice = ready();
+        let mut voice = Voice::<&str>::default();
         voice.begin("a");
         assert_eq!(voice.cancel(Instant::now()), Order::Nothing);
         assert_eq!(voice.started(Ok(()), Instant::now()), Started::Cancel);
-        assert_eq!(voice.finished(Ok(String::new())), Done::Nothing);
+        assert_eq!(voice.recorded(Ok(())), Recorded::Nothing);
         assert_eq!(voice.show(&"a"), Show::Mic);
     }
 
     #[test]
     fn a_start_that_failed_after_escape_says_nothing() {
-        let mut voice = ready();
+        let mut voice = Voice::<&str>::default();
         voice.begin("a");
         voice.cancel(Instant::now());
         assert_eq!(voice.started(Err("No audio detected".into()), Instant::now()), Started::Nothing);
@@ -715,18 +1115,18 @@ mod tests {
 
     #[test]
     fn a_failed_start_returns_to_idle_with_pocketds_words() {
-        let mut voice = ready();
+        let mut voice = Voice::<&str>::default();
         voice.begin("a");
-        assert_eq!(voice.started(Err("Voice mode needs SoX".into()), Instant::now()), Started::Failed("Voice mode needs SoX".into()));
+        assert_eq!(voice.started(Err("The microphone is in use".into()), Instant::now()), Started::Failed("The microphone is in use".into()));
         assert_eq!(voice.show(&"a"), Show::Mic);
     }
 
     #[test]
-    fn a_failed_stop_returns_to_idle_with_pocketds_words() {
+    fn a_silent_mic_returns_to_idle_with_pocketds_words() {
         let t0 = Instant::now();
         let mut voice = listening(t0);
         voice.stop(t0);
-        assert_eq!(voice.finished(Err("No speech detected".into())), Done::Failed("No speech detected".into()));
+        assert_eq!(voice.recorded(Err("Your mic is silent".into())), Recorded::Failed("Your mic is silent".into()));
         assert_eq!(voice.show(&"a"), Show::Mic);
     }
 
@@ -735,18 +1135,19 @@ mod tests {
         let t0 = Instant::now();
         let mut voice = listening(t0);
         voice.stop(t0);
-        assert_eq!(voice.finished(Ok("  ".into())), Done::Nothing);
+        voice.recorded(Ok(()));
+        assert_eq!(voice.wrote(Ok("  ".into())), Done::Silent);
     }
 
     #[test]
     fn replies_that_match_no_phase_are_ignored() {
         let t0 = Instant::now();
-        let mut voice = ready();
+        let mut voice = Voice::<&str>::default();
         assert_eq!(voice.started(Ok(()), t0), Started::Nothing);
-        assert_eq!(voice.finished(Ok("late".into())), Done::Nothing);
+        assert_eq!(voice.wrote(Ok("late".into())), Done::Nothing);
         let mut voice = listening(t0);
         assert_eq!(voice.started(Ok(()), t0 + Duration::from_secs(5)), Started::Nothing);
-        assert_eq!(voice.finished(Ok("late".into())), Done::Nothing);
+        assert_eq!(voice.wrote(Ok("late".into())), Done::Nothing);
         assert_eq!(voice.show(&"a"), Show::Pill(Pill { clock: Clock::Running(t0), lively: true }));
     }
 
@@ -769,22 +1170,6 @@ mod tests {
     }
 
     #[test]
-    fn lively_bars_reach_far_above_rest_and_quiet_ones_barely_move() {
-        let scales = |lively| (0..BARS.len()).flat_map(move |bar| (0..400).map(move |i| bar_scale(bar, i as f32 * 0.01, lively))).collect::<Vec<_>>();
-        let (lively, quiet) = (scales(true), scales(false));
-        assert!(lively.iter().all(|s| (0.9999..=3.8001).contains(s)));
-        assert!(lively.iter().any(|s| *s > 3.5));
-        assert!(quiet.iter().all(|s| (0.9999..=1.3201).contains(s)));
-        assert!(quiet.iter().any(|s| *s > 1.3));
-    }
-
-    #[test]
-    fn bars_do_not_move_in_step() {
-        let heights: Vec<f32> = (0..BARS.len()).map(|bar| bar_scale(bar, 0.3, true)).collect();
-        assert!(heights.windows(2).any(|w| (w[0] - w[1]).abs() > 0.1));
-    }
-
-    #[test]
     fn dictated_words_are_spaced_from_the_words_beside_them() {
         assert_eq!(spaced("", "", " fix it "), "fix it");
         assert_eq!(spaced("please", "", "fix it"), " fix it");
@@ -803,7 +1188,6 @@ mod tests {
         }
         let t0 = Instant::now();
         let mut voice = Voice::default();
-        voice.checked(true);
         assert!(voice.begin(Place::Prompt));
         assert_eq!(voice.started(Ok(()), t0), Started::Listening);
         assert!(voice.owns(&Place::Prompt));
@@ -811,7 +1195,8 @@ mod tests {
         assert_eq!(voice.show(&Place::Chat("a")), Show::Hidden);
         assert!(!voice.begin(Place::Chat("a")));
         voice.stop(t0);
-        assert_eq!(voice.finished(Ok("hello".into())), Done::Insert { target: Place::Prompt, text: "hello".into() });
+        voice.recorded(Ok(()));
+        assert_eq!(voice.wrote(Ok("hello".into())), Done::Insert { target: Place::Prompt, text: "hello".into() });
         assert_eq!(voice.show(&Place::Chat("a")), Show::Mic);
     }
 
@@ -870,11 +1255,20 @@ mod tests {
     }
 
     #[test]
+    fn the_same_words_typed_elsewhere_are_not_the_ones_said() {
+        let (value, shown) = write("Please fix it;", 14, None, "fix it");
+        assert_eq!(value, "Please fix it; fix it");
+        assert_eq!(shown.place(&format!("Oh. {value}")), Some(18..25));
+        assert_eq!(shown.place(&format!("{value} now")), Some(14..21));
+        assert_eq!(shown.place("Please fix it; do it"), None);
+    }
+
+    #[test]
     fn nothing_said_takes_the_heard_words_out() {
         let (value, shown) = write("please", 6, None, "fix it");
         let (value, now) = write(&value, 6, Some(&shown), "");
         assert_eq!(value, "please");
-        assert_eq!(now, Shown { at: 6, text: String::new(), under: String::new() });
+        assert_eq!(now, Shown { at: 6, after: 0, text: String::new(), under: String::new() });
     }
 
     #[test]
