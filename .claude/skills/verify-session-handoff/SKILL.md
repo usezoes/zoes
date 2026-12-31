@@ -113,7 +113,7 @@ Paths are under `packages/pocketd`. Any change in these files counts, except to 
 | `SinkWrites` | `internal/orch/sink.go:run`, `internal/orch/sink.go:putSummary`, `internal/orch/sink.go:putItem` |
 | `SaveState` | `internal/daemon/restore.go:Snapshot`, `internal/daemon/presence.go:save`, `internal/state/writer.go:save`, `cmd/pocketd/orchestrator.go:saved`, `internal/orch/saved.go:SetRestorable`, `internal/state/state.go:Terminal` |
 
-For `cmd/pocketd/serve.go:serve`, the check compares only the lines that call a handoff step, in order: read `handoff.json` before `pocketd.db` opens, `Reattach` before `Restore` and `Watch`, and on SIGTERM `Freeze`, `Carry`, `handover`, then `handoff.Write`.
+For `cmd/pocketd/serve.go:serve`, the check compares only its shutdown and the lines that call a handoff step, in order: read `handoff.json` before `pocketd.db` opens, `Reattach` before `Restore` and `Watch`, and on SIGTERM `Freeze`, `Carry`, `handover`, then `handoff.Write`.
 
 ## Outside the model
 
@@ -137,6 +137,7 @@ For `cmd/pocketd/serve.go:serve`, the check compares only the lines that call a 
 **Assumed:**
 
 - pocketd is back before a hook gives up redialing (`hookRetry`, 3 s), and `Flush` finishes inside its 5 s.
+- Each write of the sink to `pocketd.db` succeeds. `Sink.run` drops a batch that fails, but `tailed` has moved past its lines, so a restart then doesn't bring them back.
 - A session has one transcript on disk. A stale copy in a folder Claude changes into would be followed instead.
 - `/clear` puts Claude back in the folder it started in. Seen in the terminal UI of Claude Code 2.1.358, not checked for a chat.
 - A crash comes more than `WriteEvery` (1 s) after the session last changed.

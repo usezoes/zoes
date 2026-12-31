@@ -43,9 +43,12 @@ fi
 pocketd=$(git -C "$here" rev-parse --show-toplevel)/packages/pocketd
 covered=$here/model/covered.txt
 names() { sed -n "/^## $1/,/^## $2/p" "$here/SKILL.md" | grep -oE '`[A-Za-z0-9_/]+\.go(:[A-Za-z0-9_]+)?`' | tr -d '`' | sort -u; }
-handoff_steps() { grep -E '(handedDown|statedb\.Open|openOrchestrator|restoring|Reattach|Restore|closeAbsent|Watch|Freeze|Carry|handover|handoff\.Write)\('; }
+handoff_steps() {
+  awk '/^\tif ctx[.]Err[(][)] != nil/ { stopping = 1 }
+    stopping || /(handedDown|statedb[.]Open|openOrchestrator|restoring|Reattach|Restore|closeAbsent|Watch|Freeze|Carry|Release|handover|handoff[.]Write)[(]/'
+}
 # Prints file.go, or the function or type file.go:name, without its comment lines. serve changes too often to
-# compare whole, so only its handoff steps count.
+# compare whole, so only its handoff steps and its shutdown count.
 code() {
   awk -v f="${1#*.go}" 'BEGIN { sub(/^:/, "", f); on = all = f == "" }
     !on && $0 ~ "^(func ([(][^)]*[)] )?|type )" f "[^A-Za-z0-9_]" { on = 1 }
@@ -143,6 +146,7 @@ echo "TLC output: $out"
 if [ $accept = 1 ]; then
   [ -z "$unlisted" ] || die "list the UNLISTED code in SKILL.md first"
   ! grep '^gone' <<<"$current" || die "SKILL.md covers code that is gone"
-  echo "$current" > "$covered"; echo "Recorded $covered"; exit 0
+  echo "$current" > "$covered" || die "can't write $covered"
+  echo "Recorded $covered"; exit 0
 fi
 [ $stale = 0 ] || exit 3
