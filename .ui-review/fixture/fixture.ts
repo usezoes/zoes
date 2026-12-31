@@ -25,7 +25,7 @@
 // FIXTURE_NO_AUTOMATIONS=1 sends no automations and no runs, as on a first launch.
 // Dictation: mic.start answers after $FIXTURE_MIC_START_MS (default 300), then mic.heard and mic.stop hand over the 16 kHz mono wav at
 // $FIXTURE_MIC_WAV (silence without one) as fast as it plays. FIXTURE_MIC=fail refuses mic.start; =silent answers mic.stop as a muted mic does;
-// =lost fails mic.stop after its sound was heard.
+// =lost fails mic.stop after its sound was heard; =cut fails the first mic.heard after 4s, and stays busy until mic.cancel or mic.stop.
 // Each mic op is logged to pocketd-frames-mic.jsonl.
 // FIXTURE_DICTATION=<folder of unpacked models> starts with those here for $FIXTURE_DICTATION_LANGS (default vi,en);
 // FIXTURE_DICTATION_UNMET=1 leaves the first dictation still to say which language it was written in.
@@ -128,6 +128,7 @@ import { PDFS } from "./pdfs";
 import { QUIET } from "./quiet";
 
 let recording = { at: 0, given: 0 };
+let [micBusy, micCut] = [false, false];
 const spoken = process.env.FIXTURE_MIC_WAV && process.env.FIXTURE_MIC !== "silent" ? wavData(readFileSync(process.env.FIXTURE_MIC_WAV)) : Buffer.alloc(0);
 
 function wavData(wav: Buffer) {
@@ -1378,15 +1379,21 @@ const ops = (c: Socket, first: Buffer) => {
       if (typeof op.op === "string" && op.op.startsWith("mic.")) {
         if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG.replace(/\.jsonl$/, "-mic.jsonl"), JSON.stringify(op) + "\n");
         const mic = process.env.FIXTURE_MIC;
-        if (op.op === "mic.start")
+        if (mic === "cut" && op.op === "mic.start" && micBusy) reply({ ev: "error", error: "Another chat is being dictated to" });
+        else if (mic === "cut" && op.op === "mic.heard" && !micCut && Date.now() - recording.at > 4000) {
+          micCut = true;
+          reply({ ev: "error", error: "pocketd stopped answering." });
+        } else if (op.op === "mic.start") {
+          micBusy = true;
           setTimeout(() => {
             recording = { at: Date.now(), given: 0 };
             reply(mic === "fail" ? { ev: "error", error: "Zoes may not use the microphone." } : { ev: "ok" });
           }, Number(process.env.FIXTURE_MIC_START_MS ?? 300));
-        else if (op.op === "mic.stop" && mic === "silent") reply({ ev: "error", error: "Your microphone is silent." });
+        } else if (op.op === "mic.stop" && mic === "silent") reply({ ev: "error", error: "Your microphone is silent." });
         else if (op.op === "mic.stop" && mic === "lost") reply({ ev: "error", error: "pocketd stopped answering." });
         else if (op.op === "mic.cancel") reply({ ev: "ok" });
         else reply({ ev: "ok", data: heard().toString("base64") });
+        if (op.op === "mic.stop" || op.op === "mic.cancel") micBusy = false;
       }
       if (process.env.FIXTURE_LOG && ["input", "resize", "spawn", "close", "accounts.signin", "accounts", "accounts.usage", "accounts.claudeusage", "accounts.backups"].includes(op.op))
         appendFileSync(process.env.FIXTURE_LOG.replace(/\.jsonl$/, "-terminals.jsonl"), JSON.stringify({ ...op, ...(op.data && { data: Buffer.from(op.data, "base64").toString("latin1") }) }) + "\n");

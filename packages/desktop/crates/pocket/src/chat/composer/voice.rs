@@ -83,15 +83,23 @@ impl<T> Default for Voice<T> {
 struct Shown {
     at: usize,
     text: String,
+    /// How much of the input came after them.
+    after: usize,
     /// What the words were written over, which a dictation that ends without any puts back.
     under: String,
 }
 
 impl Shown {
-    /// Where the words are in `value`: where they were put, else their last place once an edit before them moved them.
+    /// Where the words are in `value`, counted from its start or, once an edit before them moved them, from its end.
+    fn place(&self, value: &str) -> Option<Range<usize>> {
+        let len = self.text.len();
+        let moved = value.len().checked_sub(self.after + len);
+        [Some(self.at), moved].into_iter().flatten().map(|at| at..at + len).find(|at| value.get(at.clone()) == Some(self.text.as_str()))
+    }
+
+    /// `place`, else the last of the same words, once edits on both sides moved them.
     fn find(&self, value: &str) -> Option<Range<usize>> {
-        let at = self.at..self.at + self.text.len();
-        if value.get(at.clone()) == Some(self.text.as_str()) {
+        if let Some(at) = self.place(value) {
             return Some(at);
         }
         value.rfind(&self.text).map(|i| i..i + self.text.len())
@@ -112,8 +120,9 @@ fn written(value: &str, selection: Range<usize>, shown: Option<&Shown>, said: &s
         _ => value[range.clone()].to_string(),
     };
     let text = if said.trim().is_empty() { under.clone() } else { spaced(&value[..range.start], &value[range.end..], said) };
-    let now = Shown { at: range.start, text, under };
-    (shown != Some(&now) || found.is_none()).then_some((range, now))
+    let same = found.is_some() && shown.is_some_and(|s| (s.at, &s.text) == (range.start, &text));
+    let now = Shown { at: range.start, after: value.len() - range.end, text, under };
+    (!same).then_some((range, now))
 }
 
 #[derive(Debug, PartialEq)]
@@ -538,15 +547,28 @@ impl ComposerState {
                 });
                 let Ok(Some(reply)) = asked else { return };
                 let heard = reply.await;
-                if let Ok(m) = &heard {
-                    recording.push(&m.bytes());
+                match &heard {
+                    Ok(m) => recording.push(&m.bytes()),
+                    Err(_) => {
+                        // pocketd may still be recording, and no other dictation can begin until this one is `recorded`.
+                        let lost = this.update(cx, |this, cx| {
+                            let on = this.voice.listening().is_some_and(|(_, at)| at == since);
+                            on.then(|| {
+                                this.voice.stop(Instant::now());
+                                cx.notify();
+                                ask(json!({ "op": "mic.cancel" }), HEAR_WITHIN, cx)
+                            })
+                        });
+                        let Ok(Some(cancelled)) = lost else { return };
+                        _ = cancelled.await;
+                    }
                 }
                 _ = this.update_in(cx, |this, window, cx| {
-                    let Some(target) = this.voice.listening().filter(|(_, at)| *at == since).map(|(t, _)| t.clone()) else { return };
                     if let Err(error) = heard {
-                        this.voice.stop(Instant::now());
-                        this.recorded(Err(error), window, cx);
-                    } else if since.elapsed() >= LONGEST {
+                        return this.recorded(Err(error), window, cx);
+                    }
+                    let Some(target) = this.voice.listening().filter(|(_, at)| *at == since).map(|(t, _)| t.clone()) else { return };
+                    if since.elapsed() >= LONGEST {
                         this.stop_dictation(&target, window, cx);
                     }
                 });
@@ -823,7 +845,7 @@ impl ComposerState {
             Target::Prompt(prompt) => prompt.read(cx).value().to_string(),
             Target::Chat(agent) => self.draft_of(agent, cx).0,
         };
-        self.voice.shown.as_ref().is_some_and(|(of, shown)| of == target && shown.find(&value).is_some())
+        self.voice.shown.as_ref().is_some_and(|(of, shown)| of == target && shown.place(&value).is_some())
     }
 
     /// A language came, went or stopped coming.
@@ -989,7 +1011,7 @@ mod tests {
         assert!(!voice.retry(&"a"), "one dictation at a time");
         voice.cancel(t0);
         voice.started(Err("gone".into()), t0);
-        voice.shown = Some(("b", Shown { at: 0, text: "fix it".into(), under: String::new() }));
+        voice.shown = Some(("b", Shown { at: 0, after: 0, text: "fix it".into(), under: String::new() }));
         assert!(voice.retry(&"a"));
         assert!(voice.owns(&"a"));
         assert_eq!(voice.shown, None, "giving up on a's words leaves b's");
@@ -1233,11 +1255,20 @@ mod tests {
     }
 
     #[test]
+    fn the_same_words_typed_elsewhere_are_not_the_ones_said() {
+        let (value, shown) = write("Please fix it;", 14, None, "fix it");
+        assert_eq!(value, "Please fix it; fix it");
+        assert_eq!(shown.place(&format!("Oh. {value}")), Some(18..25));
+        assert_eq!(shown.place(&format!("{value} now")), Some(14..21));
+        assert_eq!(shown.place("Please fix it; do it"), None);
+    }
+
+    #[test]
     fn nothing_said_takes_the_heard_words_out() {
         let (value, shown) = write("please", 6, None, "fix it");
         let (value, now) = write(&value, 6, Some(&shown), "");
         assert_eq!(value, "please");
-        assert_eq!(now, Shown { at: 6, text: String::new(), under: String::new() });
+        assert_eq!(now, Shown { at: 6, after: 0, text: String::new(), under: String::new() });
     }
 
     #[test]

@@ -76,7 +76,7 @@ impl Settings {
             State::Getting => t("Downloading").into(),
             State::Stopped => tf("The download stopped: {}", &[speech.shelf().stopped().unwrap_or_default()]),
         };
-        let remove = action(SharedString::from(format!("dictation-remove:{lang}")), t(if state == State::Ready { "Remove" } else { "Cancel" }))
+        let remove = action(SharedString::from(format!("dictation-remove:{lang}")), t(if speech.shelf().ready(lang) { "Remove" } else { "Cancel" }))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.speech.update(cx, |s, cx| s.remove(lang, cx))));
         let resume = (state == State::Stopped).then(|| {
             action(SharedString::from(format!("dictation-resume:{lang}")), t("Resume"))

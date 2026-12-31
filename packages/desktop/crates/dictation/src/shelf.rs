@@ -173,26 +173,28 @@ impl Shelf {
     pub fn state(&self, lang: &str) -> State {
         let Some(at) = self.langs.iter().position(|l| *l == lang) else { return State::Missing };
         match () {
-            _ if self.ready(lang) => State::Ready,
+            // One that can be written may still lack what tells it from the others.
+            _ if self.ready(lang) && (self.stopped.is_none() || self.added(at).iter().all(|f| self.have.contains(f.name))) => State::Ready,
             _ if self.stopped.is_some() => State::Stopped,
             _ if self.langs[..at].iter().any(|l| !self.ready(l)) => State::Waiting,
             _ => State::Getting,
         }
     }
 
+    /// The files the language at `at` adds to those before it.
+    fn added(&self, at: usize) -> Vec<&'static File> {
+        let before = files(&self.langs[..at], &self.have);
+        files(&self.langs[..self.langs.len().min(at + 1)], &self.have).into_iter().filter(|f| !before.contains(f)).collect()
+    }
+
     /// How far `lang` is, over the files it adds to the languages before it.
     pub fn gauge(&self, lang: &str) -> Gauge {
         let at = self.langs.iter().position(|l| *l == lang).unwrap_or(self.langs.len());
-        let before = files(&self.langs[..at], &self.have);
-        let own: Vec<_> = files(&self.langs[..self.langs.len().min(at + 1)], &self.have).into_iter().filter(|f| !before.contains(f)).collect();
+        let own = self.added(at);
         let had = bytes(own.iter().filter(|f| self.have.contains(f.name)));
         let now = self.now.as_ref().filter(|(file, _)| own.contains(file));
-        Gauge {
-            key: format!("{lang}:{}:{:p}", had, now.map_or(std::ptr::null(), |(_, p)| Arc::as_ptr(p))),
-            total: bytes(&own),
-            had,
-            now: now.map(|(_, p)| p.clone()),
-        }
+        let total = bytes(&own);
+        Gauge { key: format!("{lang}:{total}:{had}:{:p}", now.map_or(std::ptr::null(), |(_, p)| Arc::as_ptr(p))), total, had, now: now.map(|(_, p)| p.clone()) }
     }
 }
 
@@ -246,6 +248,33 @@ mod tests {
         assert!(shelf.start_next().is_none());
         shelf.resume();
         assert_eq!(land(&mut shelf), Some("vi.tzf"));
+    }
+
+    #[test]
+    fn languages_that_share_a_pack_still_say_the_detector_stopped_coming() {
+        let mut shelf = Shelf::default();
+        shelf.want("ru", false);
+        shelf.want("en", false);
+        assert_eq!([land(&mut shelf), land(&mut shelf)], [Some("silero_vad.onnx"), Some("en-ru-uk.tzf")]);
+        shelf.start_next();
+        assert_eq!(shelf.state("en"), State::Ready);
+        shelf.finished(Err(Stopped::Lost("offline".into())));
+        assert_eq!((shelf.state("ru"), shelf.state("en")), (State::Ready, State::Stopped));
+        assert_eq!(shelf.usable(), ["ru", "en"]);
+    }
+
+    #[test]
+    fn a_gauge_is_drawn_anew_when_removing_another_language_changes_its_total() {
+        let mut shelf = Shelf::default();
+        shelf.want("es", false);
+        shelf.want("it", false);
+        shelf.want("en", false);
+        shelf.start_next();
+        let before = shelf.gauge("it");
+        shelf.remove("es");
+        let after = shelf.gauge("it");
+        assert_ne!(before.total, after.total);
+        assert_ne!(before.key, after.key);
     }
 
     #[test]
