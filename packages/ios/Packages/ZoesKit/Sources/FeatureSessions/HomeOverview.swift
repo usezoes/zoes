@@ -50,7 +50,7 @@ public struct HomeOverview: View {
         .inlineTitle("Home")
         .toolbar {
             NoBarTitle()
-            ToolbarItem(placement: .navigation) { drawerButton }
+            ToolbarItem(placement: Self.leading) { drawerButton }
         }
         .onChange(of: host.link, initial: true) { _, link in if link == .online { showsSaved = true } }
         .sheet(item: $opened) { opened in
@@ -64,6 +64,15 @@ public struct HomeOverview: View {
         .onChange(of: links) { opened = nil }
         .toast($toast)
         .rowActions(host, $action, machines: machines.all, notices: opened == nil)
+    }
+
+    /// `.navigation` can come back from a pushed screen on the trailing side.
+    private static var leading: ToolbarItemPlacement {
+        #if os(iOS)
+            .topBarLeading
+        #else
+            .navigation
+        #endif
     }
 
     private var drawerButton: some View {
