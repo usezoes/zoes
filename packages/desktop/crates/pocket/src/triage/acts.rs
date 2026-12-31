@@ -1,5 +1,5 @@
 use super::listing::reviewed_by;
-use super::{Detail, Fix, Prompt, Triage, TriageEvent, now};
+use super::{Account, Detail, Fix, Prompt, Triage, TriageEvent, now};
 use crate::git_ui::pull_request::{APPROVING, MERGING, PrEvent, PrSide, READYING, Undo, conflict_prompt, fix_prompt, put_back};
 use crate::triage::detail::Tab;
 use git::github::{self, Check, Comment, Gate, Note, Pr, PrState, Thread};
@@ -65,10 +65,12 @@ impl Triage {
             PrEvent::RequestChanges { tree, body } => self.request_changes(tree.clone(), body.clone(), window, cx),
             PrEvent::Comment { tree, body } => self.comment(tree.clone(), body.clone(), window, cx),
             PrEvent::Reply { thread, body } => self.reply(item, thread, body, window, cx),
-            PrEvent::Resolve { thread, resolved } => self.resolve(url, thread.clone(), *resolved, true, window, cx),
+            PrEvent::Resolve { thread, resolved } => {
+                self.resolve(Undo { tree: url, thread: thread.clone(), resolved: *resolved, account: Some(item.account) }, true, window, cx);
+            }
             PrEvent::Undo => {
-                if let Some(Undo { tree, thread, resolved }) = self.pr.update(cx, PrSide::take_undo) {
-                    self.resolve(tree, thread, resolved, false, window, cx);
+                if let Some(undo) = self.pr.update(cx, PrSide::take_undo) {
+                    self.resolve(undo, false, window, cx);
                 }
             }
             // The rest is about a worktree, which this page has none of.
@@ -116,10 +118,10 @@ impl Triage {
         }
     }
 
-    /// No agent took `prompt`: nothing is being fixed, and a question goes back in the ask box.
+    /// No agent took `prompt`: what it held isn't being fixed, and a question goes back in the ask box.
     pub(super) fn unsent(&mut self, prompt: &Prompt, why: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.pr.update(cx, |p, _| {
-            p.track.unsend(&prompt.url);
+            p.track.unsend(&prompt.url, &prompt.fix.threads, &prompt.fix.checks, prompt.fix.conflict);
             p.notice = None;
         });
         if !prompt.question.is_empty() {
@@ -206,17 +208,19 @@ impl Triage {
         }
     }
 
-    /// Runs `argv` with `input`, then `done` with what came of it, and reads the PR's page again if it is still open.
+    /// Runs `argv` with `input` as `account`, then `done` with what came of it, and reads the PR's page again if it is still open.
+    #[expect(clippy::too_many_arguments, reason = "each is one part of what is posted, and as whom")]
     fn post(
         &mut self,
         url: String,
+        account: String,
         argv: Vec<String>,
         input: String,
         window: &mut Window,
         cx: &mut Context<Self>,
         done: impl FnOnce(&mut Self, Result<String, String>, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        let Some((gh, dir)) = self.list.item(&url).and_then(|i| self.gh(&i)) else {
+        let Some(Account { gh, dir, .. }) = self.account(&account).cloned() else {
             return done(self, Err(gone()), window, cx);
         };
         cx.emit(TriageEvent::Acting);
@@ -239,7 +243,7 @@ impl Triage {
     fn request_changes(&mut self, url: String, body: String, window: &mut Window, cx: &mut Context<Self>) {
         let me = self.list.item(&url).map(|i| i.account).unwrap_or_default();
         self.pr.update(cx, |p, cx| p.cancel_comment(window, cx));
-        self.post(url.clone(), github::request_changes_argv(&url), body.clone(), window, cx, move |t, res, window, cx| match res {
+        self.post(url.clone(), me.clone(), github::request_changes_argv(&url), body.clone(), window, cx, move |t, res, window, cx| match res {
             Ok(_) => {
                 t.pr.update(cx, |p, cx| p.notify_pr(i18n::t("Requested changes").into(), None, cx));
                 t.acted(&url, reviewed_by(me), window, cx);
@@ -250,10 +254,10 @@ impl Triage {
 
     fn comment(&mut self, url: String, body: String, window: &mut Window, cx: &mut Context<Self>) {
         let me = self.list.item(&url).map(|i| i.account).unwrap_or_default();
-        let note = Note { author: me, body: body.clone(), at: now(), ..Note::default() };
+        let note = Note { author: me.clone(), body: body.clone(), at: now(), ..Note::default() };
         self.edit(&url, |pr| pr.notes.push(note.clone()));
         self.pr.update(cx, |p, cx| p.cancel_comment(window, cx));
-        self.post(url.clone(), github::comment_argv(&url), body.clone(), window, cx, move |t, res, window, cx| {
+        self.post(url.clone(), me, github::comment_argv(&url), body.clone(), window, cx, move |t, res, window, cx| {
             if let Err(e) = res {
                 t.edit(&url, |pr| pr.notes.retain(|n| *n != note));
                 t.comment_failed(url, body, false, &e, window, cx);
@@ -275,7 +279,7 @@ impl Triage {
         });
         self.pr.update(cx, |p, cx| p.cancel_reply(window, cx));
         let (id, said) = (thread.to_string(), body.to_string());
-        self.post(item.url.clone(), github::reply_argv(thread, body), String::new(), window, cx, move |t, res, window, cx| {
+        self.post(item.url.clone(), item.account, github::reply_argv(thread, body), String::new(), window, cx, move |t, res, window, cx| {
             if let Err(e) = res {
                 t.edit(&item.url, |pr| {
                     if let Some(thread) = pr.thread_mut(&id) {
@@ -288,7 +292,8 @@ impl Triage {
         });
     }
 
-    fn resolve(&mut self, url: String, thread: String, resolved: bool, undo: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn resolve(&mut self, change: Undo, undo: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Undo { tree: url, thread, resolved, account } = change;
         let set = |pr: &mut Pr, thread: &str, to: bool| {
             if let Some(t) = pr.thread_mut(thread) {
                 t.resolved = to;
@@ -296,11 +301,12 @@ impl Triage {
         };
         self.edit(&url, |pr| set(pr, &thread, resolved));
         self.pr.update(cx, |p, cx| p.resolved(&thread, None, cx));
-        self.post(url.clone(), github::resolve_argv(&thread, resolved), String::new(), window, cx, move |t, res, _, cx| match res {
+        let me = account.clone().unwrap_or_default();
+        self.post(url.clone(), me, github::resolve_argv(&thread, resolved), String::new(), window, cx, move |t, res, _, cx| match res {
             // Offered only now, as an Undo that overtook this on its way to GitHub would lose to it.
             Ok(_) if undo => {
                 let text = if resolved { i18n::t("Resolved the conversation") } else { i18n::t("Reopened the conversation") };
-                t.pr.update(cx, |p, cx| p.notify_pr(text.into(), Some(Undo { tree: url, thread, resolved: !resolved }), cx));
+                t.pr.update(cx, |p, cx| p.notify_pr(text.into(), Some(Undo { tree: url, thread, resolved: !resolved, account }), cx));
             }
             Ok(_) => {}
             Err(e) => {

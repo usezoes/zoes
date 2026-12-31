@@ -6,7 +6,7 @@ use std::collections::HashSet;
 /// How many PRs a search reads, the latest active ones.
 const PAGE: usize = 50;
 
-const QUERY: &str = "query($q:String!,$n:Int!){search(query:$q,type:ISSUE,first:$n){issueCount nodes{... on PullRequest{url number title isDraft state createdAt updatedAt additions deletions changedFiles baseRefName headRefName mergeable mergeStateStatus reviewDecision author{__typename login} repository{nameWithOwner} labels(first:20){nodes{name}} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){totalCount nodes{__typename ... on CheckRun{name status conclusion startedAt detailsUrl checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state targetUrl}}}}}}}}}}}";
+const QUERY: &str = "query($q:String!,$n:Int!){search(query:$q,type:ISSUE,first:$n){issueCount nodes{... on PullRequest{url number title isDraft state createdAt updatedAt additions deletions changedFiles baseRefName headRefName mergeable mergeStateStatus reviewDecision author{__typename login} repository{nameWithOwner} labels(first:100){nodes{name}} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){totalCount nodes{__typename ... on CheckRun{name status conclusion startedAt detailsUrl checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state targetUrl}}}}}}}}}}}";
 
 /// What an account's list is made of: open PRs it's involved in, those waiting for its review, which `involves` leaves out when
 /// a team was asked, and closed ones.

@@ -212,19 +212,19 @@ impl Triage {
         if self.loaded.is_none() {
             return loading::rows();
         }
-        let all_off = !self.accounts.is_empty() && self.accounts.iter().all(|a| self.list.off.contains(&a.login));
+        let on: Vec<&str> = self.accounts.iter().map(|a| a.login.as_str()).filter(|login| !self.list.off.contains(*login)).collect();
         let query = self.list.query.trim();
         // A filter over nothing read isn't why the list is empty.
         let unfiltered = self.list.unread() || (query.is_empty() && !self.list.filtered());
         let (title, act) = match () {
-            _ if unfiltered && self.accounts.iter().all(|a| self.refused_login(&a.login)) => return self.signed_out(cx),
-            _ if all_off => {
+            _ if on.is_empty() && !self.accounts.is_empty() => {
                 let on = self
                     .act("triage-accounts-on", i18n::t("Turn all on"))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.all_accounts(window, cx)));
                 (i18n::t("Every account is off").to_string(), Some(on))
             }
-            _ if unfiltered && self.failures.len() == self.accounts.len() => {
+            _ if unfiltered && on.iter().all(|login| self.refused_login(login)) => return self.signed_out(cx),
+            _ if unfiltered && on.iter().all(|login| self.failures.contains_key(*login)) => {
                 let retry = self.act("triage-retry", i18n::t("Try again")).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(TriageEvent::Reload)));
                 (i18n::t("Couldn't read your pull requests").to_string(), Some(retry))
             }

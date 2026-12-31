@@ -497,7 +497,7 @@ impl Desktop {
         });
         let notice = undo.then(|| {
             let text = if resolved { "Resolved the conversation" } else { "Reopened the conversation" };
-            (text.to_string(), Undo { tree: dir.clone(), thread: thread.clone(), resolved: !resolved })
+            (text.to_string(), Undo { tree: dir.clone(), thread: thread.clone(), resolved: !resolved, account: None })
         });
         self.pr.update(cx, |p, cx| p.resolved(&thread, notice, cx));
         let (argv, gh) = (github::resolve_argv(&thread, resolved), self.gh_in(&dir, cx));
@@ -523,7 +523,7 @@ impl Desktop {
     }
 
     pub(crate) fn undo_pr(&mut self, cx: &mut Context<Self>) {
-        let Some(Undo { tree, thread, resolved }) = self.pr.update(cx, |p, cx| p.take_undo(cx)) else { return };
+        let Some(Undo { tree, thread, resolved, .. }) = self.pr.update(cx, |p, cx| p.take_undo(cx)) else { return };
         self.resolve_in(tree, thread, resolved, false, cx);
     }
 

@@ -234,11 +234,16 @@ impl Triage {
         self.accounts.iter().find(|a| a.login == login)
     }
 
-    fn load(&mut self, machines: Vec<Machine>, gh: Gh, window: &mut Window, cx: &mut Context<Self>) {
+    /// `away` are the projects on machines that aren't connected.
+    fn load(&mut self, machines: Vec<Machine>, away: Vec<String>, gh: Gh, window: &mut Window, cx: &mut Context<Self>) {
         let task = cx.background_executor().spawn(async move { scope::load(machines, &gh) });
         self.loading = Some(cx.spawn_in(window, async move |this, cx| {
-            let loaded = task.await;
-            this.update_in(cx, |t, window, cx| t.take(loaded, window, cx)).ok();
+            let mut loaded = task.await;
+            this.update_in(cx, |t, window, cx| {
+                loaded.keep(&t.accounts, &away);
+                t.take(loaded, window, cx);
+            })
+            .ok();
         }));
         cx.notify();
     }

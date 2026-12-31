@@ -535,12 +535,12 @@ pub fn token_argv(login: &str) -> [&str; 7] {
     ["gh", "auth", "token", "--hostname", "github.com", "--user", login]
 }
 
-/// `argv` run as `login` with the token `gh` keeps on the machine running it, so the token never leaves there. When it has none, only the
-/// `active` account still runs: `gh` acts as that one anyway, and as nobody else.
-pub fn as_account(login: &str, active: bool, argv: &[&str]) -> Vec<String> {
-    let without = if active { "" } else { " || exit 1" };
-    let set = format!("t=$(gh auth token --hostname github.com --user \"$0\") && export GH_TOKEN=\"$t\"{without}; exec \"$@\"");
-    ["sh", "-c", &set, login].into_iter().chain(argv.iter().copied()).map(str::to_string).collect()
+/// `argv` run as `login` with the token `gh` keeps on the machine running it, so the token never leaves there. An older `gh` can't hand
+/// one over, nor any `gh` one from `GH_TOKEN`: `argv` then runs only when GitHub says `gh` acts as `login` anyway.
+pub fn as_account(login: &str, argv: &[&str]) -> Vec<String> {
+    let set = "t=$(gh auth token --hostname github.com --user \"$0\" 2>/dev/null) && export GH_TOKEN=\"$t\" || \
+        [ \"$(gh api user --hostname github.com --jq .login)\" = \"$0\" ] || { echo \"gh isn't signed in to $0\" >&2; exit 1; }; exec \"$@\"";
+    ["sh", "-c", set, login].into_iter().chain(argv.iter().copied()).map(str::to_string).collect()
 }
 
 /// GitHub refused the token, as it does one revoked by signing in again.
@@ -1168,10 +1168,11 @@ mod tests {
         let bin = std::env::temp_dir().join(format!("gh-as-{}", std::process::id()));
         std::fs::create_dir_all(&bin).unwrap();
         let gh = bin.join("gh");
-        std::fs::write(&gh, "#!/bin/sh\n[ \"$*\" = \"auth token --hostname github.com --user work\" ] && echo tok-work || exit 1\n").unwrap();
+        let acting = "case \"$*\" in\n'auth token --hostname github.com --user work') echo tok-work;;\n'api user --hostname github.com --jq .login') echo me;;\n*) exit 1;;\nesac";
+        std::fs::write(&gh, format!("#!/bin/sh\n{acting}\n")).unwrap();
         std::fs::set_permissions(&gh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        let run = |login: &str, active: bool| {
-            let argv = as_account(login, active, &["sh", "-c", "printf '%s|%s|' \"$GH_TOKEN\" \"$1\"; cat", "-", "it's \"quoted\""]);
+        let run = |login: &str| {
+            let argv = as_account(login, &["sh", "-c", "printf '%s|%s|' \"$GH_TOKEN\" \"$1\"; cat", "-", "it's \"quoted\""]);
             let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
             let mut child = Command::new(&argv[0])
                 .args(&argv[1..])
@@ -1185,9 +1186,9 @@ mod tests {
             _ = std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"body");
             String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
         };
-        assert_eq!(run("work", false), "tok-work|it's \"quoted\"|body");
-        assert_eq!(run("gone", true), "|it's \"quoted\"|body");
-        assert_eq!(run("gone", false), "");
+        assert_eq!(run("work"), "tok-work|it's \"quoted\"|body");
+        assert_eq!(run("me"), "|it's \"quoted\"|body");
+        assert_eq!(run("gone"), "");
         std::fs::remove_dir_all(&bin).unwrap();
     }
 

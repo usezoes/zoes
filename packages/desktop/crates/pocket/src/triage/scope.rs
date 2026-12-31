@@ -31,6 +31,8 @@ pub(super) struct Account {
     pub(super) gh: Gh,
     pub(super) dir: String,
     pub(super) machines: Vec<String>,
+    /// The machine it acts on isn't connected, so only what was last read there shows.
+    pub(super) away: bool,
 }
 
 /// A machine with no account to read, and why.
@@ -46,6 +48,19 @@ pub(super) struct Loaded {
     pub(super) found: Vec<(String, Result<Found, String>)>,
 }
 
+impl Loaded {
+    /// Keeps each account of `before` that acts on a host not connected now, as one that couldn't be read. `away` are the projects on those.
+    pub(super) fn keep(&mut self, before: &[Account], away: &[String]) {
+        let lost: Vec<_> = away.iter().map(|dir| hosts::split(dir).0).collect();
+        for account in before.iter().filter(|a| lost.contains(&hosts::split(&a.dir).0)) {
+            if self.accounts.iter().all(|a| a.login != account.login) {
+                self.found.push((account.login.clone(), Err("Its machine isn't connected.".into())));
+                self.accounts.push(Account { away: true, ..account.clone() });
+            }
+        }
+    }
+}
+
 /// What a machine's `gh` told: whether it is installed, and the accounts it keeps.
 struct Told {
     machine: Machine,
@@ -59,12 +74,10 @@ fn accounts(told: &[Told], gh: &Gh) -> (Vec<Account>, Vec<Absent>) {
     let mut logins: Vec<(&Machine, &Login)> = told.iter().flat_map(|t| t.logins.iter().map(|l| (&t.machine, l))).collect();
     logins.sort_by_key(|(_, login)| login.failed);
     let mut all: Vec<Account> = Vec::new();
-    for (machine, Login { name, active, .. }) in logins {
+    for (machine, Login { name, .. }) in logins {
         match all.iter_mut().find(|a| a.login == *name) {
             Some(known) => known.machines.push(machine.name.clone()),
-            None => {
-                all.push(Account { login: name.clone(), gh: gh.acting(name, *active), dir: machine.dir.clone(), machines: vec![machine.name.clone()] });
-            }
+            None => all.push(Account { login: name.clone(), gh: gh.acting(name), dir: machine.dir.clone(), machines: vec![machine.name.clone()], away: false }),
         }
     }
     let absent = told.iter().filter(|t| t.logins.is_empty() && (t.installed || t.machine.here));
@@ -105,7 +118,7 @@ pub(super) fn load(machines: Vec<Machine>, gh: &Gh) -> Loaded {
 
 #[cfg(test)]
 mod tests {
-    use super::{Absent, Machine, Told, accounts, machines};
+    use super::{Absent, Loaded, Machine, Told, accounts, machines};
     use crate::git_ui::gh_accounts::GhAccounts;
     use git::github::Login;
 
@@ -128,7 +141,7 @@ mod tests {
     #[test]
     fn an_account_on_two_machines_shows_once_and_acts_from_the_first() {
         let told = [told("This Mac", "/", &["me", "work"]), told("vps", "//vps/app", &["work", "bot"])];
-        let (all, absent) = accounts(&told, &GhAccounts::default().gh());
+        let (all, absent) = accounts(&told, &GhAccounts::default().gh(None));
         let got: Vec<_> = all.iter().map(|a| (a.login.as_str(), a.dir.as_str(), a.machines.join(","))).collect();
         assert_eq!(got, [("me", "/", "This Mac".into()), ("work", "/", "This Mac,vps".into()), ("bot", "//vps/app", "vps".to_string())]);
         assert!(absent.is_empty());
@@ -140,7 +153,7 @@ mod tests {
         let missing = |name: &str, dir: &str| Told { installed: false, ..told(name, dir, &[]) };
         let told = [missing("This Mac", "/"), told("vps", "//vps/a", &[]), missing("box", "//box/a")];
         let absent = |m: &str, installed| Absent { machine: m.into(), installed };
-        assert_eq!(accounts(&told, &GhAccounts::default().gh()).1, [absent("This Mac", false), absent("vps", true)]);
+        assert_eq!(accounts(&told, &GhAccounts::default().gh(None)).1, [absent("This Mac", false), absent("vps", true)]);
     }
 
     #[test]
@@ -151,9 +164,23 @@ mod tests {
         };
         let told =
             [failed(told("This Mac", "/", &["work", "me"]), "work"), told("vps", "//vps/app", &["work"]), failed(told("box", "//box/a", &["bot"]), "bot")];
-        let (all, absent) = accounts(&told, &GhAccounts::default().gh());
+        let (all, absent) = accounts(&told, &GhAccounts::default().gh(None));
         let got: Vec<_> = all.iter().map(|a| (a.login.as_str(), a.dir.as_str(), a.machines.join(","))).collect();
         assert_eq!(got, [("me", "/", "This Mac".into()), ("work", "//vps/app", "vps,This Mac".into()), ("bot", "//box/a", "box".to_string())]);
         assert!(absent.is_empty());
+    }
+
+    #[test]
+    fn an_account_on_a_host_that_left_stays_until_the_host_is_asked_or_removed() {
+        let read = |told: &[Told]| accounts(told, &GhAccounts::default().gh(None)).0;
+        let before = read(&[told("This Mac", "/", &["me"]), told("vps", "//vps/app", &["bot", "me"]), told("box", "//box/a", &["old"])]);
+        let kept = |now: &[Told]| {
+            let mut loaded = Loaded { accounts: read(now), absent: vec![], found: vec![] };
+            loaded.keep(&before, &["//vps/app".into(), "//vps/web".into()]);
+            let unread = loaded.found.iter().filter(|(_, f)| f.is_err()).count();
+            (loaded.accounts.into_iter().map(|a| (a.login, a.away)).collect::<Vec<_>>(), unread)
+        };
+        assert_eq!(kept(&[told("This Mac", "/", &["me"])]), (vec![("me".into(), false), ("bot".into(), true)], 1));
+        assert_eq!(kept(&[told("This Mac", "/", &["bot"])]), (vec![("bot".into(), false)], 0));
     }
 }

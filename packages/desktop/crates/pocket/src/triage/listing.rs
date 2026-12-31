@@ -95,13 +95,13 @@ impl Listing {
         self.open.clone().into_iter().chain(self.scoped()).find(|i| i.url == url)
     }
 
-    /// No account was ever read.
+    /// No account left in was ever read.
     pub(super) fn unread(&self) -> bool {
-        self.found.is_empty()
+        self.found.keys().all(|login| self.off.contains(login))
     }
 
     pub(super) fn count(&self, view: usize) -> Option<usize> {
-        (!self.unread()).then(|| self.counts[view])
+        (!self.found.is_empty()).then(|| self.counts[view])
     }
 
     /// Whether filters differ from what the view starts with.
@@ -223,6 +223,15 @@ mod tests {
         l.take(vec![("me".into(), None), ("work".into(), None)], 0);
         l.take(vec![("me".into(), None), ("work".into(), found(vec![Item { account: "work".into(), author: "work".into(), ..ready(2) }]))], 0);
         assert_eq!(l.rows.iter().map(|i| i.number).collect::<Vec<_>>(), [1]);
+    }
+
+    #[test]
+    fn what_an_account_left_out_has_isnt_what_was_read() {
+        let mut l = Listing::new();
+        l.take(vec![("work".into(), None), ("me".into(), found(vec![ready(1)]))], 0);
+        assert!(!l.unread());
+        l.off.insert("me".into());
+        assert!(l.unread());
     }
 
     #[test]

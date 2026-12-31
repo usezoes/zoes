@@ -27,7 +27,9 @@ impl Triage {
         let rows = self.accounts.iter().enumerate().map(|(i, account)| {
             let on = !self.list.off.contains(&account.login);
             let failed = self.failures.contains_key(&account.login);
-            let note = if self.refused_login(&account.login) {
+            let note = if account.away {
+                i18n::tf("{} isn't connected", &[&account.machines[0]])
+            } else if self.refused_login(&account.login) {
                 i18n::tf("Signed out. Run {}", &[SIGN_IN])
             } else if failed {
                 i18n::t("Couldn't read it; may be out of date").to_string()

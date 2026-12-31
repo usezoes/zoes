@@ -406,9 +406,12 @@ impl Track {
         sent.conflict |= conflict;
     }
 
-    /// Forgets what was sent for `tree`'s PR, which its agent never got.
-    pub(crate) fn unsend(&mut self, tree: &str) {
-        self.sent.remove(tree);
+    /// Takes back `threads`, `checks` or the conflict, sent for `tree`'s PR but never got by its agent.
+    pub(crate) fn unsend(&mut self, tree: &str, threads: &[String], checks: &[String], conflict: bool) {
+        let Some(sent) = self.sent.get_mut(tree) else { return };
+        sent.threads.retain(|id| !threads.contains(id));
+        sent.checks.retain(|name| !checks.contains(name));
+        sent.conflict &= !conflict;
     }
 
     /// What the agent still works on: what it was sent since the head last moved, less what `pr` already shows done, as a fix that needed no push leaves the head where it was.
@@ -568,6 +571,8 @@ pub(crate) struct Undo {
     pub(crate) tree: String,
     pub(crate) thread: String,
     pub(crate) resolved: bool,
+    /// Who made it, on the Pull requests page; a worktree has its project's account.
+    pub(crate) account: Option<String>,
 }
 
 pub(crate) struct Notice {
@@ -1334,6 +1339,18 @@ mod tests {
         track.send("/a", "agent", &pushed, &[], &[], true);
         let sent = track.fixing("/a", &pushed).unwrap();
         assert!(sent.threads.is_empty() && sent.conflict);
+    }
+
+    #[test]
+    fn a_prompt_its_agent_never_got_takes_back_only_what_it_held() {
+        let mut track = Track::default();
+        track.send("/a", "agent", &pr(), &[&thread("T1")], &[&check("lint", Outcome::Failed)], false);
+        track.send("/a", "agent", &pr(), &[&thread("T2")], &[], true);
+        track.unsend("/a", &[], &[], false);
+        assert_eq!(track.fixing("/a", &pr()).map(|s| (s.items(), s.conflict)), Some((3, true)));
+        track.unsend("/a", &["T2".into()], &[], true);
+        assert_eq!(track.fixing("/a", &pr()).map(|s| (s.items(), s.conflict)), Some((2, false)));
+        assert!(track.thread_sent("/a", &pr(), "T1"));
     }
 
     #[test]
