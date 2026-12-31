@@ -32,6 +32,7 @@ updates:
       android:
         patterns: ["*"]
 
+  # Dependabot skips branch pins, so swift-cmark moves only with `swift package update`.
   - package-ecosystem: swift
     directory: /packages/ios/Packages/ZoesKit
     schedule: { interval: weekly }
@@ -41,7 +42,7 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: github-actions
-    directory: /
+    directories: [/, /.github/actions/*]
     schedule: { interval: weekly }
     labels: [dependencies, "type: internal"]
     groups:

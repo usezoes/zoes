@@ -56,7 +56,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
           # CodeQL cannot extract Kotlin 2.5 yet (github/codeql#23167).
-          sed -i 's/^kotlin = "2\.5\.0"$/kotlin = "2.4.21"/' gradle/libs.versions.toml
+          sed -i 's/^kotlin = .*/kotlin = "2.4.21"/' gradle/libs.versions.toml
           JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew --no-daemon --no-build-cache :app:assembleDebug
 
       - name: Build Swift packages
