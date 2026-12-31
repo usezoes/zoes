@@ -14,6 +14,8 @@ pub(crate) struct Speech {
     dir: PathBuf,
     /// The language always spoken; none to tell it from the voice.
     speak: Option<&'static str>,
+    /// Removals of files under way. A download waits for them, as it may be of a file being removed.
+    clearing: usize,
     met: bool,
 }
 
@@ -70,7 +72,7 @@ impl Speech {
         if !langs.is_empty() {
             shelf.restore(langs, Shelf::on_disk(&dir));
         }
-        let mut this = Self { speak: packs::known(&kept.speak).filter(|l| shelf.langs().contains(l)), shelf, dir, met: kept.met };
+        let mut this = Self { speak: packs::known(&kept.speak).filter(|l| shelf.langs().contains(l)), shelf, dir, clearing: 0, met: kept.met };
         this.pump(cx);
         this
     }
@@ -153,13 +155,16 @@ impl Speech {
     fn dropped(&mut self, files: Vec<&'static File>, cx: &mut Context<Self>) {
         self.speak = self.speak.filter(|l| self.shelf.langs().contains(l));
         let dir = self.dir.clone();
-        cx.background_executor()
-            .spawn(async move {
-                for file in files {
-                    forget(&dir, file);
-                }
-            })
-            .detach();
+        self.clearing += 1;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().spawn(async move { files.into_iter().for_each(|file| forget(&dir, file)) }).await;
+            _ = this.update(cx, |this, cx| {
+                this.clearing -= 1;
+                this.pump(cx);
+                cx.notify();
+            });
+        })
+        .detach();
         self.changed(cx);
     }
 
@@ -170,6 +175,9 @@ impl Speech {
     }
 
     fn pump(&mut self, cx: &mut Context<Self>) {
+        if self.clearing > 0 {
+            return;
+        }
         let Some((file, progress)) = self.shelf.start_next() else { return };
         let dir = self.dir.clone();
         let (tx, got) = oneshot::channel();

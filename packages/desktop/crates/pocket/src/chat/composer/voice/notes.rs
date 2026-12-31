@@ -147,13 +147,13 @@ pub(crate) fn card(host: &Host, c: &ComposerState, target: &Target, cx: &App) ->
     let title = |text: String| div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(text);
     let rest = |text: String| div().flex_1().min_w_0().truncate().child(text);
     if let Some(elapsed) = c.voice.failed(target) {
-        let of = target.clone();
+        let (of, again) = (target.clone(), target.clone());
         return Some(
             row.child(icon("warning", 14., DANGER))
                 .child(title(t("Couldn\u{2019}t write that down").into()))
                 .child(rest(tf("Your {} recording is kept", &[&clock_label(elapsed)])))
                 .child(act("voice-drop", t("Discard"), move |this, _, cx| this.drop_kept(&of, cx), host))
-                .child(act("voice-retry", t("Try again"), |this, window, cx| this.retry_take(window, cx), host)),
+                .child(act("voice-retry", t("Try again"), move |this, window, cx| this.retry_take(&again, window, cx), host)),
         );
     }
     let said_card = c.mic.said.as_ref().filter(|s| s.target == *target && c.still_said(target, cx))?;

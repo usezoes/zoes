@@ -66,15 +66,15 @@ enum Phase<T> {
 /// Dictation on this machine, which pocketd lets one chat use at a time.
 pub(crate) struct Voice<T> {
     phase: Phase<T>,
-    /// Whose words couldn't be written, and how long the recording kept for another try is.
-    failed: Option<(T, Duration)>,
+    /// Whose words couldn't be written, and how long the recording each keeps for another try is.
+    failed: Vec<(T, Duration)>,
     /// The words heard so far, put in the input of the dictation that listens.
     shown: Option<(T, Shown)>,
 }
 
 impl<T> Default for Voice<T> {
     fn default() -> Self {
-        Self { phase: Phase::Idle, failed: None, shown: None }
+        Self { phase: Phase::Idle, failed: Vec::new(), shown: None }
     }
 }
 
@@ -150,7 +150,9 @@ enum Done<T> {
     /// Nothing was said.
     Silent,
     /// The recording is kept.
-    Failed,
+    Failed {
+        target: T,
+    },
     Nothing,
 }
 
@@ -326,8 +328,8 @@ impl<T: Clone + PartialEq> Voice<T> {
         self.phase = Phase::Idle;
         match words {
             Err(_) => {
-                self.failed = Some((target, elapsed));
-                Done::Failed
+                self.failed.push((target.clone(), elapsed));
+                Done::Failed { target }
             }
             Ok(text) if text.trim().is_empty() => Done::Silent,
             Ok(text) => Done::Insert { target, text },
@@ -335,13 +337,14 @@ impl<T: Clone + PartialEq> Voice<T> {
     }
 
     fn failed(&self, target: &T) -> Option<Duration> {
-        self.failed.as_ref().filter(|(of, _)| of == target).map(|(_, elapsed)| *elapsed)
+        self.failed.iter().find(|(of, _)| of == target).map(|(_, elapsed)| *elapsed)
     }
 
-    /// Takes up the kept recording again; false while another dictation is on.
-    fn retry(&mut self) -> bool {
+    /// Takes up `target`'s kept recording again; false while another dictation is on.
+    fn retry(&mut self, target: &T) -> bool {
         let free = self.free();
-        if free && let Some((target, elapsed)) = self.failed.take() {
+        if free && let Some(at) = self.failed.iter().position(|(of, _)| of == target) {
+            let (target, elapsed) = self.failed.remove(at);
             self.phase = Phase::Finishing { target, elapsed, insert: true, recorded: true };
             self.shown = None;
         }
@@ -366,8 +369,8 @@ fn clock_label(at: Duration) -> String {
 pub(crate) struct Mic {
     pub(crate) speech: Entity<Speech>,
     take: Option<Take>,
-    /// The recording of the dictation that failed.
-    kept: Option<Take>,
+    /// The recordings of the dictations that failed.
+    kept: Vec<(Target, Take)>,
     said: Option<Said>,
     /// Whether the menu of languages is open.
     choosing: bool,
@@ -398,6 +401,8 @@ struct Again {
     writing: bool,
     /// The language dictations were set to before, put back when it isn't written in `lang` after all.
     before: Option<&'static str>,
+    /// What this set it to; another by then is the user's own later choice, and stays.
+    set: Option<&'static str>,
     /// Whether `lang` wasn't asked for until now.
     added: bool,
 }
@@ -420,7 +425,7 @@ fn read(recording: Arc<Recording>, dir: PathBuf, langs: Vec<&'static str>) -> Un
 impl Mic {
     pub(super) fn new(speech: Entity<Speech>, cx: &App) -> Self {
         let writes = !speech.read(cx).writes().is_empty();
-        Self { speech, take: None, kept: None, said: None, choosing: false, writes, came: false }
+        Self { speech, take: None, kept: Vec::new(), said: None, choosing: false, writes, came: false }
     }
 
     fn drop_take(&mut self) {
@@ -687,28 +692,32 @@ impl ComposerState {
                 self.forget_take(window, cx);
                 cx.emit(ChatBoxEvent::Failed(t("No speech was heard").into()));
             }
-            Done::Failed => {
-                self.mic.kept = self.mic.take.take();
-                self.erase(window, cx);
-            }
+            Done::Failed { target } => self.keep_take(target, window, cx),
         }
         cx.notify();
     }
 
     /// Fails a dictation that waits for a language given up in Settings.
     fn keep_stranded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mic.stranded(cx) && self.voice.wrote(Err("no language to write in".into())) == Done::Failed {
-            self.mic.kept = self.mic.take.take();
-            self.erase(window, cx);
+        if self.mic.stranded(cx)
+            && let Done::Failed { target } = self.voice.wrote(Err("no language to write in".into()))
+        {
+            self.keep_take(target, window, cx);
         }
     }
 
-    fn retry_take(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.voice.retry() {
+    fn keep_take(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+        self.mic.kept.extend(self.mic.take.take().map(|take| (target, take)));
+        self.erase(window, cx);
+    }
+
+    fn retry_take(&mut self, target: &Target, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.voice.retry(target) {
             return cx.emit(ChatBoxEvent::Failed(t("Another chat is being dictated to").into()));
         }
         self.mic.said = None;
-        self.mic.take = self.mic.kept.take().map(|kept| Take { wrote: None, ..kept });
+        let kept = self.mic.kept.iter().position(|(of, _)| of == target).map(|at| self.mic.kept.remove(at).1);
+        self.mic.take = kept.map(|kept| Take { wrote: None, ..kept });
         if self.mic.stranded(cx) {
             self.mic.speech.update(cx, |s, cx| s.start(guess(), cx));
         }
@@ -718,10 +727,9 @@ impl ComposerState {
 
     /// Lets go of the recording kept for `target`.
     pub(super) fn drop_kept(&mut self, target: &Target, cx: &mut Context<Self>) {
-        if self.voice.failed(target).is_some() {
-            (self.voice.failed, self.mic.kept) = (None, None);
-            cx.notify();
-        }
+        self.voice.failed.retain(|(of, _)| of != target);
+        self.mic.kept.retain(|(of, _)| of != target);
+        cx.notify();
     }
 
     /// The first dictation was spoken in `lang`: writes it again, and the later ones, in that.
@@ -730,13 +738,12 @@ impl ComposerState {
         cx.notify();
         let Some(said) = self.mic.said.as_mut().filter(|s| s.lang != lang) else { return };
         let speech = self.mic.speech.read(cx);
-        said.again = Some(Again { lang, writing: false, before: speech.speak(), added: !speech.shelf().langs().contains(&lang) });
+        // With its model here, telling the languages apart missed it.
+        let set = speech.writes().contains(&lang).then_some(lang);
+        said.again = Some(Again { lang, writing: false, before: speech.speak(), set, added: !speech.shelf().langs().contains(&lang) });
         self.mic.speech.update(cx, |s, cx| {
-            if s.writes().contains(&lang) {
-                // Its model was here, so telling the languages apart missed it.
-                s.set_speak(Some(lang), cx);
-            } else {
-                s.set_speak(None, cx);
+            s.set_speak(set, cx);
+            if set.is_none() {
                 s.add(lang, true, cx);
             }
         });
@@ -790,10 +797,13 @@ impl ComposerState {
     fn give_up(&mut self, again: Option<Again>, cx: &mut Context<Self>) {
         let Some(again) = again else { return };
         self.mic.speech.update(cx, |s, cx| {
-            if again.added && !s.shelf().ready(again.lang) {
+            let speak = s.speak();
+            if again.added && !s.shelf().ready(again.lang) && speak != Some(again.lang) {
                 s.remove(again.lang, cx);
             }
-            s.set_speak(again.before, cx);
+            if speak == again.set {
+                s.set_speak(again.before, cx);
+            }
         });
     }
 
@@ -826,6 +836,10 @@ impl ComposerState {
         self.mic.writes = writes;
         self.write_take(window, cx);
         self.keep_stranded(window, cx);
+        let again = self.mic.said.as_ref().and_then(|s| s.again.as_ref());
+        if again.is_some_and(|a| !a.writing && !self.mic.speech.read(cx).shelf().langs().contains(&a.lang)) {
+            self.keep_as_written(cx);
+        }
         self.write_again(window, cx);
         cx.notify();
     }
@@ -942,13 +956,13 @@ mod tests {
             let mut voice = listening(t0);
             voice.stop(t0 + Duration::from_secs(5));
             voice.recorded(Ok(()));
-            assert_eq!(voice.wrote(Err("no model".into())), Done::Failed);
+            assert_eq!(voice.wrote(Err("no model".into())), Done::Failed { target: "a" });
             voice
         };
         let mut voice = failed();
         assert_eq!((voice.failed(&"a"), voice.failed(&"b")), (Some(Duration::from_secs(5)), None));
         assert_eq!((voice.show(&"a"), voice.show(&"b")), (Show::Hidden, Show::Mic));
-        assert!(voice.retry());
+        assert!(voice.retry(&"a"));
         assert_eq!(voice.wrote(Ok("fix it".into())), Done::Insert { target: "a", text: "fix it".into() });
         assert_eq!(voice.show(&"a"), Show::Mic);
     }
@@ -962,13 +976,30 @@ mod tests {
         voice.wrote(Err("no model".into()));
         assert!(voice.begin("b"));
         assert_eq!(voice.failed(&"a"), Some(Duration::from_secs(5)));
-        assert!(!voice.retry(), "one dictation at a time");
+        assert!(!voice.retry(&"a"), "one dictation at a time");
         voice.cancel(t0);
         voice.started(Err("gone".into()), t0);
         voice.shown = Some(("b", Shown { at: 0, text: "fix it".into(), under: String::new() }));
-        assert!(voice.retry());
+        assert!(voice.retry(&"a"));
         assert!(voice.owns(&"a"));
         assert_eq!(voice.shown, None, "giving up on a's words leaves b's");
+    }
+
+    #[test]
+    fn two_chats_whose_dictations_failed_each_keep_their_recording() {
+        let t0 = Instant::now();
+        let mut voice = Voice::<&str>::default();
+        for (chat, secs) in [("a", 5), ("b", 9)] {
+            assert!(voice.begin(chat));
+            voice.started(Ok(()), t0);
+            voice.stop(t0 + Duration::from_secs(secs));
+            voice.recorded(Ok(()));
+            assert_eq!(voice.wrote(Err("no model".into())), Done::Failed { target: chat });
+        }
+        assert_eq!((voice.failed(&"a"), voice.failed(&"b")), (Some(Duration::from_secs(5)), Some(Duration::from_secs(9))));
+        assert!(voice.retry(&"b"));
+        assert!(voice.owns(&"b"));
+        assert_eq!(voice.failed(&"a"), Some(Duration::from_secs(5)));
     }
 
     #[test]

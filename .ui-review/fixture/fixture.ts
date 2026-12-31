@@ -128,7 +128,7 @@ import { PDFS } from "./pdfs";
 import { QUIET } from "./quiet";
 
 let recording = { at: 0, given: 0 };
-const spoken = process.env.FIXTURE_MIC_WAV ? wavData(readFileSync(process.env.FIXTURE_MIC_WAV)) : Buffer.alloc(0);
+const spoken = process.env.FIXTURE_MIC_WAV && process.env.FIXTURE_MIC !== "silent" ? wavData(readFileSync(process.env.FIXTURE_MIC_WAV)) : Buffer.alloc(0);
 
 function wavData(wav: Buffer) {
   for (let at = 12; at + 8 <= wav.length; at += 8 + wav.readUInt32LE(at + 4) + (wav.readUInt32LE(at + 4) % 2))
@@ -155,13 +155,15 @@ if (process.env.DICTATION_SOURCE?.startsWith("http://127.0.0.1:")) {
     const from = Number(req.headers.range?.match(/bytes=(\d+)-/)?.[1] ?? 0);
     res.writeHead(from ? 206 : 200, { "content-length": whole.length - from, ...(from && { "content-range": `bytes ${from}-${whole.length - 1}/${whole.length}` }) });
     const step = rate ? Math.ceil(rate / 10) : 1 << 20;
-    for (let at = from; at < whole.length; at += step) {
-      if (served > drop) {
+    for (let at = from; at < whole.length; ) {
+      const chunk = whole.subarray(at, at + Math.min(step, drop - served));
+      if (!chunk.length) {
         [drop, down] = [Infinity, Date.now() + Number(process.env.FIXTURE_DICTATION_DOWN_MS ?? 0)];
         return void req.socket.destroy();
       }
-      res.write(whole.subarray(at, at + step));
-      served += step;
+      res.write(chunk);
+      served += chunk.length;
+      at += chunk.length;
       if (rate) await Bun.sleep(100);
       if (req.socket.destroyed) return;
     }

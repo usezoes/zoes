@@ -11,6 +11,9 @@ use std::time::Duration;
 /// How long a server may send nothing before the connection counts as lost.
 const STALL: Duration = Duration::from_secs(20);
 
+/// How long one connection may take over a file; past it the download is lost, and goes on from there on the next try.
+const LONGEST: Duration = Duration::from_secs(60 * 60);
+
 /// A download under way, shared with whoever shows or cancels it.
 #[derive(Debug, Default)]
 pub struct Progress {
@@ -48,10 +51,15 @@ fn part(dir: &Path, file: &File) -> PathBuf {
     dir.join(format!("{}.part", file.name))
 }
 
+fn unpacked(dir: &Path, file: &File) -> PathBuf {
+    dir.join(format!("{}.new", file.name))
+}
+
 /// Removes `file`, whole or begun.
 pub fn forget(dir: &Path, file: &File) {
-    _ = fs::remove_file(dir.join(file.name));
-    _ = fs::remove_file(part(dir, file));
+    for path in [dir.join(file.name), part(dir, file), unpacked(dir, file)] {
+        _ = fs::remove_file(path);
+    }
 }
 
 /// Gets `file` from the folder at `source` into `dir`, where it has its name only once it is whole.
@@ -75,18 +83,22 @@ fn fetch_within(source: &str, file: &File, dir: &Path, progress: &Progress, stal
         fs::remove_file(&part).map_err(failed)?;
         return Err(Stopped::Failed("the download was damaged".into()));
     }
-    let unpacked = dir.join(format!("{}.new", file.name));
-    let mut gz = flate2::read::GzDecoder::new(fs::File::open(&part).map_err(failed)?);
-    std::io::copy(&mut gz, &mut fs::File::create(&unpacked).map_err(failed)?).map_err(failed)?;
-    fs::rename(&unpacked, dir.join(file.name)).map_err(failed)?;
-    _ = fs::remove_file(&part);
-    Ok(())
+    let unpacked = unpacked(dir, file);
+    let placed = unpack(&part, &unpacked).and_then(|()| fs::rename(&unpacked, dir.join(file.name)));
+    _ = fs::remove_file(if placed.is_ok() { &part } else { &unpacked });
+    placed.map_err(failed)
+}
+
+fn unpack(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut gz = flate2::read::GzDecoder::new(fs::File::open(from)?);
+    std::io::copy(&mut gz, &mut fs::File::create(to)?).map(|_| ())
 }
 
 /// Appends what `url` holds past `have` bytes to `part`.
 fn receive(url: &str, part: &Path, have: u64, progress: &Progress, stall: Duration) -> Result<(), Stopped> {
     let lost = |e: ureq::Error| Stopped::Lost(e.to_string());
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(stall)).timeout_recv_response(Some(stall)).build().into();
+    let agent: ureq::Agent =
+        ureq::Agent::config_builder().timeout_connect(Some(stall)).timeout_recv_response(Some(stall)).timeout_recv_body(Some(LONGEST)).build().into();
     let mut request = agent.get(url);
     if have > 0 {
         request = request.header("Range", format!("bytes={have}-"));
@@ -97,8 +109,8 @@ fn receive(url: &str, part: &Path, have: u64, progress: &Progress, stall: Durati
     if !resumed {
         progress.got.store(0, Ordering::Relaxed);
     }
-    // ureq limits how long a whole body takes, not how long it may stall, so a thread reads and this one keeps time. It ends
-    // on its next read once `chunks` is gone.
+    // ureq limits how long a whole body takes, not how long it may stall, so a thread reads and this one keeps time. Once
+    // `chunks` is gone it ends on its next read, or at `LONGEST` when the server sends nothing more.
     let (send, chunks) = sync_channel::<std::io::Result<Vec<u8>>>(8);
     let mut body = response.into_body().into_reader();
     std::thread::spawn(move || {
@@ -262,6 +274,20 @@ mod tests {
         assert!(matches!(get(&server(bad, vec![Serve::All]), &file, dir.path()).0, Err(Stopped::Failed(_))));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
         assert_eq!(get(&server(gz, vec![Serve::All]), &file, dir.path()).0, Ok(()));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_unpacked_leaves_only_its_download_and_forgetting_it_leaves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut gz = packed();
+        gz.truncate(gz.len() - 9);
+        let file = file(&gz);
+        assert!(matches!(get(&server(gz, vec![Serve::All]), &file, dir.path()).0, Err(Stopped::Failed(_))));
+        let left: Vec<_> = fs::read_dir(dir.path()).unwrap().map(|f| f.unwrap().file_name()).collect();
+        assert_eq!(left, ["xx.tzf.part"]);
+        fs::write(dir.path().join("xx.tzf.new"), "cut short by a crash").unwrap();
+        forget(dir.path(), &file);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     #[test]
