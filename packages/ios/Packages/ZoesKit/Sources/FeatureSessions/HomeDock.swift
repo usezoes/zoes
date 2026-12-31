@@ -24,7 +24,7 @@ struct HomeDock: ViewModifier {
                     .toolbar {
                         DefaultToolbarItem(kind: .search, placement: .bottomBar)
                         ToolbarSpacer(.fixed, placement: .bottomBar)
-                        ToolbarItem(placement: .bottomBar) { button }
+                        ToolbarItem(placement: .bottomBar) { StartButton(offline: offline, marks: marks, start: start) }
                     }
             } else {
                 drawn(content)
@@ -34,13 +34,11 @@ struct HomeDock: ViewModifier {
         #endif
     }
 
-    private var button: StartButton { StartButton(offline: offline, marks: marks, start: start) }
-
     private func drawn(_ content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
             HStack(spacing: 10) {
                 SearchField("Search sessions", text: $query, floating: true)
-                button.floatingShadow()
+                StartButton(solid: true, offline: offline, marks: marks, start: start).floatingShadow()
             }
             .padding(.horizontal, Space.l)
             .padding(.top, Space.m)
@@ -96,13 +94,16 @@ private struct DockFade: View {
 struct StartButton: View {
     /// With its name beside the icon, except at sizes where that would fill the screen.
     let titled: Bool
+    /// Drawn on every system, beside a search field that is.
+    let solid: Bool
     let offline: () -> Bool
     let marks: [Date]
     let start: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(titled: Bool = false, offline: @escaping () -> Bool, marks: [Date], start: @escaping () -> Void) {
+    init(titled: Bool = false, solid: Bool = false, offline: @escaping () -> Bool, marks: [Date], start: @escaping () -> Void) {
         self.titled = titled
+        self.solid = solid
         self.offline = offline
         self.marks = marks
         self.start = start
@@ -118,7 +119,7 @@ struct StartButton: View {
         TimelineView(.explicit(marks)) { _ in
             let offline = offline()
             #if os(iOS) && compiler(>=6.2)
-                if #available(iOS 26, *) {
+                if #available(iOS 26, *), !solid {
                     Button(action: tapped) {
                         // A bar takes the title off a `Label`.
                         HStack(spacing: Space.s) {
