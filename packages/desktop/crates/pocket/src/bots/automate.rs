@@ -123,7 +123,7 @@ impl Desktop {
         let (name, prompt) = (fields.name.read(cx).value().trim().to_string(), fields.text.read(cx).value().trim().to_string());
         let group = self.agents.bots.group(of);
         let runs_it = self.agents.bots.get(group.map_or(of, |g| &g.lead));
-        let provider = runs_it.map(|b| b.provider.clone()).unwrap_or_default();
+        let provider = runs_it.map(|b| &b.provider).or(was.map(|a| &a.provider)).cloned().unwrap_or_default();
         let bare = hosts::session::untag(of).1.to_string();
         let (group_id, bot_id) = if group.is_some() { (bare, String::new()) } else { (String::new(), bare) };
         let schedule = when.schedule(&fields.time.read(cx).value());

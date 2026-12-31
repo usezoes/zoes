@@ -466,16 +466,17 @@ func (s *Server) deleteBot(id string) error {
 		}
 	}
 	s.ended(sessions)
-	if err := s.Bots.Delete(id); err != nil {
-		return err
-	}
-	err := s.Orch.Store().Unbot(id)
+	// Before what can fail: a second try finds no bot and comes no further.
+	var err error
 	for _, g := range s.Bots.Groups() {
 		if g.Lead == "" {
 			err = errors.Join(err, s.Automations.DisableGroup(g.ID))
 		}
 	}
-	return errors.Join(err, s.Automations.Reload())
+	if gone := s.Bots.Delete(id); gone != nil {
+		return errors.Join(err, gone)
+	}
+	return errors.Join(err, s.Orch.Store().Unbot(id), s.Automations.Reload())
 }
 
 // deleteThread closes the thread's session and drops what was said in it. Its branch and uncommitted work stay.

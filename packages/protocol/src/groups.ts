@@ -82,7 +82,7 @@ export const GroupsClient = [
   verb("groups.react", { messageId: Schema.NonEmptyString, emoji: Schema.Union(BotEmoji, Schema.Literal("")) }),
   verb("groups.facts.get", {}),
   /** Without `factId` a new one; an empty text takes the one it names away. */
-  verb("groups.fact.set", { factId: Schema.optional(Schema.String), text: Schema.String.pipe(Schema.maxLength(MAX_FACT)) }),
+  verb("groups.fact.set", { factId: Schema.optional(Schema.String), text: Schema.String.pipe(Schema.filter(t => [...t].length <= MAX_FACT)) }),
 ] as const;
 
 export const GroupsServer = [

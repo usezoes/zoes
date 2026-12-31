@@ -1,6 +1,8 @@
 package bots
 
 import (
+	"cmp"
+	"log"
 	"time"
 
 	"pocketd/internal/proto"
@@ -20,7 +22,8 @@ func (b *Bots) PostRun(group, run, name, shown, text string) (lead proto.Bot, er
 	if g != nil {
 		id = g.Lead
 	}
-	if e := b.exchange(runExchange(run)); e != nil {
+	e := b.exchange(runExchange(run))
+	if e != nil {
 		id = e.Asked
 	}
 	b.mu.Unlock()
@@ -35,25 +38,27 @@ func (b *Bots) PostRun(group, run, name, shown, text string) (lead proto.Bot, er
 	switch {
 	case !ok:
 		return lead, ErrNobody
-	case lead.Paused:
+	case lead.Paused && e == nil:
 		return lead, ErrPaused
 	}
 	b.Flush()
 	if err := b.put(groupOf(group), proto.BotMessage{ID: at, From: proto.FromAutomation, Kind: proto.SaysText, Title: name, Text: shown}); err != nil {
 		return lead, err
 	}
-	e := &exchange{ID: runExchange(run), Asked: lead.ID, Name: lead.Name, Group: group, Line: at, Root: newID("tr_"), Text: text, Reply: true, State: exWaiting, CreatedAt: time.Now().UnixMilli()}
+	e = &exchange{ID: runExchange(run), Asked: lead.ID, Name: lead.Name, Group: group, Line: at, Root: newID("tr_"), Text: text, Reply: true, State: exWaiting, CreatedAt: time.Now().UnixMilli()}
 	b.mu.Lock()
 	if b.exchange(e.ID) == nil {
 		err = b.addExchange(e)
 	}
 	b.mu.Unlock()
-	if err == nil {
-		// Last: its To says the run is posted.
-		err = b.amend(groupOf(group), at, func(m *proto.BotMessage) { m.To = []string{lead.ID} })
+	if err != nil {
+		return lead, err
+	}
+	if err := b.amend(groupOf(group), at, func(m *proto.BotMessage) { m.To = []string{lead.ID} }); err != nil {
+		log.Printf("group %s: whom run %s is for: %v", group, run, err)
 	}
 	b.tell(groupOf(group))
-	return lead, err
+	return lead, nil
 }
 
 // GroupRun is how a run that PostRun took stands.
@@ -73,7 +78,10 @@ func (b *Bots) GroupRun(run string) (GroupRun, bool) {
 	if e == nil {
 		return GroupRun{}, false
 	}
-	r := GroupRun{Over: !e.open(), Stopped: e.Outcome == "" || e.Outcome == workStopped, Answer: e.Answer, Error: e.Error}
+	r := GroupRun{Over: !e.open(), Stopped: e.Outcome == "" || e.Outcome == workStopped, Answer: e.Answer}
+	if e.Outcome == workFailed {
+		r.Error = cmp.Or(e.Error, "Its turn failed")
+	}
 	if s := b.seat(e.to()); s != nil && e.State != exWaiting {
 		r.Session = s.AgentID
 	}

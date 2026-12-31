@@ -88,6 +88,33 @@ func TestARunCutByARestartIsAnsweredOnceByTheBotItWasFor(t *testing.T) {
 	}
 }
 
+func TestARunItsLeadTookIsNotSkippedForAPauseSince(t *testing.T) {
+	r := grouped(t)
+	r.posts("r1")
+	r.got(r.seat(r.scout))
+	if err := r.b.Pause(r.scout, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.b.amend(groupOf("g"), runMessage+"r1", func(m *proto.BotMessage) { m.To = nil }); err != nil {
+		t.Fatal(err)
+	}
+	if lead := r.posts("r1"); lead.ID != r.scout {
+		t.Fatalf("it is for %q now", lead.Name)
+	}
+}
+
+func TestARunWhoseTurnFailsWithoutAWordHasFailed(t *testing.T) {
+	r := grouped(t)
+	r.posts("r1")
+	scout := r.seat(r.scout)
+	r.got(scout)
+	r.says(scout, "", orch.TurnChange{Failed: true})
+	r.over()
+	if now, _ := r.b.GroupRun("r1"); !now.Over || now.Stopped || now.Error == "" {
+		t.Fatalf("%+v", now)
+	}
+}
+
 func TestARunWaitsWhileTwoWorkAndEndsWithWhatStopsIt(t *testing.T) {
 	r := grouped(t)
 	r.user("m1", "@patch @tally go")
