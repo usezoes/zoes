@@ -14,6 +14,7 @@ import (
 
 	"pocketd/internal/claude"
 	"pocketd/internal/proc"
+	"pocketd/internal/proto"
 	"pocketd/internal/providers"
 	"pocketd/internal/state"
 	"pocketd/internal/terminal"
@@ -632,6 +633,7 @@ func (d *Daemon) tailWithin(pr *presence, path, hookModel string, resumed bool, 
 		var read int64
 		used, window := int64(-1), int64(0)
 		var turns claude.Turns
+		var goal proto.Goal
 		claude.Tail(ctx, path, func(line []byte) {
 			replaying.Store(read < replay)
 			if read < replay {
@@ -650,7 +652,8 @@ func (d *Daemon) tailWithin(pr *presence, path, hookModel string, resumed bool, 
 			said := claude.Parse(line)
 			events := turns.MapLine(said)
 			if g, ok := said.Goal(); ok {
-				pr.a.SetGoal(g)
+				goal = claude.GoalAfter(goal, g)
+				pr.a.SetGoal(goal)
 			}
 			if model := said.Model(); model != "" {
 				pr.a.SetModel(model)

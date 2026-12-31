@@ -3,6 +3,8 @@
 package e2e
 
 import (
+	"cmp"
+	"encoding/json"
 	"pocketd/internal/proto"
 	"slices"
 	"strings"
@@ -478,6 +480,42 @@ func TestARestartResumesTheChatAgentForTheChat(t *testing.T) {
 	again.Prompt(id, "after the restart")
 	again.WaitStream(id, "assistant", "echo: after the restart")
 	h.WaitScreen(term, "prompt: after the restart")
+}
+
+func TestAGoalSaysWhyItIsUnmetAndKeepsItsStartOverARestart(t *testing.T) {
+	h, phone, _, id := chatClaude(t, func(h *Harness) { h.resume = true })
+	checked := func(m Message) proto.Goal {
+		var got struct {
+			Agent  proto.AgentSummary
+			Agents []proto.AgentSummary
+		}
+		if m.Type == "agent.update" || m.Type == "agent.list" {
+			json.Unmarshal([]byte(m.Raw), &got)
+		}
+		for _, a := range append(got.Agents, got.Agent) {
+			if a.ID == id && a.Goal.CheckedAt != 0 {
+				return a.Goal
+			}
+		}
+		return proto.Goal{}
+	}
+	set := time.Now().UnixMilli()
+	phone.Prompt(id, "/goal every test passes")
+	var goal proto.Goal
+	phone.WaitAll("the goal's first check and the turn's end",
+		func(m Message) bool { goal = cmp.Or(goal, checked(m)); return goal != (proto.Goal{}) },
+		statusOf(id, "done"),
+	)
+	if goal.Objective != "every test passes" || goal.Unmet != "Condition not met. 2 tests fail." || goal.StartedAt < set || goal.CheckedAt <= goal.StartedAt {
+		t.Fatalf("goal = %+v, set at %d", goal, set)
+	}
+
+	h.Restart()
+
+	again := h.Owner()
+	if back := checked(again.WaitFor("the goal again", func(m Message) bool { return checked(m) != (proto.Goal{}) })); back != goal {
+		t.Fatalf("after a restart goal = %+v, want %+v", back, goal)
+	}
 }
 
 func TestARestoredChatKeepsFullAccessOnItsNextTurn(t *testing.T) {

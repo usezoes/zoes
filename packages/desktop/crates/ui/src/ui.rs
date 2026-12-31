@@ -651,6 +651,8 @@ pub fn repo_tile(mark: &Mark, size: f32, selected: bool) -> Div {
 
 const ROW_GROUP: &str = "sidebar-row";
 const ROW_PAD: f32 = 6.;
+/// How far a row's delete button hangs into the row's right pad.
+pub const ROW_BUTTON_HANG: f32 = 3.;
 const ROW_GAP: f32 = 7.;
 const ROW_MARK_SIZE: f32 = 20.;
 pub const SIDEBAR_LABEL_X: f32 = ROW_PAD + ROW_MARK_SIZE + ROW_GAP;
@@ -1542,7 +1544,8 @@ pub fn worktree_row(id: impl Into<ElementId>, icon_name: &str, label: impl IntoE
         .pl(px(16.))
         .text_color(if selected { TEXT } else { TEXT_BODY })
         .child(mark_slot(glyph))
-        .child(div().flex_1().min_w_0().truncate().child(label))
+        // A two-line label holds the row's trail, whose button hangs out; the clip must reach past it.
+        .child(div().flex_1().min_w_0().mr(px(-ROW_BUTTON_HANG)).pr(px(ROW_BUTTON_HANG)).truncate().child(label))
 }
 
 /// A top-level sidebar destination: its icon sits in the project mark's column.

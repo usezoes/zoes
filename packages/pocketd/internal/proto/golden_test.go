@@ -69,7 +69,10 @@ var serverGolden = map[string]any{
 		s.Status, s.Recap = "done", Recap{Asked: "fix it", Read: 2, Edited: 1, Said: "Fixed."}
 	})),
 	"agent_update_goal": NewAgentUpdate(with(func(s *AgentSummary) {
-		s.Status, s.Goal = "working", Goal{Objective: "tests pass", Status: "active", TokensUsed: 16510, TokenBudget: 50000}
+		s.Status, s.Goal = "working", Goal{
+			Objective: "tests pass", Status: "active", TokensUsed: 16510, TokenBudget: 50000,
+			StartedAt: 1_782_000_000_000, Unmet: "Condition not met. 2 tests fail.", CheckedAt: 1_782_000_060_000,
+		}
 	})),
 	"agent_commands": NewAgentCommands("p9", "a1", []Command{
 		{Name: "goal", Description: "Set a goal — keep working until the condition is met"},

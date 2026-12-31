@@ -391,22 +391,55 @@ const STEPS: &[(&str, Step)] = &[
         }
     }),
     ("chat-goal", |d, _, cx| {
+        let now = crate::util::now_ms();
         let goal = agents::Goal {
             objective: "Every parser test passes and the CI lint job is green".into(),
-            status: agents::GoalStatus::Active,
+            started_at: now - 145 * 60_000,
+            unmet: "Condition not met. The last test run shows 212 passed and 2 failed: folds_nested_calls and keeps_row_ids still expect the flat order that the new grouping replaces. The Linux run has not started, and the only CI run listed is for the previous commit. The lint job is green on the latest push, so that part of the goal holds.".into(),
+            checked_at: now - 4 * 60_000,
+            ..Default::default()
+        };
+        set_goal(d, "claude", goal, cx);
+    }),
+    // Only Codex pauses a goal.
+    ("chat-goal-paused", |d, _, cx| {
+        let goal = agents::Goal {
+            objective: "ANDROID_SNAPSHOT_SUITE_GREEN IOS_SNAPSHOT_SUITE_GREEN DESKTOP_SUITE_GREEN".into(),
+            status: agents::GoalStatus::Paused,
             tokens_used: 16510,
             token_budget: 50000,
+            ..Default::default()
         };
-        if let Some(a) = d.session().map(str::to_string).and_then(|id| d.agents.list.iter_mut().find(|a| a.id == id)) {
-            a.goal = Some(goal);
-        }
-        cx.notify();
+        set_goal(d, "codex", goal, cx);
     }),
-    ("chat-goal-paused", |d, _, cx| {
-        if let Some(goal) = d.session().map(str::to_string).and_then(|id| d.agents.list.iter_mut().find(|a| a.id == id)).and_then(|a| a.goal.as_mut()) {
-            goal.status = agents::GoalStatus::Paused;
-        }
-        cx.notify();
+    ("chat-goal-worst", |d, _, cx| {
+        let now = crate::util::now_ms();
+        let path = "packages/desktop/crates/pocket/src/chat/composer/CollapsingToolCallGroupPresenterIntegrationTest.kt";
+        let url = "https://example.com/workspaces/acme/projects/q3-launch/runs/9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f?tab=comments&filter=unresolved";
+        let goal = agents::Goal {
+            objective: format!(
+                "{path} passes on every platform\n\n- `cargo test --workspace` is **green**\n- 모든 테스트가 통과하고 접근성 검사도 끝났습니다\n- the run at {url} has no unresolved comment\n\n# Attached files\n\n- /Users/dev/notes.md"
+            ),
+            started_at: now - 12 * 86_400_000,
+            unmet: format!(
+                "Condition not met. {url} still lists 1,284 unresolved comments.\n\n1. `{path}` fails: expected <b>3</b> &amp; got 2.\n2. 王秀英 và Đặng Thị Ngọc Hân chưa duyệt.\n3. 🦊 The Linux run was cancelled. {}",
+                "The transcript shows no run after the last push, so nothing proves the fix. ".repeat(9)
+            ),
+            checked_at: now - 26 * 3_600_000,
+            ..Default::default()
+        };
+        set_goal(d, "claude", goal, cx);
+    }),
+    ("chat-goal-over-budget", |d, _, cx| {
+        let goal = agents::Goal {
+            objective: "x".into(),
+            tokens_used: 128_412_345,
+            token_budget: 100_000_000,
+            // Another machine's clock can run ahead of this one's.
+            started_at: crate::util::now_ms() + 90_000,
+            ..Default::default()
+        };
+        set_goal(d, "codex", goal, cx);
     }),
     ("chat-goal-open", |d, _, cx| {
         d.chats.composer.update(cx, |c, _| c.draft.toggle(Menu::Goal));
@@ -2340,6 +2373,15 @@ fn step(name: &str) -> Option<Step> {
 }
 
 /// Lists `entry`'s models in whichever model panel is open, its tab in the rail's view.
+fn set_goal(d: &mut Desktop, provider: &str, goal: agents::Goal, cx: &mut Context<Desktop>) {
+    let Some(id) = d.session().map(str::to_string) else { return };
+    if let Some(a) = d.agents.list.iter_mut().find(|a| a.id == id) {
+        a.provider = provider.into();
+        a.goal = Some(goal);
+    }
+    cx.notify();
+}
+
 fn view_models(d: &mut Desktop, entry: &'static str, cx: &mut Context<Desktop>) {
     let tab = d.offered().iter().position(|p| *p == entry).map_or(0, |at| at + 1);
     let homes = [Held::Composer(d.new_form.read(cx).composer.clone()), Held::Chat, Held::Composer(d.automations.read(cx).form.composer.clone())];

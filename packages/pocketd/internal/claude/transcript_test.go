@@ -514,6 +514,39 @@ func TestGoalFollowsWhatClaudeWritesForEachGoalStep(t *testing.T) {
 	}
 }
 
+func TestAGoalCountsFromItsFirstLineAndKeepsItsLastCheck(t *testing.T) {
+	line := func(at, rest string) string {
+		return `{"type":"attachment","timestamp":"2026-12-27T` + at + `Z","attachment":{"type":"goal_status","condition":"tests pass",` + rest + `}}`
+	}
+	ms := func(at string) int64 {
+		when, err := time.Parse(time.RFC3339Nano, "2026-12-27T"+at+"Z")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return when.UnixMilli()
+	}
+	active := proto.Goal{Objective: "tests pass", Status: "active", StartedAt: ms("17:10:13.146")}
+	checked := active
+	checked.Unmet, checked.CheckedAt = "2 tests fail", ms("17:30:00.000")
+	again := proto.Goal{Objective: "tests pass", Status: "active", StartedAt: ms("20:00:00.000")}
+	var goal proto.Goal
+	for _, step := range []struct {
+		name, line string
+		want       proto.Goal
+	}{
+		{"set", line("17:10:13.146", `"met":false,"sentinel":true`), active},
+		{"unmet", line("17:30:00.000", `"met":false,"reason":"2 tests fail"`), checked},
+		{"resumed", line("18:31:53.979", `"met":false,"sentinel":true`), checked},
+		{"met", line("19:35:32.806", `"met":true,"reason":"all pass"`), proto.Goal{Objective: "tests pass", Status: proto.GoalComplete}},
+		{"set again", line("20:00:00.000", `"met":false,"sentinel":true`), again},
+	} {
+		next, ok := Goal([]byte(step.line))
+		if goal = GoalAfter(goal, next); !ok || goal != step.want {
+			t.Errorf("%s: got %+v %v, want %+v", step.name, goal, ok, step.want)
+		}
+	}
+}
+
 // replay maps transcript lines in order onto a timeline, each prompt starting a new epoch as an agent does.
 func replay(lines ...string) *timeline.Timeline {
 	tl := timeline.New()

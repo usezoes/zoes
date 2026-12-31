@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"pocketd/internal/agent"
 	"pocketd/internal/codex"
@@ -76,6 +77,18 @@ func TestCodexMcpStatusReadsInTheWiresTermsWithItsNextPage(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) || next != "c2" {
 		t.Fatalf("%+v %q", got, next)
+	}
+}
+
+func TestACodexGoalCountsOnlyTheTimeItWasActive(t *testing.T) {
+	now := time.UnixMilli(1_782_000_000_000)
+	g := codexGoal{Objective: "tests pass", Status: "active", TimeUsedSeconds: 90}
+	if got := g.proto(now).StartedAt; got != now.UnixMilli()-90_000 {
+		t.Fatalf("active: started at %d", got)
+	}
+	g.Status = "paused"
+	if got := g.proto(now).StartedAt; got != 0 {
+		t.Fatalf("paused: started at %d", got)
 	}
 }
 
