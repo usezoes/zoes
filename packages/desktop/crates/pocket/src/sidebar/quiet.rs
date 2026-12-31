@@ -9,11 +9,13 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 use store::sections::Pin;
 
-/// Where the Active list puts a row or a project.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Where the Active list puts a row or a project; ordered, as a project takes the highest its rows have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Stand {
-    Listed,
     Quiet,
+    /// Listed only because nothing tells yet when it last moved.
+    Guessed,
+    Listed,
 }
 
 /// What decides where a row stands.
@@ -31,8 +33,15 @@ struct Look {
 
 impl Look {
     fn stand(self, rule: &Rule) -> Stand {
-        let still = self.merged || self.at.is_some_and(|at| rule.now_ms - at > rule.quiet_ms);
-        if self.status == Status::Idle && still && !self.held && !self.open { Stand::Quiet } else { Stand::Listed }
+        if self.status != Status::Idle || self.held || self.open {
+            return Stand::Listed;
+        }
+        match self.at {
+            _ if self.merged => Stand::Quiet,
+            None => Stand::Guessed,
+            Some(at) if rule.now_ms - at > rule.quiet_ms => Stand::Quiet,
+            Some(_) => Stand::Listed,
+        }
     }
 }
 
@@ -45,9 +54,11 @@ struct Row {
 
 struct Project {
     id: String,
-    /// The user pinned it, or what it holds isn't known yet.
-    held: bool,
+    pinned: bool,
     open: bool,
+    /// Neither its worktrees nor any session of it is known yet.
+    unknown: bool,
+    machines_answered: bool,
     /// Its sessions, when it has them and no rows to list them in.
     own: Option<Look>,
     rows: Vec<Row>,
@@ -56,7 +67,19 @@ struct Project {
 impl Project {
     /// The open one stays in its place, unless what is open there is listed under Pinned.
     fn stays(&self) -> bool {
-        self.held || self.open && !self.rows.iter().any(|r| r.apart && r.look.open)
+        self.pinned || self.open && !self.rows.iter().any(|r| r.apart && r.look.open)
+    }
+
+    fn stand(&self, rule: &Rule) -> Stand {
+        let bare = if self.stays() {
+            Stand::Listed
+        } else if self.unknown {
+            Stand::Guessed
+        } else {
+            Stand::Quiet
+        };
+        let looks = self.own.iter().chain(self.rows.iter().filter(|r| !r.apart).map(|r| &r.look));
+        looks.map(|look| look.stand(rule)).fold(bare, Stand::max)
     }
 }
 
@@ -114,24 +137,21 @@ impl Quiet {
 
     /// Notes where every row stands `now`; true when one began leaving, after which the rows must be observed again.
     fn observe(&mut self, projects: &[Project], rule: &Rule, now: Instant) -> bool {
-        let mut wanted: Vec<(Key, Stand)> = Vec::new();
+        let mut wanted: Vec<(Key, Stand, bool)> = Vec::new();
         self.total = 0;
         for p in projects {
-            let mut active = p.stays() || p.own.is_some_and(|look| look.stand(rule) == Stand::Listed);
-            for row in &p.rows {
-                let stand = row.look.stand(rule);
-                active |= !row.apart && stand == Stand::Listed;
-                wanted.push((Key::Tree(row.key.clone()), stand));
-            }
-            wanted.push((Key::Project(p.id.clone()), if active { Stand::Listed } else { Stand::Quiet }));
+            wanted.extend(p.rows.iter().map(|r| (Key::Tree(r.key.clone()), r.look.stand(rule), true)));
+            wanted.push((Key::Project(p.id.clone()), p.stand(rule), p.machines_answered));
             self.total += p.rows.len() + usize::from(p.own.is_some());
         }
         let was = std::mem::take(&mut self.stands);
         self.leaving.retain(|key, _| was.contains_key(key));
         let mut began = false;
-        for (key, stand) in wanted {
-            let leaves = stand != Stand::Listed && was.get(&key) == Some(&Stand::Listed);
-            let stays = leaves && {
+        for (key, stand, answered) in wanted {
+            let before = was.get(&key).copied().unwrap_or(Stand::Quiet);
+            // Nobody was using what was only guessed active, so once its machines have answered it needn't wait.
+            let waits = before == Stand::Listed || before == Stand::Guessed && (rule.busy || !answered);
+            let stays = stand == Stand::Quiet && waits && {
                 let since = *self.leaving.entry(key.clone()).or_insert_with(|| {
                     began = true;
                     now
@@ -141,7 +161,8 @@ impl Quiet {
             if !stays {
                 self.leaving.remove(&key);
             }
-            self.stands.insert(key, if stays { Stand::Listed } else { stand });
+            // One that was active counts as that even while its age is missing.
+            self.stands.insert(key, if stays || stand == Stand::Guessed { before.max(stand) } else { stand });
         }
         began
     }
@@ -195,7 +216,9 @@ impl Desktop {
             .collect();
         let pinned = self.store.sections.is_pinned(&Pin::Project(id.clone()));
         let unknown = rows.is_empty() && own.is_none() && self.shown_checkouts(&id).any(|c| self.listed_trees(c).is_none());
-        Project { id, held: pinned || unknown, open: open.is_some(), own, rows }
+        let lists = &self.terminals.read(cx).lists;
+        let machines_answered = self.shown_checkouts(&id).all(|c| self.agents.projects.contains_key(c) && lists.answered(hosts::split(c).0));
+        Project { id, pinned, open: open.is_some(), unknown, machines_answered, own, rows }
     }
 
     fn quiet_look(&self, key: &str, open: bool, rank: Rank, cards: &[Card]) -> Look {
@@ -253,7 +276,7 @@ mod tests {
 
     fn project(id: &str, rows: &[(&str, Look)]) -> Project {
         let rows = rows.iter().map(|(key, look)| Row { key: key.to_string(), look: *look, apart: false }).collect();
-        Project { id: id.into(), held: false, open: false, own: None, rows }
+        Project { id: id.into(), pinned: false, open: false, unknown: false, machines_answered: true, own: None, rows }
     }
 
     fn shown() -> Quiet {
@@ -272,7 +295,7 @@ mod tests {
     fn a_row_is_quiet_only_once_it_has_not_moved_for_longer_than_the_limit() {
         let at = |at| Look { at, ..FRESH }.stand(&RULE);
         assert_eq!([at(Some(NOW - DAY)), at(Some(NOW - DAY - 1))], [Stand::Listed, Stand::Quiet]);
-        assert_eq!([at(Some(NOW + 9 * DAY)), at(None)], [Stand::Listed; 2], "a clock ahead of ours, or no time at all, hides nothing");
+        assert_eq!([at(Some(NOW + 9 * DAY)), at(None)], [Stand::Listed, Stand::Guessed], "a clock ahead of ours, or no time at all, hides nothing");
     }
 
     #[test]
@@ -305,7 +328,7 @@ mod tests {
     #[test]
     fn a_project_is_quiet_when_every_row_is_and_it_is_not_held() {
         let mut q = shown();
-        let held = Project { held: true, ..project("held", &[("c", OLD)]) };
+        let held = Project { pinned: true, ..project("held", &[("c", OLD)]) };
         let pinned_apart = Project { rows: vec![Row { key: "d".into(), look: Look { held: true, ..OLD }, apart: true }], ..project("apart", &[]) };
         let folder = |id: &str, look| Project { own: Some(look), ..project(id, &[]) };
         let all = [
@@ -352,6 +375,60 @@ mod tests {
         assert_eq!(q.stand(&tree("a")), Stand::Quiet);
         q.observe(&before, &RULE, now + GRACE * 3);
         assert_eq!(q.stand(&tree("a")), Stand::Listed, "it comes back at once");
+    }
+
+    #[test]
+    fn what_was_only_guessed_active_is_quiet_once_its_machine_answers_even_under_the_pointer() {
+        let (mut q, now) = (shown(), Instant::now());
+        let project_and_row = |q: &Quiet| [q.stand(&Key::Project("p".into())), q.stand(&tree("a"))];
+        let ageless = [("a", Look { at: None, ..FRESH })];
+        q.point(true);
+        q.observe(&[Project { unknown: true, machines_answered: false, ..project("p", &[]) }], &RULE, now);
+        for machines_answered in [false, true] {
+            q.observe(&[Project { machines_answered, ..project("p", &ageless) }], &RULE, now);
+            assert_eq!(project_and_row(&q), [Stand::Guessed; 2]);
+        }
+        let old = [project("p", &[("a", OLD)])];
+        q.observe(&old, &Rule { busy: true, ..RULE }, now);
+        assert_eq!(project_and_row(&q), [Stand::Guessed; 2], "its menu is open");
+        q.observe(&old, &RULE, now);
+        assert_eq!(project_and_row(&q), [Stand::Quiet; 2]);
+    }
+
+    #[test]
+    fn a_row_that_was_active_and_lost_its_age_still_waits_for_the_pointer() {
+        let (mut q, now) = (shown(), Instant::now());
+        q.point(true);
+        for look in [FRESH, Look { at: None, ..FRESH }, OLD] {
+            q.observe(&[project("p", &[("a", look)])], &RULE, now);
+            assert_ne!(q.stand(&tree("a")), Stand::Quiet);
+        }
+    }
+
+    #[test]
+    fn a_project_with_a_machine_yet_to_answer_stays_a_moment_before_it_is_quiet() {
+        let p = |machines_answered, rows: &[(&str, Look)]| [Project { machines_answered, ..project("p", rows) }];
+        let stand = |q: &Quiet| q.stand(&Key::Project("p".into()));
+        let now = Instant::now();
+        let waiting = |rows: &[(&str, Look)]| {
+            let mut q = shown();
+            q.observe(&[Project { unknown: true, machines_answered: false, ..project("p", &[]) }], &RULE, now);
+            assert!(q.observe(&p(false, rows), &RULE, now), "asks to be observed again");
+            assert_eq!(stand(&q), Stand::Guessed);
+            q
+        };
+        for (answer, then) in [(FRESH, Stand::Listed), (OLD, Stand::Quiet)] {
+            let mut q = waiting(&[("here", OLD)]);
+            q.observe(&p(true, &[("here", OLD), ("there", answer)]), &RULE, now);
+            assert_eq!(stand(&q), then);
+        }
+        for rows in [&[][..], &[("here", OLD)]] {
+            let mut q = waiting(rows);
+            for later in [GRACE, GRACE * 2] {
+                q.observe(&p(false, rows), &RULE, now + later);
+                assert_eq!(stand(&q), Stand::Quiet, "it never answers");
+            }
+        }
     }
 
     #[test]

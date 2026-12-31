@@ -644,7 +644,7 @@ impl Outboxes {
 /// The last terminal list each pocketd sent, so one pocketd's list doesn't drop another's terminals.
 #[derive(Default)]
 pub struct Lists {
-    local: Vec<Info>,
+    local: Option<Vec<Info>>,
     hosts: HashMap<String, Vec<Info>>,
 }
 
@@ -652,10 +652,15 @@ impl Lists {
     /// Records `items` from `host` (this Mac's for `None`), already tagged; every pocketd's terminals together.
     pub fn listed(&mut self, host: Option<&str>, items: Vec<Info>) -> Vec<Info> {
         match host {
-            None => self.local = items,
+            None => self.local = Some(items),
             Some(h) => _ = self.hosts.insert(h.into(), items),
         }
         self.all()
+    }
+
+    /// Whether `host`'s pocketd (this Mac's for `None`) has sent its list.
+    pub fn answered(&self, host: Option<&str>) -> bool {
+        host.map_or(self.local.is_some(), |h| self.hosts.contains_key(h))
     }
 
     /// Forgets a host taken off this Mac; its terminals leave the list.
@@ -665,7 +670,7 @@ impl Lists {
     }
 
     fn all(&self) -> Vec<Info> {
-        self.local.iter().chain(self.hosts.values().flatten()).cloned().collect()
+        self.local.iter().flatten().chain(self.hosts.values().flatten()).cloned().collect()
     }
 }
 
@@ -709,6 +714,19 @@ mod tests {
         let all = lists.listed(None, vec![]);
         assert_eq!(all, vec![info("devbox/b", "//devbox/y")]);
         assert!(lists.forget("devbox").is_empty());
+    }
+
+    #[test]
+    fn a_pocketd_has_answered_once_it_sent_a_list_even_an_empty_one_until_it_is_forgotten() {
+        let mut lists = Lists::default();
+        let answered = |lists: &Lists| [None, Some("devbox")].map(|host| lists.answered(host));
+        assert_eq!(answered(&lists), [false, false]);
+        lists.listed(None, vec![]);
+        assert_eq!(answered(&lists), [true, false]);
+        lists.listed(Some("devbox"), vec![]);
+        assert_eq!(answered(&lists), [true, true]);
+        lists.forget("devbox");
+        assert_eq!(answered(&lists), [true, false]);
     }
 
     #[test]
