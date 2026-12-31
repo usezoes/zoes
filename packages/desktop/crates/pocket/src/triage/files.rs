@@ -1,5 +1,6 @@
 use super::detail::Tab;
 use super::{Triage, TriageEvent};
+use crate::terminal_view::context::thousands;
 use git::github::{self, Thread};
 use git::{FilePatch, Kind, Line, file_patches};
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -191,8 +192,10 @@ impl Triage {
             .text_size(px(12.5))
             .child(icon(if folded { "chevron-right" } else { "chevron-down" }, 12., TEXT_3))
             .child(div().flex_1().min_w_0().truncate().text_ellipsis_middle().font_family(MONO).text_size(px(12.)).text_color(TEXT).child(file.path.clone()))
-            .child(div().flex_none().text_color(SUCCESS_TEXT).child(format!("+{}", file.added)))
-            .child(div().flex_none().text_color(FAILED_TEXT).child(format!("−{}", file.removed)))
+            .when(file.added + file.removed > 0, |d| {
+                d.child(div().flex_none().text_color(SUCCESS_TEXT).child(format!("+{}", thousands(file.added as u64))))
+                    .child(div().flex_none().text_color(FAILED_TEXT).child(format!("−{}", thousands(file.removed as u64))))
+            })
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if !this.files.folded.remove(&i) {
                     this.files.folded.insert(i);

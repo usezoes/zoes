@@ -24,10 +24,11 @@ impl Triage {
                 .flex()
                 .flex_none()
                 .items_center()
-                .rounded(px(7.))
+                .rounded(px(13.))
                 .cursor_pointer()
                 .text_color(TEXT_2)
                 .hover(|s| s.bg(FILL_2))
+                .active(|s| s.bg(FILL_3))
                 .child("Reset")
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.show_view(this.list.view, window, cx)))
         });
@@ -40,7 +41,7 @@ impl Triage {
                 .flex_none()
                 .items_center()
                 .gap(px(5.))
-                .rounded(px(7.))
+                .rounded(px(13.))
                 .bg(ACCENT_TINT)
                 .cursor_pointer()
                 .text_color(TEXT)
@@ -51,10 +52,12 @@ impl Triage {
         });
         let n = self.list.rows.len();
         let found = div().ml_auto().flex_none().text_size(px(12.)).text_color(TEXT_3).child(crate::git_ui::pull_request::plural(n, "result"));
+        // One item to the wrapping row, so the count never drops to a line of its own.
+        let last = narrowed.then(|| div().flex_grow(1.).flex().items_center().gap(px(6.)).children(reset).child(found));
         Some(
             div()
                 .flex_none()
-                .px(px(12.))
+                .px(px(10.))
                 .pb(px(8.))
                 .flex()
                 .flex_wrap()
@@ -63,8 +66,7 @@ impl Triage {
                 .text_size(px(12.5))
                 .children(accounts)
                 .children(chips)
-                .children(reset)
-                .children(narrowed.then_some(found)),
+                .children(last),
         )
     }
 
@@ -78,7 +80,7 @@ impl Triage {
                 .id(("triage-chip", i))
                 .h_full()
                 .min_w_0()
-                .pl(px(9.))
+                .pl(px(10.))
                 .pr(px(4.))
                 .flex()
                 .items_center()
@@ -93,7 +95,7 @@ impl Triage {
             .id(("triage-chip-x", i))
             .h_full()
             .pl(px(3.))
-            .pr(px(6.))
+            .pr(px(8.))
             .flex()
             .flex_none()
             .items_center()
@@ -108,7 +110,7 @@ impl Triage {
             .h(px(26.))
             .flex()
             .items_center()
-            .rounded(px(7.))
+            .rounded(px(13.))
             .map(|d| if local { d.border_1().border_color(SEPARATOR_STRONG) } else { d.bg(ACCENT_TINT) })
             .child(face)
             .child(remove)

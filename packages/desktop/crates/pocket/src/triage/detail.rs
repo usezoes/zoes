@@ -13,6 +13,11 @@ pub(super) enum Tab {
     Files,
 }
 
+/// A tab's count, which holds a digit's room until it is known.
+pub(super) fn tab_count(n: String) -> Div {
+    div().min_w(px(8.)).text_size(px(12.)).font_weight(FontWeight::NORMAL).text_color(TEXT_3).child(n)
+}
+
 impl Triage {
     /// The open PR: beside the list, or over it with a way back.
     pub(super) fn detail_pane(&mut self, beside: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -31,9 +36,9 @@ impl Triage {
             ))
         });
         let read = self.details.get(&url).filter(|d| d.read).map(|d| d.pr.clone());
-        let talk = read.as_deref().map(said).filter(|n| *n > 0);
-        let files = self.files.count().or(self.list.open.as_ref().map(|i| i.files as usize)).filter(|n| *n > 0);
-        let tabs = [(Tab::Overview, "Overview", None), (Tab::Conversation, "Conversation", talk), (Tab::Files, "Files", files)];
+        let talk = read.as_deref().map(|pr| said(pr).to_string()).unwrap_or_default();
+        let files = self.files.count().or(self.list.open.as_ref().map(|i| i.files as usize)).filter(|n| *n > 0).map(|n| n.to_string());
+        let tabs = [(Tab::Overview, "Overview", None), (Tab::Conversation, "Conversation", Some(talk)), (Tab::Files, "Files", files)];
         let tabs = tabs.map(|(t, label, count)| self.detail_tab(t, label, count, tab == t, cx));
         let external = ui::icon_button("triage-open-github", "external").tooltip(|window, cx| Tooltip::new("Open on GitHub").build(window, cx)).on_click(
             cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -60,7 +65,7 @@ impl Triage {
         pane.child(with_caption(bar)).child(body).children(self.dock(window, cx))
     }
 
-    fn detail_tab(&self, tab: Tab, label: &'static str, count: Option<usize>, on: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn detail_tab(&self, tab: Tab, label: &'static str, count: Option<String>, on: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         div()
             .id(label)
             .relative()
@@ -75,7 +80,7 @@ impl Triage {
             .text_color(if on { TEXT } else { TEXT_3 })
             .when(!on, |d| d.hover(|s| s.text_color(TEXT_BODY)))
             .child(label)
-            .children(count.map(|n| div().text_size(px(12.)).font_weight(FontWeight::NORMAL).text_color(TEXT_3).child(n.to_string())))
+            .children(count.map(tab_count))
             .when(on, |d| d.child(div().absolute().left_0().right_0().bottom(px(-1.)).h(px(2.)).rounded(px(1.)).bg(TEXT)))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.show_tab(tab, window, cx)))
     }

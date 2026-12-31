@@ -1,7 +1,7 @@
 use super::PrSide;
 use super::body::{Toggle, blocks, body_view};
 use super::comments::Shown;
-use super::page::READABLE;
+use super::page::{READABLE, page_pad};
 use super::timeline::{Entry, timeline};
 use super::{CLIP, Length, opening, record_height};
 use crate::chat::markdown;
@@ -225,10 +225,13 @@ impl PrSide {
         let shown = self.shown(tree, pr);
         let entries: Vec<AnyElement> = timeline(pr).into_iter().enumerate().map(|(k, e)| self.pr_entry(k, e, &shown, cx)).collect();
         let quiet = entries.is_empty().then(|| div().pt(px(28.)).pb(px(4.)).text_center().text_size(px(12.5)).text_color(TEXT_2).child("Nothing said yet"));
+        let page = self.frame.page.is_some();
+        let scroll = div().id("pr-conversation").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.conversation_scroll);
+        let scroll = if page { page_pad(scroll) } else { scroll.px(px(15.)).py(px(12.)) };
         div().flex_1().min_h_0().flex().flex_col().child(
-            div().id("pr-conversation").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.conversation_scroll).px(px(15.)).py(px(12.)).child(
+            scroll.child(
                 div()
-                    .when(self.frame.page.is_some(), |d| d.max_w(px(READABLE)).mx_auto())
+                    .when(page, |d| d.max_w(px(READABLE)).mx_auto())
                     .flex()
                     .flex_col()
                     .gap(px(16.))
@@ -556,8 +559,7 @@ impl PrSide {
                     }))
             }),
         );
-        let asking = self.asking_changes.then(|| div().ml(px(10.)).text_size(px(12.5)).text_color(TEXT_2).child("Say what should change"));
-        let header = div().mb(px(8.)).flex().items_center().child(tabs).children(asking);
+        let header = div().mb(px(8.)).flex().items_center().child(tabs);
         let content = if preview {
             let text = self.comment.read(cx).value().to_string();
             div()

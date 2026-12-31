@@ -1774,7 +1774,7 @@ const STEPS: &[(&str, Step)] = &[
             number: 128,
             title: "Fix stale terminal reveal".into(),
             url: "https://github.com/acme/app/pull/128".into(),
-            checks: Checks { passed: 3, failed: 1, pending: 0 },
+            checks: Checks { passed: 3, failed: 1, ..Checks::default() },
             runs: vec![run("lint", Outcome::Passed), run("typecheck", Outcome::Passed), run("test", Outcome::Failed), run("build", Outcome::Passed)],
             review: Review::ChangesRequested,
             reviews: vec![("hoang".into(), Review::ChangesRequested)],

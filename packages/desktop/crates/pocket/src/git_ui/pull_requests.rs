@@ -414,7 +414,7 @@ mod tests {
 
     #[test]
     fn a_chip_is_toned_by_state_then_by_its_worst_check() {
-        let with = |state, draft, failed, pending, passed| Pr { state, draft, checks: Checks { passed, failed, pending }, ..pr(1) };
+        let with = |state, draft, failed, pending, passed| Pr { state, draft, checks: Checks { passed, failed, pending, ..Checks::default() }, ..pr(1) };
         let tones = [
             with(PrState::Merged, false, 1, 0, 0),
             with(PrState::Closed, false, 0, 0, 1),
@@ -437,7 +437,7 @@ mod tests {
 
     #[test]
     fn a_chips_tooltip_names_the_state_and_counts_the_checks() {
-        let open = Pr { checks: Checks { passed: 3, failed: 3, pending: 2 }, ..pr(1) };
+        let open = Pr { checks: Checks { passed: 3, failed: 3, pending: 2, ..Checks::default() }, ..pr(1) };
         let merged = Pr { state: PrState::Merged, ..pr(2) };
         let draft = Pr { draft: true, checks: Checks { pending: 1, ..Checks::default() }, ..pr(3) };
         assert_eq!([detail(&open), detail(&merged), detail(&draft)], ["3 failed · 2 pending · 3 passed", "Merged · No checks", "Draft · 1 pending"]);

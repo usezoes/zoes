@@ -1,3 +1,4 @@
+use super::page::page_pad;
 use super::{Branch, NoPr, PrSide, PrView, commits, left_to_fix};
 use crate::desktop::chrome::empty;
 use crate::lightbox::Gallery as _;
@@ -52,8 +53,8 @@ impl PrSide {
             return panel.child(composer);
         }
         if let (Some(page), Some((tree, pr)), PrView::Main) = (&self.frame.page, self.shown_pr(), self.track.view) {
-            let body = div().id("pr-main").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.main_scroll).px(px(20.)).pt(px(18.)).pb(px(24.));
-            return panel.child(body.child(self.pr_page(page, tree, pr, &repo, cx)));
+            let body = div().id("pr-main").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.main_scroll);
+            return panel.child(page_pad(body).child(self.pr_page(page, tree, pr, &repo, cx)));
         }
         let Some((tree, pr)) = self.shown_pr() else {
             return panel

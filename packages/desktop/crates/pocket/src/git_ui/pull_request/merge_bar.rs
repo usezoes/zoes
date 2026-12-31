@@ -127,7 +127,7 @@ impl PrSide {
                 .active(move |s| s.bg(tint(0.22)))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.merge_pr(cx)))
         });
-        let chevron = cell("pr-merge-methods").w(px(36.)).rounded_r(px(9.)).child(glyph("chevron-up", "pr-merge-methods")).when(busy.is_none(), |d| {
+        let chevron = cell("pr-merge-methods").w(px(36.)).rounded_r(px(9.)).child(glyph("chevron-down", "pr-merge-methods")).when(busy.is_none(), |d| {
             ui::popover_trigger(
                 d.cursor_pointer().hover(move |s| s.bg(tint(0.12))).active(move |s| s.bg(tint(0.22))),
                 self.merge_menu,

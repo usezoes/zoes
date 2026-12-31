@@ -4,6 +4,7 @@ use super::side::{Asker, Session, last_active};
 use super::{Fix, Side, Triage, TriageEvent};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{HAS_LIGHTS, Layout, Screen, bar_toggle_shown};
+use crate::panels::CARD_FRAME;
 use crate::status::{self, Status};
 use crate::util::now_ms;
 use gpui_kit::*;
@@ -38,7 +39,7 @@ impl Desktop {
     }
 
     fn triage_side(&self, window: &Window, cx: &mut Context<Self>) -> Side {
-        let (pad, toggle) = self.bar_start(12., cx);
+        let (pad, toggle) = self.bar_start(10., cx);
         let repo = self.github.triage.read(cx).list.open.as_ref().map(|i| i.repo.clone());
         let project = repo.and_then(|r| self.project_from(&format!("https://github.com/{r}"), cx));
         let git = &self.store.git;
@@ -51,7 +52,7 @@ impl Desktop {
             asks: git.ai.then(|| Asker { name: provider_name(&git.agent), argv: git.filter_argv(&self.store.agents.command(&git.agent)) }),
             observe_only: self.agents.observe_only(),
             window: width,
-            page: width - lead,
+            page: width - lead - CARD_FRAME,
             pad,
             sidebar_hidden: toggle.is_some() && self.layout == Layout::Focus && bar_toggle_shown(HAS_LIGHTS, lead),
             minute: (now_ms() / 60_000) as u64,

@@ -1,5 +1,6 @@
 use super::{Fix, Triage, TriageEvent, logic};
 use crate::chat::composer::send_button::send_button;
+use crate::git_ui::pull_request::READABLE;
 use crate::status::Status;
 use chat::Action;
 use gpui_kit::component::input::Textarea;
@@ -7,12 +8,12 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
-const WIDTH: f32 = 800.;
+const PAD: f32 = 20.;
 
 impl Triage {
     /// Where the open PR is asked about, in the session on it or a new one.
     pub(super) fn dock(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
-        let item = self.list.open.as_ref().filter(|_| !self.side.observe_only)?;
+        let item = self.list.open.as_ref().filter(|_| self.docked())?;
         let session = self.side.sessions.get(&item.url);
         let context = match (session, &self.side.project) {
             (Some(s), _) => {
@@ -43,7 +44,7 @@ impl Triage {
             }
             (None, None) => {
                 let said = format!("Add {} to Zoes to ask an agent about this", item.repo);
-                let line = div().child(icon("info", 12., TEXT_3)).child(div().min_w_0().truncate().child(said));
+                let line = div().child(icon("info", 12., TEXT_3)).child(div().min_w_0().truncate().text_ellipsis_middle().child(said));
                 return Some(dock().child(context_line(line)));
             }
         };
@@ -85,9 +86,13 @@ impl Triage {
         Some(dock().children(ideas).child(field).child(context_line(context).mt(px(6.))))
     }
 
+    pub(crate) fn docked(&self) -> bool {
+        !self.side.observe_only && self.list.open.is_some()
+    }
+
     pub(super) fn askable(&self) -> bool {
         let session = || self.open_url().is_some_and(|u| self.side.sessions.contains_key(u));
-        !self.side.observe_only && self.list.open.is_some() && (self.side.project.is_some() || session())
+        self.docked() && (self.side.project.is_some() || session())
     }
 
     pub(super) fn send_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -108,7 +113,7 @@ impl Triage {
 }
 
 fn dock() -> Div {
-    div().flex_none().w_full().max_w(px(WIDTH)).mx_auto().px(px(20.)).pt(px(8.)).pb(px(14.)).flex().flex_col()
+    div().flex_none().w_full().max_w(px(READABLE + 2. * PAD)).mx_auto().px(px(PAD)).pt(px(8.)).pb(px(14.)).flex().flex_col()
 }
 
 fn context_line(line: Div) -> Div {

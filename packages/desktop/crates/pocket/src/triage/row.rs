@@ -24,12 +24,16 @@ impl Triage {
                 .child(icon("circle-x", 12., FAILED_TEXT))
                 .child(item.checks.failed.to_string())
         });
-        let age = match self.side.sessions.get(&item.url).map(|s| s.status) {
-            Some(Status::Working) => div().flex().items_center().gap(px(5.)).child(spinner(("triage-working", ix), 12., TEXT_3)).child("Working"),
-            Some(Status::NeedsYou) => div().flex().items_center().gap(px(5.)).child(ui::dot(6., WAITING)).child("Needs you"),
-            Some(Status::Done) => div().flex().items_center().gap(px(5.)).child(ui::dot(6., SUCCESS)).child("Answered"),
-            _ => div().child(ago(item.updated as i64, now() as i64)),
-        };
+        let session = self.side.sessions.get(&item.url).and_then(|s| {
+            let (mark, said) = match s.status {
+                Status::Working => (spinner(("triage-working", ix), 12., TEXT_3).into_any_element(), "Working"),
+                Status::NeedsYou => (ui::dot(6., WAITING).into_any_element(), "Needs you"),
+                Status::Done => (ui::dot(6., SUCCESS).into_any_element(), "Answered"),
+                _ => return None,
+            };
+            Some(div().flex().flex_none().items_center().gap(px(5.)).child(mark).child(said))
+        });
+        let age = ago(item.updated as i64, now() as i64);
         let title = div()
             .flex_1()
             .min_w_0()
@@ -51,9 +55,10 @@ impl Triage {
             .line_height(px(17.))
             .text_color(TEXT_3)
             .whitespace_nowrap()
-            .child(div().flex_none().text_color(said_tone).child(said))
+            .child(div().min_w_0().truncate().text_color(said_tone).child(said))
             .children(failed)
-            .child(div().ml_auto().min_w_0().truncate().child(item.repo_name().to_string()))
+            .children(session)
+            .child(div().ml_auto().min_w_0().flex_shrink(100.).truncate().child(item.repo_name().to_string()))
             .child(div().flex_none().child(format!("#{}", item.number)));
         let row = div()
             .id(("triage-row", ix))
@@ -74,11 +79,12 @@ impl Triage {
                 this.open_row(ix, window, cx);
             }));
         let last = (ix + 1 == self.list.rows.len()).then(|| {
-            let more = self.list.capped().then(|| {
-                div().px(px(10.)).py(px(8.)).text_size(px(12.)).text_color(TEXT_3).child("GitHub has more. Search or filter to narrow it down there.")
-            });
+            let more = self
+                .list
+                .capped()
+                .then(|| div().px(px(10.)).py(px(8.)).text_size(px(12.)).text_color(TEXT_3).child("Only the latest are listed. Older ones are on GitHub."));
             div().pb(px(10.)).children(more)
         });
-        div().px(px(6.)).pb(px(1.)).child(row).children(last).into_any_element()
+        div().px(px(10.)).pb(px(1.)).child(row).children(last).into_any_element()
     }
 }

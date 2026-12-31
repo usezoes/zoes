@@ -1,6 +1,6 @@
 use crate::git_ui::pull_request::plural;
 use git::github::{Mergeable, Pr, Review, base_branch};
-use git::triage::{Item, Standing};
+use git::triage::{Item, Standing, View};
 use theme::{FAILED_TEXT, MERGED_TEXT, SUCCESS_TEXT, TEXT_2, TEXT_3, Token, WAITING_TEXT};
 
 /// Below this the page shows the list or the PR, not both.
@@ -11,12 +11,13 @@ pub(super) fn list_width(window: f32, page: f32) -> Option<f32> {
     (page >= ONE_PANE).then(|| (window * 0.33).clamp(330., 500.).min(page * 0.45))
 }
 
-/// Which view tabs fit in `room`, as how many of them, and whether their counts do.
-pub(super) fn tabs_fit(room: f32) -> (usize, bool) {
+/// Which view tabs fit in `room`, as how many of them, and whether their counts do, `digits` long in all. As wide as the names
+/// are in English, the longest.
+pub(super) fn tabs_fit(room: f32, digits: usize) -> (usize, bool) {
     match room {
-        r if r >= 262. => (3, true),
-        r if r >= 200. => (3, false),
-        r if r >= 130. => (2, false),
+        r if r >= 238. + 8. * digits as f32 => (3, true),
+        r if r >= 220. => (3, false),
+        r if r >= 167. => (2, false),
         _ => (1, false),
     }
 }
@@ -28,6 +29,17 @@ pub(super) fn strip(view: usize, shown: usize) -> Vec<usize> {
         *last = view;
     }
     tabs
+}
+
+/// What an empty `view` says.
+pub(super) fn none_in(view: View) -> &'static str {
+    match view {
+        View::NeedsYou => "Nothing needs you right now",
+        View::Mine => "You have no open pull requests",
+        View::ToReview => "Nothing to review",
+        View::AllOpen => "No open pull requests",
+        View::Merged => "Nothing merged yet",
+    }
 }
 
 /// What a row says about where its PR stands, and in what colour.
@@ -160,6 +172,12 @@ mod tests {
         assert_eq!(escape(false, false, false, true), Escape::Overview);
         assert_eq!(escape(false, false, true, true), Escape::BackToList);
         assert_eq!(escape(false, false, true, false), Escape::LeavePage);
+    }
+
+    #[test]
+    fn view_tabs_give_up_their_counts_then_themselves_as_the_list_narrows() {
+        assert_eq!([tabs_fit(262., 3), tabs_fit(262., 4), tabs_fit(286., 6)], [(3, true), (3, false), (3, true)]);
+        assert_eq!([tabs_fit(219., 3), tabs_fit(166., 3)], [(2, false), (1, false)]);
     }
 
     #[test]

@@ -191,12 +191,7 @@ impl PrSide {
                 cx,
             )
         });
-        let open = self.track.checks_open;
-        let chevron = flipped(icon("chevron-right", 13., TEXT_3), "pr-checks-chevron", self.track.flips("checks"), 180, move |i, t| {
-            let turned = if open { t } else { 1. - t };
-            i.with_transformation(Transformation::rotate(radians(std::f32::consts::FRAC_PI_2 * turned)))
-        });
-        let chevron = div().flex_none().ml_auto().child(chevron);
+        let chevron = div().flex_none().ml_auto().child(self.checks_chevron());
         let checks = pressable(prop("pr-checks", "circle-check", "Checks"))
             .child(
                 value()
@@ -215,8 +210,17 @@ impl PrSide {
             .flex_col()
             .child(div().relative().child(status).children(status_menu))
             .child(checks)
-            .children(open.then(|| self.checks_list(pr, cx)));
+            .children(self.track.checks_open.then(|| self.checks_list(pr, cx)));
         self.facts(rows, pr, repo, cx)
+    }
+
+    /// Points right over folded checks and turns down as they open.
+    pub(super) fn checks_chevron(&self) -> AnyElement {
+        let open = self.track.checks_open;
+        flipped(icon("chevron-right", 13., TEXT_3), "pr-checks-chevron", self.track.flips("checks"), 180, move |i, t| {
+            let turned = if open { t } else { 1. - t };
+            i.with_transformation(Transformation::rotate(radians(std::f32::consts::FRAC_PI_2 * turned)))
+        })
     }
 
     /// `rows` with the rest of the PR's facts under them.
@@ -294,13 +298,13 @@ impl PrSide {
                 .collect();
             self.menu_under("pr-reviewers-menu", rows, cx)
         });
-        let labels =
-            (!pr.labels.is_empty()).then(|| {
-                prop("pr-labels", "tag", "Labels").child(value().child(
-                    div().id("pr-labels-scroll").min_w_0().flex().gap(px(7.)).overflow_x_scroll().children(pr.labels.iter().map(|l| pill(l.name.clone()))),
-                ))
-            });
         let page = self.frame.page.as_ref();
+        let labels = (!pr.labels.is_empty()).then(|| {
+            let pills = pr.labels.iter().map(|l| pill(l.name.clone()).when(page.is_some(), |d| d.max_w_full().truncate()));
+            let row = div().id("pr-labels-scroll").min_w_0().flex().gap(px(7.));
+            let row = if page.is_some() { row.flex_wrap() } else { row.overflow_x_scroll() };
+            prop("pr-labels", "tag", "Labels").child(value().child(row.children(pills)))
+        });
         let account = page.map(|p| {
             prop("pr-account", "github", "Account")
                 .child(value().child(div().flex_none().child(p.account.clone())).child(div().min_w_0().truncate().text_color(TEXT_3).child(p.machines.clone())))
@@ -411,7 +415,7 @@ impl PrSide {
     pub(super) fn description_text(&self, pr: &Pr, cx: &mut Context<Self>) -> Div {
         let key = about(pr);
         if pr.body.trim().is_empty() {
-            div().pt(px(12.)).text_size(px(12.5)).text_color(TEXT_3).child("No description.")
+            div().when(self.frame.page.is_none(), |d| d.pt(px(12.))).text_size(px(12.5)).text_color(TEXT_3).child("No description.")
         } else {
             let folds = self.folds(cx);
             body_view(&key, &pr.body, &mut |g, p| self.pictures(g, p, cx), &folds)

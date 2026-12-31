@@ -6,6 +6,7 @@ mod detail;
 mod dock;
 mod files;
 mod listing;
+mod loading;
 mod logic;
 mod options;
 mod page;
@@ -318,8 +319,12 @@ impl Triage {
             let read = cx.background_executor().spawn({
                 let url = url.clone();
                 async move {
-                    let mut pr = github::view_result(gh.run(&github::view_argv(&url), &dir, "")).ok().flatten()?;
-                    pr.threads = github::threads_result(&gh.run(&github::threads_in_argv(&repo, number), &dir, "").ok()?)?;
+                    let (view, threads) = std::thread::scope(|s| {
+                        let threads = s.spawn(|| gh.run(&github::threads_in_argv(&repo, number), &dir, ""));
+                        (gh.run(&github::view_argv(&url), &dir, ""), threads.join())
+                    });
+                    let mut pr = github::view_result(view).ok().flatten()?;
+                    pr.threads = github::threads_result(&threads.ok()?.ok()?)?;
                     Some(pr)
                 }
             });

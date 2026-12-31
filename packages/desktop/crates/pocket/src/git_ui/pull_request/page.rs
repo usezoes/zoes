@@ -1,14 +1,38 @@
-use super::hero::check_glyph;
-use super::hero::{summary_outcome, vd};
-use super::{Branch, Page, PrEvent, PrSide, card_busy, checks_summary, fix_action, merge_head, plural};
+use super::hero::{check_glyph, vd};
+use super::{APPROVING, Branch, MERGING, Page, PrEvent, PrSide, READYING, card_busy, counted, fix_action, merge_head, plural};
+use crate::terminal_view::context::thousands;
 use crate::util::{ago, now_ms};
-use git::github::{Gate, Outcome, Pr, PrState};
+use git::github::{Checks, Gate, Outcome, Pr, PrState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
 /// How wide what a PR says runs before its lines get too long to read.
-pub(super) const READABLE: f32 = 800.;
+pub(crate) const READABLE: f32 = 800.;
+
+pub(super) fn page_pad<E: Styled>(e: E) -> E {
+    e.px(px(20.)).pt(px(18.)).pb(px(24.))
+}
+
+/// The worst outcome and every count, from the tally the list has before the runs are read; `None` without checks.
+fn checks_told(c: Checks) -> Option<(Outcome, String)> {
+    let counts = [
+        (c.failed, Outcome::Failed, "failed"),
+        (c.pending, Outcome::Pending, "in progress"),
+        (c.passed - c.skipped, Outcome::Passed, "passed"),
+        (c.skipped, Outcome::Skipped, "skipped"),
+    ];
+    let (_, worst, _) = counts.into_iter().find(|(n, ..)| *n > 0)?;
+    Some((worst, counted(counts.map(|(n, _, said)| (n.into(), said))).join(", ")))
+}
+
+/// Whether the PR has buttons, from what the list already knows of it.
+fn has_acts(page: &Page, pr: &Pr) -> bool {
+    pr.state == PrState::Open && if pr.draft { page.mine } else { page.asked || page.mine || pr.gate() == Gate::Ready }
+}
+
+/// How faint a button is while another's work holds it up.
+const DIMMED: f32 = 0.45;
 
 fn row_button(id: &'static str, label: &'static str, bg: Token, fg: Token) -> Stateful<Div> {
     div()
@@ -32,15 +56,8 @@ fn row_button(id: &'static str, label: &'static str, bg: Token, fg: Token) -> St
 impl PrSide {
     pub(super) fn pr_page(&self, page: &Page, tree: &str, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
         let body = if page.loading {
-            div()
-                .mt(px(16.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .text_size(px(12.5))
-                .text_color(TEXT_3)
-                .child(spinner("pr-page-loading", 14., TEXT_3))
-                .child("Loading…")
+            let line = |width: f32| div().w(relative(width)).h(px(10.)).rounded(px(5.)).bg(FILL_3);
+            div().mt(px(20.)).flex().flex_col().gap(px(12.)).children([0.92, 1., 0.84, 0.46].map(line))
         } else if page.failed {
             let retry = row_button("pr-page-retry", "Try again", FILL_2, TEXT).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.refresh_pr(cx)));
             let said = div().text_size(px(13.)).text_color(TEXT_2).child("Couldn't read this pull request from GitHub.");
@@ -58,10 +75,10 @@ impl PrSide {
             .child(div().text_size(px(15.5)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(pr.title.clone()))
             .child(self.page_byline(page, pr))
             .child(self.page_summary(page, pr, cx))
-            .children((self.track.checks_open && !pr.runs.is_empty()).then(|| self.checks_list(pr, cx)))
+            .children((self.track.checks_open && !pr.runs.is_empty()).then(|| div().mt(px(8.)).child(self.checks_list(pr, cx))))
             .children(self.page_acts(page, tree, pr, cx))
             .child(body)
-            .child(self.facts(props, pr, repo, cx))
+            .children((!page.loading).then(|| self.facts(props, pr, repo, cx)))
     }
 
     fn page_byline(&self, page: &Page, pr: &Pr) -> Div {
@@ -78,7 +95,15 @@ impl PrSide {
             .child(self.face(&pr.author, 20.))
             .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).text_color(TEXT_BODY).child(pr.author.clone()))
             .child(vd())
-            .child(div().min_w_0().truncate().child(format!("{} #{}", page.repo, pr.number)))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_shrink(100.)
+                    .flex()
+                    .gap(px(4.))
+                    .child(div().min_w_0().truncate().text_ellipsis_middle().child(page.repo.clone()))
+                    .child(div().flex_none().child(format!("#{}", pr.number))),
+            )
             .child(vd())
             .child(div().flex_none().child(ago(pr.opened as i64, now_ms())))
             .child(
@@ -87,8 +112,8 @@ impl PrSide {
                     .flex()
                     .flex_none()
                     .gap(px(6.))
-                    .child(div().text_color(SUCCESS_TEXT).child(format!("+{}", pr.additions)))
-                    .child(div().text_color(FAILED_TEXT).child(format!("−{}", pr.deletions))),
+                    .child(div().text_color(SUCCESS_TEXT).child(format!("+{}", thousands(pr.additions.into()))))
+                    .child(div().text_color(FAILED_TEXT).child(format!("−{}", thousands(pr.deletions.into())))),
             )
     }
 
@@ -112,19 +137,21 @@ impl PrSide {
             let (glyph, color) = crate::git_ui::pull_requests::glyph(pr);
             div().flex().flex_none().items_center().gap(px(6.)).text_color(*tone).child(icon(glyph, 14., color)).child(text.clone())
         });
-        let checks = match summary_outcome(pr) {
-            Some(outcome) => part("pr-page-checks")
-                .when(outcome == Outcome::Failed, |d| d.text_color(FAILED_TEXT))
-                .child(check_glyph("pr-page-checks-spin", outcome))
-                .child(checks_summary(pr))
-                .child(icon(if self.track.checks_open { "chevron-up" } else { "chevron-down" }, 12., TEXT_3))
+        let checks = checks_told(pr.checks).map(|(worst, said)| {
+            let told = div().flex().items_center().gap(px(6.)).when(worst == Outcome::Failed, |d| d.text_color(FAILED_TEXT));
+            told.child(check_glyph("pr-page-checks-spin", worst)).child(said)
+        });
+        let checks = match checks {
+            None => div().child("No checks").into_any_element(),
+            Some(told) if page.failed => told.into_any_element(),
+            Some(told) => part("pr-page-checks")
+                .child(told)
+                .child(self.checks_chevron())
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.track.toggle_checks();
                     cx.notify();
                 }))
                 .into_any_element(),
-            None if page.loading || page.failed => div().into_any_element(),
-            None => div().child("No checks").into_any_element(),
         };
         let open = pr.unresolved().count();
         let comments = (open > 0).then(|| {
@@ -149,24 +176,34 @@ impl PrSide {
     }
 
     fn page_acts(&self, page: &Page, tree: &str, pr: &Pr, cx: &mut Context<Self>) -> Option<Div> {
-        let bar = div().mt(px(12.)).flex().flex_wrap().items_center().gap(px(8.)).text_size(px(13.));
-        if page.loading || page.failed || pr.state != PrState::Open {
+        let row = div().relative().mt(px(12.)).flex().flex_wrap().items_center().gap(px(8.)).text_size(px(13.));
+        if page.failed || pr.state != PrState::Open {
             return None;
         }
-        let busy = card_busy(self.busy.as_ref(), None, tree);
-        if let Some(text) = busy {
-            let button = row_button("pr-page-busy", text, TEXT, ON_TEXT).gap(px(7.)).opacity(0.45).cursor_default();
-            return Some(bar.child(button.child(spinner("pr-page-busy-spin", 14., ON_TEXT))));
+        if page.loading {
+            let widths: &[f32] = if page.asked { &[84., 138.] } else { &[150.] };
+            return has_acts(page, pr).then(|| row.children(widths.iter().map(|w| div().w(px(*w)).h(px(34.)).rounded(px(9.)).bg(FILL_2))));
         }
+        let busy = card_busy(self.busy.as_ref(), None, tree);
+        let waits = |b: Stateful<Div>, starts: Option<&str>| match busy {
+            None => b,
+            now if now == starts => {
+                let spin = div().absolute().inset_0().flex().items_center().justify_center().child(spinner("pr-page-busy", 14., ON_TEXT));
+                b.relative().text_color(transparent_black()).child(spin)
+            }
+            Some(_) => b.opacity(DIMMED),
+        };
+        // Buttons keep their places while `gh` works, under a cover that takes the presses.
+        let row = |buttons: Vec<AnyElement>| row.children(buttons).children(busy.map(|_| div().absolute().inset_0().occlude()));
         if pr.draft {
             let ready = row_button("pr-ready", "Ready for review", TEXT, ON_TEXT).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.mark_ready(cx)));
-            return page.mine.then(|| bar.child(ready));
+            return page.mine.then(|| row(vec![waits(ready, Some(READYING)).into_any_element()]));
         }
         let review = page.asked.then(|| {
             let approve = row_button("pr-approve", "Approve", TEXT, ON_TEXT).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PrEvent::Approve)));
             let changes = row_button("pr-request-changes", "Request changes", FILL_2, TEXT)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ask_changes(window, cx)));
-            [approve, changes]
+            [waits(approve, Some(APPROVING)), waits(changes, None)]
         });
         let action = fix_action(pr, self.track.fixing(tree, pr).as_ref(), self.frame.observe_only || !page.mine);
         let ready = pr.gate() == Gate::Ready;
@@ -174,8 +211,40 @@ impl PrSide {
             let (_, title, _, why) = merge_head(pr);
             format!("{title}: {why}")
         });
-        let merge = (page.mine || ready).then(|| self.split(ready, None, held, action.count() == 0 && !page.asked, cx));
-        let fix = self.fix_button(action, cx);
-        (review.is_some() || merge.is_some() || fix.is_some()).then(|| bar.children(review.into_iter().flatten()).children(fix).children(merge))
+        let merging = busy.filter(|now| *now == MERGING);
+        let merge = (page.mine || ready).then(|| self.split(ready, merging, held, action.count() == 0 && !page.asked, cx));
+        let merge = merge.map(|m| m.when(busy.is_some() && merging.is_none(), |d| d.opacity(DIMMED)));
+        let fix = self.fix_button(action, cx).map(|f| waits(f, None));
+        let buttons: Vec<AnyElement> =
+            review.into_iter().flatten().chain(fix).map(IntoElement::into_any_element).chain(merge.map(IntoElement::into_any_element)).collect();
+        (!buttons.is_empty()).then(|| row(buttons))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{checks_told, has_acts};
+    use crate::git_ui::pull_request::Page;
+    use git::github::{Checks, Mergeable, Outcome, Pr, PrState, Review};
+
+    #[test]
+    fn checks_are_told_by_the_worst_outcome_and_those_skipped_arent_told_as_passed() {
+        let checks = Checks { passed: 12, failed: 1, pending: 2, skipped: 4 };
+        assert_eq!(checks_told(checks), Some((Outcome::Failed, "1 failed, 2 in progress, 8 passed, 4 skipped".into())));
+        assert_eq!(checks_told(Checks { passed: 3, ..Checks::default() }), Some((Outcome::Passed, "3 passed".into())));
+        assert_eq!(checks_told(Checks { passed: 2, skipped: 2, ..Checks::default() }), Some((Outcome::Skipped, "2 skipped".into())));
+        assert_eq!(checks_told(Checks::default()), None);
+    }
+
+    #[test]
+    fn room_is_held_for_buttons_only_on_a_pr_that_will_have_some() {
+        let (theirs, mine) = (Page::default(), Page { mine: true, ..Page::default() });
+        let asked = Page { asked: true, ..Page::default() };
+        let waiting = Pr { mergeable: Mergeable::Clean, blocked: true, review: Review::Required, ..Pr::default() };
+        assert!(has_acts(&asked, &waiting) && has_acts(&mine, &waiting) && !has_acts(&theirs, &waiting));
+        assert!(has_acts(&theirs, &Pr { mergeable: Mergeable::Clean, ..Pr::default() }), "anyone who may can merge one that is ready");
+        let draft = Pr { draft: true, ..waiting.clone() };
+        assert!(has_acts(&mine, &draft) && !has_acts(&asked, &draft));
+        assert!(!has_acts(&mine, &Pr { state: PrState::Merged, ..waiting }));
     }
 }

@@ -1,6 +1,6 @@
 use super::listing::reviewed_by;
 use super::{Detail, Fix, Triage, TriageEvent, now};
-use crate::git_ui::pull_request::{PrEvent, PrSide, Undo, conflict_prompt, fix_prompt};
+use crate::git_ui::pull_request::{APPROVING, MERGING, PrEvent, PrSide, READYING, Undo, conflict_prompt, fix_prompt};
 use crate::triage::detail::Tab;
 use git::github::{self, Check, Comment, Gate, Note, Pr, PrState, Thread};
 use git::triage::Item;
@@ -40,15 +40,15 @@ impl Triage {
             PrEvent::Conflict => self.hand_over(&item, Fix { conflict: true, ..Fix::default() }, cx),
             PrEvent::Approve => {
                 let change = reviewed_by(item.account.clone());
-                self.run("Approving…", item, github::approve_argv(&url), format!("Approved PR #{number}"), change, window, cx);
+                self.run(APPROVING, item, github::approve_argv(&url), format!("Approved PR #{number}"), change, window, cx);
             }
             PrEvent::Ready => {
-                self.run("Marking ready…", item, github::ready_argv(&url), format!("PR #{number} is ready for review"), |i| i.draft = false, window, cx);
+                self.run(READYING, item, github::ready_argv(&url), format!("PR #{number} is ready for review"), |i| i.draft = false, window, cx);
             }
             PrEvent::Merge if self.shown().is_some_and(|pr| pr.gate() == Gate::Ready) => {
                 let argv = github::merge_argv(&url, self.pr.read(cx).track.method);
                 let said = format!("Merged PR #{number} into {}", item.base);
-                self.run("Merging…", item, argv, said, |i| i.state = PrState::Merged, window, cx);
+                self.run(MERGING, item, argv, said, |i| i.state = PrState::Merged, window, cx);
             }
             PrEvent::Rerun(name) => {
                 let run = self.shown().and_then(|pr| github::run_id(&pr.runs.iter().find(|c| c.name == *name)?.url));

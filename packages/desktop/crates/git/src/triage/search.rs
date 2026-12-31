@@ -118,7 +118,7 @@ mod tests {
     fn a_re_run_check_counts_only_its_latest_run_within_its_workflow() {
         let found = read("me", [&answer(1, &[1]), EMPTY, EMPTY]).unwrap();
         let i = &found.items[0];
-        assert_eq!(i.checks, Checks { passed: 1, failed: 0, pending: 1 });
+        assert_eq!(i.checks, Checks { passed: 1, pending: 1, ..Checks::default() });
         assert_eq!((i.review, i.mergeable, i.blocked, i.state), (Review::Required, Mergeable::Clean, true, PrState::Open));
         assert_eq!((i.labels.as_slice(), i.repo_name()), (&["bug".to_string()][..], "app"));
     }

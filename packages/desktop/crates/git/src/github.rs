@@ -89,6 +89,8 @@ pub struct Checks {
     pub passed: u16,
     pub failed: u16,
     pub pending: u16,
+    /// How many of `passed` never ran.
+    pub skipped: u16,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -662,7 +664,8 @@ pub(crate) fn tally(runs: &[Check]) -> Checks {
         match r.outcome {
             Outcome::Failed => c.failed += 1,
             Outcome::Pending => c.pending += 1,
-            Outcome::Passed | Outcome::Skipped => c.passed += 1,
+            Outcome::Passed => c.passed += 1,
+            Outcome::Skipped => (c.passed, c.skipped) = (c.passed + 1, c.skipped + 1),
         }
         c
     })
@@ -831,7 +834,7 @@ mod tests {
             (pr.number, pr.title.as_str(), pr.url.as_str(), pr.state, pr.draft),
             (42, "Fix the flaky snapshot", "https://github.com/acme/app/pull/42", PrState::Open, false)
         );
-        assert_eq!(pr.checks, Checks { passed: 3, failed: 3, pending: 2 });
+        assert_eq!(pr.checks, Checks { passed: 3, failed: 3, pending: 2, skipped: 1 });
         let outcomes: Vec<_> = pr.runs.iter().map(|r| (r.name.as_str(), r.outcome)).collect();
         assert_eq!(outcomes[..3], [("build", Outcome::Passed), ("label", Outcome::Skipped), ("test", Outcome::Failed)]);
         assert_eq!(outcomes[5..], [("ci/circleci", Outcome::Pending), ("deploy", Outcome::Failed), ("vercel", Outcome::Passed)]);
@@ -877,7 +880,7 @@ mod tests {
         let runs: Vec<_> = pr.runs.iter().map(|r| (r.name.as_str(), r.outcome)).collect();
         assert_eq!(runs, [("type-label", Outcome::Passed), ("build", Outcome::Pending), ("build", Outcome::Failed)]);
         assert_eq!(pr.runs[0].url, "https://github.com/mingo023/anywhere/actions/runs/38583280097/job/115918493199");
-        assert_eq!(pr.checks, Checks { passed: 1, failed: 1, pending: 1 });
+        assert_eq!(pr.checks, Checks { passed: 1, failed: 1, pending: 1, skipped: 0 });
     }
 
     #[test]
@@ -886,7 +889,7 @@ mod tests {
             {"__typename":"CheckRun","conclusion":"FAILURE","detailsUrl":"https://github.com/mingo023/anywhere/actions/runs/42742056810/job/129585252967","name":"type-label","startedAt":"2026-11-10T02:20:22Z","status":"COMPLETED","workflowName":"PR type label"},
             {"__typename":"CheckRun","conclusion":"SUCCESS","detailsUrl":"https://github.com/mingo023/anywhere/actions/runs/42742057451/job/129585251826","name":"type-label","startedAt":"2026-11-10T02:20:21Z","status":"COMPLETED","workflowName":"PR type label"}
         ]}"#.into())).unwrap().unwrap();
-        assert_eq!(pr.checks, Checks { passed: 1, failed: 0, pending: 0 });
+        assert_eq!(pr.checks, Checks { passed: 1, ..Checks::default() });
     }
 
     #[test]
@@ -895,7 +898,7 @@ mod tests {
             {"__typename":"CheckRun","conclusion":"SUCCESS","detailsUrl":"https://github.com/o/r/actions/runs/5/job/9?pr=1","name":"test","startedAt":"2026-11-10T02:20:21Z","status":"COMPLETED","workflowName":"CI"},
             {"__typename":"CheckRun","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/5/job/7?pr=1","name":"test","startedAt":"2026-11-10T02:20:25Z","status":"COMPLETED","workflowName":"CI"}
         ]}"#.into())).unwrap().unwrap();
-        assert_eq!(pr.checks, Checks { passed: 1, failed: 0, pending: 0 });
+        assert_eq!(pr.checks, Checks { passed: 1, ..Checks::default() });
     }
 
     #[test]
@@ -1087,7 +1090,7 @@ mod tests {
         let cases = [
             (Pr { draft: true, ..ready.clone() }, Gate::Draft),
             (Pr { mergeable: Mergeable::Conflicting, checks: Checks { failed: 1, ..Checks::default() }, ..ready.clone() }, Gate::Conflicts),
-            (Pr { checks: Checks { failed: 1, pending: 1, passed: 0 }, ..ready.clone() }, Gate::ChecksFailed),
+            (Pr { checks: Checks { failed: 1, pending: 1, ..Checks::default() }, ..ready.clone() }, Gate::ChecksFailed),
             (Pr { checks: Checks { pending: 1, ..Checks::default() }, ..ready.clone() }, Gate::ChecksRunning),
             (Pr { review: Review::ChangesRequested, ..ready.clone() }, Gate::ChangesRequested),
             (Pr { review: Review::Required, ..ready.clone() }, Gate::ReviewRequired),

@@ -372,7 +372,7 @@ mod tests {
     fn a_pr_without_checks_is_neither_passing_nor_failing() {
         let none = item("a/b");
         assert!(!holds(&none, "status:success") && !holds(&none, "status:failure") && holds(&none, "-status:failure"));
-        let mixed = Item { checks: Checks { passed: 3, failed: 1, pending: 1 }, ..none };
+        let mixed = Item { checks: Checks { passed: 3, failed: 1, pending: 1, ..Checks::default() }, ..none };
         assert!(holds(&mixed, "status:failure") && !holds(&mixed, "status:pending"));
     }
 

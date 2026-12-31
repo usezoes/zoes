@@ -113,6 +113,11 @@ impl Triage {
             .text_color(TEXT_2)
             .child(title)
             .child(self.command("triage-sign-in", command, cx))
+            .when(!installed, |d| {
+                d.child(ui::link("triage-install-other", "Other ways to install").on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                    cx.emit(TriageEvent::OpenUrl("https://github.com/cli/cli#installation".into()));
+                })))
+            })
             .child(self.act("triage-signed-in", "Check again").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(TriageEvent::Reload))))
     }
 }

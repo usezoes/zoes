@@ -9,7 +9,7 @@ pub(super) struct Listing {
     found: BTreeMap<String, Found>,
     pub(super) rows: Vec<Item>,
     /// How many each of `View::ALL` holds.
-    pub(super) counts: [usize; View::ALL.len()],
+    counts: [usize; View::ALL.len()],
     pub(super) view: View,
     pub(super) terms: Vec<Term>,
     pub(super) query: String,
@@ -94,9 +94,19 @@ impl Listing {
         self.open.iter().chain(self.found.values().flat_map(|f| &f.items)).find(|i| i.url == url)
     }
 
+    /// How many `View::ALL[view]` holds; `None` while no account was read, when none listed isn't none there.
+    pub(super) fn count(&self, view: usize) -> Option<usize> {
+        (!self.found.is_empty()).then(|| self.counts[view])
+    }
+
     /// Whether filters differ from what the view starts with.
     pub(super) fn filtered(&self) -> bool {
         self.terms != self.view.terms()
+    }
+
+    /// Whether the list is still the view's own, however much narrower.
+    pub(super) fn on_view(&self) -> bool {
+        self.view.terms().iter().all(|t| self.terms.contains(t))
     }
 
     pub(super) fn position(&self) -> Option<usize> {
@@ -267,6 +277,17 @@ mod tests {
     }
 
     #[test]
+    fn a_filter_added_to_a_view_narrows_it_and_one_of_its_own_taken_off_leaves_it() {
+        let mut l = listing(vec![ready(1)]);
+        l.show(View::Mine, 0);
+        assert!(l.on_view() && !l.filtered());
+        l.terms.push(Filter::Draft.into());
+        assert!(l.on_view() && l.filtered());
+        l.terms.remove(0);
+        assert!(!l.on_view());
+    }
+
+    #[test]
     fn counts_ignore_the_search_and_filters_but_not_the_accounts_left_out() {
         let mut l = listing(vec![ready(1), Item { draft: true, ..ready(2) }, Item { state: PrState::Merged, ..ready(3) }]);
         l.query = "nothing".into();
@@ -275,5 +296,14 @@ mod tests {
         l.off.insert("me".into());
         l.narrow(0);
         assert_eq!(l.counts, [0; 5]);
+    }
+
+    #[test]
+    fn a_view_has_no_count_until_an_account_is_read() {
+        let mut l = Listing::new();
+        l.take(vec![("me".into(), None)], 0);
+        assert_eq!(l.count(0), None);
+        l.take(vec![("me".into(), found(vec![]))], 0);
+        assert_eq!(l.count(0), Some(0));
     }
 }

@@ -15,6 +15,7 @@ mod timeline;
 
 pub(crate) use card::{glyph_slot, review_icon, row, small};
 pub(crate) use images::Saved;
+pub(crate) use page::READABLE;
 
 use crate::git_ui::pull_requests::PrItem;
 use crate::sidebar::fold::Closing;
@@ -34,6 +35,11 @@ use theme::{FAILED_TEXT, MERGED, MERGED_TEXT, SUCCESS_TEXT, TEXT_3, TEXT_4, Toke
 pub(crate) use timeline::said;
 
 const NOTICE: Duration = Duration::from_millis(4000);
+
+/// What `gh` is busy with, which tells the Pull requests page's button that started it from the rest.
+pub(crate) const APPROVING: &str = "Approving…";
+pub(crate) const MERGING: &str = "Merging…";
+pub(crate) const READYING: &str = "Marking ready…";
 
 /// What the commit box offers once nothing is left to commit.
 #[derive(Debug, PartialEq)]
@@ -1056,7 +1062,7 @@ impl PrSide {
             }
             let Draft { text, error, asking } = self.drafts.remove(&tree).unwrap_or_default();
             self.comment_error = error;
-            self.asking_changes = asking;
+            self.ask_for_changes(asking, window, cx);
             self.comment.update(cx, |s, cx| s.set_value(text, window, cx));
         }
         self.commenting = Some(tree);
@@ -1071,12 +1077,17 @@ impl PrSide {
     pub(crate) fn ask_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.emit(PrEvent::ShowConversation);
         self.open_comment(window, cx);
-        self.asking_changes = true;
+        self.ask_for_changes(true, window, cx);
+    }
+
+    fn ask_for_changes(&mut self, asking: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.asking_changes = asking;
+        self.comment.update(cx, |s, cx| s.set_placeholder(if asking { "Say what should change" } else { "Leave a comment" }, window, cx));
     }
 
     pub(crate) fn cancel_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.commenting = None;
-        self.asking_changes = false;
+        self.ask_for_changes(false, window, cx);
         self.comment_preview = false;
         self.comment_error = None;
         self.comment.update(cx, |s, cx| s.set_value("", window, cx));
@@ -1116,7 +1127,7 @@ impl PrSide {
             let text = if held.is_empty() { body } else { format!("{body}\n\n{held}") };
             self.comment.update(cx, |s, cx| s.set_value(text, window, cx));
             self.commenting = Some(tree);
-            self.asking_changes |= asking;
+            self.ask_for_changes(self.asking_changes || asking, window, cx);
             self.comment_error = Some(format!("Couldn't post the comment: {error}"));
         }
         cx.notify();
@@ -1438,7 +1449,7 @@ mod tests {
 
     #[test]
     fn a_folded_card_says_what_holds_the_pr_back_in_its_colour() {
-        let failed = Checks { passed: 5, failed: 2, pending: 1 };
+        let failed = Checks { passed: 5, failed: 2, pending: 1, ..Checks::default() };
         assert_eq!(verdict(&open(failed, Review::ChangesRequested), None, None, "Claude"), (FAILED_TEXT, "2 checks failed · changes requested".into()));
         assert_eq!(
             verdict(&open(Checks { pending: 1, ..Checks::default() }, Review::None), None, None, "Claude"),
