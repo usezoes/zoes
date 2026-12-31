@@ -21,6 +21,7 @@ public enum SessionsGallery {
             scene("home-no-connection", host: HomeSample.host(droppedFor: 600)) { home($0) },
             scene("home-no-connection-dark", dark: true, host: HomeSample.host(droppedFor: 600)) { home($0) },
             scene("home-first-load", host: HostModel.offline(hello: HomeSample.hello, messages: [], droppedFor: 600)) { home($0) },
+            scene("home-loading", host: HostModel.offline(hello: HomeSample.hello, messages: [])) { home($0) },
             scene("home-all-machines", height: 1000) { home($0, all: [$0, HomeSample.studio()]) },
             scene("home-drawer") { drawer($0) },
             scene("home-drawer-dark", dark: true) { drawer($0) },

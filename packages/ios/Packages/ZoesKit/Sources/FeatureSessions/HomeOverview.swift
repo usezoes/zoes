@@ -90,7 +90,7 @@ public struct HomeOverview: View {
     private func content(_ overview: Overview) -> some View {
         switch overview.stage {
         case .loading:
-            ProgressView()
+            filling { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         case .noProjects:
             filling {
                 HomeHello(mood: .waiting, title: "No projects yet", detail: "Open a folder in Zoes on your computer and it shows up here.", hosts: machines.hosts) {
