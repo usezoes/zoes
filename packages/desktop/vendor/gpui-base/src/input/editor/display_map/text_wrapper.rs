@@ -730,7 +730,7 @@ impl TextWrapper {
         }
         let text = self.text.clone();
         let mut rows = 0;
-        if wrap_width < px(0.) {
+        if wrap_width < px(0.) && self.inline_metrics.is_empty() {
             // Nothing fits, so each grapheme takes a row: no need to shape any.
             for (_, line) in LinesFrom::new(&text, 0) {
                 rows += line.graphemes(true).take(max_rows).count().max(1);

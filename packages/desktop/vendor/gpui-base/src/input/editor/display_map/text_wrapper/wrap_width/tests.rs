@@ -209,6 +209,12 @@ fn counting_rows_at_a_width_agrees_with_wrapping_there_and_keeps_the_rows(
             assert!(measured <= 4, "measured {measured} of 79 lines");
         }
 
+        let token = Rope::from("@reference");
+        let mut wrapper = TextWrapper::new(font("Arial"), px(14.), Some(px(540.)));
+        wrapper.update(&token, &(0..0), &token, cx);
+        wrapper.set_inline_metrics(std::rc::Rc::from([(0..token.len(), px(80.))]), cx);
+        assert_eq!(wrapper.rows_at(px(-10.), 11, cx), 1, "a token is never split");
+
         let mut unwrapped = TextWrapper::new(font("Arial"), px(14.), None);
         unwrapped.update(&text, &(0..0), &text, cx);
         assert!(unwrapped.rows_at(px(60.), usize::MAX, cx) > 79);
