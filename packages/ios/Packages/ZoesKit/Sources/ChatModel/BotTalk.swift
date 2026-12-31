@@ -206,7 +206,7 @@ public struct BotTalk: Hashable, Sendable {
     }
 
     /// What was said last in a group, for its row in the list.
-    public var lastInGroup: BotMessage? { messages.last { $0.says == .text && !$0.between } }
+    public var lastInGroup: BotMessage? { messages.last { $0.says == .text && $0.who != .automation && !$0.between } }
 
     /// Whether `bot` last worked for another bot of the group, and not for the user.
     public func workedForMate(_ bot: String) -> Bool { messages.last { $0.author == bot && $0.says == .text }?.between ?? false }

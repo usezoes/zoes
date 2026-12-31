@@ -165,6 +165,16 @@ struct GroupRowsTests {
         #expect(GroupRows.answered(talk, talk[2]) == 1)
     }
 
+    @Test("what an automation asked is a line of its own, and not the last word")
+    func automations() {
+        let asked = says("run", .automation, .text) { $0.title = "Morning" }
+        let messages = [by("", "m1"), asked, asked, by("scout", "two are open")]
+        #expect(shown(GroupRows.of(messages)) == ["time", "0", "1", "2", "3"])
+        var talk = BotTalk()
+        messages.prefix(2).forEach { talk.put($0) }
+        #expect(talk.lastInGroup?.id == "m1")
+    }
+
     @Test("a thread's work is under the last word of the bot that had it started")
     func reports() {
         #expect(GroupRows.reports(talk) == ["so far": ["t1"]])

@@ -67,6 +67,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case groupSaid(GroupSaid)
     case groupDoing(GroupDoing)
     case groupSteps(GroupSteps)
+    case groupFacts(GroupFacts)
+    case groupFactsChanged(GroupRef)
     case simOpened(SimOpened)
     case worktreeProgress(LaunchProgress)
     case worktreeCreated(WorktreeCreated)
@@ -183,6 +185,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "groups.message": self = .groupSaid(try GroupSaid(from: decoder))
         case "groups.doing": self = .groupDoing(try GroupDoing(from: decoder))
         case "groups.steps": self = .groupSteps(try GroupSteps(from: decoder))
+        case "groups.facts": self = .groupFacts(try GroupFacts(from: decoder))
+        case "groups.facts.changed": self = .groupFactsChanged(try GroupRef(from: decoder))
         case "sim.opened": self = .simOpened(try SimOpened(from: decoder))
         case "worktree.progress": self = .worktreeProgress(try LaunchProgress(from: decoder))
         case "worktree.created": self = .worktreeCreated(try WorktreeCreated(from: decoder))
@@ -302,6 +306,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .groupSaid(let m): try m.encode(to: encoder)
         case .groupDoing(let m): try m.encode(to: encoder)
         case .groupSteps(let m): try m.encode(to: encoder)
+        case .groupFacts(let m): try m.encode(to: encoder)
+        case .groupFactsChanged(let m): try m.encode(to: encoder)
         case .simOpened(let m): try m.encode(to: encoder)
         case .worktreeProgress(let m): try m.encode(to: encoder)
         case .worktreeCreated(let m): try m.encode(to: encoder)
@@ -418,6 +424,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .groupSaid: "groups.message"
         case .groupDoing: "groups.doing"
         case .groupSteps: "groups.steps"
+        case .groupFacts: "groups.facts"
+        case .groupFactsChanged: "groups.facts.changed"
         case .simOpened: "sim.opened"
         case .worktreeProgress: "worktree.progress"
         case .worktreeCreated: "worktree.created"

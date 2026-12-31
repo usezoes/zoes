@@ -114,6 +114,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case groupReact(ClientMessage.GroupReact)
     case groupUnsend(ClientMessage.GroupMessageRef)
     case groupPin(ClientMessage.GroupPin)
+    case groupFactsGet(GroupRef)
+    case groupFactSet(ClientMessage.GroupFactSet)
     case simOpen
     case worktreeCreate(ClientMessage.WorktreeCreate)
     case projectAdd(ClientMessage.ProjectAdd)
@@ -317,6 +319,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "groups.react": self = .groupReact(try ClientMessage.GroupReact(from: decoder))
         case "groups.unsend": self = .groupUnsend(try ClientMessage.GroupMessageRef(from: decoder))
         case "groups.pin": self = .groupPin(try ClientMessage.GroupPin(from: decoder))
+        case "groups.facts.get": self = .groupFactsGet(try GroupRef(from: decoder))
+        case "groups.fact.set": self = .groupFactSet(try ClientMessage.GroupFactSet(from: decoder))
         case "sim.open": self = .simOpen
         case "worktree.create": self = .worktreeCreate(try ClientMessage.WorktreeCreate(from: decoder))
         case "project.add": self = .projectAdd(try ClientMessage.ProjectAdd(from: decoder))
@@ -518,6 +522,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .groupReact(let m): try m.encode(to: encoder)
         case .groupUnsend(let m): try m.encode(to: encoder)
         case .groupPin(let m): try m.encode(to: encoder)
+        case .groupFactsGet(let m): try m.encode(to: encoder)
+        case .groupFactSet(let m): try m.encode(to: encoder)
         case .terminalAttach(let m): try m.encode(to: encoder)
         case .terminalDetach(let m): try m.encode(to: encoder)
         case .terminalInput(let m): try m.encode(to: encoder)
@@ -715,6 +721,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .groupReact: "groups.react"
         case .groupUnsend: "groups.unsend"
         case .groupPin: "groups.pin"
+        case .groupFactsGet: "groups.facts.get"
+        case .groupFactSet: "groups.fact.set"
         case .simOpen: "sim.open"
         case .worktreeCreate: "worktree.create"
         case .projectAdd: "project.add"

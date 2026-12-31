@@ -117,6 +117,36 @@ public struct GroupSteps: Codable, Hashable, Sendable {
     }
 }
 
+/// What a group remembers, told to each of its bots.
+public struct GroupFact: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var text: String
+    /// The bot that wrote it down, or "user".
+    public var by: String
+    /// What the user said that it is from.
+    public var messageId: String?
+    /// Unix milliseconds.
+    public var at: Int
+
+    public init(id: String, text: String, by: String, messageId: String? = nil, at: Int) {
+        self.id = id
+        self.text = text
+        self.by = by
+        self.messageId = messageId
+        self.at = at
+    }
+}
+
+public struct GroupFacts: Codable, Hashable, Sendable {
+    public var groupId: String
+    public var facts: [GroupFact]
+
+    public init(groupId: String, facts: [GroupFact]) {
+        self.groupId = groupId
+        self.facts = facts
+    }
+}
+
 public struct GroupRef: Codable, Hashable, Sendable {
     public var groupId: String
 
@@ -202,6 +232,19 @@ extension ClientMessage {
         public init(groupId: String, messageId: String) {
             self.groupId = groupId
             self.messageId = messageId
+        }
+    }
+
+    /// Writes a fact; without `factId` a new one, and an empty text takes the one it names away.
+    public struct GroupFactSet: Codable, Hashable, Sendable {
+        public var groupId: String
+        public var factId: String?
+        public var text: String
+
+        public init(groupId: String, factId: String? = nil, text: String) {
+            self.groupId = groupId
+            self.factId = factId
+            self.text = text
         }
     }
 
