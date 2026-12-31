@@ -265,9 +265,11 @@ fn backdrop_image(path: String) -> Img {
 
 pub(crate) fn backdrop(path: String, tint: f32) -> impl IntoElement {
     let page = page_fill();
-    div().absolute().inset_0().child(backdrop_image(path)).child(div().absolute().inset_0().rounded(px(CARD_RADIUS)).bg(page.opacity(tint))).child(
-        div().absolute().inset_0().rounded(px(CARD_RADIUS)).bg(linear_gradient(180., linear_color_stop(page.opacity(0.), 0.45), linear_color_stop(page, 1.))),
-    )
+    // The tint and the fade are one layer: each layer over the picture repaints the whole page every frame.
+    let top = page.opacity(tint);
+    let bottom = page.alpha(top.a + page.a * (1. - top.a));
+    let veil = linear_gradient(180., linear_color_stop(top, 0.45), linear_color_stop(bottom, 1.));
+    div().absolute().inset_0().child(backdrop_image(path)).child(div().absolute().inset_0().rounded(px(CARD_RADIUS)).bg(veil))
 }
 
 /// A prompt page with a centred column over the wallpaper or the interactive dot field.
