@@ -185,11 +185,15 @@ pub(crate) fn effort_label(effort: &str) -> String {
 /// Why an agent pocketd didn't find can't be picked, and how to get it: the command that installs it, then what is
 /// left to do in plain words.
 pub(crate) fn not_found(provider: &str) -> String {
-    let install = providers::get(provider).map(|b| &b.install);
-    let command = install.map(|i| i.command).filter(|c| !c.is_empty()).map(String::from);
-    let then = install.map(|i| i.then).filter(|t| !t.is_empty()).map(String::from);
-    let how: Vec<String> = command.into_iter().chain(then).collect();
-    let how = if how.is_empty() { String::new() } else { format!(" ({})", how.join(", then ")) };
+    not_found_on(provider, cfg!(windows))
+}
+
+fn not_found_on(provider: &str, windows: bool) -> String {
+    let how = match (providers::install_command(provider, windows), providers::known(provider).install.then) {
+        ("", _) => String::new(),
+        (command, "") => format!(" ({command})"),
+        (command, then) => format!(" ({command}, then {then})"),
+    };
     format!("{} not found{how}. Install it, or restart Zoes if it is already installed.", theme::provider_name(provider))
 }
 
@@ -313,7 +317,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{ListedModel, Models, by_upstream, couldnt_list, effort_label, listed_agents, lister, model_options, model_or_default, not_found};
+    use super::{ListedModel, Models, by_upstream, couldnt_list, effort_label, listed_agents, lister, model_options, model_or_default, not_found_on};
     use agents::providers;
 
     #[test]
@@ -499,21 +503,33 @@ mod tests {
 
     #[test]
     fn an_agent_that_is_not_installed_says_how_to_install_it() {
-        assert_eq!(not_found("pi"), "Pi not found (npm i -g @earendil-works/pi-coding-agent). Install it, or restart Zoes if it is already installed.");
         assert_eq!(
-            not_found("codex"),
+            not_found_on("pi", false),
+            "Pi not found (npm i -g @earendil-works/pi-coding-agent). Install it, or restart Zoes if it is already installed."
+        );
+        assert_eq!(
+            not_found_on("codex", false),
             "Codex not found (curl -fsSL https://chatgpt.com/codex/install.sh | sh). Install it, or restart Zoes if it is already installed."
         );
     }
 
     #[test]
+    fn windows_is_told_only_commands_it_can_run() {
+        assert_eq!(
+            not_found_on("claude", true),
+            "Claude Code not found (irm https://claude.ai/install.ps1 | iex). Install it, or restart Zoes if it is already installed."
+        );
+        assert_eq!(not_found_on("antigravity", true), "Antigravity not found. Install it, or restart Zoes if it is already installed.");
+    }
+
+    #[test]
     fn what_is_left_to_do_after_the_install_command_reads_as_plain_words() {
         assert_eq!(
-            not_found("antigravity"),
+            not_found_on("antigravity", false),
             "Antigravity not found (curl -fsSL https://antigravity.google/cli/install.sh | bash, then run agy once to sign in). Install it, or restart Zoes if it is already installed."
         );
         assert_eq!(
-            not_found("hermes"),
+            not_found_on("hermes", false),
             "Hermes Agent not found (curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash, then run hermes model). Install it, or restart Zoes if it is already installed."
         );
     }

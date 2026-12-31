@@ -4,6 +4,7 @@ package timeline
 import (
 	"encoding/json"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -486,7 +487,7 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 				return t.append(proto.Item{Kind: "tasks", Tasks: tasks}, e.ParentToolUseID, ts), true
 			}
 		}
-		if e.Name == "TaskCreate" || e.Name == "TaskUpdate" && t.claudeTask(e.Input) >= 0 {
+		if e.Name == "TaskCreate" || e.Name == "TaskUpdate" && t.hasCreated(taskID(e.Input)) {
 			t.folded[e.ToolUseID] = true
 			t.taskCalls[e.ToolUseID] = e
 			return proto.Item{}, false
@@ -889,24 +890,44 @@ var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Foo
 func LinksPage(items []proto.Item, path string) bool {
 	return slices.ContainsFunc(items, func(it proto.Item) bool {
 		// Only a reply that may name a page is worth parsing.
-		return it.Kind == "assistant" && strings.Contains(strings.ToLower(it.Text), ".htm") && links(it.Text, path)
+		return it.Kind == "assistant" && strings.Contains(strings.ToLower(it.Text), ".htm") && links(it.Text, path, "")
 	})
 }
 
-// links says whether the Markdown text has a link or a code span naming the file at path.
-func links(text, path string) bool {
+// LinksFile says whether the agent's reply links the file at path or names it in a code span, which sends it: whoever
+// reads the chat may then read the file, wherever it lies. The span must be the path and nothing else, so a command
+// that mentions one sends nothing. A relative path names a file from cwd, the session's folder.
+func (t *Timeline) LinksFile(path, cwd string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return LinksFile(t.items, path, cwd)
+}
+
+func LinksFile(items []proto.Item, path, cwd string) bool {
+	return slices.ContainsFunc(items, func(it proto.Item) bool {
+		return it.Kind == "assistant" && links(it.Text, path, cwd)
+	})
+}
+
+// links says whether the Markdown text has a link or a code span naming the file at path. With cwd, a relative one is
+// read from there.
+func links(text, path, cwd string) bool {
 	source, found := []byte(text), false
 	_ = ast.Walk(markdown.Parse(gmtext.NewReader(source)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
 		}
 		var link string
+		span := false
 		switch n := n.(type) {
+		case *ast.Image:
+			return ast.WalkSkipChildren, nil
 		case *ast.Link:
 			link = string(util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(n.Destination))))
 		case *ast.AutoLink:
 			link = string(n.URL(source))
 		case *ast.CodeSpan:
+			span = true
 			for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 				if t, ok := c.(*ast.Text); ok {
 					link += string(t.Segment.Value(source))
@@ -915,7 +936,14 @@ func links(text, path string) bool {
 		default:
 			return ast.WalkContinue, nil
 		}
-		if found = linkedFile(link) == path; found {
+		file := linkedFile(link)
+		if cwd != "" && !filepath.IsAbs(file) && !otherScheme.MatchString(file) {
+			if span && climbs(file) {
+				return ast.WalkContinue, nil
+			}
+			file = filepath.Join(cwd, file)
+		}
+		if found = filepath.ToSlash(file) == filepath.ToSlash(path); found {
 			return ast.WalkStop, nil
 		}
 		return ast.WalkContinue, nil
@@ -923,10 +951,30 @@ func links(text, path string) bool {
 	return found
 }
 
+// climbs says whether a relative path goes up after it has named something. Code that isn't a path does: joined to a
+// folder, `cat ../../x` and `--out=../../x` would name a file their words climb out to.
+func climbs(rel string) bool {
+	named := false
+	for seg := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
+		switch seg {
+		case "..":
+			if named {
+				return true
+			}
+		case "", ".":
+		default:
+			named = true
+		}
+	}
+	return false
+}
+
 var (
 	// fileScheme and lineSuffix are what a link to a file may carry around its path.
 	fileScheme = regexp.MustCompile(`(?i)^file://`)
 	lineSuffix = regexp.MustCompile(`(:[0-9]+){1,2}$`)
+	// otherScheme is a web address or mailto:, which is no path under the session's folder. One letter is a drive.
+	otherScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]+:`)
 )
 
 // linkedFile is the path a link names, as the phone reads it (MarkdownLink.target): no file://, #heading or :line:col,
@@ -1006,11 +1054,34 @@ func createdTaskID(out *string) string {
 	return id
 }
 
-// claudeTask is the index of the task a TaskUpdate names, or -1.
-func (t *Timeline) claudeTask(raw json.RawMessage) int {
+// taskID is the id of the task a TaskUpdate names.
+func taskID(raw json.RawMessage) string {
 	var in toolInput
 	_ = json.Unmarshal(raw, &in)
-	return slices.IndexFunc(t.claudeTasks, func(c proto.TaskItem) bool { return c.ID == in.get("taskId") })
+	return in.get("taskId")
+}
+
+// claudeTask is the index of the task a TaskUpdate names, or -1.
+func (t *Timeline) claudeTask(raw json.RawMessage) int {
+	id := taskID(raw)
+	return slices.IndexFunc(t.claudeTasks, func(c proto.TaskItem) bool { return c.ID == id })
+}
+
+// hasCreated reports whether Claude, which numbers tasks upwards, already made one with this id.
+func (t *Timeline) hasCreated(id string) bool {
+	if len(t.claudeTasks) == 0 {
+		return false
+	}
+	newest, _ := strconv.Atoi(t.claudeTasks[len(t.claudeTasks)-1].ID)
+	n, err := strconv.Atoi(id)
+	return err == nil && n <= newest
+}
+
+// startsNewList reports whether a task created as id opens a new list. Claude may drop its list without saying so;
+// an id it has used before is the only sign.
+func (t *Timeline) startsNewList(id string) bool {
+	open := func(c proto.TaskItem) bool { return c.Status != "completed" }
+	return !slices.ContainsFunc(t.claudeTasks, open) || t.hasCreated(id)
 }
 
 // applyTaskCall applies a TaskCreate or TaskUpdate that succeeded, reporting whether the list changed.
@@ -1021,6 +1092,9 @@ func (t *Timeline) applyTaskCall(call Event, out *string) bool {
 		id := createdTaskID(out)
 		if id == "" {
 			return false
+		}
+		if t.startsNewList(id) {
+			t.claudeTasks = nil
 		}
 		t.claudeTasks = append(t.claudeTasks, proto.TaskItem{ID: id, Text: in.get("subject"), Status: "pending"})
 		return true

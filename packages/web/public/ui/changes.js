@@ -40,8 +40,8 @@ const SIGN = { add: "+", del: "-", ctx: "" };
  * `lines` are `[kind, text, oldNo?, newNo?]` with kind hunk, add, del or ctx; `words` marks changed words in a line with ⟦…⟧.
  * @example diffView({ path: "src/restore.ts", added: 12, removed: 3, lines: [["hunk", "@@ -40,7 +40,9 @@ export function restore"], ["del", "  reveal(term)", 42], ["add", "  if (term.ready) reveal(term)", null, 42]] })
  */
-export const diffView = ({ path = "", added, removed, lines = [], head = true } = {}) => {
-	const words = (t, kind) => esc(t).replace(/⟦(.*?)⟧/g, `<mark class="z-word-${kind}">$1</mark>`);
+export const diffView = ({ path = "", added, removed, lines = [], head = true, t = String } = {}) => {
+	const words = (text, kind) => esc(text).replace(/⟦(.*?)⟧/g, `<mark class="z-word-${kind}">$1</mark>`);
 	const rows = lines
 		.map(([kind, text, a = "", b = ""]) =>
 			kind === "hunk"
@@ -50,7 +50,7 @@ export const diffView = ({ path = "", added, removed, lines = [], head = true } 
 		)
 		.join("");
 	const bar = head
-		? `<div class="z-diff-head">${fileIcon(path, 16)}<span class="z-truncate"><span class="z-diff-dir">${esc(path.split("/").slice(0, -1).join("/"))}${path.includes("/") ? "/" : ""}</span>${esc(path.split("/").pop())}</span>${added != null ? metaDiff(added, removed, 11.5) : ""}<span class="z-grow"></span><span class="z-segmented"><span class="z-on">Unified</span><span>Split</span></span></div>`
+		? `<div class="z-diff-head">${fileIcon(path, 16)}<span class="z-truncate"><span class="z-diff-dir">${esc(path.split("/").slice(0, -1).join("/"))}${path.includes("/") ? "/" : ""}</span>${esc(path.split("/").pop())}</span>${added != null ? metaDiff(added, removed, 11.5) : ""}<span class="z-grow"></span><span class="z-segmented"><span class="z-on">${esc(t("Unified"))}</span><span>${esc(t("Split"))}</span></span></div>`
 		: "";
 	return `<div class="z-ui z-diff">${bar}<div class="z-diff-body">${rows}</div></div>`;
 };

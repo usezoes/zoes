@@ -5,6 +5,7 @@ use crate::composer::Menu;
 use crate::util::now_ms;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::{t, tf};
 use theme::*;
 
 /// A usage window: how much is used, the bar, what's left and when it resets.
@@ -31,15 +32,31 @@ impl ComposerState {
     pub(super) fn account_usage(&self, chip: &Chip, cx: &mut Context<Self>) -> Div {
         let Chip { agent, host, account: a, switch, checking, more, .. } = chip;
         let now = now_ms();
-        let reload = if *checking {
+        let action = if *checking {
             div().size(px(26.)).flex().items_center().justify_center().child(spinner("chat-account-checking", 13., TEXT_3)).into_any_element()
         } else {
             let host = host.clone();
-            ui::icon_button_sized("chat-account-reload", "reload", 26., TEXT_3)
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatBoxEvent::Account(Ask::Check(host.clone())))))
-                .into_any_element()
+            let id = a.id.clone();
+            let access = chip.claude_usage;
+            let click = cx.listener(move |_, _: &ClickEvent, _, cx| {
+                let ask = match access {
+                    Some(on) => Ask::ClaudeUsage { host: host.clone(), id: id.clone(), allow: !on },
+                    None => Ask::Check(host.clone()),
+                };
+                cx.emit(ChatBoxEvent::Account(ask))
+            });
+            if access == Some(false) {
+                ui::button("chat-account-allow", ui::Variant::Primary, None, t("Allow")).on_click(click).into_any_element()
+            } else {
+                ui::icon_button_sized("chat-account-reload", "reload", 26., TEXT_3).on_click(click).into_any_element()
+            }
         };
-        let checked = accounts::checked(*checking, a.usage.as_ref().map_or(0, |u| u.at), now);
+        let checked = match chip.claude_usage {
+            Some(false) => tf("Show usage on {}?", &[&chip.machine]),
+            Some(true) if a.usage.as_ref().is_some_and(|u| u.stale) => t("Showing last known usage").to_string(),
+            Some(true) if a.usage.is_none() => t("No limits reported yet").to_string(),
+            _ => accounts::checked(*checking, a.usage.as_ref().map_or(0, |u| u.at), now),
+        };
         let head = div()
             .px(px(14.))
             .pt(px(14.))
@@ -61,9 +78,10 @@ impl ComposerState {
                     )
                     .child(div().text_size(px(12.)).text_color(TEXT_3).child(checked)),
             )
-            .child(reload);
+            .child(action);
         let label = match (accounts::alias(a), a.email.is_empty()) {
-            (None, _) => "In use:".to_string(),
+            (None, true) => format!("In use: {}", provider_name(&agent.provider)),
+            (None, false) => "In use:".to_string(),
             (Some(who), true) => format!("In use: {who}"),
             (Some(who), false) => format!("In use: {who} \u{b7}"),
         };
@@ -76,13 +94,18 @@ impl ComposerState {
             .text_color(TEXT_2)
             .child(div().flex_none().child(label))
             .when(!a.email.is_empty(), |d| d.child(self.account_email(a, 12.5, TEXT_2, cx)));
-        let windows = a
-            .usage
-            .as_ref()
-            .into_iter()
-            .flat_map(|u| [("5-hour limit", &u.session), ("Weekly limit", &u.week)])
-            .filter_map(|(t, w)| w.as_ref().map(|w| block(t, w, now)));
-        let hero = div().px(px(12.)).flex().flex_col().gap(px(8.)).child(div().px(px(2.)).child(in_use)).children(windows.collect::<Vec<_>>());
+        let mut hero = div().px(px(12.)).flex().flex_col().gap(px(8.)).child(div().px(px(2.)).child(in_use));
+        if let Some(u) = &a.usage {
+            for (title, w) in [("5-hour limit", &u.session), ("Weekly limit", &u.week)] {
+                if let Some(w) = w {
+                    hero = hero.child(block(title, w, now));
+                }
+            }
+            if let Some(extra) = u.extra_available {
+                let text = if extra { t("Extra usage available") } else { t("Extra usage unavailable") };
+                hero = hero.child(div().px(px(2.)).text_size(px(12.)).text_color(TEXT_3).child(text));
+            }
+        }
         let page = div().flex().flex_col().child(head);
         if !switch {
             return page.child(hero.pb(px(12.)));

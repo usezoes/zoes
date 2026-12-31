@@ -299,3 +299,27 @@ func aBubbleEasesLonger() {
     #expect(Bubble.tween(500) == 0.38)
     #expect(Bubble.tween(5000) == 0.85)
 }
+
+@Test("a stale byte offset inside a character never becomes a partial file query")
+func suggestionCaretInsideCharacter() {
+    let text = "Tìm @đường dẫn"
+    #expect(word(text, len("Tìm @") + 1, "@") == nil)
+    #expect(word(text, len("Tìm @đ"), "@")?.query == "đ")
+    #expect(word(text, len(text) + 1, "@") == nil)
+}
+
+@Test("a new session lists the skills and only the commands sent as prompts, and a pick goes in for the word typed")
+func aNewSessionListsOnlyWhatIsSentAsAPrompt() {
+    let listed = [Command(name: "ship", scope: "project"), Command(name: "review")]
+    let rows = launchRows("/", 1, adapter: Adapter.for("claude", nil), listed: listed)
+    guard case .commands(_, _, let list)? = rows else {
+        Issue.record("no list")
+        return
+    }
+    #expect(list.allSatisfy { $0.kind == .send })
+    #expect(list.filter(\.skill).map(\.name) == ["ship", "review"])
+    #expect(list[0].scopeLabel == "Project")
+    #expect(launchPick(rows!, 0, "/", 1)?.text == "/ship ")
+    let later = launchRows("fix it /sh", 10, adapter: Adapter.for("claude", nil), listed: listed)
+    #expect(launchPick(later!, 0, "fix it /sh", 10)?.text == "fix it /ship ")
+}

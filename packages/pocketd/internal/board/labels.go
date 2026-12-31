@@ -1,6 +1,8 @@
 package board
 
 import (
+	"database/sql"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -34,14 +36,51 @@ func (s *Store) AddLabel(name string, now time.Time) error {
 	if n := utf8.RuneCountInString(name); n < 1 || n > proto.MaxLabel {
 		return ErrInvalid
 	}
-	var count int
-	if err := s.db.QueryRow(`SELECT count(*) FROM board_labels`).Scan(&count); err != nil {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	names, err := s.labelNames([]string{name})
+	if err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(`INSERT INTO board_labels (name, color, created_at) VALUES (?, ?, ?) ON CONFLICT (name) DO NOTHING`,
-		name, labelColors[count%len(labelColors)], now.UnixMilli()); err != nil {
+	if err := addLabel(s.db, names[0], now); err != nil {
 		return err
 	}
 	s.wake()
+	return nil
+}
+
+func (s *Store) labelNames(names []string) ([]string, error) {
+	labels, err := s.Labels()
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if i := slices.IndexFunc(labels, func(l proto.BoardLabel) bool { return strings.EqualFold(l.Name, name) }); i >= 0 {
+			name = labels[i].Name
+		}
+		if !slices.ContainsFunc(out, func(n string) bool { return strings.EqualFold(n, name) }) {
+			if len(out) == proto.MaxTicketLabels {
+				return nil, ErrInvalid
+			}
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
+func addLabel(db interface {
+	QueryRow(string, ...any) *sql.Row
+	Exec(string, ...any) (sql.Result, error)
+}, name string, now time.Time) error {
+	var count int
+	if err := db.QueryRow(`SELECT count(*) FROM board_labels`).Scan(&count); err != nil {
+		return err
+	}
+	if _, err := db.Exec(`INSERT INTO board_labels (name, color, created_at) VALUES (?, ?, ?) ON CONFLICT (name) DO NOTHING`,
+		name, labelColors[count%len(labelColors)], now.UnixMilli()); err != nil {
+		return err
+	}
 	return nil
 }

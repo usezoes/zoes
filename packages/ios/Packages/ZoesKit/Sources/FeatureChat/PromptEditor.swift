@@ -35,10 +35,11 @@ struct PromptEditor: View {
                 if plain != text { text = plain }
                 before = (plain, Self.point(selection, in: new))
                 // Restyled in place: replacing the whole string loses track of the caret, which then jumps to the end.
-                shown.transform(updating: &selection) { Self.style(&$0) }
+                shown.transform(updating: &selection) { Self.style(&$0, text: plain) }
             }
-            .onChange(of: text) { _, new in
-                if String(shown.characters) != new { load(new) }
+            .onChange(of: text) {
+                // Not our own writes: loading a stale one over a newer edit makes the two undo each other forever.
+                if text != before.text { load(text) }
             }
             .onChange(of: selection) { _, new in
                 let at = Self.offset(new, in: shown)
@@ -46,34 +47,33 @@ struct PromptEditor: View {
                 // An edit moves the selection too; only a move alone is where the next edit starts.
                 if String(shown.characters) == before.text { before.point = Self.point(new, in: shown) }
             }
-            .onChange(of: caret) { _, new in
-                guard let new, new != Self.offset(selection, in: shown) else { return }
-                selection = AttributedTextSelection(insertionPoint: Self.index(new, in: shown))
+            .onChange(of: caret) {
+                guard let caret, caret != Self.offset(selection, in: shown) else { return }
+                selection = AttributedTextSelection(insertionPoint: Self.index(caret, in: shown))
             }
     }
 
     private func load(_ plain: String, at: Int? = nil) {
         let point = min(at ?? caret ?? plain.utf8.count, plain.utf8.count)
         before = (plain, point)
-        shown = Self.styled(AttributedString(plain))
+        shown = Self.styled(plain)
         selection = AttributedTextSelection(insertionPoint: Self.index(point, in: shown))
         if at != nil { caret = point }
     }
 
     private typealias Scope = AttributeScopes.SwiftUIAttributes
 
-    static func styled(_ s: AttributedString) -> AttributedString {
-        var out = s
-        style(&out)
+    static func styled(_ text: String, includingLinks: Bool = true) -> AttributedString {
+        var out = AttributedString(text)
+        style(&out, text: text, includingLinks: includingLinks)
         return out
     }
 
     /// Sets `out`'s attributes for its text, leaving the characters alone.
-    static func style(_ out: inout AttributedString) {
-        let plain = String(out.characters)
+    private static func style(_ out: inout AttributedString, text plain: String, includingLinks: Bool = true) {
         let all = out.startIndex..<out.endIndex
         out[all][Scope.FontAttribute.self] = ChatFont.bubble
-        out[all].lineHeight = .exact(points: BubbleBody.lineHeight)
+        out[all].lineHeight = .leading(increase: PromptStyle.lineSpacing)
         out[all][Scope.ForegroundColorAttribute.self] = Palette.text.color
         out[all][Scope.BackgroundColorAttribute.self] = nil
         out[all][Scope.UnderlineStyleAttribute.self] = nil
@@ -82,15 +82,15 @@ struct PromptEditor: View {
             out[range(line)][Scope.ForegroundColorAttribute.self] = Palette.text2.color
             out[range(line.lowerBound..<line.lowerBound + Bubble.quoteMark)][Scope.ForegroundColorAttribute.self] = Palette.text3.color
         }
-        for span in Bubble.spans(plain) {
+        for span in Bubble.spans(plain, includingLinks: includingLinks) {
             let r = range(span.range)
             switch span.kind {
             case .command, .mention:
-                out[r][Scope.FontAttribute.self] = .system(size: PromptStyle.chipSize, weight: .medium, design: .monospaced)
+                out[r][Scope.FontAttribute.self] = PromptStyle.chipFont
                 out[r][Scope.ForegroundColorAttribute.self] = Palette.accent.color
                 out[r][Scope.BackgroundColorAttribute.self] = Palette.accentBackground.color
             case .code:
-                out[r][Scope.FontAttribute.self] = .system(size: PromptStyle.codeSize, design: .monospaced)
+                out[r][Scope.FontAttribute.self] = PromptStyle.codeFont
                 out[r][Scope.BackgroundColorAttribute.self] = Palette.text.color.opacity(PromptStyle.codeOpacity)
             case .link:
                 out[r][Scope.ForegroundColorAttribute.self] = Palette.accent.color

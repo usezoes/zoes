@@ -1,0 +1,41 @@
+---
+import Docs from "../../layouts/Docs.astro";
+---
+<Docs title="Build and pair Zoes for Android – Zoes docs" description="Build the Android app from source, pair over Tailscale, start a session and review changes on your phone." path="/docs/android">
+	<article>
+		<h1>Use Zoes on Android</h1>
+		<p class="lede">Pair your phone with a computer to follow chats, answer permission requests and review changes. The computer runs the agents. The Android app is available as a source build.</p>
+
+		<h2 id="install">Build and install the app</h2>
+		<p>Use a phone running Android 8.0 (API 26) or later. On your development machine, install Git, JDK 17 or later and the Android SDK with platform <code>android-37.2</code>, Build Tools <code>36.0.0</code> and Platform Tools. Set <code>ANDROID_HOME</code> to the SDK directory.</p>
+		<ol>
+			<li>Enable USB debugging on the phone, connect it to your computer and approve the debugging request.</li>
+			<li>From a terminal on macOS or Linux, build and install the debug app. If you already have the repository, start in <code>packages/android</code> and run just the Gradle command.</li>
+		</ol>
+		<pre><code>git clone https://github.com/usezoes/zoes.git
+cd zoes/packages/android
+./gradlew :app:installDebug</code></pre>
+		<p>In PowerShell, use <code>.\gradlew.bat :app:installDebug</code>. To build just the APK, run <code>./gradlew :app:assembleDebug</code>. The file is <code>app/build/outputs/apk/debug/app-debug.apk</code>. See the <a href="https://github.com/usezoes/zoes/tree/main/packages/android">Android README</a> for emulator setup and tests.</p>
+
+		<h2 id="pair-the-phone">Pair the phone</h2>
+		<ol>
+			<li><a href="/docs/install">Install Zoes</a> on the computer that will run your agents. Connect it and the phone to the same Tailscale network.</li>
+			<li>On the computer, open <strong>Settings › Phone &amp; Remote</strong>. Set <strong>Reachable from</strong> to <strong>Tailnet</strong> and check that Tailscale shows <strong>Connected</strong>.</li>
+			<li>Under <strong>Add a phone</strong>, click <strong>Show QR code</strong>. Leave the dialog open.</li>
+			<li>Open Zoes on Android. At the end of the introduction, tap <strong>Pair with your machine</strong>, allow camera access and scan the code.</li>
+			<li>Check the machine name and tap <strong>Pair</strong>. Your computer now lists the phone under <strong>Phones</strong>.</li>
+		</ol>
+		<p>If you can't scan the code, tap <strong>Enter code instead</strong>. Enter the machine's Tailscale address and the code below the QR image, then tap <strong>Next</strong>. The default port is <code>4517</code>. Codes expire after five minutes. Reopen the dialog for a fresh code.</p>
+
+		<h2 id="work-from-android">Work from the phone</h2>
+		<ul>
+			<li>Search for a session by title, project, branch or agent. Tap it to read the chat, answer a request or queue a follow-up.</li>
+			<li>Tap <strong>New session</strong> to start work. Check the machine, project and agent. Choose <strong>Worktree</strong> for an isolated branch or <strong>Local</strong> to edit the current checkout. Use the plus button to check <a href="/docs/sessions#access-modes">Access</a> before sending.</li>
+			<li>Open <strong>Changes</strong> to read a diff, stage files, commit and push. Use <strong>Files</strong> to browse the checkout or open the session's pull request to check its status.</li>
+		</ul>
+		<p>The Android build doesn't yet include Zoes Cloud sign-in, the terminal or push notifications. These features are available on <a href="/docs/iphone">iPhone</a>.</p>
+
+		<h2 id="disconnect">Disconnect the phone</h2>
+		<p>On the computer, go to <strong>Settings › Phone &amp; Remote › Phones</strong> and click <strong>Unpair</strong> beside the device. Pair again to restore access.</p>
+	</article>
+</Docs>

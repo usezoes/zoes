@@ -45,7 +45,7 @@ public struct NewSessionDraft: Hashable, Sendable {
     public var effort: String?
     /// The model's own settings, by the agent's id for each.
     public var options: [String: String] = [:]
-    public var access: Access = .edits
+    public var access: Access = .auto
     public var plan = false
     public var account: String?
     /// Run without its TUI, driven only from the chat.
@@ -173,9 +173,9 @@ public struct NewSessionDraft: Hashable, Sendable {
         (model, effort, options, account) = (nil, nil, [:], nil)
     }
 
-    /// The access a draft starts with: the Mac's own default, else Edits. Never Full, which a phone picks only on purpose.
+    /// The access a draft starts with: the Mac's own default, else Auto. Never Full, which a phone picks only on purpose.
     public static func defaultAccess(mac: String? = nil) -> Access {
-        guard let mac, mac != Access.full.rawValue, AccessPill.choices(launching: true).contains(where: { $0.value == mac }) else { return .edits }
+        guard let mac, mac != Access.full.rawValue, AccessPill.choices(launching: true).contains(where: { $0.value == mac }) else { return .auto }
         return Access(rawValue: mac)
     }
 

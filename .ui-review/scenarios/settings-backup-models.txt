@@ -1,0 +1,22 @@
+# Backup models: the Add menu, one from another agent, then one of Claude Code's own moved first.
+fixture agents
+key cmd-,
+click #settings-section-6
+wait 600
+shot backup-models-empty
+click #backup-add--claude-0
+wait 400
+shot backup-models-menu
+click #accounts-backup-1
+wait 600
+click #backup-add--claude-0
+wait 400
+click #accounts-backup-4
+wait 600
+shot backup-models-two
+click #backup-up--claude-1
+wait 600
+shot backup-models-moved
+click #backup-remove--claude-1
+wait 600
+shot backup-models-removed

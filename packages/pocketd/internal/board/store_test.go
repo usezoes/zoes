@@ -659,3 +659,19 @@ func TestSavingTicketsWhileTheRegistryIsWrittenDoesNotDeadlock(t *testing.T) {
 		t.Fatal("deadlocked")
 	}
 }
+
+func TestAddingALabelWakesBoardReaders(t *testing.T) {
+	s := openNew(t)
+	changed := s.Changed()
+	done := make(chan error, 1)
+	go func() { done <- s.AddLabel("Payments", at) }()
+	s.Changed()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-changed:
+	default:
+		t.Fatal("no label notification")
+	}
+}

@@ -1,0 +1,43 @@
+---
+import Feature from "../../layouts/Feature.astro";
+import CloudMachines from "../../components/CloudMachines.astro";
+---
+<Feature headline={["Laptop asleep.", "Agents awake."]} guide="/docs/sandboxes"
+	title="Cloud sandboxes for Claude Code and Codex – Zoes"
+	artAlt="A Zoes agent in a striped balloon floats beside a stack of cloud servers."
+	description="Start Claude Code or Codex on an Instabox machine. Close your laptop, let the tests run and come back to review the changes."
+	demo={["Where should this run?", "Choose a machine for a test run. The line under the prompt shows whether your session will join a running machine or start a new one."]}
+	questions={[
+		["Will the agent keep working if I close my laptop?", "Yes. Once the session is running on Instabox, the cloud machine does the work. Reopen Zoes to check progress or answer a request."],
+		["Who charges for the machine?", "Instabox bills you directly. When you create a machine, Zoes shows the price before you confirm. You also need an account for the coding agent you run."],
+		["What does Automatic pick?", "It looks for a Linux machine with room and can wake or create one. Select a specific machine if you need a GPU, macOS or Windows."],
+		["What files get copied?", "Zoes clones the repository and brings over local commits you haven’t pushed, along with the files your project is set to copy. Each session works in its own worktree."],
+		["What happens when nobody is working?", "A Linux or Windows machine pauses after ten idle minutes. Your next message wakes it. An agent waiting for an answer counts as working. A Mac stays on instead of pausing."],
+	]}
+	steps={[
+		["Connect Instabox", "Add your Instabox key and GitHub token in Settings → Sandboxes. Sign in to Claude Code there, or sign in to Codex on each machine when prompted."],
+		["Choose a machine", "Automatic finds a Linux machine with room or creates one. Pick a specific machine for a GPU, macOS or Windows."],
+		["Come back to the results", "Each session gets its own worktree. Reopen the chat to check the diff and push your branch before closing the session."],
+	]}>
+	<div class="sky">
+		<CloudMachines />
+	</div>
+</Feature>
+
+<style>
+	.sky { position: relative; }
+	.sky::after {
+		content: "";
+		position: absolute;
+		top: -4%;
+		right: -6%;
+		width: 26%;
+		aspect-ratio: 420 / 218;
+		background: url("/orbit/paper-shuttle-224.webp") center / contain no-repeat;
+		filter: var(--shadow);
+		transform: rotate(-22deg);
+		pointer-events: none;
+	}
+	.sky :global(.cloud-machines) { margin: 0; box-shadow: var(--print); --site-focus: #fff4e1; }
+	.sky :global(.form) { width: min(360px, 100% - 20px); margin-block: 54px; }
+</style>

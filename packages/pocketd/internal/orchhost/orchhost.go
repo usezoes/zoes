@@ -56,11 +56,14 @@ type Host struct {
 	StateDir string
 	// URL is the MCP endpoint, http://127.0.0.1:<port>/mcp.
 	URL string
+	// Route is Daemon.Route; nil leaves the agent where it is.
+	Route func(ctx context.Context, id, text string, start func()) (sent bool, err error)
 	// Planning says whether the agent in a terminal is in plan mode.
 	Planning func(terminal string) bool
 	// LoginEnv is the user's shell environment, for git.
 	LoginEnv func() []string
 	Sched    mcp.Schedules
+	Tickets  mcp.Board
 	// Hosts runs the sessions on linked hosts; nil links none.
 	Hosts *hosts.Manager
 	Envs  mcp.Environments
@@ -157,6 +160,11 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 			if err := launch.ValidSwitch(p.Handoff.Provider, p.Handoff.Model, ""); err != nil {
 				return nil, err
 			}
+		}
+		if err := a.Wake(); err != nil {
+			return nil, err
+		}
+		if p.Handoff != nil {
 			driver, ok := a.Driver().(interface {
 				Handoff(context.Context, proto.ChatHandoff, string, func()) error
 			})
@@ -171,6 +179,23 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 			}
 			began(ctx, a, starts)
 			return map[string]any{"started": true}, nil
+		}
+		if h.Route != nil && !turnless(a, p.Text) {
+			start := func() { h.Checkpoints.Start(ctx, a) }
+			// Another agent's chat wouldn't show who sent a wake.
+			if p.Origin != "" && p.Origin != orch.OriginUser {
+				start = nil
+			}
+			starts := a.Starts()
+			sent, err := h.Route(ctx, a.ID(), p.Text, start)
+			if err != nil {
+				h.Checkpoints.Forget(a.ID())
+				return nil, err
+			}
+			if sent {
+				began(ctx, a, starts)
+				return map[string]any{"started": true}, nil
+			}
 		}
 		if !turnless(a, p.Text) {
 			h.Checkpoints.Start(ctx, a)
@@ -369,7 +394,7 @@ func (h *Host) launchOn(ctx context.Context, e orch.Effect, p orch.LaunchPayload
 	if err != nil {
 		return nil, &orch.Failure{Code: orch.CodeUnavailable, Message: err.Error()}
 	}
-	return map[string]any{"childId": child, "targetId": child}, nil
+	return map[string]any{"childId": child, "targetId": child, "access": access}, nil
 }
 
 func (h *Host) launch(e orch.Effect, p orch.LaunchPayload) (map[string]any, error) {
@@ -663,6 +688,10 @@ func outsideGit(f registry.File, cwd string) bool {
 }
 
 func (h *Host) Schedules() mcp.Schedules { return h.Sched }
+
+func (h *Host) Board() mcp.Board { return h.Tickets }
+
+func (h *Host) ProjectFile() registry.File { return h.Projects.Load() }
 
 func (h *Host) Environments() mcp.Environments { return h.Envs }
 

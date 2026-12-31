@@ -104,8 +104,11 @@ const DEFAULT_LABELS: [(&str, &str); 4] = [("Bug", "#eb5757"), ("Feature", "#bb8
 
 /// `name`'s `#rrggbb`, empty for a label with no color.
 pub(crate) fn label_hex<'a>(board: &'a Snapshot, name: &str) -> &'a str {
-    let defaults = || DEFAULT_LABELS.iter().filter(|_| board.labels.is_empty()).find(|(n, _)| *n == name).map(|(_, c)| *c);
-    board.labels.iter().find(|l| l.name == name).map(|l| l.color.as_str()).or_else(defaults).unwrap_or_default()
+    if board.labels.is_empty() {
+        DEFAULT_LABELS.iter().find(|(n, _)| *n == name).map_or("", |(_, color)| *color)
+    } else {
+        board.labels.iter().find(|l| l.name == name).map_or("", |l| l.color.as_str())
+    }
 }
 
 /// The labels to offer: the board's own (the defaults from a pocketd that keeps none), then any a ticket carries
@@ -1187,6 +1190,20 @@ mod tests {
         let got = |f: Filters| arrange(&tickets, &f, Order::Activity)[Col::Todo as usize].clone();
         assert_eq!(got(Filters { priority: Choice { values: vec![1, 2], not: false }, ..Default::default() }), vec![0, 1]);
         assert_eq!(got(Filters { priority: Choice { values: vec![1, 2], not: true }, ..Default::default() }), vec![2]);
+    }
+
+    #[test]
+    fn board_labels_replace_the_defaults_even_when_a_ticket_still_uses_one() {
+        let mut board = Snapshot::default();
+        assert_eq!(label_hex(&board, "Bug"), "#eb5757");
+        assert_eq!(label_hex(&board, "Other"), "");
+        let mut t = ticket("a", State::Todo, Status::None);
+        t.labels = vec!["Bug".into(), "Custom".into()];
+        board.tickets.push(t);
+        board.labels.push(Label { name: "Custom".into(), color: "#123456".into() });
+        assert_eq!(label_hex(&board, "Bug"), "");
+        assert_eq!(label_hex(&board, "Custom"), "#123456");
+        assert_eq!(label_list(&board), [board.labels[0].clone(), Label { name: "Bug".into(), color: String::new() }]);
     }
 
     #[test]

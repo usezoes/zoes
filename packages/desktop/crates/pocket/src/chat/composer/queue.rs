@@ -4,9 +4,15 @@ use crate::desktop::chrome::id;
 use agents::queue::Entry;
 use chat::{Delivery, Pending};
 use gpui_kit::component::input::RopeExt as _;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use std::rc::Rc;
 use theme::*;
+
+const ROW_HEIGHT: f32 = 32.;
+const VISIBLE_ROWS: usize = 4;
 
 /// The composer's text once a held send comes back to it: under what was already typed, which it doesn't replace.
 fn editing(draft: &str, held: &str) -> String {
@@ -34,12 +40,8 @@ fn number(n: usize) -> Div {
         .child((n + 1).to_string())
 }
 
-fn header_note(paused: bool, held: bool) -> &'static str {
-    match (paused, held) {
-        (_, true) => "held after Stop, your next message sends them",
-        (true, false) => "paused",
-        (false, false) => "send in order after this turn",
-    }
+fn first_line(text: &str) -> &str {
+    text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default()
 }
 
 pub(super) fn control(key: String, tip: &'static str) -> Stateful<Div> {
@@ -54,6 +56,7 @@ pub(super) fn control(key: String, tip: &'static str) -> Stateful<Div> {
         .rounded(px(7.))
         .cursor_pointer()
         .hover(|s| s.bg(FILL_3))
+        .active(|s| s.bg(FILL_4))
         .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
 }
 
@@ -84,22 +87,74 @@ pub(crate) enum Queue {
     EntryCancel(String),
 }
 
+struct QueueView {
+    composer: Entity<ComposerState>,
+    tray: Rc<Tray>,
+    scroll: UniformListScrollHandle,
+}
+
 impl ComposerState {
-    /// The tray over the box: what waits, numbered in the order it goes, each with Steer, Edit and Remove; none when nothing waits.
-    /// Once the user stopped the turn, or it failed, nothing goes until Resume.
-    /// A pocketd that keeps the queue lists its entries first, with Send now, Move and Remove; a send held here follows.
-    /// A click on the header folds the tray to the header alone.
-    pub(super) fn queue_tray(&self, tray: &Tray, cx: &mut Context<Self>) -> Option<Div> {
-        let Tray { agent, sends: rows, entries, paused, held } = tray;
-        if rows.is_empty() && entries.is_empty() {
+    pub(super) fn queue_tray(tray: Tray, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        if tray.sends.is_empty() && tray.entries.is_empty() {
             return None;
         }
-        let ask = |agent: &String, what: Queue| {
-            let agent = agent.clone();
-            cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatBoxEvent::Queue { agent: agent.clone(), what: what.clone() }))
-        };
-        let folded = self.queue_folded;
-        let resume = paused.then(|| {
+        let tray = Rc::new(tray);
+        let composer = cx.entity();
+        // GPUI's use_keyed_state would forward each spring tick to Desktop.
+        let view = window.with_global_id(id(format!("chat-queue:{}", tray.agent)), |id, window| {
+            window.with_element_state(id, |view: Option<Entity<QueueView>>, _| {
+                let view = view.unwrap_or_else(|| cx.new(|_| QueueView { composer, tray: tray.clone(), scroll: UniformListScrollHandle::new() }));
+                (view.clone(), view)
+            })
+        });
+        view.update(cx, |view, _| view.tray = tray);
+        Some(surface().py(px(6.)).child(view))
+    }
+}
+
+impl Render for QueueView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let folded = self.composer.read(cx).queue_folded;
+        let tray = self.tray.clone();
+        let composer = self.composer.clone();
+        let scroll = self.scroll.clone();
+        div().flex().flex_col().with_spring(id(format!("queue-fold:{}", tray.agent)), SpringAnimation::new(SPRING).to(!folded), move |d, t| {
+            let open = t.0.clamp(0., 1.);
+            let d = d.child(tray.header(&composer, folded, open));
+            if open == 0. {
+                return d;
+            }
+            let count = tray.entries.len() + tray.sends.len();
+            let height = ROW_HEIGHT * count.min(VISIBLE_ROWS) as f32;
+            let rows =
+                uniform_list("queued-messages", count, move |range, _, _| range.map(|i| tray.row(i, &composer)).collect()).h(px(height)).track_scroll(&scroll);
+            let list = div().id("queue-rows").relative().when(count > VISIBLE_ROWS, |d| d.pr(px(12.))).child(rows).vertical_scrollbar(&scroll);
+            d.child(div().h(px(height * open)).overflow_hidden().opacity(open).child(list))
+        })
+    }
+}
+
+impl Tray {
+    fn note(&self, folded: bool) -> &str {
+        if self.held {
+            return "Held after Stop · send a message to resume";
+        }
+        if self.paused {
+            return "Paused";
+        }
+        if folded {
+            let next = self.entries.first().map(|e| &e.entry.text).or_else(|| self.sends.first().map(|p| &p.text));
+            if let Some(line) = next.map(|text| first_line(text)).filter(|line| !line.is_empty()) {
+                return line;
+            }
+        }
+        "After this turn"
+    }
+
+    fn header(&self, composer: &Entity<ComposerState>, folded: bool, open: f32) -> Stateful<Div> {
+        let agent = &self.agent;
+        let resume = self.paused.then(|| {
+            let composer = composer.clone();
             let agent = agent.clone();
             control(format!("chat-queue-resume:{agent}"), "Send the queued messages in order")
                 .px(px(8.))
@@ -107,14 +162,16 @@ impl ComposerState {
                 .text_color(TEXT_2)
                 .child(icon("play", 12., TEXT_2))
                 .child("Resume")
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                .on_click(move |_: &ClickEvent, _, cx| {
                     cx.stop_propagation();
-                    cx.emit(ChatBoxEvent::Queue { agent: agent.clone(), what: Queue::Resume });
-                }))
+                    composer.update(cx, |_, cx| cx.emit(ChatBoxEvent::Queue { agent: agent.clone(), what: Queue::Resume }));
+                })
         });
-        let header = div()
+        let composer = composer.clone();
+        let chevron = icon("chevron-right", 13., TEXT_3).with_transformation(Transformation::rotate(radians(std::f32::consts::FRAC_PI_2 * open)));
+        div()
             .id(id(format!("chat-queue-fold:{agent}")))
-            .min_h(px(26.))
+            .h(px(30.))
             .mx(px(-6.))
             .px(px(6.))
             .flex()
@@ -123,19 +180,41 @@ impl ComposerState {
             .rounded(px(7.))
             .cursor_pointer()
             .hover(|s| s.bg(FILL_3))
+            .active(|s| s.bg(FILL_4))
             .text_size(px(12.))
             .text_color(TEXT_2)
             .child(icon("list", 13., TEXT_2))
-            .child(div().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(format!("{} queued", rows.len() + entries.len())))
-            .child(header_note(*paused, *held))
-            .child(div().flex_1())
+            .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(format!("{} queued", self.sends.len() + self.entries.len())))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(if self.paused || self.held { WAITING_TEXT } else { TEXT_3 })
+                    .child(self.note(folded).to_string()),
+            )
             .children(resume)
-            .child(icon(if folded { "chevron-right" } else { "chevron-down" }, 13., TEXT_4))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.queue_folded ^= true;
-                cx.notify();
-            }));
-        let row = |(n, p): (usize, &Pending)| {
+            .child(chevron)
+            .on_click(move |_, _, cx| {
+                composer.update(cx, |this, cx| {
+                    this.queue_folded ^= true;
+                    cx.notify();
+                })
+            })
+    }
+
+    fn row(&self, index: usize, composer: &Entity<ComposerState>) -> Div {
+        let Tray { agent, sends: rows, entries, .. } = self;
+        let ask = |what: Queue| {
+            let composer = composer.clone();
+            let agent = agent.clone();
+            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                composer.update(cx, |_, cx| cx.emit(ChatBoxEvent::Queue { agent: agent.clone(), what: what.clone() }))
+            }
+        };
+        let row = div().w_full().h(px(ROW_HEIGHT)).flex().items_center().gap(px(8.)).text_size(px(13.)).child(number(index));
+        if index >= entries.len() {
+            let p = &rows[index - entries.len()];
             let key = |what: &str| format!("chat-queue-{what}:{agent}:{}", p.id);
             let steer = control(key("steer"), "Send into the turn underway")
                 .px(px(8.))
@@ -144,73 +223,43 @@ impl ComposerState {
                 .text_color(TEXT_2)
                 .child(icon("forward", 12., TEXT_2))
                 .child("Steer")
-                .on_click(ask(agent, Queue::Steer(p.id)));
-            div()
-                .min_h(px(32.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .text_size(px(13.))
-                .child(number(n))
-                .child(div().flex_1().min_w_0().truncate().text_color(TEXT_BODY).child(p.text.lines().next().unwrap_or_default().to_string()))
+                .on_click(ask(Queue::Steer(p.id)));
+            return row
+                .child(div().flex_1().min_w_0().truncate().text_color(TEXT_BODY).child(first_line(&p.text).to_string()))
                 .child(steer)
-                .child(control(key("edit"), "Edit queued message").child(icon("pencil", 13., TEXT_3)).on_click(ask(agent, Queue::Edit(p.id))))
-                .child(control(key("remove"), "Remove queued message").child(icon("x", 13., TEXT_3)).on_click(ask(agent, Queue::Remove(p.id))))
+                .child(control(key("edit"), "Edit queued message").child(icon("pencil", 13., TEXT_3)).on_click(ask(Queue::Edit(p.id))))
+                .child(control(key("remove"), "Remove queued message").child(icon("x", 13., TEXT_3)).on_click(ask(Queue::Remove(p.id))));
+        }
+        let w = &entries[index];
+        let e = &w.entry;
+        let key = |what: &str| format!("chat-queue-{what}:{agent}:{}", e.id);
+        let move_by = |up: bool, tip: &'static str, name: &'static str| {
+            let to = if up { w.up } else { w.down };
+            let button = control(key(if up { "up" } else { "down" }), tip).child(icon(name, 12., if to { TEXT_3 } else { TEXT_6 }));
+            if to { button.on_click(ask(if up { Queue::EntryUp(e.id.clone()) } else { Queue::EntryDown(e.id.clone()) })) } else { button.cursor_default() }
         };
-        let entry_row = |(n, w): (usize, &Waiting)| {
-            let e = &w.entry;
-            let key = |what: &str| format!("chat-queue-{what}:{agent}:{}", e.id);
-            let move_by = |up: bool, tip: &'static str, name: &'static str| {
-                let to = if up { w.up } else { w.down };
-                let button = control(key(if up { "up" } else { "down" }), tip).child(icon(name, 12., if to { TEXT_3 } else { TEXT_6 }));
-                if to {
-                    button.on_click(ask(agent, if up { Queue::EntryUp(e.id.clone()) } else { Queue::EntryDown(e.id.clone()) }))
-                } else {
-                    button.cursor_default()
-                }
-            };
-            let sending = e.state == "sending";
-            let controls = (!sending).then(|| {
-                div()
-                    .flex()
-                    .items_center()
-                    .child(move_by(true, "Move up", "chevron-up"))
-                    .child(move_by(false, "Move down", "chevron-down"))
-                    .child(
-                        control(key("send-now"), "Send now, ahead of the turn's end")
-                            .px(px(8.))
-                            .gap(px(5.))
-                            .text_size(px(12.))
-                            .text_color(TEXT_2)
-                            .child(icon("forward", 12., TEXT_2))
-                            .child("Send now")
-                            .on_click(ask(agent, Queue::EntrySendNow(e.id.clone()))),
-                    )
-                    .child(control(key("edit"), "Edit queued message").child(icon("pencil", 13., TEXT_3)).on_click(ask(agent, Queue::EntryEdit(e.id.clone()))))
-                    .child(control(key("remove"), "Remove queued message").child(icon("x", 13., TEXT_3)).on_click(ask(agent, Queue::EntryCancel(e.id.clone()))))
-            });
+        let sending = e.state == "sending";
+        let controls = (!sending).then(|| {
             div()
-                .min_h(px(32.))
                 .flex()
                 .items_center()
-                .gap(px(8.))
-                .text_size(px(13.))
-                .child(number(n))
+                .child(move_by(true, "Move up", "chevron-up"))
+                .child(move_by(false, "Move down", "chevron-down"))
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(if e.origin == "user" { TEXT_BODY } else { TEXT_3 })
-                        .child(e.text.lines().next().unwrap_or_default().to_string()),
+                    control(key("send-now"), "Send now, ahead of the turn's end")
+                        .px(px(8.))
+                        .gap(px(5.))
+                        .text_size(px(12.))
+                        .text_color(TEXT_2)
+                        .child(icon("forward", 12., TEXT_2))
+                        .child("Send now")
+                        .on_click(ask(Queue::EntrySendNow(e.id.clone()))),
                 )
-                .children(controls)
-        };
-        let tray = surface().child(header);
-        if folded {
-            return Some(tray);
-        }
-        Some(tray.children(entries.iter().enumerate().map(entry_row)).children(rows.iter().enumerate().map(|(n, p)| row((entries.len() + n, p)))))
+                .child(control(key("edit"), "Edit queued message").child(icon("pencil", 13., TEXT_3)).on_click(ask(Queue::EntryEdit(e.id.clone()))))
+                .child(control(key("remove"), "Remove queued message").child(icon("x", 13., TEXT_3)).on_click(ask(Queue::EntryCancel(e.id.clone()))))
+        });
+        row.child(div().flex_1().min_w_0().truncate().text_color(if e.origin == "user" { TEXT_BODY } else { TEXT_3 }).child(first_line(&e.text).to_string()))
+            .children(controls)
     }
 }
 
@@ -353,8 +402,31 @@ pub(crate) fn surface() -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{editing, waiting};
+    use super::{Entry, Tray, Waiting, editing, waiting};
     use chat::{Outgoing, Transcript};
+
+    #[test]
+    fn a_folded_queue_follows_the_first_message_but_never_hides_a_pause() {
+        let mut out = Outgoing::default();
+        out.push("Local follow-up".into(), true, 0);
+        let mut tray = Tray { agent: "a".into(), sends: out.list().to_vec(), entries: vec![], paused: false, held: false };
+        assert_eq!(tray.note(true), "Local follow-up");
+        let entry = Entry { text: "\n  Check the build  \nThen lint".into(), ..Entry::default() };
+        tray.entries.push(Waiting { entry, up: false, down: false });
+        assert_eq!(tray.note(true), "Check the build");
+        assert_eq!(tray.note(false), "After this turn");
+        tray.paused = true;
+        assert_eq!(tray.note(true), "Paused");
+        tray.held = true;
+        assert_eq!(tray.note(true), tray.note(false));
+        assert!(tray.note(true).contains("Stop"));
+        tray.held = false;
+        tray.paused = false;
+        tray.entries.clear();
+        assert_eq!(tray.note(true), "Local follow-up");
+        tray.sends.clear();
+        assert_eq!(tray.note(true), "After this turn");
+    }
 
     #[test]
     fn the_queue_lists_only_queued_sends() {

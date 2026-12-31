@@ -1,0 +1,46 @@
+---
+import Docs from "../../layouts/Docs.astro";
+---
+<Docs title="Link your devices with Zoes Cloud – Zoes docs" description="Sign in on your computers and iPhone, check the direct connection between devices and troubleshoot an unreachable machine." path="/docs/cloud">
+	<article>
+		<h1>Link your devices with Zoes Cloud</h1>
+		<p class="lede">Start a session on one computer and follow it from another computer or an iPhone. The agent keeps running on the original machine, so leave it awake and connected.</p>
+
+		<h2 id="choose-a-connection">Choose a connection</h2>
+		<p>You can work locally without a Zoes account. To work across devices, choose how to reach the machine that will run the agent.</p>
+		<div class="table-wrap">
+			<table>
+				<thead><tr><th>What you want to do</th><th>How to connect</th></tr></thead>
+				<tbody>
+					<tr><td>See machines on the same account</td><td>Sign in to <strong>Zoes Cloud</strong> on each device. They need a direct network connection.</td></tr>
+					<tr><td>Work on a server you can log in to</td><td><a href="/docs/hosts">Connect over SSH</a>. Zoes can install its background service on the server.</td></tr>
+					<tr><td>Rent a machine for a session</td><td>Set up an <a href="/docs/sandboxes">Instabox sandbox</a>. Instabox supplies the machine and handles billing.</td></tr>
+					<tr><td>Get iPhone alerts or connect an Android phone</td><td>Pair an <a href="/docs/iphone#pair-the-phone">iPhone</a> or <a href="/docs/android#pair-the-phone">Android phone</a> by QR code over Tailscale.</td></tr>
+				</tbody>
+			</table>
+		</div>
+
+		<h2 id="sign-in">Sign in on each device</h2>
+		<ol>
+			<li>On the computer with your project, open <strong>Settings › Zoes Cloud</strong> and click <strong>Sign in</strong>.</li>
+			<li>Check that the browser shows the same code and device. Continue with GitHub, Google or Apple. Your first sign-in creates the account.</li>
+			<li>Repeat on your other computer with the same account. On <a href="/docs/iphone">iPhone</a>, tap <strong>Sign in to Zoes Cloud</strong> at the end of the introduction or use <strong>Settings › Zoes Cloud</strong>.</li>
+			<li>On the second computer, open <strong>Settings › Machines</strong> and look for <strong>Connected</strong> beside the first one. On iPhone, check <strong>Settings › Machines on your account</strong>.</li>
+		</ol>
+		<p>Open a session you recognize and check the machine name before sending a prompt. Each computer uses its own <a href="/docs/accounts">agent accounts</a>, files and installed tools.</p>
+
+		<h2 id="what-syncs">Where the work stays</h2>
+		<p>Zoes Cloud keeps your account, device list and connection details. Your devices connect directly to <code>pocketd</code> on the machine running the session. Zoes Cloud doesn't store your projects, conversations or code.</p>
+		<p>Opening the chat on another device leaves the checkout in place. To continue working after you shut down the original computer, <a href="/docs/move">move the session</a> first.</p>
+
+		<h2 id="reconnect">If a machine is unreachable</h2>
+		<ul>
+			<li><strong>Missing from the list.</strong> Compare the signed-in accounts in <strong>Settings › Zoes Cloud</strong> on both devices.</li>
+			<li><strong>Listed but offline.</strong> Wake the machine. Join the same network or connect both devices to the same Tailscale network. On the machine with the project, check that <strong>Settings › Phone &amp; Remote › Reachable from</strong> is set to <strong>Tailnet</strong>.</li>
+			<li><strong>Still disconnected.</strong> On the other computer, open the machine's menu in <strong>Settings › Machines</strong> and choose <strong>Reconnect</strong>. See the <a href="/docs/architecture#ports">network ports</a> if your network filters connections.</li>
+		</ul>
+
+		<h2 id="sign-out">Disconnect a device</h2>
+		<p>On a computer, choose <strong>Sign out</strong> in <strong>Settings › Zoes Cloud</strong>. To sign out an iPhone from your computer, open <strong>Settings › Phone &amp; Remote</strong> and choose <strong>Sign out</strong> beside the phone. A separate QR pairing stays active until you <a href="/docs/iphone#remove-a-phone">unpair it</a>.</p>
+	</article>
+</Docs>

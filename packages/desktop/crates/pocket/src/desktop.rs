@@ -1,3 +1,4 @@
+pub(crate) mod alert;
 pub(crate) mod alerts;
 pub(crate) mod caption;
 pub(crate) mod chrome;
@@ -179,7 +180,7 @@ impl Desktop {
         let changes_subs = cx.subscribe_in(&changes, window, Self::on_changes_event);
         let explorer = cx.new(|_| Explorer::new());
         let preview = cx.new(|_| Previews::new());
-        let preview_subs = cx.subscribe(&preview, Self::on_preview_event);
+        let preview_subs = cx.subscribe_in(&preview, window, Self::on_preview_event);
         let explorer_subs = cx.subscribe_in(&explorer, window, Self::on_explorer_event);
         let pr = cx.new(|cx| PrSide::new(window, cx));
         let pr_subs = [cx.subscribe_in(&pr, window, Self::on_pr_event), cx.observe(&pr, |_, _, cx| cx.notify())];
@@ -221,13 +222,28 @@ impl Desktop {
             Some((consent, subs)) => (Some(consent), Some(subs)),
             None => (None, None),
         };
+        let updated = crate::updates::after_install(channel::version(), store.seen_version.as_deref(), channel::is_release());
+        #[cfg(target_os = "macos")]
+        // An older build may have opened its cover even if it failed to save its version.
+        if channel::is_release() && store.seen_version.as_deref() != Some(channel::version()) {
+            crate::updates::dismiss_legacy_overlay(window);
+        }
         let updates = Updates::new(&mut store, cx);
         let star = cx.new(|_| Star::new(&mut store, &updates.update, crate::star::unix_now()));
         let star_subs = cx.subscribe_in(&star, window, Self::on_star_event);
-        let agent_cli_subs = cx.subscribe_in(&sidebar.read(cx).agent_cli.clone(), window, Self::on_agent_cli_event);
+        let agent_cli = sidebar.read(cx).agent_cli.clone();
+        // The new-session page draws this machine's install, so it redraws with it.
+        let agent_cli_subs = [cx.subscribe_in(&agent_cli, window, Self::on_agent_cli_event), cx.observe(&agent_cli, |_, _, cx| cx.notify())];
         let (side_panel, side_panel_subs) = SidePanel::new(&store, window, cx);
         let creates_subs = cx.subscribe_in(&creates, window, Self::on_creates_event);
-        let terminals = cx.new(|_| Terminals::new(crate::terminals::sessions::config(&store.terminal)));
+        let terminals = cx.new(|cx| {
+            let mut terminals = Terminals::new(crate::terminals::sessions::config(&store.terminal));
+            if updated {
+                terminals.link.after_install(Instant::now());
+                terminals.watch_link(cx);
+            }
+            terminals
+        });
         let terminals_subs = [
             cx.subscribe(&terminals, |this, _, ev: &crate::terminals::TerminalsEvent, cx| this.on_terminals_event(ev, cx)),
             cx.observe(&terminals, |_, _, cx| cx.notify()),
@@ -263,7 +279,7 @@ impl Desktop {
         _subs.push(palette_subs);
         _subs.push(graph_subs);
         _subs.push(star_subs);
-        _subs.push(agent_cli_subs);
+        _subs.extend(agent_cli_subs);
         _subs.extend(side_panel_subs);
         _subs.push(creates_subs);
         _subs.extend(sidebar_subs);
@@ -419,7 +435,7 @@ impl Desktop {
         for s in self.diff.panes.values() {
             s.view.update(cx, |p, _| p.view.file = None);
         }
-        self.preview.update(cx, |p, _| p.state.panes.values_mut().for_each(|f| f.file = None));
+        self.preview.update(cx, |p, cx| p.clear_files(cx));
         self.explorer.update(cx, |e, cx| e.clear_tree(cx));
     }
 
@@ -522,7 +538,7 @@ impl Desktop {
         match doc {
             Doc::File(path) => {
                 let source = self.store.files.markdown_source;
-                self.preview.update(cx, |p, _| p.state.open(pane, path, source));
+                self.preview.update(cx, |p, cx| p.open(pane, path, source, cx));
                 self.load_file(pane, cx);
             }
             Doc::Diff(path) => {
@@ -565,7 +581,7 @@ impl Desktop {
         let panes = self.pane_ids(cx);
         self.diff.retain_panes(&panes);
         self.commit.retain_panes(&panes);
-        self.preview.update(cx, |p, _| p.retain_panes(&panes));
+        self.preview.update(cx, |p, cx| p.retain_panes(&panes, cx));
         self.browsers.retain_panes(&panes);
         for pane in panes {
             if let Some(Tab::Doc(doc)) = self.pane_tab(pane, cx)
@@ -623,7 +639,7 @@ impl Desktop {
 
     /// Whether the main view shows panes with no overlay, menu or creating page over them.
     pub(crate) fn panes_on_screen(&self, cx: &App) -> bool {
-        self.session_tree(cx).is_some() && self.shown_create(cx).is_none() && self.overlay.is_none() && !self.menu_open(cx)
+        self.session_tree(cx).is_some() && !self.making_page(cx) && self.overlay.is_none() && !self.menu_open(cx)
     }
 
     /// The worktree whose panes the main view shows.
@@ -668,7 +684,8 @@ impl Desktop {
     /// Worktree `tree` on screen with nothing open in it, once the saved layouts are back.
     /// A session starts in a folder, which for a Local is its project's main checkout.
     fn idle(&self, tree: &str, cx: &App) -> bool {
-        self.workspaces.read(cx).is_restored()
+        !crate::sandbox::is_tree(tree)
+            && self.workspaces.read(cx).is_restored()
             && new_session::may_start(&self.agents)
             && self.place(cx).as_deref() == Some(tree)
             && !self.in_use(tree, cx)
@@ -687,11 +704,15 @@ impl Desktop {
         if matches!(self.terminals.read(cx).link.update(now), Some(Update::Back(_))) {
             window.request_animation_frame();
         }
-        let mut panes = false;
+        let (mut panes, mut new_session) = (false, false);
         let body = match self.session_tree(cx) {
             _ if self.shown_create(cx).is_some() => {
                 panes = true;
                 self.creating_page(window, cx)
+            }
+            _ if self.shown_sandbox(cx).is_some() => {
+                panes = true;
+                self.sandbox_page(window, cx)
             }
             Some(_) if self.idle_main(cx) => {
                 // Every way onto the main checkout ends here, and opening the page needs the window; re-checked since the frame may be stale by then.
@@ -704,9 +725,7 @@ impl Desktop {
             }
             Some(_) if self.idle_here(cx).is_some() => {
                 cx.defer_in(window, |this, window, cx| {
-                    // A new Local is on screen before pocketd answers its create.
-                    let form = this.new_form.read(cx);
-                    if let Some(tree) = this.idle_here(cx).filter(|_| !form.shown() && !form.waiting() && this.overlay.is_none()) {
+                    if let Some(tree) = this.idle_here(cx).filter(|_| !this.new_form.read(cx).shown() && this.overlay.is_none()) {
                         this.start_here_action(tree, window, cx);
                     }
                 });
@@ -718,29 +737,17 @@ impl Desktop {
             }
             None if self.terminals.read(cx).link.is_down() || self.terminals.read(cx).link.update(now).is_some() => self.link_page(cx),
             None if self.new_form.read(cx).shown() && self.screen == Screen::Sessions => {
-                panes = true;
+                (panes, new_session) = (true, true);
                 theme::set_image_behind(self.store.appearance.background.is_some());
                 self.new_session_page(window, cx)
             }
             None => self.screen_view(window, cx).unwrap_or_else(|| self.blank_page(cx)),
         };
+        if !new_session {
+            self.new_form.update(cx, |f, cx| f.covered(cx));
+        }
         let page = if panes { div() } else { ui::page(div()) };
         (page.relative().flex_1().min_w_0().h_full().flex().flex_col().overflow_hidden().child(body).child(self.toasts_view(cx)), panes)
-    }
-
-    #[cfg(target_os = "macos")]
-    fn opening(&self, gate: crate::sign_in::Gate, cx: &App) -> crate::updates::transition::Opening {
-        let (now, link) = (Instant::now(), &self.terminals.read(cx).link);
-        crate::updates::transition::Opening {
-            held: gate == crate::sign_in::Gate::Hold,
-            said_hello: self.agents.said_hello(),
-            waiting: link.is_down() || link.update(now).is_some(),
-            stuck: link.hint(now).is_some(),
-            signing_in: gate == crate::sign_in::Gate::SignIn,
-            // A host can take long to answer, or never do.
-            laid_out: self.workspaces.read(cx).is_restored()
-                && (self.git_refresh.done > 0 || ::project::all_listed(&self.store.projects, &self.worktrees, |p| hosts::host_of(p).is_none())),
-        }
     }
 
     fn link_page(&self, cx: &mut Context<Self>) -> Div {
@@ -848,20 +855,33 @@ impl Render for Desktop {
         {
             window.request_animation_frame();
         }
-        let gate = self.sync_sign_in(window, cx);
-        #[cfg(target_os = "macos")]
-        self.updates.uncover(!self.capturing && self.opening(gate, cx).ready(), window);
+        let gate = self.sync_sign_in(cx);
+        let hold = gate == crate::sign_in::Gate::Hold;
+        if self.terminals.read(cx).link.hold_hand_back != hold {
+            self.terminals.update(cx, |t, cx| {
+                t.link.hold_hand_back = hold;
+                cx.notify();
+            });
+        }
+        let updating = self.terminals.read(cx).link.update(now).is_some();
+        self.sync_sign_in_texture(gate == crate::sign_in::Gate::SignIn && !updating, window, cx);
         self.sync_view(window, cx);
         self.sync_browser(window, cx);
-        self.sync_videos(window, cx);
+        self.sync_preview_pages(window, cx);
+        theme::set_native_view_behind(self.preview.read(cx).has_native_video());
         self.sync_chat_pages(cx);
         let welcome = self.welcome_view(now, reduce_motion, window, cx);
         // The app isn't built while the welcome or the sign-in covers it, so what animates in it asks for no frames.
         let shown = gate == crate::sign_in::Gate::Open && !self.first_run.welcome.as_ref().is_some_and(|w| w.read(cx).covers());
-        let sign_in = self.sign_in_view(gate, cx);
+        // An account status can arrive while the old service is still updating.
         let gated = gate != crate::sign_in::Gate::Open;
+        let sign_in = if gated && updating {
+            Some(div().absolute().inset_0().flex().flex_col().child(self.terminals.clone()).into_any_element())
+        } else {
+            self.sign_in_view(gate, cx)
+        };
         // Each screen's top bar holds the caption buttons; the welcome and the sign-in have none, so the strip does.
-        caption::set_strip(caption::HAS_CAPTION && !shown);
+        caption::set_strip(!shown);
         let settings = self.screen == Screen::Settings;
         if settings {
             self.sync_settings(cx);
@@ -872,21 +892,22 @@ impl Render for Desktop {
         let lead = (shown && !settings).then(|| self.lead(window, cx));
         let nav_width = self.width(crate::desktop::chrome::Column::Projects, 272.);
         let column = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.nav(nav_width, cx)).into_any_element());
+        if !shown || settings {
+            self.new_form.update(cx, |f, cx| f.covered(cx));
+        }
         let mut panes = false;
         let page = shown.then(|| {
-            if settings {
+            let page = if settings {
                 self.settings.clone().into_any_element()
             } else {
                 let (page, framed) = self.main_view(window, cx);
                 panes = framed;
                 if framed {
-                    page.into_any_element()
-                } else if caption::HAS_CAPTION || matches!(self.screen, Screen::Activity | Screen::Board | Screen::Automations | Screen::PullRequests) {
-                    crate::desktop::chrome::page_frame(page)
-                } else {
-                    page.into_any_element()
+                    return page;
                 }
-            }
+                page.into_any_element()
+            };
+            crate::panels::shell([page], [])
         });
         // The finder opened from the new-session page has no overlay under it.
         let settings_modal = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.modal(nav_width, window, cx))).flatten();
@@ -976,7 +997,10 @@ impl Render for Desktop {
             // Bound shortcuts run before `capture_key_down`, so under the welcome the app's own have no handler.
             .when(shown, |root| {
                 root.on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                    if this.screen_key(&ev.keystroke, window, cx) || this.type_into_chat(&ev.keystroke, window, cx) {
+                    if this.screen_key(&ev.keystroke, window, cx)
+                        || this.type_into_chat(&ev.keystroke, window, cx)
+                        || this.paste_into_chat(&ev.keystroke, window, cx)
+                    {
                         cx.stop_propagation();
                     }
                 }))
@@ -1008,6 +1032,7 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::toggle_panel))
                 .on_action(cx.listener(Self::toggle_sidebar))
                 .on_action(cx.listener(Self::toggle_focus))
+                .on_action(cx.listener(Self::toggle_active_sessions))
                 .on_action(cx.listener(Self::zoom_in))
                 .on_action(cx.listener(Self::zoom_out))
                 .on_action(cx.listener(Self::reset_zoom))

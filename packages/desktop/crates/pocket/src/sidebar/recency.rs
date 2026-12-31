@@ -1,18 +1,23 @@
-//! The order the bottom bar's sidebar lists projects and their threads in: those with an agent at work first, the one
-//! that began last on top, then the rest from the last one touched to the first.
+//! The order the bottom bar's sidebar lists projects and their threads in when sorted by recent activity: those with an
+//! agent at work first, the one that began last on top, then the rest from the last one touched to the first.
 
 use crate::desktop::Desktop;
-use crate::sidebar::row_of;
 use crate::spaces::unadded;
 use crate::status::{Card, Status};
 use gpui_kit::*;
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime};
+use store::prefs::sidebar::Pages;
+use store::sections::Sort;
 
 /// How long a row stays among the working ones after its agent stops: a turn can end moments before the next begins,
 /// and the row would drop down the list and jump back.
-const GRACE: Duration = Duration::from_secs(2);
+pub(super) const GRACE: Duration = Duration::from_secs(2);
+
+pub(super) fn orders(pages: Pages, sort: Sort) -> bool {
+    pages == Pages::Bottom && sort == Sort::Recent
+}
 
 /// A project by its id, a thread without a project included, or a tree by its key; apart, as a project's own Local has
 /// its path.
@@ -102,6 +107,10 @@ fn note(seen: &mut HashMap<Key, Seen>, row: Key, now: Seen) {
     seen.entry(row).and_modify(|s| *s = s.and(now)).or_insert(now);
 }
 
+pub(super) fn made_ms(created: Option<SystemTime>) -> i64 {
+    created.and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64)
+}
+
 /// Places a tree no session ran in by when it was made, which moves its `project` too; the main one, as old as the
 /// project, only while nothing else tells when that moved. Called once every session is noted.
 fn note_made(seen: &mut HashMap<Key, Seen>, project: &Key, tree: git::Worktree) {
@@ -109,8 +118,7 @@ fn note_made(seen: &mut HashMap<Key, Seen>, project: &Key, tree: git::Worktree) 
     if seen.contains_key(&row) {
         return;
     }
-    let made = tree.created.and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64);
-    let made = Seen { at: made, ..Seen::default() };
+    let made = Seen { at: made_ms(tree.created), ..Seen::default() };
     seen.insert(row, made);
     if !tree.main || !seen.contains_key(project) {
         note(seen, project.clone(), made);
@@ -118,10 +126,10 @@ fn note_made(seen: &mut HashMap<Key, Seen>, project: &Key, tree: git::Worktree) 
 }
 
 impl Desktop {
-    /// Hands the sidebar what each project and thread does, for the order it lists them in; nothing in the side rail's
-    /// sidebar, which keeps the user's.
+    /// Hands the sidebar what each project and thread does, for the order it lists them in; under every sort, so picking
+    /// recent activity starts from what they do now.
     pub(super) fn sync_recency(&self, cx: &mut Context<Self>) {
-        if !self.by_recency() {
+        if self.has_rail() {
             return;
         }
         let mut seen: HashMap<Key, Seen> = HashMap::new();
@@ -132,8 +140,7 @@ impl Desktop {
                 let listed = self.agents.projects.get(checkout).map(Vec::as_slice);
                 for card in self.cards(checkout, cx) {
                     let now = Seen::of(&card, offline);
-                    let tree =
-                        if card.local.is_empty() { row_of(self.tree_of(&card.cwd, cx), listed, || self.tree_of(checkout, cx)) } else { Some(card.local) };
+                    let tree = self.row_key(&card, checkout, listed, cx);
                     tree.into_iter().for_each(|tree| note(&mut seen, Key::Tree(tree), now));
                     note(&mut seen, id.clone(), now);
                 }
@@ -148,20 +155,26 @@ impl Desktop {
         }
         let waits = self.sidebar.update(cx, |s, _| s.recency.observe(seen, Instant::now()));
         if waits {
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(GRACE + Duration::from_millis(50)).await;
-                this.update(cx, |_, cx| cx.notify()).ok();
-            })
-            .detach();
+            observe_again(cx);
         }
     }
 }
 
+pub(super) fn observe_again(cx: &mut Context<Desktop>) {
+    cx.spawn(async move |this, cx| {
+        cx.background_executor().timer(GRACE + Duration::from_millis(50)).await;
+        this.update(cx, |_, cx| cx.notify()).ok();
+    })
+    .detach();
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{GRACE, Key, Recency, Seen, note_made};
+    use super::{GRACE, Key, Recency, Seen, note_made, orders};
     use std::collections::HashMap;
     use std::time::{Duration, Instant, SystemTime};
+    use store::prefs::sidebar::Pages;
+    use store::sections::Sort;
 
     const IDLE: Seen = Seen { working: false, stuck: false, at: 0 };
     const WORKING: Seen = Seen { working: true, ..IDLE };
@@ -179,6 +192,12 @@ mod tests {
 
     fn at(at: i64) -> Seen {
         Seen { at, ..IDLE }
+    }
+
+    #[test]
+    fn only_recent_activity_in_the_bottom_bar_takes_the_order_from_the_user() {
+        let by = |pages| [Sort::Manual, Sort::Name, Sort::Recent].map(|sort| orders(pages, sort));
+        assert_eq!((by(Pages::Bottom), by(Pages::Rail)), ([false, false, true], [false; 3]));
     }
 
     #[test]

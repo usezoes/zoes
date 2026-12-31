@@ -8,14 +8,17 @@ import (
 )
 
 func notInstalled(t *testing.T) *Server {
-	return &Server{Terminals: terminal.NewManager(), Voice: voice.New(voice.Config{Dir: t.TempDir(),
-		Find: func() (string, []string, error) { return "", nil, voice.ErrNotInstalled }})}
+	claude := voice.New(voice.Config{Dir: t.TempDir(), Find: func() (string, []string, error) { return "", nil, voice.ErrNotInstalled }})
+	codex := voice.NewCodex(voice.CodexConfig{Find: func(voice.To) (string, []string, error) { return "", nil, voice.ErrCodexNotInstalled }})
+	return &Server{Terminals: terminal.NewManager(), Voice: voice.NewDictation(claude, codex)}
 }
+
+var neither = voice.ErrNotInstalled.Error() + "\n" + voice.ErrCodexNotInstalled.Error()
 
 func TestVoiceCheckRepliesWithWhyVoiceIsNotUsable(t *testing.T) {
 	c := start(t, notInstalled(t))
 	c.Send(Msg{Op: "voice.check"})
-	if m := recv(t, c, "error"); m.Error != voice.ErrNotInstalled.Error() {
+	if m := recv(t, c, "error"); m.Error != neither {
 		t.Fatalf("%+v", m)
 	}
 }
@@ -23,7 +26,7 @@ func TestVoiceCheckRepliesWithWhyVoiceIsNotUsable(t *testing.T) {
 func TestVoiceStartRepliesWithTheErrorThatStoppedIt(t *testing.T) {
 	c := start(t, notInstalled(t))
 	c.Send(Msg{Op: "voice.start"})
-	if m := recv(t, c, "error"); m.Error != voice.ErrNotInstalled.Error() {
+	if m := recv(t, c, "error"); m.Error != neither {
 		t.Fatalf("%+v", m)
 	}
 }

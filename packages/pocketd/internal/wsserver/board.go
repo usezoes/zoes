@@ -128,21 +128,9 @@ func (c *conn) boardDo(m proto.ClientMessage, ack *proto.Ack) error {
 		if err := c.usableFolder(m.Ticket.Folder); err != nil {
 			return err
 		}
-		before, had := store.Ticket(m.Ticket.ID)
-		t, err := store.SaveIfUnchanged(*m.Ticket, m.StartNow, m.ExpectedChangedAt, now)
+		t, err := store.Edit(c.actor(), nil, now).Save(*m.Ticket, m.StartNow, m.ExpectedChangedAt)
 		ack.TicketID = t.ID
-		if err != nil || !had {
-			return err
-		}
-		if after, ok := store.Ticket(t.ID); ok {
-			if after.Title != before.Title {
-				_ = store.Log(t.ID, c.actor(), proto.EventRenamed, after.Title, now)
-			}
-			if after.Prompt != before.Prompt {
-				_ = store.Log(t.ID, c.actor(), proto.EventDescribed, "", now)
-			}
-		}
-		return nil
+		return err
 	case "board.delete":
 		return store.Delete(m.TicketID)
 	case "board.start":
@@ -153,20 +141,14 @@ func (c *conn) boardDo(m proto.ClientMessage, ack *proto.Ack) error {
 		if !slices.Contains(c.caps, proto.CapBoardPick) {
 			return board.ErrInvalid
 		}
-		if err := store.Pick(m.TicketID, m.Column, now); err != nil {
-			return err
-		}
-		return store.Log(m.TicketID, c.actor(), proto.EventMoved, m.Column, now)
+		return store.Edit(c.actor(), nil, now).Pick(m.TicketID, m.Column)
 	case "board.label":
 		if !slices.Contains(c.caps, proto.CapBoardLabels) {
 			return board.ErrInvalid
 		}
 		return store.AddLabel(m.Name, now)
 	case "board.close":
-		if err := store.Close(m.TicketID, proto.ClosedByUser, now); err != nil {
-			return err
-		}
-		return store.Log(m.TicketID, c.actor(), proto.EventMoved, proto.TicketClosed, now)
+		return store.Edit(c.actor(), nil, now).Close(m.TicketID, proto.ClosedByUser)
 	case "board.reopen":
 		return store.Reopen(m.TicketID, now)
 	}

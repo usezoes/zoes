@@ -1,0 +1,7 @@
+<resources>
+    <!-- What stands before the first frame, on the app's own background. -->
+    <style name="Theme.Zoes" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+    </style>
+    <color name="background">#FFFCF5</color>
+</resources>

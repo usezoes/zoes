@@ -1,18 +1,25 @@
 ---
+import type { Translate } from "../data/home";
+
+type Props = { paper?: boolean; home?: string; t?: Translate };
+const { t = String, home = "/" } = Astro.props;
+
 const repo = "https://github.com/usezoes/zoes";
+const onHome = !!Astro.props.home;
+const paper = onHome || Astro.props.paper;
 const columns: [string, [string, string][]][] = [
-	["Product", [["Features", "/#features"], ["Download", "/#download"], ["iPhone beta", "/download/ios"], ["Alternatives", "/alternatives/"]]],
-	["Docs", [["Get started", "/docs/"], ["Install Zoes", "/docs/install"], ["Supported agents", "/docs/agents"], ["Command line", "/docs/cli"]]],
-	["Blog", [["All posts", "/blog/"], ["Parallel agents", "/blog/run-multiple-claude-code-agents-in-parallel"], ["Remote sessions", "/blog/move-claude-code-session-to-remote-server"], ["RSS feed", "/blog/rss.xml"]]],
-	["Community", [["GitHub", repo], ["Releases", `${repo}/releases`], ["Changelog", "/changelog"], ["Support", "/support"]]],
+	[t("Product"), [[t("Features"), `${home}#features`], [t("Download"), `${home}#download`], [t("Zoes for iPhone"), "/phone"], [t("Alternatives"), "/alternatives/"]]],
+	[t("Docs"), [[t("Get started"), "/docs/"], [t("Install Zoes"), "/docs/install"], [t("Supported agents"), "/docs/agents"], [t("Command line"), "/docs/cli"]]],
+	[t("Blog"), [[t("All posts"), "/blog/"], [t("Parallel agents"), "/blog/run-multiple-claude-code-agents-in-parallel"], [t("Remote sessions"), "/blog/move-claude-code-session-to-remote-server"], [t("RSS feed"), "/blog/rss.xml"]]],
+	[t("Community"), [["GitHub", repo], [t("Releases"), `${repo}/releases`], [t("Changelog"), "/changelog"], [t("Support"), "/support"], [t("Sponsor"), "/sponsor"]]],
 ];
 ---
-<footer class:list={["s-footer", { "s-footer-home": Astro.url.pathname === "/" }]}>
+<footer class:list={["s-footer", { "s-footer-home": onHome, "s-footer-paper": paper }]}>
 	<div class="s-container">
 		<div class="s-footer-grid">
 			<div class="s-footer-brand">
-				<a class="s-brand" href="/"><img src="/assets/icon.png" alt="" width="24" height="24">Zoes</a>
-				<p>One workspace for your coding agents, across all your machines.</p>
+				<a class="s-brand" href={home}><img src="/assets/icon-144.webp" alt="" width="24" height="24">Zoes</a>
+				<p>{t("One workspace for your coding agents, across all your machines.")}</p>
 			</div>
 			{columns.map(([title, links]) => (
 				<nav aria-label={title}>
@@ -23,8 +30,40 @@ const columns: [string, [string, string][]][] = [
 		</div>
 		<div class="s-footer-base">
 			<span>© 2026 usezoes · <a href={`${repo}/blob/main/LICENSE`}>Sustainable Use License 1.0</a></span>
-			<a href="/privacy">Privacy</a>
-			<a href="/terms">Terms</a>
+			<a href="/privacy">{t("Privacy")}</a>
+			<a href="/terms">{t("Terms")}</a>
+			<a href="/terms#refunds">{t("Refunds")}</a>
 		</div>
 	</div>
 </footer>
+
+<script>
+	// Keep direct file links for copied URLs, modified clicks and browsers without JavaScript.
+	document.addEventListener("click", event => {
+		if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		const link = (event.target as Element).closest("a[href]:not([download]):not([target])");
+		const os = link?.getAttribute("href")?.match(/^\/download\/(mac|windows|linux)$/)?.[1];
+		if (!os) return;
+		event.preventDefault();
+		location.href = `/download/thanks?os=${os}`;
+	});
+</script>
+
+<style>
+	.s-footer-paper {
+		--site-ink: #fff3de;
+		--site-muted: #e5cfbf;
+		--site-faint: #d2b8ad;
+		--site-line: #fff3de33;
+		--site-focus: var(--site-ink);
+		--site-max: 1160px;
+		position: relative;
+		background: var(--paper) #291921;
+		background-blend-mode: overlay;
+		padding-top: calc(var(--edge) + 44px);
+		border: 0;
+		mask: url("/orbit/paper/edge.webp") top / 100% var(--edge) no-repeat,
+			linear-gradient(black, black) bottom / 100% calc(100% - var(--edge) + 1px) no-repeat;
+	}
+	.s-footer-home { margin-top: calc(-1 * var(--edge)); }
+</style>

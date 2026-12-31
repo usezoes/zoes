@@ -53,7 +53,7 @@ impl Client {
         Ok(Branches { current, branches, remote, taken })
     }
 
-    pub fn accounts(&self, usage: bool) -> Result<daemon::Msg, String> {
+    pub fn accounts(&self, refresh: Option<&str>) -> Result<daemon::Msg, String> {
         match self {
             Self::Cloud(direct) => {
                 let Reply::Accounts { accounts, .. } = direct.read("account.list", "")? else { return Err("Unexpected account reply".into()) };
@@ -76,7 +76,11 @@ impl Client {
             }
             Self::Socket(host) => {
                 let endpoint = host.as_ref().map_or_else(daemon::Endpoint::own, crate::Host::endpoint);
-                daemon::request_to(&endpoint, &serde_json::json!({"op":if usage { "accounts.usage" } else { "accounts" }}), Duration::from_secs(15))
+                let msg = match refresh {
+                    Some(mode) => serde_json::json!({"op":"accounts.usage","text":mode}),
+                    None => serde_json::json!({"op":"accounts"}),
+                };
+                daemon::request_to(&endpoint, &msg, Duration::from_secs(15))
             }
         }
     }
@@ -114,7 +118,7 @@ mod tests {
             name: "SSH".into(),
             target: crate::Target::alias("ssh"),
             windows: false,
-            boat: None,
+            sandbox: None,
             socket: "/tmp/ssh.sock".into(),
         };
         assert!(matches!(Client::for_machine(Some("ssh"), None, &[host]).unwrap(), Client::Socket(Some(_))));
@@ -183,7 +187,7 @@ mod tests {
         let direct = Direct::new(tx.into());
         direct.connected(&["workspace.v1".into(), agents::workspace::TERMINAL_CAP.into()], &["owner".into()]);
         let client = Client::Cloud(direct.clone());
-        let read = std::thread::spawn(move || client.accounts(false));
+        let read = std::thread::spawn(move || client.accounts(None));
         let sent = rx.recv_timeout(Duration::from_secs(2)).unwrap();
         assert_eq!(sent["type"], "account.list");
         assert!(sent.get("tree").is_none());
@@ -211,9 +215,10 @@ mod tests {
             assert_eq!(serde_json::from_str::<serde_json::Value>(&line).unwrap(), json!({"op":"accounts"}));
             writeln!(&stream, "{}", json!({"ev":"accounts","accounts":[{"id":"builtin","provider":"claude","signedIn":true}]})).unwrap();
         });
-        let host = crate::Host { id: "ssh".into(), name: "SSH".into(), target: crate::Target::alias("ssh"), windows: false, boat: None, socket: path.clone() };
+        let host =
+            crate::Host { id: "ssh".into(), name: "SSH".into(), target: crate::Target::alias("ssh"), windows: false, sandbox: None, socket: path.clone() };
         let client = Client::for_machine(Some("ssh"), None, &[host]).unwrap();
-        assert!(client.accounts(false).unwrap().accounts[0].signed_in);
+        assert!(client.accounts(None).unwrap().accounts[0].signed_in);
         server.join().unwrap();
         std::fs::remove_file(path).unwrap();
     }

@@ -64,7 +64,7 @@ import Blog from "../../layouts/Blog.astro";
 		<tbody>
 			<tr><td>The window, <code>pocket-desktop</code></td><td>Rust, on <a href="https://www.gpui.rs">GPUI</a></td><td>Draws the sidebar, chats, terminals, diffs, and the pull request card, on the GPU. Reads git itself and calls <code>gh</code> for pull requests.</td></tr>
 			<tr><td>The daemon, <code>pocketd</code></td><td>Go</td><td>Owns the terminals, sessions, Board, automations, and the phone connection. Starts at login and outlives the window.</td></tr>
-			<tr><td>The phone app</td><td>SwiftUI</td><td>Native iPhone and iPad app that talks to pocketd over Tailscale. Documented; the site lists it as coming soon.</td></tr>
+			<tr><td>The phone app</td><td>SwiftUI</td><td>Native iPhone and iPad app that talks to pocketd over Tailscale. On the App Store.</td></tr>
 			<tr><td>The protocol</td><td>TypeScript schema</td><td>One WebSocket protocol for the window, the phone, and the <code>zoes</code> command, kept in step with pocketd's Go types and the app's Swift types.</td></tr>
 		</tbody>
 	</table>

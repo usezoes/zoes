@@ -8,59 +8,70 @@ const phoneFig = figure({
 	html: ui.framed(ui.phone({ screen: ui.phoneSessions(ui.HOME_SAMPLE) }), { width: 393, height: 852, scale: 1 }),
 });
 ---
-<Docs title="Pair an iPhone – Zoes, coding agent workspace" description="Install the Zoes iPhone app from TestFlight, pair it with your Mac over Tailscale and get push notifications." path="/docs/iphone">
+<Docs title="Use Zoes on iPhone – Zoes docs" description="Connect by QR code or Zoes Cloud, start and review sessions across machines and test push notifications on iPhone." path="/docs/iphone">
 			<article>
-				<h1>Pair an iPhone <span class="badge-soon">Public beta</span></h1>
-				<p class="lede">Pair your iPhone with your Mac over Tailscale to follow sessions, answer requests and get push notifications.</p>
+				<h1>Use Zoes on iPhone</h1>
+				<p class="lede">Follow sessions, approve commands and review changes from your iPhone. The agent and its files stay on the computer.</p>
 				<Fragment set:html={phoneFig} />
 
 				<h2 id="install-the-app">Install the app</h2>
-				<p>The app is in public beta on TestFlight, Apple's beta app.</p>
-				<ol>
-					<li>On the iPhone, install <a href="https://apps.apple.com/app/testflight/id899247664">TestFlight</a> from the App Store.</li>
-					<li>Open <a href="/download/ios">the Zoes beta invite</a> on the iPhone and tap <strong>Accept</strong>, then <strong>Install</strong>.</li>
-				</ol>
-				<p>TestFlight updates the app when a new beta comes out. Each beta build stops working 90 days after its release, so keep it updated.</p>
+				<p>On your iPhone, download <a href="/download/ios">Zoes – Agent Remote from the App Store</a>. The app requires iOS 18 or later.</p>
 
-				<h2 id="before-you-start">Before you start</h2>
+				<h2 id="before-you-start">Choose how to connect</h2>
 				<ul>
-					<li>Tailscale runs on the Mac and on the iPhone, signed in to the same tailnet. pocketd refuses to pair without it.</li>
-					<li>In Settings › <strong>Phone &amp; Remote</strong>, <strong>Reachable from</strong> is set to <strong>Tailnet</strong>, the default. The <strong>Tailscale</strong> row shows <strong>Connected</strong> and the Mac's Tailscale address. If it doesn't, click <strong>Set up Tailscale</strong>.</li>
+					<li><strong>QR code.</strong> Pair with one computer at a time over Tailscale. Use this option for push notifications or to work without a Zoes account.</li>
+					<li><strong>Zoes Cloud.</strong> <a href="/docs/cloud#sign-in">Sign in with the same account</a> on your computers and iPhone. Join the same network or use Tailscale. A Cloud connection alone doesn't deliver push notifications.</li>
 				</ul>
 
 				<h2 id="pair-the-phone">Pair the phone</h2>
 				<ol>
-					<li>On the Mac, open Settings with <kbd>⌘,</kbd> and select <strong>Phone &amp; Remote</strong>.</li>
+					<li>Connect the computer and iPhone to the same Tailscale network. On the computer, open <strong>Settings › Phone &amp; Remote</strong>.</li>
+					<li>Set <strong>Reachable from</strong> to <strong>Tailnet</strong>. The <strong>Tailscale</strong> row should show <strong>Connected</strong> and the computer's Tailscale address. If it doesn't, click <strong>Set up Tailscale</strong>.</li>
 					<li>Under <strong>Add a phone</strong>, click <strong>Show QR code</strong>. The <strong>Pair phone</strong> dialog shows a QR code and a code. Both expire after 5 minutes.</li>
-					<li>On the iPhone, open the Zoes app and tap <strong>Scan pairing code</strong>. Point the camera at the QR code.</li>
-					<li>Confirm the pairing on the iPhone.</li>
+					<li>On the iPhone, open Zoes and tap <strong>Pair with your machine</strong> at the end of the introduction. Point the camera at the QR code.</li>
+					<li>Check the computer's name and tap <strong>Pair</strong> on the iPhone.</li>
 				</ol>
-				<p>The Mac's dialog says <strong>Paired</strong> and closes. The phone shows in the <strong>Phones</strong> list.</p>
+				<p>The dialog says <strong>Paired</strong> and closes. Check the <strong>Phones</strong> list. To add another computer or enable alerts for a Cloud machine, tap <strong>Settings › Paired Machines › Pair another machine</strong> on iPhone.</p>
 
 				<h3>Enter the code instead</h3>
 				<ol>
 					<li>On the iPhone, tap <strong>Enter code instead</strong>.</li>
-					<li>In <strong>Machine address</strong>, enter the Mac's Tailscale address, such as <code>100.101.102.103</code>. If you leave out the port, the app adds 4517.</li>
-					<li>In <strong>Code</strong>, enter the code that the Mac shows under the QR code.</li>
+					<li>In <strong>Machine address</strong>, enter the computer's Tailscale address, such as <code>100.101.102.103</code>. If you leave out the port, the app adds 4517.</li>
+					<li>Enter the code shown below the QR image. Tap <strong>Next</strong>, check the machine name and tap <strong>Pair</strong>.</li>
 				</ol>
 				<p>Five wrong codes in a row lock pairing for one minute.</p>
 
 				<h3>Pair from a terminal</h3>
-				<p>On the Mac, <code>pocketd pair</code> prints the same QR code, the address, and the code.</p>
+				<p>On the computer, <code>pocketd pair</code> prints a QR code, the address and the pairing code.</p>
+
+				<h2 id="sessions">Work across machines</h2>
+				<ul>
+					<li>Tap the machine name and choose <strong>All machines</strong>. In <strong>Session options › Group by</strong>, choose <strong>Project</strong> to see a repository's sessions together or <strong>Status</strong> to find requests that need an answer.</li>
+					<li>To recognize a computer, open its row in Settings, tap <strong>Name</strong> and choose <strong>Rename</strong> after entering a name. Only this iPhone shows the new name. Clear it to restore the original.</li>
+					<li>Tap <strong>New session</strong>. Check the machine, project and checkout, even if the app remembered your last choices. Use the plus button to review <strong>Access</strong>. If the machine's default is <strong>Full</strong> or unavailable, the phone defaults to <strong>Auto</strong>.</li>
+					<li>Tap <a href="/docs/checkpoints#see-what-a-turn-changed">View details</a> under a reply to review the files it changed or the commands it ran. Tap a pull request link to open that pull request.</li>
+				</ul>
+				<div class="callout warning">
+					<p><span class="callout-title">Before closing a session</span>If it's the last session in a worktree, the dialog can offer to delete the worktree too. That removes its folder and uncommitted changes. Deleting a Local leaves the project's files in place. To keep working later, just leave the chat.</p>
+				</div>
 
 				<h2 id="get-push-notifications">Get push notifications</h2>
-				<p>The iPhone can get a notification when a session needs you, fails, or is done, and when an automation run ends. Turn each kind on or off in the app's notification settings.</p>
+				<ol>
+					<li>Open <strong>Settings › Notifications</strong> in Zoes on iPhone. Allow notifications in iOS and choose <strong>Needs you</strong>, <strong>Failed</strong>, <strong>Finished</strong> or <strong>Automations</strong>.</li>
+					<li>Under <strong>Alerts from Each Machine</strong>, find your computer. When its status says <strong>Delivering</strong>, tap <strong>Send Test</strong>.</li>
+					<li>If you see <strong>No push over Zoes Cloud yet</strong>, <a href="#pair-the-phone">pair that machine by QR code</a>. If notifications are off, tap <strong>Turn On</strong> to open iOS settings.</li>
+				</ol>
 				<p>Notifications go from pocketd through the Zoes push relay at <code>https://push.zoes.app</code> to Apple. pocketd encrypts each alert so only your phone can read it. The relay stores no device tokens: the phone gives pocketd a sealed handle that only the relay can open. Live Activity updates are the exception: they pass through Apple unencrypted.</p>
 				<p>To send pocketd's pushes through a relay you run yourself, see <a href="/docs/architecture#the-push-relay">The push relay</a>.</p>
 
 				<h2 id="remove-a-phone">Remove a phone</h2>
 				<ol>
-					<li>On the Mac, open Settings › <strong>Phone &amp; Remote</strong>.</li>
-					<li>Under <strong>Phones</strong>, click <strong>Unpair</strong> on the phone's row.</li>
+					<li>On the computer, open <strong>Settings › Phone &amp; Remote</strong>.</li>
+					<li>Under <strong>Phones</strong>, click <strong>Unpair</strong> for a QR pairing or <strong>Sign out</strong> for a Cloud login. If you used both, remove both to revoke access.</li>
 				</ol>
-				<p>The phone disconnects at once and has to pair again.</p>
+				<p>On iPhone, <strong>Forget this machine</strong> removes the saved pairing from that phone. To revoke it on the computer as well, use <strong>Unpair</strong> there.</p>
 
 				<h2 id="change-the-port">Change the port</h2>
-				<p>pocketd listens for phones on port 4517. Change it only if another app already uses 4517. In Settings › <strong>Phone &amp; Remote</strong>, turn on <strong>Show advanced</strong> and set <strong>Port</strong> to a number from 1024 to 65535.</p>
+				<p>QR pairing and paired phones use port <code>4517</code> by default. If it's in use, open <strong>Settings › Phone &amp; Remote</strong>, turn on <strong>Show advanced</strong> and set <strong>Port</strong> to a free port from 1024 to 65535. <a href="/docs/architecture#ports">Zoes Cloud connections</a> use a separate port.</p>
 			</article>
 </Docs>

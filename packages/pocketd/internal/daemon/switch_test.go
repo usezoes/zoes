@@ -3,9 +3,6 @@
 package daemon
 
 import (
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -55,12 +52,11 @@ func listWork(t *testing.T, d *Daemon) {
 	}
 }
 
-// signIn signs claude in at dir with a token named after it.
 func signIn(t *testing.T, dir string) {
 	t.Helper()
 	os.MkdirAll(dir, 0o700)
-	creds := `{"claudeAiOauth":{"accessToken":"tok-` + filepath.Base(dir) + `"}}`
-	if err := os.WriteFile(filepath.Join(dir, ".credentials.json"), []byte(creds), 0o600); err != nil {
+	profile := `{"oauthAccount":{"emailAddress":"` + filepath.Base(dir) + `@example.com"}}`
+	if err := os.WriteFile(filepath.Join(dir, ".claude.json"), []byte(profile), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -93,7 +89,7 @@ func onBuiltIn(t *testing.T) switchable {
 	d.Accounts = &accounts.Store{Root: root, Home: t.TempDir()}
 	work := filepath.Join(root, "claude", "work")
 	os.MkdirAll(root, 0o700)
-	signIn(t, filepath.Join(d.Accounts.Home, ".claude"))
+	signIn(t, d.Accounts.Home)
 	signIn(t, work)
 	listWork(t, d)
 	reports := resuming(d, fakeAgent(t, "claude"), "--resume", "c1")
@@ -296,7 +292,7 @@ func TestAnAgentOnAManagedAccountReturnsToTheBuiltInLogin(t *testing.T) {
 func TestASignedOutAccountCannotBePicked(t *testing.T) {
 	s := onBuiltIn(t)
 	asks := asking(s, func(state.Terminal) (string, []string, string) { return "/bin/sh", nil, "" })
-	os.Remove(filepath.Join(s.work, ".credentials.json"))
+	os.Remove(filepath.Join(s.work, ".claude.json"))
 
 	if err := s.d.Switch("a-1", "work"); err != errSwitchToOut {
 		t.Fatalf("err = %v", err)
@@ -406,32 +402,28 @@ func TestAnAgentTheUserStartedCannotSwitch(t *testing.T) {
 	noAsk(t, asks, "moved an agent the user started")
 }
 
-// usageOf serves claude's usage by token: the built-in login at its 5-hour
-// limit, and work at peak.
-func usageOf(t *testing.T, peak int) {
-	usagesOf(t, 100, peak)
+func TestClaudeUsageFromAnExternalLoginCannotBlockTheBuiltInAccount(t *testing.T) {
+	s := onBuiltIn(t)
+	s.d.limitHit(&presence{a: s.pr.a, provider: "claude", typed: true, env: []string{"CLAUDE_CODE_OAUTH_TOKEN=external"}})
+	if id, ok := s.d.Accounts.Best("claude", "work", ""); !ok || id != accounts.BuiltIn {
+		t.Fatal("marked the built-in login as limited")
+	}
 }
 
-// usagesOf serves the built-in login's 5-hour use as builtin, and work's as work.
-func usagesOf(t *testing.T, builtin, work int) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		used := builtin
-		if r.Header.Get("Authorization") == "Bearer tok-work" {
-			used = work
-		}
-		fmt.Fprintf(w, `{"five_hour":{"utilization":%d},"seven_day":{"utilization":5}}`, used)
-	}))
-	t.Cleanup(srv.Close)
-	old := accounts.ClaudeUsageURL
-	accounts.ClaudeUsageURL = srv.URL
-	t.Cleanup(func() { accounts.ClaudeUsageURL = old })
+func (s switchable) reportUsage(t *testing.T, home, work float64) {
+	t.Helper()
+	if err := s.d.Accounts.SetClaudeUsage(true); err != nil {
+		t.Fatal(err)
+	}
+	s.d.Accounts.Reporter("claude", accounts.BuiltIn)(accounts.Usage{Session: &accounts.Window{Percent: home}})
+	s.d.Accounts.Reporter("claude", "work")(accounts.Usage{Session: &accounts.Window{Percent: work}})
 }
 
 const limitLine = `{"type":"assistant","isApiErrorMessage":true,"error":"rate_limit","message":{"model":"<synthetic>","content":[{"type":"text","text":"You've hit your session limit · resets 9:20am"}]}}`
 
 func TestAnAgentAtItsLimitMovesToTheAccountWithTheMostLeftAndContinuesThere(t *testing.T) {
-	usageOf(t, 30)
 	s := onBuiltIn(t)
+	s.reportUsage(t, 100, 30)
 	asks := asking(s, settleOn(fakeAgent(t, "claude"), s.work, "--resume", "c1"))
 
 	appendLine(t, s.transcript, limitLine)
@@ -450,8 +442,8 @@ func TestAnAgentAtItsLimitMovesToTheAccountWithTheMostLeftAndContinuesThere(t *t
 }
 
 func TestAnAgentDoesntMoveBackToTheAccountWhoseLimitItLeft(t *testing.T) {
-	usagesOf(t, 50, 30)
 	s := onBuiltIn(t)
+	s.reportUsage(t, 50, 30)
 	asks := asking(s, settleOn(fakeAgent(t, "claude"), s.work, "--resume", "c1"))
 	appendLine(t, s.transcript, limitLine)
 	hookFrom(s.d, s.pr, `{"hook_event_name":"StopFailure","session_id":"c1"}`)
@@ -466,8 +458,8 @@ func TestAnAgentDoesntMoveBackToTheAccountWhoseLimitItLeft(t *testing.T) {
 }
 
 func TestAtEveryAccountsLimitTheAgentStays(t *testing.T) {
-	usageOf(t, 100)
 	s := onBuiltIn(t)
+	s.reportUsage(t, 100, 100)
 	asks := asking(s, settleOn(fakeAgent(t, "claude"), s.work, "--resume", "c1"))
 
 	appendLine(t, s.transcript, limitLine)
@@ -477,8 +469,8 @@ func TestAtEveryAccountsLimitTheAgentStays(t *testing.T) {
 }
 
 func TestWithSwitchingAtALimitOffTheAgentStays(t *testing.T) {
-	usageOf(t, 30)
 	s := onBuiltIn(t)
+	s.reportUsage(t, 100, 30)
 	s.d.Accounts.SetAutoSwitch(false)
 	asks := asking(s, settleOn(fakeAgent(t, "claude"), s.work, "--resume", "c1"))
 

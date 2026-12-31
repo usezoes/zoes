@@ -34,13 +34,25 @@ public struct Slash: Hashable, Sendable {
     public var kind: Kind
     /// Listed by the agent's CLI, as against one of the adapter's own commands.
     public var skill: Bool
+    /// Where a skill comes from, as `Command` has it.
+    public var scope: String?
 
-    public init(name: String, hint: String, description: String, kind: Kind, skill: Bool = false) {
+    public init(name: String, hint: String, description: String, kind: Kind, skill: Bool = false, scope: String? = nil) {
         self.name = name
         self.hint = hint
         self.description = description
         self.kind = kind
         self.skill = skill
+        self.scope = scope
+    }
+
+    public var scopeLabel: String? {
+        switch scope {
+        case "project": "Project"
+        case "machine": "Machine"
+        case "plugin": "Plugin"
+        default: nil
+        }
     }
 }
 
@@ -67,17 +79,24 @@ public func skipsQueue(_ text: String) -> Bool {
     return s.name == "goal" && s.arg == "clear"
 }
 
+/// What the chat does with `/name arg`: a skill `listed` from a file goes to the agent, though its own terminal has a command
+/// of that name.
+public func commandKind(_ adapter: Adapter, _ listed: [Command], _ name: String, _ arg: String) -> Kind {
+    let kind = adapter.command(name, arg)
+    return kind == .unsupported && listed.contains { $0.name == name && $0.scope != nil } ? .send : kind
+}
+
 /// The commands whose name holds `query`, without what the chat can't run: the skills the agent's CLI `listed` first, then
 /// the adapter's own, those each starts with first. One name appears once, as the adapter's own.
 public func menu(_ adapter: Adapter, _ listed: [Command], _ query: String) -> [Slash] {
     let query = query.lowercased()
-    let own = adapter.builtins.map { ($0.name, $0.hint, $0.description, false) }
-    let theirs = listed.map { ($0.name, $0.argumentHint ?? "", $0.description ?? "", true) }
+    let own = adapter.builtins.map { ($0.name, $0.hint, $0.description, false, String?.none) }
+    let theirs = listed.map { ($0.name, $0.argumentHint ?? "", $0.description ?? "", true, $0.scope) }
     var rows: [Slash] = []
-    for (name, hint, description, skill) in own + theirs {
+    for (name, hint, description, skill, scope) in own + theirs {
         if !(query.isEmpty || name.lowercased().contains(query)) || rows.contains(where: { $0.name == name }) { continue }
-        let kind = adapter.command(name, "")
-        if kind != .unsupported { rows.append(Slash(name: name, hint: hint, description: description, kind: kind, skill: skill)) }
+        let kind = commandKind(adapter, listed, name, "")
+        if kind != .unsupported { rows.append(Slash(name: name, hint: hint, description: description, kind: kind, skill: skill, scope: scope)) }
     }
     func startingFirst(_ rows: [Slash]) -> [Slash] {
         rows.filter { $0.name.lowercased().hasPrefix(query) } + rows.filter { !$0.name.lowercased().hasPrefix(query) }

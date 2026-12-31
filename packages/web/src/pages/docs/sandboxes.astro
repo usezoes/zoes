@@ -1,0 +1,90 @@
+---
+import Docs from "../../layouts/Docs.astro";
+---
+<Docs title="Run agents on Instabox sandboxes – Zoes docs" description="Set up Claude Code or Codex on an Instabox cloud machine, choose a platform and check when machines pause or get deleted." path="/docs/sandboxes">
+			<article>
+				<h1>Run agents on Instabox sandboxes</h1>
+				<p class="lede">Run Claude Code or Codex on a rented cloud machine. The agent can keep working while your computer sleeps. To use a computer you own, see <a href="/docs/cloud">Zoes Cloud</a> or <a href="/docs/hosts">SSH</a>.</p>
+
+				<h2 id="set-up">Set up</h2>
+				<p>In <strong>Settings › Sandboxes</strong>, add an <a href="#instabox">Instabox key</a> and a <a href="#github">GitHub token</a>. For <a href="#claude">Claude Code</a>, sign in here too. For <a href="#codex">Codex</a>, skip the Claude step and sign in on each machine when prompted.</p>
+
+				<h3 id="instabox">Instabox</h3>
+				<p>Instabox rents the machines and bills you directly. Check your workspace's <a href="https://instabox.sh/docs/limits">plan limits</a>. A new Free account needs a card before it can create its first machine.</p>
+				<ol>
+					<li>On Instabox's <a href="https://dashboard.instabox.sh/api-keys">API keys</a> page, select the workspace. Create a restricted key with the <a href="https://instabox.sh/docs/security/api-keys">machine scopes</a> <code>machines:write</code> and <code>machines:delete</code>. These include read access.</li>
+					<li>In the <strong>Instabox</strong> row, click <strong>Add API key</strong>, paste the key and click <strong>Connect</strong>. Check that the row says <strong>Connected</strong>.</li>
+				</ol>
+
+				<h3 id="claude">Claude Code</h3>
+				<p>Sessions run on your Claude plan. You need Claude Code installed on this computer to sign in.</p>
+				<ol>
+					<li>In the <strong>Claude Code</strong> row, click <strong>Sign in with Claude</strong>. claude.ai opens in your browser. If it doesn't, click <strong>Open link</strong>.</li>
+					<li>Approve the request and copy the code it shows. Copy all of it, including the part after <code>#</code>.</li>
+					<li>Paste the code in Zoes and click <strong>Check and save</strong>.</li>
+				</ol>
+				<p>You can't do this step from Zoes on Windows yet.</p>
+
+				<h3 id="github">GitHub</h3>
+				<p>The token lets a machine clone your repositories, push branches and open pull requests.</p>
+				<ol>
+					<li>Open GitHub's <a href="https://github.com/settings/personal-access-tokens/new?name=Zoes&amp;contents=write&amp;pull_requests=write">new token page</a>. The link fills in the name and sets <strong>Contents</strong> and <strong>Pull requests</strong> to read and write.</li>
+					<li>Choose <strong>Only select repositories</strong> and pick the ones your sessions work on. A token covers one account or organization.</li>
+					<li>Generate the token and copy it.</li>
+					<li>In the <strong>GitHub</strong> row, click <strong>Add a token</strong>, paste it and click <strong>Check and save</strong>.</li>
+				</ol>
+				<p>Zoes checks the token with GitHub and shows whose it is and when it expires.</p>
+
+				<h3 id="codex">Codex</h3>
+				<p>Codex signs in on each machine. When a session needs it, Zoes asks above the composer. If your browser doesn't open, click <strong>Open link</strong> there.</p>
+
+				<h2 id="start-a-session">Start a session</h2>
+				<ol>
+					<li>Press <kbd>⌘N</kbd> and pick a project on this computer. Choose <strong>Claude Code</strong> or <strong>Codex</strong>.</li>
+					<li>Open the machine menu under the composer. Under <strong>Instabox</strong>, choose <strong>Automatic</strong> or one of your machines by name. The line under the composer says what sending does.</li>
+					<li>Send a text prompt without file attachments. If you need a file from the repository, mention its path in the prompt.</li>
+				</ol>
+				<p>Each session starts in a new worktree. Zoes can send unpushed commits and <a href="/docs/worktrees#copy-files-into-new-worktrees">local configuration files</a>, including <code>.env</code> files. Review those files before starting. Commit any source edits you want the session to use.</p>
+				<p>To keep a generated report on your computer, <a href="/docs/files#download">download it</a> before deleting the sandbox.</p>
+
+				<h2 id="make-a-machine">Choose a machine and check the cost</h2>
+				<p><strong>Automatic</strong> joins a Linux machine with room or makes one. For another size, a GPU, macOS or Windows, choose <strong>New Instabox machine…</strong> in the machine menu, or <strong>New machine</strong> in <strong>Settings › Sandboxes</strong>.</p>
+				<div class="table-wrap">
+				<table>
+					<thead><tr><th>Machine</th><th>Instabox plan</th><th>Good to know</th></tr></thead>
+					<tbody>
+						<tr><td>Linux</td><td>Any</td><td>The Free plan allows one machine at a time and limits run time.</td></tr>
+						<tr><td><a href="https://instabox.sh/docs/machines/gpu">Linux with GPU</a></td><td>Paid</td><td>Zoes allows four working agents per GPU.</td></tr>
+						<tr><td><a href="https://instabox.sh/docs/machines/macos">macOS</a></td><td>Pro or higher</td><td>Instabox bills at least 24 hours even if you delete the Mac sooner. Macs can't pause.</td></tr>
+						<tr><td><a href="https://instabox.sh/docs/machines/windows">Windows</a></td><td>Pro or higher</td><td>Instabox bills the Windows license per vCPU while the machine runs.</td></tr>
+					</tbody>
+				</table>
+				</div>
+				<p>The dialog shows the price before you create anything. You can send your prompt while the machine starts. If Instabox has no GPU or Mac free, pick another or click <strong>Wait in line</strong>. Waiting costs nothing, and <strong>Leave the line</strong> under the composer ends it. A machine that was waiting to wake goes back to sleep with its files.</p>
+				<p>Zoes only puts a session on a GPU, macOS or Windows machine when you pick that machine.</p>
+
+				<h2 id="shared-machines">How sessions share machines</h2>
+				<p>A Linux or Windows machine takes two working agents for each vCPU, as long as it has memory and disk to spare. When none has room, Zoes wakes a paused one, then makes a new one. Sessions on one machine share its CPU, memory, ports and databases.</p>
+
+				<h2 id="pause-and-delete">When Zoes pauses or deletes a machine</h2>
+				<p>Leave the computer running Zoes awake and connected for these checks. Instabox also enforces its own <a href="https://instabox.sh/docs/machines/auto-pause">runtime limits</a>.</p>
+				<ul>
+					<li>Zoes pauses Linux and Windows machines after 10 idle minutes. Your files stay, and your next message wakes the machine. An agent waiting for your answer counts as working. A background command counts only if it uses the GPU.</li>
+					<li>Closing the last session on an automatically created machine can delete the machine. If a session has work that isn't on GitHub, Zoes asks first and offers to push it. To remove a machine you created yourself, open <strong>Settings › Sandboxes</strong> and review the unpushed work before confirming.</li>
+					<li>While an agent sent there from another chat is working, its last session can't be closed. Stop that agent or let it finish first.</li>
+					<li>After 12 idle hours, Zoes can delete a paused machine if everything is pushed. Otherwise it stays paused, and its sessions say so.</li>
+					<li>Zoes checks a Mac for automatic deletion after both the 24-hour minimum and 12 hours of inactivity have elapsed. If work is still unpushed, Zoes notifies you. The Mac keeps running and charges continue.</li>
+				</ul>
+				<div class="callout">
+					<p><span class="callout-title">Note</span>A session you close from your phone keeps its place on the machine until you close it on your computer too, or the machine is deleted.</p>
+				</div>
+
+				<h2 id="send-tasks-to-a-machine">Send tasks to a machine</h2>
+				<p>A chat on this computer can <a href="/docs/delegation#run-on-another-machine">delegate a task</a> to a machine that is running, as to any linked host. The project must already be there, which it is once you started a session for it on that machine. Zoes doesn't make a machine or copy a project for a task.</p>
+				<p>With <strong>Ask me first</strong>, Zoes asks before an agent uses the machine unless you chose <strong>Always</strong> for that project. The sending chat and the <a href="/docs/hosts#agent-access">machine's access settings</a> both limit the worker's permissions.</p>
+
+				<h2 id="where-sign-ins-are-kept">Where your sign-ins are kept</h2>
+				<p>Zoes keeps the Instabox key, GitHub token and any Claude token on this computer. It sends the configured GitHub and Claude tokens to a machine each time it connects. Zoes uses the Instabox key only to reach Instabox.</p>
+				<p>Every agent on a machine can use the GitHub token, so give it only the repositories it needs. Signing out in Zoes doesn't cancel a token. To cancel one, revoke it on GitHub or claude.ai.</p>
+			</article>
+</Docs>

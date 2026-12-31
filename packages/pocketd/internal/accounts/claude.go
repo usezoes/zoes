@@ -1,23 +1,17 @@
 package accounts
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
-	"time"
 
 	"pocketd/internal/atomicfile"
 	"pocketd/internal/providers"
 )
 
-// ClaudeUsageURL is Anthropic's usage endpoint; tests point it elsewhere.
-var ClaudeUsageURL = "https://api.anthropic.com/api/oauth/usage"
-
-type claude struct{}
+type claude struct{ noLogin }
 
 func (claude) envKey() string { return "CLAUDE_CONFIG_DIR" }
 
@@ -25,7 +19,12 @@ func (claude) unset() []string {
 	return []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}
 }
 
-func (claude) identity(s *Store, id string) (email, plan string) {
+func (claude) identity(s *Store, id string) person {
+	profile, plan := s.claudeProfile(id)
+	return person{profile.email, profile.orgID, plan}
+}
+
+func (s *Store) claudeProfile(id string) (claudeProfile, string) {
 	path := filepath.Join(s.Dir(providers.Claude.ID, id), ".claude.json")
 	if id == BuiltIn {
 		path = filepath.Join(s.Home, ".claude.json")
@@ -34,32 +33,50 @@ func (claude) identity(s *Store, id string) (email, plan string) {
 		OAuth struct {
 			Email string `json:"emailAddress"`
 			Org   string `json:"organizationType"`
+			OrgID string `json:"organizationUuid"`
 		} `json:"oauthAccount"`
 	}
 	raw, _ := os.ReadFile(path)
 	json.Unmarshal(raw, &cfg)
-	return cfg.OAuth.Email, title(strings.TrimPrefix(cfg.OAuth.Org, "claude_"))
+	p := claudeProfile{email: cfg.OAuth.Email, orgID: cfg.OAuth.OrgID, orgType: cfg.OAuth.Org}
+	if id == BuiltIn && s.ClaudeTokenFile != "" {
+		// Sandbox logins are replaced by rename. File identity distinguishes them without reading a token.
+		p.sandbox, _ = os.Stat(s.ClaudeTokenFile)
+	}
+	return p, title(strings.TrimPrefix(p.orgType, "claude_"))
+}
+
+type claudeProfile struct {
+	email, orgID, orgType string
+	sandbox               os.FileInfo
+}
+
+func (p claudeProfile) signedIn() bool { return p.email != "" || p.sandbox != nil }
+
+func (p claudeProfile) same(other claudeProfile) bool {
+	if p.sandbox != nil || other.sandbox != nil {
+		return p.sandbox != nil && other.sandbox != nil && os.SameFile(p.sandbox, other.sandbox)
+	}
+	return p.email == other.email && p.orgID == other.orgID && p.orgType == other.orgType
 }
 
 func (claude) status(s *Store, id string) (bool, bool) {
-	t := s.claudeToken(id)
-	return t.AccessToken != "", t.expired(time.Now())
+	p, _ := s.claudeProfile(id)
+	return p.signedIn(), false
 }
 
-func (claude) usage(ctx context.Context, s *Store, id string) (Usage, error) {
-	now := time.Now()
-	t := s.claudeToken(id)
-	if t.expired(now) {
-		return Usage{}, fmt.Errorf("token expired")
+// The CLI can change the login in place between replies, without a Zoes sign-out.
+// Call with s.mu held before reading or recording its limits.
+func (s *Store) claudeLogin(id string) (who person, signedIn bool) {
+	profile, plan := s.claudeProfile(id)
+	if prev, ok := s.claudeLogins[id]; ok && !prev.same(profile) {
+		s.forgetLimits(providers.Claude.ID, id)
 	}
-	var raw struct {
-		FiveHour *claudeWindow `json:"five_hour"`
-		SevenDay *claudeWindow `json:"seven_day"`
+	if s.claudeLogins == nil {
+		s.claudeLogins = map[string]claudeProfile{}
 	}
-	if err := get(ctx, ClaudeUsageURL, map[string]string{"Authorization": "Bearer " + t.AccessToken, "anthropic-beta": "oauth-2025-04-20"}, &raw); err != nil {
-		return Usage{}, err
-	}
-	return Usage{Session: raw.FiveHour.window(), Week: raw.SevenDay.window(), At: now.UnixMilli()}, nil
+	s.claudeLogins[id] = profile
+	return person{profile.email, profile.orgID, plan}, profile.signedIn()
 }
 
 // projects is there so a session can resume on another account.
@@ -68,50 +85,6 @@ func (claude) shared() []string {
 }
 
 func (claude) history() []string { return []string{"projects"} }
-
-type claudeWindow struct {
-	Utilization float64   `json:"utilization"`
-	ResetsAt    time.Time `json:"resets_at"`
-}
-
-func (w *claudeWindow) window() *Window {
-	if w == nil {
-		return nil
-	}
-	at := int64(0)
-	if !w.ResetsAt.IsZero() {
-		at = w.ResetsAt.UnixMilli()
-	}
-	return &Window{Percent: w.Utilization, ResetsAt: at}
-}
-
-type claudeOAuth struct {
-	AccessToken string `json:"accessToken"`
-	ExpiresAt   int64  `json:"expiresAt"`
-}
-
-func (t claudeOAuth) expired(now time.Time) bool {
-	return t.ExpiresAt > 0 && t.ExpiresAt < now.UnixMilli()
-}
-
-// claudeToken is Claude Code's OAuth token for account id: in the Keychain
-// item named after its folder on macOS, else in .credentials.json, where
-// Claude Code keeps it when it has no Keychain.
-func (s *Store) claudeToken(id string) claudeOAuth {
-	var raw []byte
-	if s.Secret != nil {
-		v, _ := s.Secret(KeychainService(s.Dir(providers.Claude.ID, id), id == BuiltIn))
-		raw = []byte(v)
-	}
-	if len(raw) == 0 {
-		raw, _ = os.ReadFile(filepath.Join(s.Dir(providers.Claude.ID, id), ".credentials.json"))
-	}
-	var c struct {
-		OAuth claudeOAuth `json:"claudeAiOauth"`
-	}
-	json.Unmarshal(raw, &c)
-	return c.OAuth
-}
 
 // claudeJSONShared are the keys of ~/.claude.json that hold the user's config.
 // The rest names the login or caches what it entitles, which stay per account.

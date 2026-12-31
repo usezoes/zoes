@@ -256,6 +256,10 @@ impl AgentCli {
 
 impl Render for AgentCli {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The cards offer agents and updates Windows has no command for.
+        if cfg!(windows) {
+            return div().into_any_element();
+        }
         if self.shows_install() {
             return self.install_card(cx);
         }

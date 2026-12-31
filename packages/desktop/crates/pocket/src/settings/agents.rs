@@ -162,7 +162,7 @@ pub(super) fn make_default(prefs: &mut store::prefs::agents::Agents, provider: &
 
 /// The command that installs a provider this build knows one for.
 fn install_command(provider: &str) -> Option<&'static str> {
-    providers::get(provider).map(|b| b.install.command).filter(|c| !c.is_empty())
+    Some(providers::install_command(provider, cfg!(windows))).filter(|c| !c.is_empty())
 }
 
 /// What Settings remembers of the Agents page itself.
@@ -377,7 +377,7 @@ mod tests {
         access_index, can_disable, install_command, listed_providers, make_default, not_installed_label, offered_provider, split_installed, status_line,
         status_source, toggle_enabled,
     };
-    use agents::providers::ProviderInfo;
+    use agents::providers::{self, ProviderInfo};
     use store::Store;
 
     #[test]
@@ -469,8 +469,8 @@ mod tests {
 
     #[test]
     fn only_a_provider_this_build_knows_an_install_for_offers_install() {
-        assert_eq!(install_command("claude"), Some("curl -fsSL https://claude.ai/install.sh | bash"));
-        assert!(install_command("grok").is_some());
+        assert_eq!(install_command("claude"), Some(providers::install_command("claude", cfg!(windows))));
+        assert_eq!(install_command("pi"), Some("npm i -g @earendil-works/pi-coding-agent"));
         assert_eq!(install_command("nobody"), None);
     }
 

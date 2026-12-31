@@ -1,16 +1,17 @@
 ---
 import Docs from "../../layouts/Docs.astro";
 ---
-<Docs title="Run agents on remote hosts over SSH – Zoes, coding agent workspace" description="Add a Mac, Linux, or Windows host over SSH and open projects on it." path="/docs/hosts">
+<Docs title="Run agents on remote hosts over SSH – Zoes docs" description="Add a Mac, Linux, or Windows host over SSH and open projects on it." path="/docs/hosts">
 			<article>
 				<h1>Run agents on another machine over SSH</h1>
 				<p class="lede">Connect another machine over SSH. Its projects appear in your sidebar, and its agents run there with the files and tools on that machine.</p>
+				<p>If both computers already run Zoes, you can also <a href="/docs/cloud">link them through Zoes Cloud</a>. To rent a machine, see <a href="/docs/sandboxes">Instabox sandboxes</a>.</p>
 
 				<h2 id="before-you-start">Before you start</h2>
 				<ul>
 					<li>You can sign in to the machine with <code>ssh</code> from this computer, with your keys, your <code>~/.ssh/config</code>, a key file, or a password.</li>
 					<li>The machine runs macOS, Linux, or Windows, on arm64 or amd64.</li>
-					<li>The machine can download from GitHub over HTTPS. It needs <code>curl</code> or <code>wget</code>, <code>sha256sum</code> or <code>shasum</code>, and <code>tar</code>.</li>
+					<li>The host can reach <code>dl.zoes.dev</code> over HTTPS for installation and updates. On macOS or Linux, it needs <code>curl</code> or <code>wget</code>, <code>sha256sum</code> or <code>shasum</code>, and <code>tar</code>. Windows uses PowerShell to download, verify and unpack the ZIP.</li>
 					<li>You can install and sign in to the agents on the destination during setup or later.</li>
 				</ul>
 
@@ -18,7 +19,7 @@ import Docs from "../../layouts/Docs.astro";
 				<ol>
 					<li>Open Settings with <kbd>⌘,</kbd> and select <strong>Machines</strong>.</li>
 					<li>Click <strong>Add machine</strong>.</li>
-					<li>Fill in <strong>Address</strong>, <strong>Port</strong> and <strong>Username</strong>. Zoes uses your SSH keys and <code>~/.ssh/config</code>. To specify a different key, choose <strong>Use a key file…</strong>.</li>
+					<li>Enter an <strong>Address</strong> or SSH alias. For an alias, leave <strong>Port</strong> and <strong>Username</strong> blank to use <code>~/.ssh/config</code>. To specify a different key, choose <strong>Use a key file…</strong>.</li>
 					<li>Click <strong>Connect</strong>. If the host refuses your keys, you can sign in with its password.</li>
 					<li>After Zoes installs or connects to pocketd, click <strong>Continue</strong>. Install and sign in to the agents you want to run there. You can also choose <strong>Skip for now</strong> and finish in <strong>Settings › Agents</strong> and <a href="/docs/accounts">Accounts</a>.</li>
 				</ol>
@@ -27,8 +28,8 @@ import Docs from "../../layouts/Docs.astro";
 
 				<h3>What the install puts on the host</h3>
 				<ul>
-					<li>The pocketd release for the host's system, downloaded by the host from the Zoes GitHub releases and checked against its SHA-256 sum.</li>
-					<li>The program at <code>~/.zoes/bin/pocketd</code>. A host set up by an older version keeps <code>~/.anywhere</code> (or <code>~/.coding-pocket</code>) until its pocketd moves it.</li>
+					<li>The pocketd release for the host's system, verified against its SHA-256 checksum.</li>
+					<li>On macOS and Linux, the program at <code>~/.zoes/bin/pocketd</code>. On Windows, <code>~/.zoes/bin/pocketd.cmd</code> starts the installed version. Older installations may use a different home directory.</li>
 					<li>A per-user service that starts pocketd: a LaunchAgent on macOS, a systemd user unit on Linux, or a Task Scheduler logon task on Windows.</li>
 				</ul>
 				<div class="callout">
@@ -46,7 +47,7 @@ import Docs from "../../layouts/Docs.astro";
 				<p>To bring an existing chat and its changes to this machine, <a href="/docs/move">move the session</a>.</p>
 
 				<h2 id="agent-access">Control access from other machines</h2>
-				<p>In <strong>Settings › Machines</strong>, check <strong>Agents on other machines can</strong> for the destination.</p>
+				<p>In <strong>Settings › Machines</strong>, select the destination machine and check <strong>Agents on other machines can</strong>. This controls tasks sent by agents on other computers.</p>
 				<ul>
 					<li><strong>Ask me first</strong> shows a request each time unless you chose <strong>Always</strong> for that project.</li>
 					<li><strong>Run tasks</strong> lets agents start work here without a separate request.</li>

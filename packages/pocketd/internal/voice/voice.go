@@ -272,6 +272,12 @@ func (v *Voice) Stop(ctx context.Context) (string, error) {
 	return text, nil
 }
 
+func (v *Voice) busy() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.state != idle && v.state != ready
+}
+
 // Heard is the words claude shows while it listens, before it settles them; empty when it isn't listening.
 func (v *Voice) Heard() string {
 	v.mu.Lock()

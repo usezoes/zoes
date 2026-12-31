@@ -24,7 +24,8 @@ enum DataImages {
     static func image(_ source: String) -> PlatformImage? {
         guard source.hasPrefix("data:") else { return nil }
         if let hit = cache.object(forKey: source as NSString) { return hit }
-        guard let data = dataURLBytes(source), let image = PlatformImage(data: data) else { return nil }
+        guard let data = dataURLBytes(source), let decoded = ZoomableImage.decode(data, maxPixels: ZoomableImage.maxPixels) else { return nil }
+        let image = PlatformImage(cgImage: decoded)
         cache.setObject(image, forKey: source as NSString)
         return image
     }
@@ -59,12 +60,27 @@ struct MarkdownImage: View {
     @Environment(\.repoImages) private var repo
     @Environment(\.imageViewing) private var viewing
     @State private var fetched: PlatformImage?
+    @State private var failed = false
+    @State private var attempt = 0
+
+    private struct Ask: Equatable {
+        let source: String
+        let scope: String
+        let online: Bool
+        let attempt: Int
+    }
 
     var body: some View {
         content
             .accessibilityLabel(image.alt.isEmpty ? "Image" : image.alt)
             .viewedFrom(image.source, viewing)
+            // Blocks are told apart by place, so another image can take this one's.
+            .onChange(of: [image.source, webURL == nil ? repo?.scope : nil]) {
+                fetched = nil
+                failed = false
+            }
             .onTapGesture {
+                if failed { attempt += 1 }
                 if let link, let url = LinkURL.url(for: link) {
                     openURL(url)
                 } else if let viewing, let shown = shown?.cgImage {
@@ -73,17 +89,21 @@ struct MarkdownImage: View {
             }
     }
 
-    /// The image as drawn, once it is: a web image has none, as `AsyncImage` keeps it.
+    /// The image as drawn, once it is.
     private var shown: PlatformImage? {
         DataImages.image(image.source) ?? fetched ?? repo.flatMap { RepoImageCache.image($0, image.source) }
+    }
+
+    private var webURL: URL? {
+        URL(string: image.source).flatMap { $0.scheme == "http" || $0.scheme == "https" ? $0 : nil }
     }
 
     @ViewBuilder
     private var content: some View {
         if let platform = DataImages.image(image.source) {
             sized(Image(platformImage: platform).resizable(), aspect: platform.size.width / max(platform.size.height, 1))
-        } else if let url = URL(string: image.source), url.scheme == "http" || url.scheme == "https" {
-            AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
+        } else if let url = webURL {
+            WebImage(url: url, attempt: attempt, loaded: landed) { phase in
                 switch phase {
                 case .success(let loaded): sized(loaded.resizable(), aspect: nil)
                 case .failure: placeholder("photo.badge.exclamationmark")
@@ -97,11 +117,20 @@ struct MarkdownImage: View {
             if let platform = fetched ?? RepoImageCache.image(repo, image.source) {
                 sized(Image(platformImage: platform).resizable(), aspect: platform.size.width / max(platform.size.height, 1))
             } else {
-                placeholder("photo").task(id: image.source) { fetched = await RepoImageCache.load(repo, image.source) }
+                placeholder(failed ? "photo.badge.exclamationmark" : "photo")
+                    .task(id: Ask(source: image.source, scope: repo.scope, online: repo.online, attempt: attempt)) {
+                        let loaded = await RepoImageCache.load(repo, image.source)
+                        if !Task.isCancelled { landed(loaded) }
+                    }
             }
         } else {
             placeholder("photo")
         }
+    }
+
+    private func landed(_ image: PlatformImage?) {
+        fetched = image
+        failed = image == nil
     }
 
     /// How the `<img>` width and height bound an image: both are a most, and it keeps its shape, its own (`natural`,
@@ -147,6 +176,8 @@ struct MarkdownImage: View {
         init(platformImage: NSImage) { self.init(nsImage: platformImage) }
     }
     extension NSImage {
+        convenience init(cgImage: CGImage) { self.init(cgImage: cgImage, size: .zero) }
+
         var cgImage: CGImage? { cgImage(forProposedRect: nil, context: nil, hints: nil) }
     }
 #endif
@@ -188,5 +219,12 @@ struct FlowLayout: Layout {
         }
         if !current.items.isEmpty { rows.append(current) }
         return rows
+    }
+}
+
+extension PlatformImage {
+    /// `data` as an image, decoded off the main actor to `ZoomableImage.maxPixels` at most.
+    @MainActor static func decoded(_ data: Data) async -> PlatformImage? {
+        await Task.detached { ZoomableImage.decode(data, maxPixels: ZoomableImage.maxPixels) }.value.map { PlatformImage(cgImage: $0) }
     }
 }

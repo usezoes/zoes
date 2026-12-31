@@ -191,9 +191,9 @@ fn counted(parts: impl IntoIterator<Item = (usize, &'static str)>) -> Vec<String
     parts.into_iter().filter(|(n, _)| *n > 0).map(|(n, w)| format!("{n} {w}")).collect()
 }
 
-/// "5 passed · 1 skipped", leaving out what is none.
+/// "5 passed · 1 skipped" from each count and its phrase ("{} passed"), leaving out what is none.
 pub(crate) fn tally(parts: impl IntoIterator<Item = (usize, &'static str)>) -> String {
-    counted(parts).join(" · ")
+    parts.into_iter().filter(|(n, _)| *n > 0).map(|(n, phrase)| i18n::tf(phrase, &[&n.to_string()])).collect::<Vec<_>>().join(" · ")
 }
 
 /// "1 failed, 2 in progress, 12 passed", as the Checks row says it.
@@ -347,7 +347,6 @@ pub(crate) enum PrView {
 #[derive(Default)]
 pub(crate) struct Track {
     sent: HashMap<String, Sent>,
-    kept: HashSet<String>,
     pub(crate) method: Method,
     pub(crate) view: PrView,
     /// The Checks row is unfolded to every run.
@@ -437,14 +436,6 @@ impl Track {
 
     pub(crate) fn thread_sent(&self, tree: &str, pr: &Pr, thread: &str) -> bool {
         self.fixing(tree, pr).is_some_and(|s| s.threads.contains(thread))
-    }
-
-    pub(crate) fn keep(&mut self, tree: &str) {
-        self.kept.insert(tree.to_string());
-    }
-
-    pub(crate) fn kept(&self, tree: &str) -> bool {
-        self.kept.contains(tree)
     }
 
     pub(crate) fn toggle_expanded(&mut self, thread: &str) {
@@ -1436,7 +1427,7 @@ mod tests {
     #[test]
     fn counted_checks_leave_out_what_is_none() {
         assert_eq!(
-            [tally([(5, "passed"), (1, "skipped")]), tally([(3, "passed"), (0, "skipped")]), tally([(0, "passed"), (2, "skipped")])],
+            [tally([(5, "{} passed"), (1, "{} skipped")]), tally([(3, "{} passed"), (0, "{} skipped")]), tally([(0, "{} passed"), (2, "{} skipped")])],
             ["5 passed · 1 skipped", "3 passed", "2 skipped"]
         );
     }

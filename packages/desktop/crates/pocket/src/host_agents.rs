@@ -89,6 +89,7 @@ impl Desktop {
         self.host_agents.shared.remove(id);
         self.outbox.remove(id);
         self.agents.forget(id);
+        self.automations_changed(cx);
         self.forget_removals(Some(id), cx);
     }
 }

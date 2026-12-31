@@ -26,7 +26,7 @@ struct RequestDiff: View {
                 Text("\(diff.lines.count - Self.most) more lines").foregroundStyle(Palette.text2.color).padding(.horizontal, 14).padding(.top, Space.s)
             }
         }
-        .font(.system(size: 12, design: .monospaced))
+        .font(.caption.monospaced())
         .padding(.vertical, Space.s)
     }
 

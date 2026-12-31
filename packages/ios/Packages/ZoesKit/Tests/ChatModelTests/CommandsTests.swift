@@ -62,6 +62,14 @@ func codexSendsGoalAndSkillsAndLeavesItsTuiCommandsOut() {
     #expect(codex.command("mcp", "") == .local(.mcp))
 }
 
+@Test("a skill named as a terminal command is sent")
+func aSkillNamedAsATerminalCommandIsSent() {
+    let skill = Command(name: "review", scope: "machine")
+    #expect(names(menu(codex, [skill], "rev")) == ["review"])
+    #expect(commandKind(codex, [skill], "review", "42") == .send)
+    #expect(commandKind(codex, listed(["review"]), "review", "") == .unsupported)
+}
+
 @Test("pi sets its model and thinking and compacts itself, and leaves its TUI's commands out")
 func piSetsItsModelAndThinkingAndCompactsItself() {
     let pi = Adapter.for("pi", nil)

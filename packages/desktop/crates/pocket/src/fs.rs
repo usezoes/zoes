@@ -57,6 +57,15 @@ impl Fs {
         }
     }
 
+    /// The file's size; `None` where there is no such file, an error where the host can't be asked.
+    pub fn size(&self, path: &Path) -> io::Result<Option<u64>> {
+        match self {
+            Fs::Local => std::fs::metadata(path).map(|m| Some(m.len())),
+            Fs::NotConnected => Err(not_connected()),
+            Fs::Remote(c) => Ok(c.stat(&text(path))?.map(|s| s.size)),
+        }
+    }
+
     /// The file's size, then its bytes once `take` says they're wanted.
     pub fn read(&self, path: &Path, take: impl FnOnce(u64) -> bool) -> io::Result<Option<Vec<u8>>> {
         match self {
@@ -75,6 +84,23 @@ impl Fs {
                 }
                 c.read(&text(path), git::MAX_READ).map(Some)
             }
+        }
+    }
+
+    /// Writes the whole file into `to`, however large; a host's comes over in parts.
+    pub fn copy(&self, path: &Path, to: &mut dyn io::Write) -> io::Result<()> {
+        match self {
+            Fs::Local => io::copy(&mut std::fs::File::open(path)?, to).map(drop),
+            Fs::NotConnected => Err(not_connected()),
+            Fs::Remote(c) => handoff::copy(c, &text(path), to),
+        }
+    }
+
+    /// The largest file `copy` brings over whole; an older host sends no more than one reply.
+    pub fn copies_up_to(&self) -> u64 {
+        match self {
+            Fs::Remote(c) if handoff::portable(c).is_err() => git::MAX_READ as u64,
+            _ => u64::MAX,
         }
     }
 
@@ -110,6 +136,7 @@ mod tests {
         let key = hosts::place("devbox", &here.to_string_lossy());
         assert_eq!(fs_for(&key).local().unwrap_err().kind(), ErrorKind::NotConnected);
         assert_eq!(fs_for(&key).read(Path::new(&key), |_| true).unwrap_err().kind(), ErrorKind::NotConnected);
+        assert_eq!(fs_for(&key).copy(Path::new(&key), &mut Vec::new()).unwrap_err().kind(), ErrorKind::NotConnected);
         assert!(fs_at(&here).local().is_ok());
     }
 

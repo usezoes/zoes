@@ -9,7 +9,7 @@ impl Desktop {
         match (self.agents.given_name(key), hosts::split(key).0) {
             (Some(name), _) => name.to_string(),
             (None, Some(host)) => self.host_name(host),
-            (None, None) => "Local".to_string(),
+            (None, None) => i18n::t("Local").to_string(),
         }
     }
 
@@ -46,7 +46,7 @@ impl Desktop {
 
     /// Leaves the Local on screen once pocketd no longer has it, as when another client deleted it.
     pub(crate) fn leave_gone_local(&mut self, cx: &mut Context<Self>) {
-        if self.worktree.as_deref().is_some_and(|t| locals::is_local(t) && self.agents.local(t).is_none()) {
+        if self.worktree.as_deref().is_some_and(|t| locals::is_local(t) && !crate::sandbox::is_tree(t) && self.agents.local(t).is_none()) {
             self.worktree = None;
             self.load_active(cx);
         }

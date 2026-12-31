@@ -1,0 +1,176 @@
+import { demoPhrases } from "./homeDemo";
+
+export const homes = [
+	{ lang: "en", name: "English", path: "/", locale: "en_US" },
+	{ lang: "zh-Hans", name: "简体中文", path: "/zh", locale: "zh_CN" },
+	{ lang: "ko", name: "한국어", path: "/ko", locale: "ko_KR" },
+] as const;
+
+export type Home = typeof homes[number];
+export type Translate = (english: string) => string;
+
+export function translator(lang: Home["lang"]): Translate {
+	if (lang === "en") return String;
+	return (english) => {
+		const pair = phrases[english];
+		if (!pair) throw new Error(`Missing home page translation for "${english}"`);
+		return pair[lang === "zh-Hans" ? 0 : 1];
+	};
+}
+
+const phrases: Record<string, [chinese: string, korean: string]> = {
+	...demoPhrases,
+	"Zoes – Run coding agents in parallel": ["Zoes – 并行运行编程智能体", "Zoes – 코딩 에이전트를 동시에 실행하세요"],
+	"Run Claude Code, Codex, and more in one desktop workspace. Give each coding agent a Git worktree, answer requests, and review changes alongside the chat.": [
+		"在同一个桌面工作区中运行 Claude Code、Codex 等编程智能体。为每个智能体分配独立的 Git 工作树，在聊天时处理请求、审查更改。",
+		"하나의 데스크톱 작업 공간에서 Claude Code, Codex 등 여러 코딩 에이전트를 실행하세요. 에이전트마다 Git 워크트리를 할당하고 대화 옆에서 요청에 응답하고 변경 사항을 검토할 수 있습니다.",
+	],
+	"Zoes, coding agent workspace": ["Zoes，编程智能体工作区", "Zoes 코딩 에이전트 작업 공간"],
+	"Zoes. Your agents. One workspace. Five paper cutout coding agents work together at a curved desk under a crescent moon.": [
+		"Zoes。多个智能体，一个工作区。新月下，五个剪纸风格的编程智能体围坐在弧形桌前协作。",
+		"Zoes. 여러 에이전트, 하나의 작업 공간. 초승달 아래 둥글게 휜 책상에 종이로 만든 코딩 에이전트 다섯이 모여 일합니다.",
+	],
+	"Zoes blog": ["Zoes 博客", "Zoes 블로그"],
+	"Skip to content": ["跳到正文", "본문으로 건너뛰기"],
+	"Main": ["主导航", "주 메뉴"],
+	"Language": ["语言", "언어"],
+	"Features": ["功能", "기능"],
+	"All features": ["全部功能", "모든 기능"],
+	"Download": ["下载", "다운로드"],
+	"Docs": ["文档", "문서"],
+	"Blog": ["博客", "블로그"],
+	"Changelog": ["更新日志", "변경 내역"],
+	"Zoes on GitHub": ["GitHub 上的 Zoes", "GitHub에서 Zoes 보기"],
+	"{} stars": ["{} 个星标", "스타 {}개"],
+	"Dark mode": ["深色模式", "다크 모드"],
+	"Switch to light mode": ["切换到浅色模式", "라이트 모드로 전환"],
+	"Switch to dark mode": ["切换到深色模式", "다크 모드로 전환"],
+	"Your agents.": ["多个智能体", "여러 에이전트"],
+	"One workspace.": ["一个工作区", "하나의 작업 공간"],
+	"Run Claude Code, Codex, and more coding agents in parallel.": [
+		"同时运行 Claude Code、Codex 等多个编程智能体。",
+		"Claude Code, Codex 등 여러 코딩 에이전트를 동시에 실행하세요.",
+	],
+	"Download Zoes": ["下载 Zoes", "Zoes 다운로드"],
+	"Download for {}": ["下载 {} 版", "{}용 다운로드"],
+	"Watch video": ["观看视频", "영상 보기"],
+	"Meet Zoes": ["认识 Zoes", "Zoes 소개"],
+	"Close video": ["关闭视频", "영상 닫기"],
+	"Meet Zoes, a nine-second introduction to running coding agents in parallel": [
+		"用 9 秒了解如何在 Zoes 中并行运行多个编程智能体", "여러 코딩 에이전트를 동시에 실행하는 방법을 보여 주는 9초짜리 Zoes 소개 영상",
+	],
+	"Meet the agents": ["认识智能体", "에이전트 만나기"],
+	"Found the bug!": ["找到问题了！", "버그 발견!"],
+	"I’ll split the work.": ["我来分工。", "나눠서 할게요."],
+	"Ready to merge!": ["可以合并了！", "병합 준비 완료!"],
+	"Fixed the path!": ["路径修好了！", "경로 수정 완료!"],
+	"Tests passed!": ["测试通过！", "테스트 통과!"],
+
+	"Parallel agents": ["并行智能体", "에이전트 병렬 실행"],
+	"Work in separate Git worktrees": ["各自在独立的 Git 工作树中工作", "서로 다른 Git 워크트리에서 작업"],
+	"Zoes Orchestrator": ["Zoes 任务编排", "Zoes 오케스트레이터"],
+	"Delegate tasks from one chat": ["在一次对话中分派任务", "한 대화에서 작업 위임"],
+	"Cloud Sandboxes": ["云端沙盒", "클라우드 샌드박스"],
+	"Run agents in the cloud": ["在云端运行智能体", "클라우드에서 에이전트 실행"],
+	"Machines over SSH": ["通过 SSH 连接机器", "SSH로 머신 연결"],
+	"Connect your own computers": ["连接自己的电脑", "내 컴퓨터 연결"],
+	"Checkpoints": ["检查点", "체크포인트"],
+	"Rewind a chat and its files": ["回退对话和文件", "대화와 파일을 이전 상태로 복원"],
+	"Automations": ["自动化", "자동화"],
+	"Schedule recurring tasks": ["定时执行重复任务", "반복 작업 예약"],
+	"Auto-switch accounts": ["自动切换账户", "계정 자동 전환"],
+	"Keep going at a usage limit": ["达到用量上限后继续工作", "사용량 한도에 도달해도 작업 계속"],
+	"Zoes Mobile": ["Zoes 移动版", "Zoes 모바일"],
+	"Reply from your iPhone": ["用 iPhone 回复", "iPhone에서 답장"],
+
+	"Four agents.": ["四个智能体，", "에이전트 넷이"],
+	"One fix.": ["修一个问题。", "버그 하나를 함께 해결해요"],
+	"Give each agent its own Git worktree so they can edit the same repo without overwriting each other’s changes.": [
+		"为每个智能体分配独立的 Git 工作树。它们可以同时修改同一个仓库，互不覆盖。",
+		"에이전트마다 별도의 Git 워크트리를 할당하세요. 같은 저장소에서 동시에 작업해도 서로의 변경 사항을 덮어쓰지 않습니다.",
+	],
+	"Preview a session": ["预览会话", "세션 미리 보기"],
+	"Session chat": ["会话聊天", "세션 대화"],
+	"Chat": ["聊天", "대화"],
+	"Explore parallel agents →": ["了解智能体如何并行工作 →", "에이전트 병렬 실행 살펴보기 →"],
+	"See all 14 supported agents →": ["查看支持的全部 14 个智能体 →", "지원하는 에이전트 14개 모두 보기 →"],
+	"Workspace features": ["工作区功能", "작업 공간 기능"],
+	"Orchestrator": ["任务编排", "오케스트레이터"],
+	"Ask Claude Code to coordinate the fix. Codex can patch the bug while Cursor writes a test. Both report back to the same chat.": [
+		"让 Claude Code 协调修复工作。Codex 修复问题的同时，Cursor 编写测试。两者都会在同一个对话中汇报结果。",
+		"Claude Code에 버그 수정을 맡기세요. Codex가 버그를 고치는 동안 Cursor가 테스트를 작성합니다. 두 에이전트의 결과를 같은 대화에서 확인할 수 있습니다.",
+	],
+	"See how agents delegate": ["了解如何分派任务", "에이전트의 작업 위임 방식 보기"],
+	"Cloud": ["云端", "클라우드"],
+	"Sandboxes": ["沙盒", "샌드박스"],
+	"Run Claude Code or Codex on Instabox while your laptop sleeps. Let Zoes pick a Linux machine, or choose Linux with a GPU, macOS, or Windows.": [
+		"即使笔记本电脑进入睡眠状态，Claude Code 或 Codex 也能在 Instabox 上继续运行。让 Zoes 自动选择 Linux 机器，或自己选择配备 GPU 的 Linux、macOS 或 Windows 机器。",
+		"노트북이 잠자기 모드여도 Instabox에서 Claude Code나 Codex를 실행하세요. Zoes가 Linux 머신을 고르게 하거나 GPU가 있는 Linux, macOS 또는 Windows를 직접 선택할 수 있습니다.",
+	],
+	"Explore cloud sandboxes": ["了解云端沙盒", "클라우드 샌드박스 살펴보기"],
+	"Try picking a cloud machine": ["试选一台云端机器", "클라우드 머신 선택해 보기"],
+	"Run the test suite and fix what fails": ["运行全部测试并修复失败的用例", "테스트를 모두 실행하고 실패한 항목을 고쳐 줘"],
+	"Joins {}, {} of {} agents working.": ["连接到 {}，{} 个智能体正在工作，上限为 {} 个。", "{}에 연결합니다. 에이전트 {}개가 작업 중이며 최대 {}개까지 가능합니다."],
+	"Starting zoes-4, you can send now.": ["正在启动 zoes-4，现在就可以发送。", "zoes-4를 시작하는 중입니다. 지금 전송할 수 있습니다."],
+	"Instabox machines": ["Instabox 机器", "Instabox 머신"],
+	"Automatic": ["自动", "자동"],
+	"joins zoes-1": ["连接到 zoes-1", "zoes-1에 연결"],
+	"Starting": ["正在启动", "시작 중"],
+	"Connect a Mac, Linux server, or Windows PC. Run builds there or {} with its chat, branch, and uncommitted changes.": [
+		"连接 Mac、Linux 服务器或 Windows 电脑。在远程机器上运行构建，或将对话、分支和未提交的更改一起{}。",
+		"Mac, Linux 서버 또는 Windows PC를 연결하세요. 원격으로 빌드하거나 대화, 브랜치, 커밋하지 않은 변경 사항과 함께 {}.",
+	],
+	"move a session": ["迁移到其他机器", "세션을 옮길 수 있습니다"],
+	"When Claude Code or Codex hits a usage limit, Zoes can continue the turn on another account for that agent.": [
+		"当 Claude Code 或 Codex 达到用量上限时，Zoes 可以切换到该智能体的另一个账户，继续当前这轮对话。",
+		"Claude Code나 Codex의 사용량이 한도에 도달하면 Zoes가 해당 에이전트의 다른 계정으로 전환해 현재 작업을 이어 갈 수 있습니다.",
+	],
+	"Switch at limit": ["达到上限时切换", "한도 도달 시 전환"],
+	"Work": ["工作", "업무"],
+	"Personal": ["个人", "개인"],
+	"In use": ["使用中", "사용 중"],
+	"Limit reached": ["已达上限", "한도 도달"],
+	"Inspect what changed after a prompt. Go back to that point in the chat and choose whether to restore the files too.": [
+		"查看每次发送提示词后的更改。回到对话中的那个时间点，并选择是否同时恢复文件。",
+		"프롬프트를 보낸 뒤 무엇이 바뀌었는지 확인하세요. 대화를 그 시점으로 되돌릴 때 파일도 함께 복원할지 선택할 수 있습니다.",
+	],
+	"Edit from here": ["从这里编辑", "여기서부터 편집"],
+	"Restore sessions after a restart": ["重启后恢复会话", "재시작 후 세션 복원"],
+	"2 files": ["2 个文件", "파일 2개"],
+	"Rewind chat and files": ["回退对话和文件", "대화와 파일 되돌리기"],
+	"Rewind chat only": ["仅回退对话", "대화만 되돌리기"],
+	"Run the session restore tests every morning. Each run gets its own session, even with the app closed.": [
+		"每天早晨自动运行会话恢复测试。每次运行都会创建独立的会话，即使应用已关闭也能执行。",
+		"세션 복원 테스트를 매일 아침 실행하세요. 앱이 닫혀 있어도 매번 별도의 세션에서 실행됩니다.",
+	],
+	"Mobile": ["移动版", "모바일"],
+	"Get a push notification when an agent needs you. Read the diff, approve a command, or reply from your iPhone.": [
+		"智能体需要你时，你会收到推送通知。在 iPhone 上就能查看差异、批准命令或回复消息。",
+		"에이전트가 응답을 기다릴 때 푸시 알림을 받으세요. iPhone에서 변경 사항을 확인하고 명령을 승인하거나 답장할 수 있습니다.",
+	],
+	"Get on the App Store": ["在 App Store 下载", "App Store에서 다운로드"],
+	"Explore the app": ["了解移动应用", "앱 살펴보기"],
+	"Get {}": ["下载 {}", "{} 다운로드"],
+	"Free for personal and internal business use under the {}.": [
+		"根据 {}，个人及企业内部使用均免费。", "{}에 따라 개인 및 기업 내부 용도로 무료로 사용할 수 있습니다.",
+	],
+	"Installation guide →": ["安装指南 →", "설치 가이드 →"],
+	"One workspace for your coding agents, across all your machines.": ["在一个工作区管理所有机器上的编程智能体。", "모든 머신의 코딩 에이전트를 하나의 작업 공간에서 관리하세요."],
+	"Product": ["产品", "제품"],
+	"Zoes for iPhone": ["iPhone 版 Zoes", "iPhone용 Zoes"],
+	"Alternatives": ["替代方案", "대안 비교"],
+	"Get started": ["快速入门", "시작하기"],
+	"Install Zoes": ["安装 Zoes", "Zoes 설치"],
+	"Supported agents": ["支持的智能体", "지원 에이전트"],
+	"Command line": ["命令行", "명령줄"],
+	"All posts": ["全部文章", "모든 글"],
+	"Remote sessions": ["远程会话", "원격 세션"],
+	"RSS feed": ["RSS 订阅", "RSS 피드"],
+	"Community": ["社区", "커뮤니티"],
+	"Releases": ["版本发布", "릴리스"],
+	"Support": ["支持", "지원"],
+	"Sponsor": ["赞助", "후원"],
+	"Privacy": ["隐私政策", "개인정보 처리방침"],
+	"Terms": ["服务条款", "이용약관"],
+	"Refunds": ["退款", "환불"],
+};

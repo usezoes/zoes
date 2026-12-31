@@ -181,11 +181,37 @@ func (f *File) NextNumber() int64 {
 	return f.LastNumber
 }
 
+func (f *File) matches(id string, ticket proto.Ticket) bool {
+	i := f.find(id)
+	return i >= 0 && reflect.DeepEqual(f.Tickets[i], ticket)
+}
+
+// ChangedAt alone can miss same-millisecond transitions and metadata-only edits.
+type Editor struct {
+	store  *Store
+	actor  string
+	before *proto.Ticket
+	now    time.Time
+	moved  string
+}
+
+func (s *Store) Edit(actor string, before *proto.Ticket, now time.Time) Editor {
+	return Editor{store: s, actor: actor, before: before, now: now}
+}
+
 // commit applies change to a copy and saves it; the store changes only if the
 // save worked. A change that returns errNoChange saves nothing.
 func (s *Store) commit(change func(f *File) error) error {
+	return Editor{store: s}.commit("", change)
+}
+
+func (e Editor) commit(id string, change func(f *File) error) error {
+	s := e.store
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if e.before != nil && !s.f.matches(id, *e.before) {
+		return ErrBusy
+	}
 	next := File{Version: Version, Limit: s.f.Limit, Tickets: slices.Clone(s.f.Tickets), LastNumber: s.f.LastNumber}
 	if err := change(&next); err != nil {
 		if errors.Is(err, errNoChange) {
@@ -193,7 +219,7 @@ func (s *Store) commit(change func(f *File) error) error {
 		}
 		return err
 	}
-	pos, err := s.write(next)
+	pos, err := e.write(next)
 	if err != nil {
 		return err
 	}
@@ -203,7 +229,8 @@ func (s *Store) commit(change func(f *File) error) error {
 }
 
 // One transaction.
-func (s *Store) write(next File) (int64, error) {
+func (e Editor) write(next File) (int64, error) {
+	s := e.store
 	// Read before the transaction holds the one connection: a registry write holds its lock waiting for it.
 	files := s.files()
 	tx, err := s.db.Begin()
@@ -228,6 +255,13 @@ func (s *Store) write(next File) (int64, error) {
 			pos++
 		case !reflect.DeepEqual(t, old):
 			if err := update(tx, files, t, old.Folder); err != nil {
+				return 0, err
+			}
+		default:
+			continue
+		}
+		if e.actor != "" {
+			if err := e.record(tx, old, t); err != nil {
 				return 0, err
 			}
 		}
@@ -308,11 +342,23 @@ func (s *Store) Save(t proto.Ticket, start bool, now time.Time) (proto.Ticket, e
 }
 
 func (s *Store) SaveIfUnchanged(t proto.Ticket, start bool, expected *int64, now time.Time) (proto.Ticket, error) {
+	return s.Edit("", nil, now).Save(t, start, expected)
+}
+
+func (e Editor) Save(t proto.Ticket, start bool, expected *int64) (proto.Ticket, error) {
+	now := e.now
 	t.Title, t.Prompt = strings.TrimSpace(t.Title), strings.TrimSpace(t.Prompt)
-	if !t.Valid() || t.Run != nil && !start || expected != nil && (t.ID == "" || start) {
-		return t, ErrInvalid
-	}
-	err := s.commit(func(f *File) error {
+	err := e.commit(t.ID, func(f *File) error {
+		if e.actor != "" && len(t.Labels) > 0 {
+			names, err := e.store.labelNames(t.Labels)
+			if err != nil {
+				return err
+			}
+			t.Labels = names
+		}
+		if !t.Valid() || t.Run != nil && !start || expected != nil && (t.ID == "" || start) {
+			return ErrInvalid
+		}
 		if t.ID == "" {
 			t = proto.Ticket{ID: terminal.NewID(), Title: t.Title, Prompt: t.Prompt, Provider: t.Provider, Folder: t.Folder, Base: t.Base,
 				Number: f.NextNumber(), Priority: t.Priority, Labels: t.Labels, Run: t.Run,
@@ -417,41 +463,66 @@ func (s *Store) Move(id, column, before string, now time.Time) error {
 
 func (s *Store) MoveIfUnchanged(id, column, before string, expected *int64, now time.Time) error {
 	return s.commit(func(f *File) error {
-		i := f.find(id)
-		if i < 0 {
-			return ErrUnknown
-		}
-		t := &f.Tickets[i]
-		if t.State != proto.TicketTodo && t.State != proto.TicketQueued || expected != nil && t.ChangedAt != *expected {
-			return ErrBusy
-		}
-		t.State, t.ChangedAt, t.Picked = column, max(now.UnixMilli(), t.ChangedAt+1), ""
-		var line []*proto.Ticket
-		for j := range f.Tickets {
-			if x := &f.Tickets[j]; j != i && x.State == column {
-				line = append(line, x)
-			}
-		}
-		slices.SortFunc(line, func(a, b *proto.Ticket) int { return cmp.Compare(a.Order, b.Order) })
-		at := slices.IndexFunc(line, func(x *proto.Ticket) bool { return x.ID == before })
-		if at < 0 {
-			if expected != nil && before != "" {
+		return f.move(id, column, before, expected, now)
+	})
+}
+
+func (e Editor) Reorder(id string, before *proto.Ticket) error {
+	return e.commit(id, func(f *File) error {
+		var anchor string
+		if before != nil {
+			if !f.matches(before.ID, *before) {
 				return ErrBusy
 			}
-			at = len(line)
+			anchor = before.ID
 		}
-		line = slices.Insert(line, at, t)
-		// Every ticket starts above all the others, so numbers only need be right within a column.
-		for n, x := range line {
-			x.Order = int64(n)
-		}
-		return nil
+		return f.move(id, proto.TicketQueued, anchor, nil, e.now)
 	})
+}
+
+func (f *File) move(id, column, before string, expected *int64, now time.Time) error {
+	i := f.find(id)
+	if i < 0 {
+		return ErrUnknown
+	}
+	t := &f.Tickets[i]
+	if t.State != proto.TicketTodo && t.State != proto.TicketQueued || expected != nil && t.ChangedAt != *expected {
+		return ErrBusy
+	}
+	t.State, t.ChangedAt, t.Picked = column, max(now.UnixMilli(), t.ChangedAt+1), ""
+	var line []*proto.Ticket
+	for j := range f.Tickets {
+		if x := &f.Tickets[j]; j != i && x.State == column {
+			line = append(line, x)
+		}
+	}
+	slices.SortFunc(line, func(a, b *proto.Ticket) int { return cmp.Compare(a.Order, b.Order) })
+	at := slices.IndexFunc(line, func(x *proto.Ticket) bool { return x.ID == before })
+	if at < 0 {
+		if expected != nil && before != "" {
+			return ErrBusy
+		}
+		at = len(line)
+	}
+	line = slices.Insert(line, at, t)
+	// Every ticket starts above all the others, so numbers only need be right within a column.
+	for n, x := range line {
+		x.Order = int64(n)
+	}
+	return nil
 }
 
 // Close takes a ticket off the Board; its session and Worktree stay.
 func (s *Store) Close(id, why string, now time.Time) error {
-	return s.commit(func(f *File) error {
+	return s.Edit("", nil, now).Close(id, why)
+}
+
+func (e Editor) Close(id, why string) error {
+	now := e.now
+	if why == proto.ClosedByUser {
+		e.moved = proto.TicketClosed
+	}
+	return e.commit(id, func(f *File) error {
 		i := f.find(id)
 		if i < 0 {
 			return ErrUnknown
@@ -473,7 +544,12 @@ func gone(path string) bool {
 // Reopen brings a closed ticket back with the status it had, unless what
 // closed it still holds: a merged PR or a Worktree that is gone.
 func (s *Store) Reopen(id string, now time.Time) error {
-	return s.commit(func(f *File) error {
+	return s.Edit("", nil, now).Reopen(id, nil)
+}
+
+func (e Editor) Reopen(id string, run *proto.TicketRun) error {
+	now := e.now
+	return e.commit(id, func(f *File) error {
 		i := f.find(id)
 		if i < 0 {
 			return ErrUnknown
@@ -481,6 +557,15 @@ func (s *Store) Reopen(id string, now time.Time) error {
 		t := &f.Tickets[i]
 		if t.State != proto.TicketClosed || t.ClosedWhy != proto.ClosedByUser || t.Worktree != "" && gone(t.Worktree) {
 			return ErrBusy
+		}
+		if run != nil {
+			if t.CloseFrom != proto.TicketQueued {
+				return ErrBusy
+			}
+			t.Run = run
+			if !t.Valid() {
+				return ErrInvalid
+			}
 		}
 		t.State, t.CloseFrom, t.ClosedWhy, t.ClosedAt, t.ChangedAt = cmp.Or(t.CloseFrom, proto.TicketLive), "", "", 0, now.UnixMilli()
 		return nil

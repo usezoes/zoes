@@ -104,6 +104,8 @@ struct Shared {
     saving: RefCell<HashMap<u32, PathBuf>>,
     /// Whether the page may save downloads; see [`Page::set_downloads`].
     downloads: Cell<bool>,
+    /// See [`Page::set_links_out`].
+    links_out: Cell<bool>,
     /// When the user last pressed, typed or edited in the page.
     touched: Cell<Option<Instant>>,
     /// When the user's input last went to the page.
@@ -223,6 +225,7 @@ impl Page {
             failed: Cell::new(false),
             saving: RefCell::default(),
             downloads: Cell::new(true),
+            links_out: Cell::new(false),
             touched: Cell::new(None),
             input: Cell::new(None),
             pace: Default::default(),
@@ -389,6 +392,11 @@ impl Page {
     /// While off, a download the page starts is refused rather than saved.
     pub fn set_downloads(&self, on: bool) {
         self.shared.downloads.set(on);
+    }
+
+    /// While on, a web link the page follows is posted as [`Event::Open`] and a link to another file does nothing: a file's page has no way back.
+    pub fn set_links_out(&self, on: bool) {
+        self.shared.links_out.set(on);
     }
 
     /// While on, a click on the page picks the element under it, posted as [`Event::Picked`], instead of pressing it.

@@ -11,7 +11,9 @@ import (
 	"pocketd/internal/proto"
 )
 
-const schema = `CREATE TABLE IF NOT EXISTS commands (
+// Older builds kept commands, without scope or path.
+const schema = `DROP TABLE IF EXISTS commands;
+CREATE TABLE IF NOT EXISTS skills (
 	provider TEXT NOT NULL,
 	config TEXT NOT NULL,
 	cwd TEXT NOT NULL,
@@ -19,6 +21,8 @@ const schema = `CREATE TABLE IF NOT EXISTS commands (
 	name TEXT NOT NULL,
 	description TEXT NOT NULL,
 	argument_hint TEXT NOT NULL,
+	scope TEXT NOT NULL,
+	path TEXT NOT NULL,
 	PRIMARY KEY (provider, config, cwd, pos)
 )`
 
@@ -51,7 +55,7 @@ func (s *Store) Close() error { return s.db.Close() }
 
 // Get is k's commands as last kept; none before its first scan.
 func (s *Store) Get(k Key) ([]proto.Command, error) {
-	rows, err := s.db.Query(`SELECT name, description, argument_hint FROM commands WHERE provider = ? AND config = ? AND cwd = ? ORDER BY pos`, k.Provider, k.Config, k.Cwd)
+	rows, err := s.db.Query(`SELECT name, description, argument_hint, scope, path FROM skills WHERE provider = ? AND config = ? AND cwd = ? ORDER BY pos`, k.Provider, k.Config, k.Cwd)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +63,7 @@ func (s *Store) Get(k Key) ([]proto.Command, error) {
 	var out []proto.Command
 	for rows.Next() {
 		var c proto.Command
-		if err := rows.Scan(&c.Name, &c.Description, &c.ArgumentHint); err != nil {
+		if err := rows.Scan(&c.Name, &c.Description, &c.ArgumentHint, &c.Scope, &c.Path); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -78,28 +82,28 @@ func (s *Store) Put(k Key, list []proto.Command) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM commands WHERE provider = ? AND config = ? AND cwd = ?`, k.Provider, k.Config, k.Cwd); err != nil {
+	if _, err := tx.Exec(`DELETE FROM skills WHERE provider = ? AND config = ? AND cwd = ?`, k.Provider, k.Config, k.Cwd); err != nil {
 		return false, err
 	}
 	for i, c := range list {
-		if _, err := tx.Exec(`INSERT INTO commands VALUES (?, ?, ?, ?, ?, ?, ?)`, k.Provider, k.Config, k.Cwd, i, c.Name, c.Description, c.ArgumentHint); err != nil {
+		if _, err := tx.Exec(`INSERT INTO skills VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, k.Provider, k.Config, k.Cwd, i, c.Name, c.Description, c.ArgumentHint, c.Scope, c.Path); err != nil {
 			return false, err
 		}
 	}
 	return true, tx.Commit()
 }
 
-// List sends k's commands as kept, then scans for them again under home and sends those too if they changed.
-func (s *Store) List(k Key, home string, send func([]proto.Command)) error {
+// List sends k's commands as kept, then scans p for them again and sends those too if they changed.
+func (s *Store) List(k Key, p Place, send func([]proto.Command)) error {
 	kept, err := s.Get(k)
 	if err != nil {
 		return err
 	}
 	send(kept)
-	found := Scan(k.Provider, k.Config, home, k.Cwd)
-	changed, err := s.Put(k, found)
+	list := Scan(k.Provider, p)
+	changed, err := s.Put(k, list)
 	if changed {
-		send(found)
+		send(list)
 	}
 	return err
 }

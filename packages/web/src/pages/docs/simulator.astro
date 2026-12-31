@@ -13,6 +13,7 @@ import Docs from "../../layouts/Docs.astro";
 			<li>For Android, use a machine with an Android emulator or a connected device. Zoes also supports Android devices on Linux and Windows.</li>
 		</ul>
 		<p>If the tab asks you to update Zoes, update the app and reconnect the machine that hosts the device.</p>
+		<p>To control your coding sessions from a phone, use the <a href="/docs/android">Android</a> or <a href="/docs/iphone">iPhone</a> app.</p>
 
 		<h2 id="install-a-build">Install a build</h2>
 		<p>Drop the build on the device or choose <strong>Apps › Install…</strong>. Use an <code>.apk</code> for Android or an <code>.app</code> built for the iOS simulator. A build meant for a physical iPhone won't run in a simulator.</p>
@@ -38,5 +39,8 @@ import Docs from "../../layouts/Docs.astro";
 Run the saved “Edit profile” test. If it fails, report the step
 and show me the screen. Release the device when you're done.</code></pre>
 		<p>One <code>tool_search</code> for the simulator gives an agent the tools that drive a device. It picks a device from <code>device_list</code>, reads the screen as text with <code>device_ui</code>, and each tap or keystroke answers with what it changed on the screen. One agent controls a device at a time. Click <strong>Take over</strong> to use it yourself. The agent can call <code>device_release</code>, or Zoes releases the device when the chat closes or after ten minutes of inactivity.</p>
+
+		<h2 id="idle-emulators">When Android emulators shut down</h2>
+		<p>Zoes turns off Android emulators it started after 30 minutes without device use or active work on that machine. An open device view, an agent turn or a running terminal command can keep them awake. Emulators you started yourself stay running.</p>
 	</article>
 </Docs>

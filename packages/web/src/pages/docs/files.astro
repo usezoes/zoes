@@ -1,0 +1,48 @@
+---
+import Docs from "../../layouts/Docs.astro";
+---
+<Docs title="Find files and preview an agent’s work – Zoes docs" description="Search a worktree, quote code in chat, open a report from an agent and download files from a remote machine." path="/docs/files">
+	<article>
+		<h1>Files and previews</h1>
+		<p class="lede">Open a file beside the chat, ask about a few lines or download a report the agent created on another machine.</p>
+
+		<h2 id="find-a-file">Find a file</h2>
+		<p>Select the session first. Two <a href="/docs/worktrees">worktrees</a> can have different copies of the same file.</p>
+		<ul>
+			<li>Choose <strong>Tools › Files</strong> to browse the checkout. For a missing file, check <strong>Settings › Files &amp; Editor › Explorer</strong> for hidden dotfiles, ignored files and patterns in <strong>Also hide</strong>.</li>
+			<li>Press <kbd>⌘P</kbd> to find a file by name or <kbd>⌘⇧F</kbd> to search the contents of files. On Linux and Windows, use <kbd>Ctrl</kbd> in place of <kbd>⌘</kbd>.</li>
+			<li>With <strong>Preview tabs</strong> on, a single click opens a temporary tab. Double-click a file to keep it open while you browse.</li>
+		</ul>
+
+		<h2 id="quote-code">Ask about selected lines</h2>
+		<p>To review the draft before sending, first set <strong>Settings › Agents › Composer › “Add to chat”</strong> to <strong>Paste only</strong>.</p>
+		<ol>
+			<li>Select text in a file or <a href="/docs/review#read-the-diff">diff</a> and press <kbd>⌘L</kbd> or click <strong>Add to chat</strong>.</li>
+			<li>Check the file, line numbers and destination session. Add a question such as “Which tests cover this error path?”</li>
+			<li>Choose <strong>Add to input</strong>. With <strong>Send now</strong> selected in Settings, this sends the question immediately.</li>
+		</ol>
+		<p>To ask about a whole file, open its tab menu and choose <strong>Ask about this file</strong>.</p>
+
+		<h2 id="file-links">Open a file from a reply</h2>
+		<p>Ask for a Markdown link on a line of its own. For example, try this in a project with a test suite.</p>
+		<pre><code>Summarize the last test run in reports/tests.md.
+Put this link in its own paragraph at the end of your reply.
+
+[Test report](reports/tests.md)</code></pre>
+		<p>Zoes shows a file card when a paragraph contains only file links. A link inside a sentence stays inline. Relative paths start in the session's folder. Open the card to see the file, then switch between <strong>Preview</strong> and <strong>Source</strong> for Markdown.</p>
+		<div class="callout">
+			<p><span class="callout-title">Who can open it</span>A link in an agent's reply can make a file outside the project readable to devices with access to that chat. A path by itself in inline code can do the same. Ask for a redacted copy if the original contains private information.</p>
+		</div>
+
+		<h2 id="download">Save a remote file</h2>
+		<p>For a file on a <a href="/docs/hosts">linked machine</a> or <a href="/docs/sandboxes">sandbox</a>, open its tab menu and choose <strong>Download</strong>. Zoes saves a copy in your computer's <strong>Downloads</strong> folder. If the name is taken, it adds a number. Download anything you need before deleting the machine or worktree.</p>
+		<p>On <a href="/docs/iphone">iPhone</a>, tap a linked document to preview it and use the share sheet to save a copy.</p>
+
+		<h2 id="preview-limits">If a preview won't open</h2>
+		<ul>
+			<li><strong>Remote PDF.</strong> Desktop can preview PDFs up to 50 MB from a machine or sandbox. Check that the machine is connected and up to date, or download the file and open it locally.</li>
+			<li><strong>Binary file on iPhone.</strong> A chat preview can fetch up to 20 MB. Use the desktop app for larger documents.</li>
+			<li><strong>Read-only text.</strong> The desktop editor previews text files over 4 MB without editing them. Use a smaller excerpt to work on a large log.</li>
+		</ul>
+	</article>
+</Docs>

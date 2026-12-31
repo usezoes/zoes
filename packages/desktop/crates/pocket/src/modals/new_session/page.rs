@@ -135,11 +135,15 @@ impl Render for NewForm {
         }
         let Some(side) = &self.side else { return div() };
         let f = &self.draft;
+        let on_sandbox = side.sandbox.as_ref().filter(|s| s.on);
         let machine = self.machine_select(side, cx);
-        let notice = self.machine_notice(side, cx);
+        let notice = match on_sandbox {
+            Some(sandbox) => Some(self.sandbox_line(side, sandbox, cx)),
+            None => self.machine_notice(side, cx),
+        };
         let project = self.project_select(side, cx);
         let scratch = f.scratch;
-        let checkout = (!scratch).then(|| self.checkout_select(side, cx));
+        let checkout = (!scratch && on_sandbox.is_none()).then(|| self.checkout_select(side, cx));
         let pr = f.linked_pr();
         let branch = match pr {
             Some(n) => Some(
@@ -157,11 +161,14 @@ impl Render for NewForm {
             None => (!scratch && f.target() == Target::Worktree).then(|| self.branch_select(side, cx)),
         };
         let here = self.here.is_some();
-        let link = (!scratch && !here && pr.is_none() && side.opens).then(|| self.pr_select(cx));
+        let link = (!scratch && !here && on_sandbox.is_none() && pr.is_none() && side.opens).then(|| self.pr_select(cx));
         let prompt = &self.prompt;
         let empty = prompt.read(cx).value().trim().is_empty() && !self.composer.read(cx).draft.sends_without_text() && self.tickets.is_empty();
         let typing = !empty || prompt.read(cx).focus_handle(cx).is_focused(window);
-        let ready = self.ready() && side.blocker.is_none() && side.preparation.as_ref().is_none_or(|p| matches!(p.phase, agents::setup::Phase::Ready(_)));
+        let ready = self.ready()
+            && on_sandbox.is_none_or(|s| s.blocker.is_none())
+            && side.blocker.is_none()
+            && side.preparation.as_ref().is_none_or(|p| matches!(p.phase, agents::setup::Phase::Ready(_)));
         let dictating = side.composer.read(cx).voice.owns(&voice::Target::Prompt(prompt.clone()));
         let send = send_button("form-start".into(), Action::Send, empty, !ready || dictating)
             .when(ready && !empty && !dictating, |d| d.on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::Start))));
@@ -200,8 +207,19 @@ impl Render for NewForm {
         let textarea = Textarea::new(&self.prompt);
         let trailing = link.map(IntoElement::into_any_element).into_iter().collect();
         let cards = self.ticket_cards(cx);
-        let voice =
-            voice::control(&side.composer, &side.composer.read(cx).voice, voice::Target::Prompt(self.prompt.clone()), "form-mic".into(), cx.reduce_motion());
+        let pick = &side.chips.launch.pick;
+        let voice = voice::control(
+            &side.composer,
+            &side.composer.read(cx).voice,
+            voice::Target::Prompt(self.prompt.clone()),
+            voice::Recipient {
+                agent: pick.provider.clone(),
+                account: if crate::accounts::host_of(f.repo.as_deref()).is_none() { pick.account.clone() } else { String::new() },
+                project: f.repo.clone().unwrap_or_default(),
+            },
+            "form-mic".into(),
+            cx.reduce_motion(),
+        );
         let frame = Frame {
             project: f.repo.clone(),
             typing,
@@ -228,7 +246,7 @@ impl Render for NewForm {
         );
         let composer = self.suggest_keys(composer, cx);
         let composer = rich_keys(&self.prompt, composer, cx).children(list);
-        let error = f.reply.error.clone().map(|(message, detail)| ui::failure(message, detail).w_full().max_w(px(600.)).mt(px(10.)));
+        let error = f.error.clone().map(|(message, detail)| ui::failure(message, detail).w_full().max_w(px(600.)).mt(px(10.)));
         let composer = if here {
             composer
         } else {

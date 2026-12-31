@@ -37,7 +37,7 @@ use crate::{
     text::range_highlight::{RangePaint, RevealAt},
     text::selection::word_range_at,
     text::state::LineSpan,
-    text::text_view::{LinkClickHandlerFn, handle_link_click},
+    text::text_view::{LinkClickHandlerFn, end_link_press, handle_link_click},
     text_selection::{SelectionLayout, project_selection_lines, rows_extent_for_lines},
 };
 
@@ -424,6 +424,9 @@ pub(super) struct Inline {
     text_style: Option<TextStyle>,
     paint_origin: Option<Point<Pixels>>,
     selection_bounds: Option<Bounds<Pixels>>,
+    /// Where the text cursor shows, when the text is one fragment of an
+    /// inline flow: its share of the line, inline code's padding included.
+    cursor_bounds: Option<Bounds<Pixels>>,
     /// What a triple click selects, when the text is one row of a wrapped
     /// inline flow: the whole paragraph, as its first and last rows.
     paragraph_rows: Option<ParagraphRows>,
@@ -923,6 +926,7 @@ impl Inline {
             text_style: None,
             paint_origin: None,
             selection_bounds: None,
+            cursor_bounds: None,
             paragraph_rows: None,
             selection_source: None,
             range_backgrounds: Vec::new(),
@@ -958,6 +962,11 @@ impl Inline {
 
     pub(super) fn selection_bounds(mut self, bounds: Bounds<Pixels>) -> Self {
         self.selection_bounds = Some(bounds);
+        self
+    }
+
+    pub(super) fn cursor_bounds(mut self, bounds: Bounds<Pixels>) -> Self {
+        self.cursor_bounds = Some(bounds);
         self
     }
 
@@ -1563,15 +1572,21 @@ impl Element for Inline {
                 view.is_selectable() || view.text_cursor_requested()
             });
         let text_hitboxes = if text_cursor {
-            let layout = self.styled_text.layout();
-            Self::text_line_bounds(
-                &PaintedSelectionLayout::new(layout),
-                layout.line_height(),
-                window.content_mask().bounds,
-            )
-            .into_iter()
-            .map(|row| window.insert_hitbox(row, HitboxBehavior::Normal))
-            .collect()
+            let mask_bounds = window.content_mask().bounds;
+            let rows = match self.cursor_bounds {
+                Some(bounds) => vec![bounds.intersect(&mask_bounds)],
+                None => {
+                    let layout = self.styled_text.layout();
+                    Self::text_line_bounds(
+                        &PaintedSelectionLayout::new(layout),
+                        layout.line_height(),
+                        mask_bounds,
+                    )
+                }
+            };
+            rows.into_iter()
+                .map(|row| window.insert_hitbox(row, HitboxBehavior::Normal))
+                .collect()
         } else {
             Vec::new()
         };
@@ -1955,19 +1970,24 @@ impl Element for Inline {
                     if !phase.bubble() || !hitbox.is_hovered(window) {
                         return;
                     }
-                    if event.button != MouseButton::Right
-                        && (is_selection
-                            || text_view_state
-                                .as_ref()
-                                .is_some_and(|state| state.read(cx).has_selection(cx)))
-                    {
-                        return;
-                    }
 
                     if let Some(link) =
                         Self::link_for_position(&text_layout, &links, event.position)
                     {
-                        TextSelection::end(window, cx);
+                        if event.button == MouseButton::Right {
+                            TextSelection::end(window, cx);
+                        } else if !end_link_press(
+                            text_view_state.as_ref(),
+                            event,
+                            |at| {
+                                Self::link_for_position(&text_layout, &links, at)
+                                    .is_some_and(|pressed| pressed.url == link.url)
+                            },
+                            window,
+                            cx,
+                        ) {
+                            return;
+                        }
                         cx.stop_propagation();
                         // A footnote link goes to its target in the view.
                         if event.button == MouseButton::Left
@@ -4211,6 +4231,63 @@ mod text_cursor_tests {
             rows[0].right() < view.right() - px(200.),
             "{rows:?} in {view:?}"
         );
+    }
+
+    /// A line with inline code is taller than its text and pads the code's
+    /// box, but the text cursor shows over all of it: moving the pointer
+    /// along the line, or down to the next one, never leaves the text.
+    #[gpui::test]
+    fn the_text_cursor_has_no_gaps_around_inline_code(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let (_, cx) = cx.add_window_view(|_, cx| {
+            let words = "some words then `code` and `more code` after it, ".repeat(6);
+            Root(cx.new(|cx| TextViewState::markdown(&words, cx)))
+        });
+        let cx: &mut VisualTestContext = cx;
+        cx.run_until_parked();
+        ROWS.with_borrow_mut(Vec::clear);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let mut lines: Vec<Vec<Bounds<Pixels>>> = Vec::new();
+        for row in ROWS.with_borrow(Clone::clone) {
+            match lines.last_mut() {
+                Some(line) if row.left() >= line[line.len() - 1].left() => line.push(row),
+                _ => lines.push(vec![row]),
+            }
+        }
+        assert!(lines.len() > 1, "{lines:?}");
+        let near = |a: Pixels, b: Pixels| (a - b).abs() < px(0.01);
+        for line in &lines {
+            for pair in line.windows(2) {
+                assert!(near(pair[0].right(), pair[1].left()), "across: {pair:?}");
+            }
+        }
+        for pair in lines.windows(2) {
+            for above in &pair[0] {
+                assert!(near(above.bottom(), pair[1][0].top()), "down: {pair:?}");
+            }
+        }
+    }
+
+    /// A pointer move over the text redraws it without its `TextView`.
+    #[gpui::test]
+    fn the_text_cursor_stays_as_the_pointer_moves_over_the_text(cx: &mut TestAppContext) {
+        use gpui::{Modifiers, point};
+        cx.update(crate::init);
+        let (_, cx) = cx.add_window_view(|_, cx| {
+            Root(cx.new(|cx| TextViewState::markdown("short words here", cx)))
+        });
+        let cx: &mut VisualTestContext = cx;
+        cx.run_until_parked();
+        let draw = |cx: &mut VisualTestContext| {
+            ROWS.with_borrow_mut(Vec::clear);
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            ROWS.with_borrow(Clone::clone)
+        };
+        let text = draw(cx)[0].center();
+        cx.simulate_mouse_move(text, None, Modifiers::default());
+        draw(cx);
+        cx.simulate_mouse_move(text + point(px(4.), px(0.)), None, Modifiers::default());
+        assert_eq!(draw(cx).len(), 1);
     }
 
     /// During a drag that selects, the text cursor stays over the blank

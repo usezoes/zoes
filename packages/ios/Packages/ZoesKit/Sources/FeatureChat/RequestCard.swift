@@ -9,6 +9,7 @@ struct RequestCard: View {
     let detail: String
     let sent: Bool
     let open: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button {
@@ -16,12 +17,14 @@ struct RequestCard: View {
             open()
         } label: {
             HStack(spacing: Space.m) {
-                RequestGlyph(icon: icon, size: 38)
+                if !typeSize.isAccessibilitySize { RequestGlyph(icon: icon, size: 38) }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.text.color)
-                    Text(detail).font(ChatFont.caption).foregroundStyle(Palette.text2.color)
+                    Text(title).font(Typography.callout.weight(.semibold)).foregroundStyle(Palette.text.color)
+                    Text(detail).font(Typography.footnote).foregroundStyle(Palette.text2.color)
                 }
-                .lineLimit(1)
+                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if sent {
                     RingSpinner(size: 16, tint: Palette.text2)

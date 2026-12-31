@@ -193,12 +193,13 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 		return Result{Err: fail("unknown_project", "This project isn't on your "+machine.Word+" anymore")}
 	}
 	env := l.d.LoginEnv()
-	account, fl := l.account(s.Provider, l.pick(s.Provider, s.Account, f.Repos[s.Project].Accounts[s.Provider]))
+	picked := l.pick(s.Provider, s.Account, f.Repos[s.Project].Accounts[s.Provider])
+	account, fl := l.account(s.Provider, picked)
 	if fl != nil {
 		return Result{Err: fl}
 	}
 	// Before trust, the spawn and naming, so each reads the account's folder.
-	env = BoatEnv(slices.Concat(env, account), s.Provider)
+	env = slices.Concat(env, account)
 	exe, ok := l.find(s.Provider, env)
 	if !ok {
 		return Result{Err: fail("provider_unavailable", command(s.Provider)+" isn't installed on your "+machine.Word)}
@@ -257,6 +258,9 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	creating(Creating{Terminal: id, Cwd: cwd, Setup: setup != ""})
 	r := l.wait(t, id, exits, clis[s.Provider].attaches(s), progress)
 	r.Cwd = cwd
+	if r.Err == nil && s.Account != "" && s.Account == picked {
+		l.d.KeepAccount(r.AgentID)
+	}
 	if r.Err == nil && s.Prompt != "" && Chat(s) {
 		if a, err := l.d.Agents.Get(r.AgentID); err == nil {
 			if l.Checkpoint != nil {

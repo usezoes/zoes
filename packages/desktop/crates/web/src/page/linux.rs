@@ -99,6 +99,10 @@ impl Page {
         match self.0 {}
     }
 
+    pub fn set_links_out(&self, _: bool) {
+        match self.0 {}
+    }
+
     pub fn halo(&self, _: Option<Rect>) {
         match self.0 {}
     }

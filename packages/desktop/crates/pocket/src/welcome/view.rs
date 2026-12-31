@@ -12,12 +12,11 @@ const BOX_H: f32 = 176.;
 /// Where squash and stretch pivot and its shadow falls: its feet, as a share of its height from the top (y 168 of the SVG's 200).
 pub(crate) const FEET: f32 = 0.84;
 const GLOW: f32 = 300.;
-// The mascot keeps the app icon's colours in both appearances.
-pub(crate) const BODY: u32 = 0x1a1a1e;
-pub(crate) const EYES: u32 = 0xf4f2ee;
-pub(crate) const LIGHT_ON: u32 = 0x8ee6cc;
-pub(crate) const LIGHT_OFF: u32 = 0x24302c;
-pub(crate) const GLOW_COLOR: u32 = 0x7a68bf;
+const BODY: u32 = 0x1a1a1e;
+const EYES: u32 = 0xf4f2ee;
+const LIGHT_ON: u32 = 0x8ee6cc;
+const LIGHT_OFF: u32 = 0x24302c;
+const GLOW_COLOR: u32 = 0x7a68bf;
 
 impl EventEmitter<WelcomeEvent> for Welcome {}
 
@@ -38,8 +37,8 @@ impl Welcome {
     /// Ahead of the keymap and of focus: Return takes the way in while the welcome covers the app.
     fn on_enter(cx: &mut Context<Self>) -> Subscription {
         let this = cx.entity().downgrade();
-        cx.intercept_keystrokes(move |ev, _, cx| {
-            if this.update(cx, |w, cx| w.enter(&ev.keystroke, cx)).unwrap_or(false) {
+        cx.intercept_keystrokes(move |ev, window, cx| {
+            if !window.has_active_prompt() && this.update(cx, |w, cx| w.enter(&ev.keystroke, cx)).unwrap_or(false) {
                 cx.stop_propagation();
             }
         })

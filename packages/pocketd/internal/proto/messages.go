@@ -36,8 +36,13 @@ type ClientMessage struct {
 	Pinned          bool
 	Spec            *LaunchSpec
 	Key             string
-	// Size is boat.create's machine size; empty is Boat's default.
-	Size              string
+	// VCPUs and MemMiB are sandbox.size's.
+	VCPUs  int
+	MemMiB int
+	// OS, GPU, GPUs and Wait are sandbox.machine.create's, and Machine a sandbox machine's id.
+	OS, GPU, Machine  string
+	GPUs              int
+	Wait              bool
 	Value             string
 	Caps              []string
 	Protocol          *Range
@@ -116,6 +121,7 @@ type ClientMessage struct {
 	Dir          string
 	Query        string
 	Max          int
+	Bytes        bool
 	UploadID     string
 	Index        int
 	Last         bool
@@ -369,7 +375,7 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			ok = decode(f, &m)
 			break
 		}
-		if decode := boatVerbs[m.Type]; decode != nil {
+		if decode := sandboxVerbs[m.Type]; decode != nil {
 			ok = decode(f, &m)
 			break
 		}
@@ -469,11 +475,14 @@ func NewAgentList(id string, agents []AgentSummary) AgentList {
 	return AgentList{"agent.list", id, agents}
 }
 
-// Command is a slash command an agent's chat takes.
+// Command is a slash command an agent's chat takes. Scope is "project", "machine" or "plugin" and Path its file as a
+// menu shows it, for one read off disk.
 type Command struct {
 	Name         string `json:"name"`
 	Description  string `json:"description,omitempty"`
 	ArgumentHint string `json:"argumentHint,omitempty"`
+	Scope        string `json:"scope,omitempty"`
+	Path         string `json:"path,omitempty"`
 }
 
 type AgentCommands struct {
@@ -583,9 +592,11 @@ type Worktree struct {
 }
 
 type Project struct {
-	ID        string     `json:"id,omitempty"`
-	Path      string     `json:"path"`
-	Name      string     `json:"name"`
+	ID   string `json:"id,omitempty"`
+	Path string `json:"path"`
+	Name string `json:"name"`
+	// Repo is the git origin as registry.RepoKey gives it, which clones on two machines share; absent without one.
+	Repo      string     `json:"repo,omitempty"`
 	Worktrees []Worktree `json:"worktrees"`
 }
 

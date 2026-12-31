@@ -525,8 +525,7 @@ func (t *Tracker) Rewind(ctx context.Context, session string, seq int64, files b
 	if err != nil {
 		return Rewound{}, refuse("That session isn't running")
 	}
-	r, ok := a.Driver().(agent.Rewinder)
-	if !ok || !Tracked(a) {
+	if !Tracked(a) {
 		return Rewound{}, refuse("This session can't go back in its conversation")
 	}
 	prompt, ok := a.Timeline.Item(seq)
@@ -548,6 +547,13 @@ func (t *Tracker) Rewind(ctx context.Context, session string, seq int64, files b
 		delete(t.rewinding, session)
 		t.mu.Unlock()
 	}()
+	if err := a.Wake(); err != nil {
+		return Rewound{}, err
+	}
+	r, ok := a.Driver().(agent.Rewinder)
+	if !ok {
+		return Rewound{}, refuse("This session can't go back in its conversation")
+	}
 	if err := t.stop(ctx, a); err != nil {
 		return Rewound{}, err
 	}

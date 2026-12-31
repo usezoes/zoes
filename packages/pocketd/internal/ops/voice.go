@@ -1,15 +1,19 @@
 package ops
 
-import "context"
+import (
+	"context"
 
-func (s *Server) voiceOp(ctx context.Context, op string) Msg {
+	"pocketd/internal/voice"
+)
+
+func (s *Server) voiceOp(ctx context.Context, m Msg) Msg {
 	var text string
 	var err error
-	switch op {
+	switch m.Op {
 	case "voice.check":
 		err = s.Voice.Check(ctx)
 	case "voice.start":
-		err = s.Voice.Start(ctx)
+		err = s.Voice.Start(ctx, voice.To{Agent: m.Agent, Account: m.Key, Project: m.Cwd})
 	case "voice.heard":
 		text = s.Voice.Heard()
 	case "voice.stop":

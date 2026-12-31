@@ -157,11 +157,7 @@ func TestAHostTaskReadsAnUncommittedEditAndReturnsItsChangeAsABranch(t *testing.
 }
 
 func signedForTasks(h *Harness) {
-	dir := filepath.Join(h.UserHome(), ".claude")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		h.t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"test-task-token"}}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(h.UserHome(), ".claude.json"), []byte(`{"oauthAccount":{"emailAddress":"test@example.com"}}`), 0600); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -256,6 +252,40 @@ func TestAnEnabledHostReturnsItsTaskBranchThroughTheMacsExistingConnection(t *te
 	out, err := exec.Command("git", "-C", host.Repo, "show", task.ResultBranch+":result.txt").CombinedOutput()
 	if err != nil || string(out) != "from host\n" {
 		t.Fatalf("%s %v", out, err)
+	}
+}
+
+func TestARelayedTaskBlamesTheMachineOnlyForAccessTheMachineTook(t *testing.T) {
+	for highest, limited := range map[string]bool{"edits": true, "full": false} {
+		t.Run(highest, func(t *testing.T) {
+			mac, host := linkedHost(t)
+			owner := mac.Owner(proto.CapShareWork, proto.CapMachinePolicy, proto.CapAccess)
+			owner.Send(map[string]any{"type": "machine.policy.set", "id": "allow-mac", "policy": proto.MachinePolicy{MachineID: "", AgentsFromOthers: "run", HighestAccess: highest}})
+			owner.WaitFor("Mac policy saved", func(m Message) bool { return m.Type == "ack" && m.ID == "allow-mac" })
+			owner.Send(map[string]any{"type": "machine.tasks.set", "id": "host-bridge", "settings": proto.MachineTasks{MachineID: "devbox", Limit: 8, ThroughMac: true}})
+			owner.WaitFor("host toggle saved", func(m Message) bool { return m.Type == "ack" && m.ID == "host-bridge" })
+			phone, parent := chatOn(t, host, host.Owner(proto.CapLaunch, proto.CapOrchestrator), map[string]any{"chat": true, "access": "full"})
+			phone.Prompt(parent, `mcp delegate_task {"task":"await go","target":{"environmentId":"this-mac"}}`)
+			child := owner.WaitFor("the relayed child working", func(m Message) bool {
+				return m.Type == "agent.update" && m.Agent.Parent == "devbox/"+parent && m.Agent.Status == "working"
+			}).Agent.ID
+			owner.Send(map[string]any{"type": "agent.settings", "id": "lower", "agentId": child, "access": "ask"})
+			owner.WaitFor("the user lowered the child", func(m Message) bool {
+				return m.Type == "agent.update" && m.Agent.ID == child && strings.Contains(m.Raw, `"access":"ask"`)
+			})
+			if err := os.WriteFile(filepath.Join(mac.UserHome(), "go"), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			host.eventually("the relayed task completed", func() bool {
+				tasks := delegationsOf(phone, parent)
+				return len(tasks) == 1 && tasks[0].Status == "completed"
+			})
+			phone.Prompt(parent, `mcp task_status {}`)
+			text := phone.WaitFor("the task's status", saysAbout(parent, `"status":"completed"`, `"access":"`+highest+`"`)).Item.Text
+			if strings.Contains(text, "Highest access for their tasks") != limited {
+				t.Fatal(text)
+			}
+		})
 	}
 }
 

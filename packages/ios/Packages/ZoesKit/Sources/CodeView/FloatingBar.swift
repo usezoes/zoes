@@ -69,7 +69,6 @@ public struct CardButtonFace: ViewModifier {
 /// A floating bar's buttons: a glass capsule, or a solid one for its `primary`.
 public struct BarButtonStyle: ButtonStyle {
     public static let height: CGFloat = 50
-    /// In a `FloatingCorner`.
     public static let small: CGFloat = 44
     let primary: Bool
     let round: Bool

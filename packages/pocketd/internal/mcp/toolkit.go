@@ -8,10 +8,13 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
+	"pocketd/internal/board"
 	"pocketd/internal/browser"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
+	"pocketd/internal/registry"
 	"pocketd/internal/timeline"
 )
 
@@ -48,6 +51,10 @@ type Host interface {
 	InBackground(session, id string) bool
 	TaskOf(session, toolUseID string) string
 	Schedules() Schedules
+	// Board is the user's tickets; nil when there is none.
+	Board() Board
+	// ProjectFile is the registered Projects.
+	ProjectFile() registry.File
 	// Environments is the linked hosts; nil when there are none to link.
 	Environments() Environments
 	// PR is the pull request of the branch checked out at tree, as gh last told, asking gh within ctx for a
@@ -76,6 +83,19 @@ type Schedules interface {
 	Delete(id string) error
 	RunNow(id string) (proto.Run, error)
 	Get(id string) (proto.Automation, bool)
+}
+
+// Board is the tickets, as the ticket tools see them.
+type Board interface {
+	Snapshot() (tickets []proto.Ticket, limit int)
+	Ticket(id string) (proto.Ticket, bool)
+	Labels() ([]proto.BoardLabel, error)
+	Comments(id string) ([]proto.TicketComment, error)
+	CommentFile(ticket string, id int64) (string, []byte, error)
+	Comment(id, request, author, body string, files []proto.CommentFileUpload, now time.Time) error
+	Events(id string) ([]proto.TicketEvent, error)
+	Edit(actor string, before *proto.Ticket, now time.Time) board.Editor
+	SetLimit(n int) error
 }
 
 // Call is one tool call: who made it and with what.
@@ -145,7 +165,7 @@ func NewToolkit(h Host) *Toolkit {
 	}
 	// Call answers tool_search itself; this entry only lists it.
 	k.tools["tool_search"] = Tool{Name: "tool_search", Group: "A",
-		Description: "Find Zoes's other orchestrator tools by what you want to do (send to a thread, read a thread, schedules, queue, fork, browser, simulator). The tools found are listed for this session from then on.",
+		Description: "Find Zoes's other orchestrator tools by what you want to do (send to a thread, read a thread, schedules, Board tickets, queue, fork, browser, simulator). The tools found are listed for this session from then on.",
 		Schema:      `{"type":"object","required":["query"],"properties":{"query":{"type":"string"}}}`}
 	return k
 }
@@ -163,15 +183,23 @@ type listed struct {
 	InputSchema json.RawMessage `json:"inputSchema"`
 }
 
-// List is what terminal's session sees in tools/list.
-func (k *Toolkit) List(terminal string, direct bool) []listed {
+// Codex can keep the initial list even after tool_search reports a change.
+func (t Tool) listedAtStart(agent string) bool {
+	return slices.Contains(Direct, t.Name) || slices.Contains(browserNames, t.Name) || agent == "codex" && t.Group == "tickets"
+}
+
+func (k *Toolkit) List(g Grant, direct bool) []listed {
 	var names []string
 	if direct {
 		names = slices.Clone(DirectOnly)
 	} else {
-		names = slices.Concat(Direct, browserNames)
+		for _, t := range k.tools {
+			if t.listedAtStart(g.Agent) {
+				names = append(names, t.Name)
+			}
+		}
 		k.mu.Lock()
-		for n := range k.loaded[terminal] {
+		for n := range k.loaded[g.Terminal] {
 			if !slices.Contains(names, n) {
 				names = append(names, n)
 			}
@@ -206,7 +234,7 @@ func (k *Toolkit) Call(ctx context.Context, g Grant, name string, args json.RawM
 		}
 		changed := false
 		for _, t := range found {
-			if !slices.Contains(browserNames, t.Name) && !k.loaded[g.Terminal][t.Name] {
+			if !t.listedAtStart(g.Agent) && !k.loaded[g.Terminal][t.Name] {
 				k.loaded[g.Terminal][t.Name], changed = true, true
 			}
 		}

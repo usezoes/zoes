@@ -243,9 +243,9 @@ func twoAccounts(t *testing.T, l *Launcher) string {
 	t.Helper()
 	s := &accounts.Store{Root: t.TempDir(), Home: t.TempDir()}
 	work := filepath.Join(s.Root, "claude", "work")
-	for _, dir := range []string{filepath.Join(s.Home, ".claude"), work} {
+	for _, dir := range []string{s.Home, work} {
 		os.MkdirAll(dir, 0o700)
-		os.WriteFile(filepath.Join(dir, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"tok-`+filepath.Base(dir)+`"}}`), 0o600)
+		os.WriteFile(filepath.Join(dir, ".claude.json"), []byte(`{"oauthAccount":{"emailAddress":"`+filepath.Base(dir)+`@example.com"}}`), 0o600)
 	}
 	os.WriteFile(filepath.Join(s.Root, "accounts.json"), []byte(`{"accounts":[{"id":"work","provider":"claude"}]}`), 0o600)
 	l.d.Accounts = s

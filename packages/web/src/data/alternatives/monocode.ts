@@ -25,7 +25,7 @@ export default {
 	table: [
 		["License", "Sustainable Use License 1.0", "MIT"],
 		["Desktop", "macOS 13 or later and Linux x86_64", "macOS, Windows and Linux"],
-		["Phone", "iPhone and iPad app coming soon", "iOS public beta"],
+		["Phone", "iPhone and iPad app on the App Store, iOS 18+", "iOS public beta"],
 		["Agents", "Ten", "Eleven, including Devin"],
 		["Layout", "Tabs and splits, by project and worktree", "Tabs are sessions; split panes; by project"],
 		["Session status", "Five statuses; inbox, Dock badge, notifications", "Not listed"],
@@ -40,7 +40,6 @@ export default {
 		"You work on Windows, or want production Windows and Linux apps.",
 		"You use Devin.",
 		"You want cross-project agents with memory, like Monos, or an agent that runs the app through <code>/operator</code>.",
-		"You want an iOS beta you can try now.",
 	],
 	whyZoes: [
 		"A status on every session and a Needs you inbox across projects.",

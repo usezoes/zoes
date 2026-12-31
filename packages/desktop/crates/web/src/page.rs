@@ -143,6 +143,8 @@ pub struct Page {
     marks: RefCell<Vec<(usize, String)>>,
     /// Whether the page may save downloads; see [`Page::set_downloads`].
     downloads: Rc<Cell<bool>>,
+    /// See [`Page::set_links_out`].
+    links_out: Rc<Cell<bool>>,
     #[cfg(target_os = "macos")]
     glue: macos::Glue,
     #[cfg(wkwebview)]
@@ -187,6 +189,8 @@ impl Page {
         let [loaded, opened, navigation] = [(); 3].map(|_| routes.clone());
         let downloads = Rc::new(Cell::new(true));
         let saves = downloads.clone();
+        let links_out = Rc::new(Cell::new(false));
+        let (leaves, file) = (links_out.clone(), RefCell::new(String::new()));
         let control = Rc::new(native_control::Control::new(private && reach.is_none() && url == "about:blank"));
         let nav_control = control.clone();
         let [load_control, move_control, open_control] = [(); 3].map(|_| control.clone());
@@ -243,7 +247,17 @@ impl Page {
                 if navigation.as_ref().is_some_and(|r| !r.borrow().allows(&url)) {
                     return false;
                 }
+                if leaves.get() && leads_out(&url) {
+                    links(Event::Open(url));
+                    return false;
+                }
                 let here = opens_here(&url);
+                if here && leaves.get() && replaces(&file.borrow(), &url) {
+                    return false;
+                }
+                if file.borrow().is_empty() && url.starts_with("file:") {
+                    *file.borrow_mut() = url.clone();
+                }
                 if !here {
                     links(Event::External(url));
                 }
@@ -257,6 +271,7 @@ impl Page {
         #[cfg(target_os = "macos")]
         {
             let frame = macos::Frame::new(parent, parked)?;
+            let builder = builder.with_initialization_script(include_str!("page/video.js"));
             let builder = if reach.is_some() { builder } else { builder.with_url(url) };
             let view = builder.with_user_agent(macos::user_agent()).build_as_child(&frame)?;
             frame.fill(&view);
@@ -271,6 +286,7 @@ impl Page {
                 picking: Cell::new(false),
                 marks: RefCell::default(),
                 downloads,
+                links_out,
                 glue: macos::Glue::new(
                     frame,
                     {
@@ -290,8 +306,14 @@ impl Page {
             let view = builder.with_url(url).with_bounds(bounds(parked)).with_visible(false).build_as_child(parent)?;
             let view = Rc::new(view);
             control.attach(&view);
-            Ok(Self { control, view, sink, placed: Cell::new(None), picking: Cell::new(false), marks: RefCell::default(), downloads })
+            Ok(Self { control, view, sink, placed: Cell::new(None), picking: Cell::new(false), marks: RefCell::default(), downloads, links_out })
         }
+    }
+
+    /// Moves the page into a detached view that its host can size and show in place of `place` and `park`.
+    #[cfg(wkwebview)]
+    pub fn embed(&self) -> objc2::rc::Retained<objc2_app_kit::NSView> {
+        self.glue.frame.embed()
     }
 
     /// Shows the page over `rect`. True if it was parked, and so doesn't hold the keys.
@@ -479,6 +501,11 @@ impl Page {
         self.downloads.set(on);
     }
 
+    /// While on, a web link the page follows is posted as [`Event::Open`] and a link to another file does nothing: a file's page has no way back.
+    pub fn set_links_out(&self, on: bool) {
+        self.links_out.set(on);
+    }
+
     /// While on, a click on the page picks the element under it, posted as [`Event::Picked`], instead of pressing it.
     pub fn set_picking(&self, on: bool) {
         if self.picking.replace(on) != on {
@@ -546,6 +573,27 @@ fn opens_here(url: &str) -> bool {
     SCHEMES.iter().any(|s| url.starts_with(s))
 }
 
+/// Whether `url` is on the web rather than a file or script.
+pub fn leads_out(url: &str) -> bool {
+    url.starts_with("http:") || url.starts_with("https:")
+}
+
+/// Whether going from the file `at` to `url` puts another file in its place.
+#[cfg(any(test, not(target_os = "linux"), feature = "cef"))]
+fn replaces(at: &str, url: &str) -> bool {
+    let file = |u: &str| u.split('#').next().map(str::to_string);
+    at.starts_with("file:") && file(at) != file(url)
+}
+
+/// Chromium's own PDF viewer, which draws a PDF from a frame inside the PDF's page.
+#[cfg(any(test, chromium))]
+const PDF_VIEWER: &str = "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/";
+
+#[cfg(any(test, chromium))]
+fn loads_here(url: &str, main: bool) -> bool {
+    opens_here(url) || !main && url.starts_with(PDF_VIEWER)
+}
+
 #[cfg(any(not(target_os = "linux"), feature = "cef"))]
 fn marks_json(marks: &[(usize, String)]) -> String {
     serde_json::to_string(marks).unwrap_or_else(|_| "[]".into())
@@ -558,7 +606,7 @@ fn bounds(rect: Rect) -> wry::Rect {
 
 #[cfg(test)]
 mod tests {
-    use super::opens_here;
+    use super::{leads_out, loads_here, opens_here, replaces};
 
     #[test]
     fn web_pages_open_in_the_tab_and_other_schemes_go_to_their_apps() {
@@ -568,5 +616,24 @@ mod tests {
         for url in ["mailto:a@example.com", "zoommtg://zoom.us/join", "vscode://file/tmp", "tel:123"] {
             assert!(!opens_here(url), "{url}");
         }
+    }
+
+    #[test]
+    fn a_files_web_links_lead_out_and_no_link_puts_another_file_in_its_place() {
+        assert!(leads_out("https://example.com") && leads_out("http://127.0.0.1:3000"));
+        assert!(!leads_out("file:///r/report.pdf") && !leads_out("mailto:a@example.com") && !leads_out("javascript:alert(1)"));
+        assert!(replaces("file:///r/report.pdf", "file:///r/other.pdf") && replaces("file:///r/report.pdf#page=2", "data:text/html,a"));
+        assert!(!replaces("file:///r/report.pdf#page=2", "file:///r/report.pdf#page=3"), "a jump within the file stays");
+        assert!(!replaces("", "file:///r/report.pdf"), "nothing is open yet");
+    }
+
+    #[test]
+    fn chromiums_pdf_viewer_loads_inside_a_pdfs_page_and_no_other_extension_does() {
+        let viewer = "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html";
+        assert!(loads_here(viewer, false));
+        assert!(!loads_here(viewer, true), "no link goes to the viewer itself");
+        assert!(!loads_here("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/index.html", false));
+        assert!(!loads_here("mailto:a@example.com", false));
+        assert!(loads_here("https://example.com", true));
     }
 }

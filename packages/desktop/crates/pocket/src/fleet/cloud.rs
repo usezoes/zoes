@@ -219,6 +219,7 @@ impl Desktop {
             self.accounts.lists.remove(&Some(id.clone()));
             self.outbox.remove(&id);
             self.agents.forget(&id);
+            self.automations_changed(cx);
             self.registry.forget(&id);
         }
         for machine in link {
@@ -427,7 +428,7 @@ mod tests {
             name: "devbox".into(),
             target: Target::alias(target),
             windows: false,
-            boat: None,
+            sandbox: None,
             socket: String::new(),
             link: Link::Connecting,
             preview: None,

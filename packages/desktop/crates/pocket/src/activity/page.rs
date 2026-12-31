@@ -7,6 +7,9 @@ use theme::*;
 
 impl Render for Activity {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::util::language_changed(&mut self.placeholder_locale) {
+            self.translate_placeholders(window, cx);
+        }
         let width = f32::from(self.list.viewport_bounds().size.width);
         let docked = self.previewed.is_some() && docks(width, self.docked);
         if docked != self.docked {
@@ -81,7 +84,7 @@ impl Desktop {
             .items_center()
             .gap(px(8.))
             .child(icon("radar", 14., TEXT_2))
-            .child(div().flex_none().text_size(px(13.)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("Activity"))
+            .child(div().flex_none().text_size(px(13.)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(i18n::t("Activity")))
             .child(div().min_w_0().truncate().text_size(px(12.)).line_height(px(16.)).text_color(TEXT_2).child(summary));
         let bar = self.detail_bar(title, filters, cx).h(px(48.)).border_color(HAIRLINE);
         div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().bg(CANVAS).child(bar).child(self.activity.clone())

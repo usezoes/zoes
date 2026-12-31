@@ -9,8 +9,6 @@ let package = Package(
     ],
     targets: [
         .executableTarget(name: "AnywhereNotch"),
-        .target(name: "ZoesUpdate", exclude: ["UpdateOverlay.swift"]),
-        .testTarget(name: "ZoesUpdateTests", dependencies: ["ZoesUpdate"]),
         .testTarget(name: "AnywhereNotchTests", dependencies: ["AnywhereNotch"]),
     ]
 )

@@ -43,8 +43,11 @@ pub(crate) struct Chip {
     agent: Summary,
     host: Host,
     account: Account,
+    /// What the chip calls it, empty when its usage says enough.
+    who: String,
     switch: bool,
     checking: bool,
+    claude_usage: Option<bool>,
     machine: String,
     more: usize,
     rows: Vec<Account>,
@@ -52,6 +55,7 @@ pub(crate) struct Chip {
 
 pub(crate) enum Ask {
     Check(Host),
+    ClaudeUsage { host: Host, id: String, allow: bool },
     Switch { host: Host, provider: String, id: String, session: String },
     Manage,
 }
@@ -63,7 +67,9 @@ impl Desktop {
             return None;
         }
         let host: Host = hosts::session::untag(&agent.id).0.map(str::to_string);
-        let (a, switch) = self.accounts.chip(&host, &agent.provider, agent.shown_account())?;
+        let sandbox = self.sandbox_of(&agent.id).is_some();
+        let (a, switch) = self.accounts.chip(&host, &agent.provider, agent.shown_account(), sandbox)?;
+        let unnamed = sandbox && a.label.is_empty() && a.usage.is_none();
         let list = self.accounts.list(&host);
         let more = accounts::choices(list, &agent.provider, &[]).filter(|x| x.id != a.id && x.signed_in).count();
         // The account it runs on stays listed while it switches away, as picking it calls the switch off.
@@ -71,8 +77,10 @@ impl Desktop {
         let rows = if open { accounts::choices(list, &agent.provider, &[&a.id, running]).cloned().collect() } else { Vec::new() };
         Some(Chip {
             agent: agent.clone(),
-            checking: self.accounts.checking.contains(&host),
+            checking: self.accounts.checking.contains(&host) || self.accounts.reading_claude.contains(&host),
+            claude_usage: self.accounts.claude_access(&host, &agent.provider),
             machine: self.machine_name(&host),
+            who: if unnamed { provider_name(&agent.provider).to_string() } else { a.label.clone() },
             account: a.clone(),
             host,
             switch,
@@ -84,6 +92,11 @@ impl Desktop {
     pub(super) fn on_account_ask(&mut self, ask: &Ask, window: &mut Window, cx: &mut Context<Self>) {
         match ask {
             Ask::Check(host) => self.check_accounts(host.clone(), true, cx),
+            Ask::ClaudeUsage { host, id, allow } => {
+                let mut msg = if *allow { accounts::claude_usage_op(true) } else { serde_json::json!({"op":"accounts.usage","key":"claude"}) };
+                msg["id"] = id.clone().into();
+                self.account_op(host.clone(), msg, cx)
+            }
             Ask::Switch { host, provider, id, session } => {
                 self.account_op(host.clone(), serde_json::json!({"op": "accounts.switch", "key": provider, "id": id, "text": session}), cx)
             }
@@ -119,7 +132,7 @@ impl ComposerState {
                 .hover(|d| d.bg(FILL_2))
                 .when(open, |d| d.bg(FILL_2))
                 .child(provider_icon(&agent.provider, 12., TEXT_2))
-                .when(!a.label.is_empty(), |d| d.child(div().max_w(px(140.)).truncate().text_color(TEXT_2).child(a.label.clone())))
+                .when(!chip.who.is_empty(), |d| d.child(div().max_w(px(140.)).truncate().text_color(TEXT_2).child(chip.who.clone())))
                 .children(meter),
             open,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -158,6 +171,6 @@ impl ComposerState {
 
 impl Desktop {
     pub(crate) fn escape_composer_menu(&mut self, cx: &mut App) -> bool {
-        self.chats.composer.update(cx, |c, _| c.draft.escape_account() || c.draft.escape_model() || c.draft.escape_host())
+        self.chats.composer.update(cx, |c, _| c.draft.escape_account() || c.draft.escape_goal() || c.draft.escape_model() || c.draft.escape_host())
     }
 }

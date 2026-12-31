@@ -113,6 +113,21 @@ pub(crate) fn dropdown(
     if !open {
         return div().relative().child(trigger);
     }
+    opened(id, trigger, from, rows, chosen, d, pick, cx)
+}
+
+/// `dropdown` with its menu open, for a `trigger` that notes more than its id when it opens.
+#[expect(clippy::too_many_arguments, reason = "a view helper takes each part it draws")]
+pub(crate) fn opened(
+    id: &'static str,
+    trigger: Stateful<Div>,
+    from: impl Hash,
+    rows: impl FnOnce() -> Vec<Row>,
+    chosen: &str,
+    d: &Settings,
+    pick: impl Fn(&mut Settings, String, &mut Context<Settings>) + 'static,
+    cx: &mut Context<Settings>,
+) -> Div {
     let rows = d.menu_rows.get((id, from, i18n::current()), rows);
     let (pick, chosen, widest, count) = (Rc::new(pick), chosen.to_string(), widest(&rows), rows.len());
     let line = move |_: &mut Settings, i: usize, cx: &mut Context<Settings>| match &rows[i] {

@@ -81,7 +81,6 @@ public final class ChatStore: HostStore {
     @ObservationIgnored public var opensOnPrompt = false
     /// That screen's composer had the keyboard, which the chat's takes over.
     @ObservationIgnored public var opensTyping = false
-    public private(set) var mcpOffered = false
     /// Sub-agents and commands at work after their turn ended, and the sub-agents the map shows: worked out once per
     /// refold, so the composer doesn't walk the transcript on each keystroke.
     public private(set) var background: [Call] = []
@@ -590,7 +589,7 @@ public final class ChatStore: HostStore {
         let typed = draft.text
         let text = ChatModel.prompt(FilesStore.draft(typed, adding: draft.references.map(\.text)), images: draft.images.compactMap(\.path))
         guard !text.isEmpty else { return }
-        let command = slash(typed).map { (adapter.command($0.name, $0.arg), $0.name, $0.arg) }
+        let command = slash(typed).map { (commandKind(adapter, suggest.commands[agentId] ?? [], $0.name, $0.arg), $0.name, $0.arg) }
         if case (.unsupported, let name, _)? = command {
             notice = Composer.terminalOnlySaid("/\(name)", provider: provider, chatOnly: agent.chatOnly ?? false)
             return

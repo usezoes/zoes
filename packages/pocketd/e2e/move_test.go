@@ -517,12 +517,14 @@ func miseWrapped(h *Harness) {
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(wrapper), 0o755); err != nil {
 		h.t.Fatal(err)
 	}
-	for _, name := range []string{".zshenv", ".bash_profile", ".profile"} {
+	sh := fmt.Sprintf("export PATH='%s':$PATH\n", bin)
+	fish := fmt.Sprintf("set -gx PATH '%s' $PATH\n", bin)
+	for name, line := range map[string]string{".zshenv": sh, ".bash_profile": sh, ".profile": sh, ".config/fish/config.fish": fish} {
 		f, err := os.OpenFile(filepath.Join(home, name), os.O_APPEND|os.O_WRONLY, 0)
 		if err != nil {
 			h.t.Fatal(err)
 		}
-		fmt.Fprintf(f, "export PATH='%s':$PATH\n", bin)
+		fmt.Fprint(f, line)
 		f.Close()
 	}
 }

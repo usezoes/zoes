@@ -24,12 +24,23 @@ public struct Goal: Codable, Hashable, Sendable {
     public var status: String
     public var tokensUsed: Int?
     public var tokenBudget: Int?
+    /// Unix ms, leaving out the time it was paused; none while it isn't active.
+    public var startedAt: Int?
+    /// Why Claude last found it unmet, at `checkedAt`.
+    public var unmet: String?
+    public var checkedAt: Int?
 
-    public init(objective: String, status: String, tokensUsed: Int? = nil, tokenBudget: Int? = nil) {
+    public init(
+        objective: String, status: String, tokensUsed: Int? = nil, tokenBudget: Int? = nil, startedAt: Int? = nil, unmet: String? = nil,
+        checkedAt: Int? = nil
+    ) {
         self.objective = objective
         self.status = status
         self.tokensUsed = tokensUsed
         self.tokenBudget = tokenBudget
+        self.startedAt = startedAt
+        self.unmet = unmet
+        self.checkedAt = checkedAt
     }
 }
 
@@ -50,6 +61,7 @@ public struct AgentSummary: Codable, Hashable, Sendable, Identifiable {
     public var error: String?
     public var attached: Bool
     public var restore: RestoreOutcome?
+    public var waking: Bool?
     public var compacting: Bool?
     public var pinned: Bool?
     public private(set) var remoteUrl: String?
@@ -186,11 +198,17 @@ public struct Command: Codable, Hashable, Sendable {
     public var name: String
     public var description: String?
     public var argumentHint: String?
+    /// `project`, `machine` or `plugin`, for one read off disk.
+    public var scope: String?
+    /// Its file, from the project or `~`.
+    public var path: String?
 
-    public init(name: String, description: String? = nil, argumentHint: String? = nil) {
+    public init(name: String, description: String? = nil, argumentHint: String? = nil, scope: String? = nil, path: String? = nil) {
         self.name = name
         self.description = description
         self.argumentHint = argumentHint
+        self.scope = scope
+        self.path = path
     }
 }
 

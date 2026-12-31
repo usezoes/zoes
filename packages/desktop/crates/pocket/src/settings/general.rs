@@ -1,4 +1,5 @@
 use super::catalog::{Look, Setting};
+use super::dropdown::{dropdown, picks};
 use super::host::service_line;
 use super::{Settings, SettingsEvent, action, row};
 use crate::desktop::Desktop;
@@ -29,15 +30,16 @@ fn cli_status(available: bool, installed: bool) -> &'static str {
 
 const STAR_HINT: &str = "A star helps others find Zoes.";
 
-const LANGUAGES: [&str; 3] = {
-    let [a, b, c] = i18n::Language::ALL;
-    [a.native_name(), b.native_name(), c.native_name()]
+const LANGUAGES: [&str; 4] = {
+    let [system, english, chinese, korean] = i18n::Language::ALL;
+    [system.native_name(), english.native_name(), chinese.native_name(), korean.native_name()]
 };
 const CHECK_HOURS: [u32; 4] = [1, 6, 24, 168];
 const LAUNCH_LAYOUTS: [Option<Layout>; 3] = [None, Some(Layout::Sidebars), Some(Layout::Focus)];
 const CONFIRM: [ConfirmQuit; 3] = [ConfirmQuit::Never, ConfirmQuit::Always, ConfirmQuit::Working];
 const PR_SECS: [u32; 4] = [15, 30, 60, 300];
 const LINGER: [u32; 4] = [0, 2, 10, 30];
+const CHAT_SLEEP: [(u32, &str); 5] = [(0, "Never"), (30, "30 minutes"), (120, "2 hours"), (360, "6 hours"), (1440, "24 hours")];
 
 /// Where `value` sits in `options`; a value no option names reads as `fallback`.
 fn index<T: PartialEq>(options: &[T], value: T, fallback: usize) -> usize {
@@ -157,6 +159,10 @@ pub(super) const ROWS: &[Setting] = &[
     .hint(concat!("Gives you time to read the result before the ", channel::this_machine!(bare), " sleeps"))
     .under(|s| s.general.keep_awake)
     .effect(|d, cx| d.set_host("awake.lingerMinutes", d.store.general.linger_minutes.to_string(), cx)),
+    Setting::custom("chat-sleep", "Quitting & sleep", "Sleep idle chats after", Settings::chat_sleep_row)
+        .hint("Frees memory on this machine. Send a message to wake the chat.")
+        .resets(|s| chat_sleep_label(s.general.chat_sleep_minutes), |s, d| s.general.chat_sleep_minutes = d.general.chat_sleep_minutes)
+        .effect(|d, cx| d.set_host("chat.sleepMinutes", d.store.general.chat_sleep_minutes.to_string(), cx)),
     Setting::switch("battery-saver", "Performance", "Battery saver", |s| s.general.battery_saver, |s, on| s.general.battery_saver = on)
         .hint("Checks git every 10 s and pull requests every 5 min instead"),
     Setting::stepper(
@@ -189,6 +195,10 @@ fn follow_updates(d: &mut Desktop, _: &mut Context<Desktop>) {
     d.updates.follow(&d.store.general);
 }
 
+fn chat_sleep_label(minutes: u32) -> String {
+    CHAT_SLEEP.iter().find(|(n, _)| *n == minutes).map_or_else(|| format!("{minutes} {}", t("min")), |(_, label)| t(label).into())
+}
+
 impl Desktop {
     fn open_at_login(&mut self, cx: &mut Context<Self>) {
         if !channel::is_release() {
@@ -214,6 +224,26 @@ impl Desktop {
 }
 
 impl Settings {
+    fn chat_sleep_row(&mut self, setting: &'static Setting, cx: &mut Context<Self>) -> Div {
+        let minutes = self.store.general.chat_sleep_minutes;
+        let trigger = action(setting.id, chat_sleep_label(minutes)).gap(px(6.)).child(icon("chevron-down", 12., TEXT_3));
+        let menu = dropdown(
+            setting.id,
+            trigger,
+            (),
+            || picks(CHAT_SLEEP.map(|(n, label)| (n.to_string(), t(label).into())).into()),
+            &minutes.to_string(),
+            self,
+            move |d, value, cx| {
+                if let Ok(n) = value.parse() {
+                    d.set(setting, cx, move |s| s.general.chat_sleep_minutes = n);
+                }
+            },
+            cx,
+        );
+        row(t(setting.label), setting.hint, menu)
+    }
+
     fn service_row(&mut self, cx: &mut Context<Self>) -> Div {
         let line = service_line(!self.side.link_down, self.host.status.as_ref());
         let title = div()
@@ -321,7 +351,7 @@ mod tests {
         let picked: Vec<_> = ROWS
             .iter()
             .filter_map(|r| r.value(&store).map(|v| (r.id, v)))
-            .filter(|(id, _)| ["check-every", "launch-layout", "confirm-quit", "stay-awake"].contains(id))
+            .filter(|(id, _)| ["check-every", "launch-layout", "confirm-quit", "stay-awake", "chat-sleep"].contains(id))
             .collect();
         assert_eq!(
             picked,
@@ -329,7 +359,8 @@ mod tests {
                 ("check-every", "Every 6 hours".into()),
                 ("launch-layout", "Last used".into()),
                 ("confirm-quit", "Always".into()),
-                ("stay-awake", "2 minutes".into())
+                ("stay-awake", "2 minutes".into()),
+                ("chat-sleep", "Never".into())
             ]
         );
     }

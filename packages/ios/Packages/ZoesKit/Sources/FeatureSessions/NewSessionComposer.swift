@@ -8,7 +8,10 @@ import Wire
 
 extension NewSessionView {
     var composer: some View {
-        ComposerBox(plusLabel: "Attachments and access", plusEnabled: !starting) {
+        ComposerBox(
+            plusLabel: "Attachments and access", plusEnabled: !starting, text: starting ? form.followUp : draft.prompt, maxRows: 8,
+            headroom: headroom, expanded: $composerExpanded
+        ) {
             AttachButtons { attachSource = $0 }
             Section { accessChoice }
         } attached: {
@@ -18,23 +21,48 @@ extension NewSessionView {
             }
         } editor: {
             let hint = starting ? Composer.placeholder : "Message \(AgentName.label(draft.provider.rawValue))"
-            TextField(hint, text: starting ? $next : $draft.prompt, prompt: Text(hint).foregroundStyle(Palette.text3.color), axis: .vertical)
-                .lineLimit(1...8)
-                .textStyle(.body)
+            TextField(hint, text: starting ? $form.followUp : $form.draft.prompt, prompt: Text(hint).foregroundStyle(Palette.text3.color), axis: .vertical)
+                // Not `textStyle`: a field's line limit leaves its line spacing out, and cuts the first line off.
+                .font(Typography.body)
                 .foregroundStyle(Palette.text.color)
                 .textFieldStyle(.plain)
                 .focused($focused)
                 #if os(iOS)
                     .pastesImages(attach)
                 #endif
+        } sizer: { text in
+            Text(text).font(Typography.body)
         } trailing: {
             startButton
         }
+        .overlay(alignment: .top) {
+            if focused, !composerExpanded, let skillMenu, let rows = skillRows {
+                skillMenu.list(rows, headroom) { ix in
+                    if let put = launchPick(rows, ix, draft.prompt, draft.prompt.utf8.count) { draft.prompt = put.text }
+                }
+            }
+        }
         .attachPickers($attachSource, attach: attach, unreadable: { images.unreadable() })
         .confirmsFullAccess($confirmingFull, who: AgentName.label(draft.provider.rawValue)) {
-            draft.access = .full
-            accessPicked = true
+            form.accessPicked = true
+            pick { $0.access = .full }
         }
+    }
+
+    private var skillsKey: ClientMessage.SkillsList {
+        .init(provider: draft.provider.rawValue, account: draft.account, project: draft.project)
+    }
+
+    /// Takes the cursor to be at the end: the field doesn't say where it is.
+    var skillsAsked: ClientMessage.SkillsList? {
+        guard !starting, !draft.project.isEmpty, word(draft.prompt, draft.prompt.utf8.count, "/") != nil else { return nil }
+        return skillsKey
+    }
+
+    private var skillRows: SuggestRows? {
+        guard !starting else { return nil }
+        return launchRows(
+            draft.prompt, draft.prompt.utf8.count, adapter: Adapter.for(draft.provider.rawValue, info?.chat), listed: workspace.skills[skillsKey] ?? [])
     }
 
     private var startButton: some View {
@@ -121,7 +149,7 @@ extension NewSessionView {
             Menu {
                 ForEach(own, id: \.path) { other in
                     MenuChoice(other.name, detail: FileText.home(other.path), icon: MenuTile.project(face(other.name), scheme), picked: other.path == draft.project) {
-                        draft.pick(project: other.path)
+                        pick { $0.pick(project: other.path) }
                     }
                 }
             } label: { projectLabel(mark: .picks) }
@@ -143,7 +171,9 @@ extension NewSessionView {
             if options.count > 1 {
                 Menu {
                     ForEach(options) { option in
-                        MenuChoice(option.label, detail: option.hint, icon: option.symbol.image(size: 17), picked: option.place == picked.place) { draft.place = option.place }
+                        MenuChoice(option.label, detail: option.hint, icon: option.symbol.image(size: 17), picked: option.place == picked.place) {
+                            pick { $0.place = option.place }
+                        }
                     }
                 } label: { placeLabel(picked, mark: .picks) }
             } else {
@@ -157,9 +187,16 @@ extension NewSessionView {
     }
 
     private var branchRow: some View {
-        Button { worktreeOptions = true } label: {
+        Button {
+            worktreeDraft = draft
+            worktreeOptions = true
+        } label: {
             SetupRow("From", value: branchLabel, mark: .opens) { branchIcon.image(size: 15).font(.system(size: 13)) }
         }
+    }
+
+    private var chat: Binding<Bool> {
+        Binding(get: { draft.chat }, set: { chat in pick { $0.chat = chat } })
     }
 
     private var agentRow: some View {
@@ -167,9 +204,9 @@ extension NewSessionView {
         let named = accounts.map { AgentPicker.Account(id: $0.id, name: SessionText.account($0)) }
         return Menu {
             AgentPicker(
-                agents: available, provider: draft.provider.rawValue, supportsPlan: info?.plan == true, plan: $draft.plan, chat: $draft.chat,
+                agents: available, provider: draft.provider.rawValue, supportsPlan: info?.plan == true, plan: $form.draft.plan, chat: chat,
                 accounts: named.isEmpty ? [] : [.init(id: nil, name: "Default Account")] + named, account: draft.account,
-                pick: { draft.pick(provider: ProviderId(rawValue: $0)) }, pickAccount: { draft.account = $0 })
+                pick: { id in pick { $0.pick(provider: ProviderId(rawValue: id)) } }, pickAccount: { draft.account = $0 })
         } label: {
             SetupRow("Agent", value: AgentPicker.name(draft.provider.rawValue)) { AgentTile(draft.provider.rawValue, size: 20) }
         }
@@ -179,9 +216,11 @@ extension NewSessionView {
 
     private var modelRow: some View {
         Menu {
-            ModelChoices(models, picked: draft.model ?? "") {
-                draft.model = $0.isEmpty ? nil : $0
-                draft.keepSupported(info, listed: workspace.models[draft.provider.rawValue])
+            ModelChoices(models, picked: draft.model ?? "") { model in
+                pick {
+                    $0.model = model.isEmpty ? nil : model
+                    $0.keepSupported(info, listed: workspace.models[$0.provider.rawValue])
+                }
             }
         } label: {
             SetupRow("Model", value: draft.model.map { id in models.first { $0.id == id }?.name ?? modelName(id) } ?? "Default") { EmptyView() }
@@ -196,7 +235,7 @@ extension NewSessionView {
         let picked = setting.picked(in: draft.options)
         return Menu {
             ForEach(setting.choices, id: \.value) { choice in
-                MenuChoice(choice.name, picked: choice == picked) { draft.options[setting.id] = choice.value }
+                MenuChoice(choice.name, picked: choice == picked) { pick { $0.options[setting.id] = choice.value } }
             }
         } label: {
             SetupRow(setting.name, value: picked?.name ?? "Default") { EmptyView() }
@@ -216,7 +255,7 @@ extension NewSessionView {
             ModelEffortPicker(
                 provider: draft.provider.rawValue, effortTitle: AgentName.effort(draft.provider.rawValue), levels: ModelPicks.levels(efforts), level: level,
                 levelHint: ModelPicks.hint(level: level, efforts: efforts), models: [], model: nil,
-                pickLevel: { draft.effort = ModelPicks.effort(at: $0, in: efforts) }, pickModel: { _ in }
+                pickLevel: { level in pick { $0.effort = ModelPicks.effort(at: level, in: efforts) } }, pickModel: { _ in }
             )
             .frame(width: 310)
             .presentationCompactAdaptation(.popover)

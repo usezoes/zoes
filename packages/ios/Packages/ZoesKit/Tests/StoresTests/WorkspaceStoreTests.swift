@@ -26,6 +26,15 @@ struct WorkspaceStoreTests {
         #expect(!Sample.snapshot.contains { s.apply($0) })
     }
 
+    @Test("a new session's skills are kept by agent, account and project, and a second answer replaces the first")
+    func skills() {
+        let s = store()
+        let asked = ClientMessage.SkillsList(provider: "codex", project: "/w")
+        #expect(s.apply(.skillsList(.init(provider: "codex", project: "/w", commands: [.init(name: "kept")]))))
+        #expect(s.apply(.skillsList(.init(provider: "codex", project: "/w", commands: [.init(name: "found")]))))
+        #expect(s.skills == [asked: [.init(name: "found")]])
+    }
+
     @Test("a Scratch folder isn't a project to start a session in")
     func ownProjects() {
         let scratch = Project(path: "/Users/mingo/.zoes/sessions/smooth-ridgeback", name: "smooth-ridgeback", worktrees: [])
@@ -225,10 +234,11 @@ struct WorkspaceStoreTests {
         #expect(WorkspaceStore.unpushedCommits(refused) == 2)
         #expect(WorkspaceStore.unpushedCommits(DaemonError.server(ServerError(message: "x", code: .gitFailed))) == nil)
         #expect(WorkspaceStore.unpushedCommits(DaemonError.timedOut) == nil)
-        #expect(WorkspaceStore.deletion(path: "/w", deleteBranch: true, force: false) == .worktreeDelete(.init(path: "/w", deleteBranch: true)))
-        #expect(WorkspaceStore.deletion(path: "/w", deleteBranch: true, force: true)
-            == .worktreeDelete(.init(path: "/w", deleteBranch: true, force: true)))
-        #expect(WorkspaceStore.deletion(path: "/w", deleteBranch: false, force: false) == .worktreeDelete(.init(path: "/w")))
+        #expect(WorkspaceStore.deletion(path: "/w", deleteBranch: true, branch: "fix", force: false)
+            == .worktreeDelete(.init(path: "/w", deleteBranch: true, branch: "fix")), "pocketd keeps the branch if the worktree has left it")
+        #expect(WorkspaceStore.deletion(path: "/w", deleteBranch: true, branch: "fix", force: true)
+            == .worktreeDelete(.init(path: "/w", deleteBranch: true, force: true, branch: "fix")))
+        #expect(WorkspaceStore.deletion(path: "/w", deleteBranch: false, branch: "fix", force: false) == .worktreeDelete(.init(path: "/w")))
     }
 
     @Test("a new Local a launch couldn't make leaves the list, and blank Local names change nothing")

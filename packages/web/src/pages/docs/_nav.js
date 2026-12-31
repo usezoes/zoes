@@ -7,7 +7,9 @@ export const NAV = [
 	] },
 	{ group: "Workspace", pages: [
 		{ href: "/docs/sessions", title: "Sessions and status", icon: "sessions" },
+		{ href: "/docs/sidebar", title: "Sidebar & Inbox", icon: "sidebar" },
 		{ href: "/docs/worktrees", title: "Worktrees", icon: "worktree" },
+		{ href: "/docs/files", title: "Files and previews", icon: "file" },
 		{ href: "/docs/review", title: "Review and commit", icon: "diff-split" },
 		{ href: "/docs/checkpoints", title: "Checkpoints", icon: "undo" },
 		{ href: "/docs/browser", title: "Browser", icon: "globe" },
@@ -19,9 +21,12 @@ export const NAV = [
 		{ href: "/docs/delegation", title: "Delegation", icon: "flow" },
 	] },
 	{ group: "Machines and devices", pages: [
-		{ href: "/docs/hosts", title: "Connect a machine", icon: "server" },
+		{ href: "/docs/cloud", title: "Zoes Cloud", icon: "machine-wifi" },
+		{ href: "/docs/hosts", title: "Connect over SSH", icon: "server" },
+		{ href: "/docs/sandboxes", title: "Instabox sandboxes", icon: "cloud" },
 		{ href: "/docs/move", title: "Move a session", icon: "arrow-right" },
 		{ href: "/docs/iphone", title: "iPhone", icon: "phone" },
+		{ href: "/docs/android", title: "Android", icon: "phone" },
 	] },
 	{ group: "Reference", pages: [
 		{ href: "/docs/agents", title: "Supported agents", icon: "agent" },

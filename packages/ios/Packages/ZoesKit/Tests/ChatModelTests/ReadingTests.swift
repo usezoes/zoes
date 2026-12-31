@@ -336,3 +336,16 @@ func labelsModelsLikeThePicker() {
     #expect(modelLabel(model: nil, provider: "gemini") == "Gemini")
     #expect(modelLabel(model: "opencode/big-pickle", provider: "opencode") == "Big Pickle")
 }
+
+@Test("a shorter replacement drops the unfinished reveal and the next chunk grows from the correction")
+func streamCorrection() {
+    let text = { (s: String) in turn([.text(Message(id: "a", at: 0, text: s))], nil) }
+    var reveals: [String: Reveal] = [:]
+    let original = text(String(repeating: "word ", count: 128))
+    let correction = text("Đã sửa")
+    streamIn(&reveals, before: [:], original, now: 0)
+    streamIn(&reveals, before: textLengths(original), correction, now: 0.01)
+    #expect(reveals["a"] == nil)
+    streamIn(&reveals, before: textLengths(correction), text("Đã sửa rồi"), now: 0.02)
+    #expect(reveals["a"]?.cut("Đã sửa rồi", 0.02) == "Đã sửa".utf8.count)
+}

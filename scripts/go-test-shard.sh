@@ -8,7 +8,9 @@ set -eu
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 cd "$(dirname "$0")/../packages/pocketd"
 if [ "$1" = unit ]; then
-  exec go test -timeout 20m $(go list ./... | grep -v '/e2e$')
+  # Go starts packages in order. Start the two longest macOS suites while other packages can still fill the cores.
+  packages=$(go list ./internal/wsserver ./internal/sandbox ./...)
+  exec go test -timeout 20m $(grep -v '/e2e$' <<< "$packages")
 fi
 if [ "${3:-1}" -gt 1 ]; then
   # Compiles the tests and what TestMain builds once, rather than in every process at once.

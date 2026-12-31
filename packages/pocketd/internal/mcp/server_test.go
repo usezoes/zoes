@@ -69,6 +69,8 @@ type host struct {
 	engine *orch.Engine
 	parent proto.AgentSummary
 	sched  Schedules
+	board  Board
+	files  registry.File
 	envs   Environments
 	prs    map[string]*proto.PR // by tree
 	// outsideGit is the parent's Project not being a git repository.
@@ -110,6 +112,8 @@ func (h *host) TaskOf(session, toolUseID string) string     { return h.tasks[ses
 func (h *host) Dirty(string) bool                           { return false }
 func (h *host) OutsideGit(string) bool                      { return h.outsideGit }
 func (h *host) Schedules() Schedules                        { return h.sched }
+func (h *host) Board() Board                                { return h.board }
+func (h *host) ProjectFile() registry.File                  { return h.files }
 func (h *host) Environments() Environments                  { return h.envs }
 func (h *host) PR(_ context.Context, tree string) *proto.PR { return h.prs[tree] }
 func (h *host) Record(string, timeline.Event) error         { return nil }
@@ -246,6 +250,25 @@ func TestBrowserIsAvailableBeforeToolSearch(t *testing.T) {
 				t.Errorf("initial tools = %s", got)
 			}
 		})
+	}
+}
+
+func TestCodexSeesBoardTicketsBeforeToolSearch(t *testing.T) {
+	f := newFixture(t)
+	token, err := f.tokens.Issue("t-parent", "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, out := f.rpc(t, "/mcp", token, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	names := toolNames(t, out)
+	for _, tool := range ticketTools() {
+		if !slices.Contains(names, tool.Name) {
+			t.Errorf("initial Codex tools missing %s", tool.Name)
+		}
+	}
+	k := NewToolkit(f.host)
+	if _, changed := k.Call(t.Context(), Grant{Terminal: "t-parent", Agent: "codex"}, "tool_search", json.RawMessage(`{"query":"tickets"}`)); changed {
+		t.Fatal("searching for tickets changed the Codex tool list")
 	}
 }
 

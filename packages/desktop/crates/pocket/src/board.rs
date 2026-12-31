@@ -974,7 +974,7 @@ impl Desktop {
     pub(crate) fn board_start_hook(cx: &mut Context<Self>) -> Subscription {
         let desktop = cx.entity().downgrade();
         cx.intercept_keystrokes(move |ev, window, cx| {
-            if desktop.update(cx, |d, cx| d.board_input_key(&ev.keystroke, window, cx)).unwrap_or(false) {
+            if !window.has_active_prompt() && desktop.update(cx, |d, cx| d.board_input_key(&ev.keystroke, window, cx)).unwrap_or(false) {
                 cx.stop_propagation();
             }
         })

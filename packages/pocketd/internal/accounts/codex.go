@@ -24,9 +24,9 @@ func (codex) unset() []string {
 	return []string{"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}
 }
 
-func (codex) identity(s *Store, id string) (email, plan string) {
+func (codex) identity(s *Store, id string) person {
 	claims := jwtClaims(s.codexAuth(id).Tokens.IDToken)
-	return claims.Email, title(claims.Auth.Plan)
+	return person{claims.Email, claims.Auth.AccountID, title(claims.Auth.Plan)}
 }
 
 func (codex) status(s *Store, id string) (bool, bool) {
@@ -97,9 +97,13 @@ type claims struct {
 	Email string `json:"email"`
 	Exp   int64  `json:"exp"`
 	Auth  struct {
-		Plan string `json:"chatgpt_plan_type"`
+		Plan      string `json:"chatgpt_plan_type"`
+		AccountID string `json:"chatgpt_account_id"`
 	} `json:"https://api.openai.com/auth"`
 }
+
+// ChatGPTAccount is the workspace a ChatGPT access token is for.
+func ChatGPTAccount(token string) string { return jwtClaims(token).Auth.AccountID }
 
 // jwtClaims reads a token's payload unverified: it only labels a login the CLI made.
 func jwtClaims(token string) claims {

@@ -117,3 +117,22 @@ func theRestWaitsForThePrompt() {
     #expect(PromptEntrance.prompt(PromptEntrance.rise) == (1, 1))
     #expect(PromptEntrance.rest(PromptEntrance.duration) == 1)
 }
+
+@Test("a finished reveal no longer asks the renderer to fade the last glyph")
+func finishedRevealStopsFading() {
+    var r = Reveal.shown(0, 0)
+    r.arrive(96, 0)
+    #expect(r.pace(0.3 + Reveal.fade - 0.001) != nil)
+    #expect(r.pace(0.3 + Reveal.fade) == nil)
+}
+
+@Test("a paragraph finishes fading while later paragraphs keep streaming")
+func eachParagraphFinishesFading() throws {
+    var r = Reveal.shown(0, 0)
+    r.arrive(320, 0)
+    let first = try #require(r.pace(0.4, through: 96))
+    #expect(abs(first.since - 0.1) < 0.001)
+    #expect(r.pace(0.55, through: 96) == nil)
+    #expect(r.pace(0.55, through: 320)?.since == 0)
+    #expect(r.cut("đã\u{2003}xong", from: 160, 0.506) == "đã".utf8.count)
+}

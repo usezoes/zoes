@@ -2,7 +2,7 @@
 //! holds the page's newest picture as an image, and [`canvas`] draws it and sends the page its pointer.
 
 use gpui_kit::*;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ops::Deref;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -14,6 +14,7 @@ thread_local! {
 
 pub(crate) struct Surface {
     page: web::Page,
+    native: OnceCell<NativeView>,
     image: RefCell<Option<Arc<RenderImage>>>,
     /// Images replaced since they were drawn, which the next draw frees from the atlas.
     retired: RefCell<Vec<Arc<RenderImage>>>,
@@ -26,7 +27,30 @@ pub(crate) struct Surface {
 
 impl Surface {
     pub(crate) fn new(page: web::Page) -> Self {
-        Self { page, image: RefCell::default(), retired: RefCell::default(), drawn: Cell::new(0), hovered: Cell::new(false), lent: Cell::new(false) }
+        Self {
+            page,
+            native: OnceCell::new(),
+            image: RefCell::default(),
+            retired: RefCell::default(),
+            drawn: Cell::new(0),
+            hovered: Cell::new(false),
+            lent: Cell::new(false),
+        }
+    }
+
+    pub(crate) fn embedded(&self) -> bool {
+        self.native.get().is_some()
+    }
+
+    #[cfg(all(target_os = "macos", not(feature = "cef")))]
+    pub(crate) fn native_view(&self, window: &mut Window, cx: &mut App) -> NativeView {
+        self.native
+            .get_or_init(|| {
+                let view = self.page.embed();
+                // SAFETY: the detached NSView is alive until GPUI retains it on the main thread.
+                unsafe { NativeView::new(std::ptr::NonNull::from(&*view).cast(), window, cx) }.expect("macOS embeds native views")
+            })
+            .clone()
     }
 
     pub(crate) fn lend_keys(&self) {

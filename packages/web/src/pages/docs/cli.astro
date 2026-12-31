@@ -12,12 +12,19 @@ const shellFig = figure({
 	] }),
 });
 ---
-<Docs title="The zoes command – Zoes, coding agent workspace" description="Reference for the zoes command line tool: every subcommand, flag, and exit code." path="/docs/cli">
+<Docs title="Zoes CLI reference – Zoes docs" description="Script a session, manage Board tickets and connect SSH hosts with the Zoes CLI. Look up flags, exit codes and pocketd settings." path="/docs/cli">
 			<article>
 				<h1>Zoes CLI</h1>
 				<p class="lede">Use <code>zoes</code> to start sessions, send prompts, read replies and manage Board tickets from a terminal or script.</p>
-				<p><a href="/docs/install#install-the-anywhere-command">Install the CLI</a> and run <code>zoes project list</code> in a new terminal. The command runs <code>pocketd</code> under the name <code>zoes</code>. The older <code>anywhere</code> alias still works.</p>
+				<p><a href="/docs/install#install-the-anywhere-command">Install the CLI</a> and run <code>zoes project list</code> in a terminal outside Zoes. On <a href="/docs/install#windows-cli">Windows</a>, use the bundled <code>pocketd.exe zoes</code> in place of <code>zoes</code>.</p>
 				<Fragment set:html={shellFig} />
+
+				<h2 id="script">Run a session from a script</h2>
+				<p>In a shell on macOS or Linux, start in a project you've added to Zoes. This example captures the new session ID, waits up to ten minutes for Codex and prints the reply if the turn finishes successfully.</p>
+				<pre><code>id=$(zoes session create --provider codex --access ask --prompt "List the test commands. Leave files unchanged.") &amp;&amp;
+  zoes session wait --timeout 10m "$id" &amp;&amp;
+  zoes session read "$id"</code></pre>
+				<p>If <a href="#session-wait">session wait</a> prints <code>needsYou</code> (exit 4), open the session and answer the request. A <code>timeout</code> (exit 5) stops the wait. The agent can keep working. Run <code>zoes session wait "$id"</code> again to check.</p>
 
 				<h2 id="synopsis">Synopsis</h2>
 				<pre><code>zoes project list [--json]
@@ -38,7 +45,7 @@ zoes host add [--name &lt;text&gt;] [--json] &lt;ssh-alias&gt;</code></pre>
 				<ul>
 					<li>Flags go before or after the positional arguments.</li>
 					<li><code>&lt;agent&gt;</code> is one of <code>claude</code>, <code>codex</code>, <code>cursor</code>, <code>grok</code>, <code>opencode</code>, <code>pi</code>, <code>omp</code>, <code>fx</code>, <code>hermes</code>, <code>antigravity</code>, <code>copilot</code>, <code>kimi</code>, <code>cline</code>, or <code>vibe</code>. Left out, it is <code>claude</code>. See <a href="/docs/agents">Supported agents</a>.</li>
-					<li>A text argument of <code>-</code> reads the text from standard input.</li>
+					<li>To read a prompt from standard input, use <code>session prompt &lt;id&gt; -</code>, <code>ticket create -</code> or <code>ticket update --prompt - &lt;id&gt;</code>. With <code>session create --prompt</code>, a dash is literal text.</li>
 					<li><code>--json</code> prints indented JSON instead of a table.</li>
 					<li><code>--project</code> takes a project's name or its path. Without it, the command uses the project whose main checkout or worktree holds the current directory.</li>
 					<li>The command talks to pocketd over its Unix socket, <code>~/.zoes/pocketd.sock</code>. The <code>POCKETD_SOCK</code> environment variable sets another path. If pocketd isn't running, the command fails with <code>can't reach Zoes's service at &lt;socket&gt;</code>.</li>
@@ -176,14 +183,14 @@ zoes host add [--name &lt;text&gt;] [--json] &lt;ssh-alias&gt;</code></pre>
 				</div>
 
 				<h2 id="the-agent-skill">The agent skill</h2>
-				<p>Installing the command also installs a skill that tells Claude Code and Codex how to use it. <code>pocketd skill install</code> writes the skill to these files:</p>
+				<p>The <strong>Install</strong> button on macOS and the Linux install script also install a skill for Claude Code and Codex. For other installations, <a href="/docs/install#install-the-anywhere-command">run <code>pocketd skill install</code></a> to write the same two files.</p>
 				<ul>
 					<li><code>~/.claude/skills/zoes/SKILL.md</code></li>
 					<li><code>~/.agents/skills/zoes/SKILL.md</code></li>
 				</ul>
 
 				<h2 id="pocketd-settings">pocketd settings</h2>
-				<p>Set these pocketd settings with <code>pocketd config set &lt;key&gt; &lt;value&gt;</code>. Run it under the name <code>pocketd</code>, not <code>zoes</code>, while pocketd is running. The desktop app has controls for some of them, but none for the <code>orchestrator</code> keys and <code>push.relay</code>.</p>
+				<p>While the service is running, use the bundled <code>pocketd</code> executable directly. The syntax is <code>pocketd config set &lt;key&gt; &lt;value&gt;</code>. For example, <code>pocketd config set phone.terminals off</code> makes terminal access from a phone read-only. See <a href="/docs/architecture#the-phone-connects-straight-to-the-mac">what a phone can do</a>.</p>
 				<div class="table-wrap">
 				<table>
 					<thead>
@@ -196,9 +203,13 @@ zoes host add [--name &lt;text&gt;] [--json] &lt;ssh-alias&gt;</code></pre>
 						<tr><td><code>automations.graceHours</code></td><td>0 to 24</td><td>12</td><td>How late a scheduled run can start before it is skipped.</td></tr>
 						<tr><td><code>automations.history</code></td><td>10 to 500</td><td>50</td><td>How many runs to keep.</td></tr>
 						<tr><td><code>push.relay</code></td><td>An <code>https</code> URL</td><td><code>https://push.zoes.app</code></td><td>The relay pocketd sends iPhone push notifications through.</td></tr>
-						<tr><td><code>phone.terminals</code></td><td><code>on</code>, <code>off</code></td><td><code>on</code></td><td>Whether a phone can type into, open, and close terminals.</td></tr>
-						<tr><td><code>listen</code></td><td><code>auto</code>, <code>loopback</code></td><td><code>auto</code></td><td>Where phones reach pocketd: this machine and the tailnet, or this machine only.</td></tr>
-						<tr><td><code>port</code></td><td>1024 to 65535</td><td>4517</td><td>The port phones connect to.</td></tr>
+						<tr><td><code>phone.terminals</code></td><td><code>on</code>, <code>off</code></td><td><code>on</code></td><td>Whether a phone can open, type into, resize and close terminals.</td></tr>
+						<tr><td><code>listen</code></td><td><code>auto</code>, <code>loopback</code></td><td><code>auto</code></td><td>Use available network addresses for paired phones and linked devices, or accept local connections only.</td></tr>
+						<tr><td><code>port</code></td><td>1024 to 65535</td><td>4517</td><td>Port for QR pairing and paired phones.</td></tr>
+						<tr><td><code>cloud.port</code></td><td>1024 to 65535</td><td>4521</td><td>Port for direct connections between devices on the same Zoes Cloud account.</td></tr>
+						<tr><td><code>awake.enabled</code></td><td><code>true</code>, <code>false</code></td><td><code>true</code></td><td>Prevent idle sleep while agents work on macOS.</td></tr>
+						<tr><td><code>awake.lingerMinutes</code></td><td>0 to 60</td><td>2</td><td>Minutes to keep the Mac awake after the last agent stops working.</td></tr>
+						<tr><td><code>chat.sleepMinutes</code></td><td>0 to 1440</td><td>0</td><td>Minutes before an idle chat sleeps. Zero keeps chats awake.</td></tr>
 						<tr><td><code>restore.resumeAgents</code></td><td><code>true</code>, <code>false</code></td><td><code>true</code></td><td>Whether agents resume after pocketd or the machine restarts.</td></tr>
 					</tbody>
 				</table>

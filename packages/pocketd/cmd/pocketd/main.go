@@ -14,6 +14,7 @@ import (
 
 	"pocketd/internal/config"
 	"pocketd/internal/lock"
+	"pocketd/internal/mic"
 )
 
 const usage = "usage: pocketd serve [--home dir] | zoes <command> | run <cmd> [args...] | attach <id> | hook | pipe <cmd> [args...] | pair [--host h:p | --json [--name n]] | owner list|revoke <id> | devices [--json | rename <id> <name> | revoke <id>] | status [--json] | upgrade | stats [--since 7d] [--json] | daemon install | daemon uninstall [--force] | service install|uninstall|status [--json] [--label <name>] | --version | version --json | worktree list|create|remove | config set phone.maxAccess <ask|edits|auto> | config set restore.resumeAgents <true|false> | config set listen <auto|loopback> | config set ownerListen <off|ip:port> | config set port <1024-65535> | config set cloud.port <1024-65535> | config set phone.terminals <on|off> | config set push.relay <url> | push status [--json] | login [--api URL] [--force] | logout | skill install"
@@ -87,6 +88,8 @@ func main() {
 		err = hook(sock)
 	case slices.Equal(os.Args[1:], []string{"hold"}):
 		err = hold()
+	case slices.Equal(os.Args[1:], []string{"record-mic"}):
+		err = mic.Record(os.Stdout, os.Stdin)
 	case os.Args[1] == "attach" && len(os.Args) == 3:
 		code, err = run(sock, os.Args[2], "", nil)
 	case os.Args[1] == "pair" && slices.Contains(os.Args[2:], "--json"):

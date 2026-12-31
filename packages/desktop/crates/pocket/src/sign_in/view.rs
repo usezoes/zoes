@@ -32,11 +32,14 @@ fn alpha(hex: u32) -> Hsla {
 }
 
 impl Desktop {
-    pub(crate) fn sync_sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Gate {
+    pub(crate) fn sync_sign_in(&mut self, cx: &mut Context<Self>) -> Gate {
         let (offered, said_hello) = (self.agents.cloud_offered(), self.agents.said_hello());
         let skipped = self.store.account_skipped;
-        let gate = self.with_sign_in(cx, |sign_in, account| sign_in.sync(account, offered, said_hello, skipped));
-        if gate == Gate::SignIn {
+        self.with_sign_in(cx, |sign_in, account| sign_in.sync(account, offered, said_hello, skipped))
+    }
+
+    pub(crate) fn sync_sign_in_texture(&mut self, visible: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if visible {
             self.cut_texture(window, cx);
         } else {
             self.with_sign_in(cx, |sign_in, _| {
@@ -44,7 +47,6 @@ impl Desktop {
                 sign_in.cut_for = (0, 0, 0);
             });
         }
-        gate
     }
 
     fn with_sign_in<R>(&self, cx: &mut Context<Self>, f: impl FnOnce(&mut SignIn, &Account) -> R) -> R {
@@ -173,7 +175,7 @@ impl Desktop {
                     .flex_col()
                     .items_center()
                     .text_center()
-                    .child(crate::mascot::app_icon(64.))
+                    .child(crate::app_icon::image(self.store.appearance.app_icon, 64.))
                     .child(
                         div().mt(px(24.)).text_size(px(30.)).line_height(px(36.)).font_weight(FontWeight::BOLD).text_color(ink(INK)).child("Sign in to Zoes"),
                     )

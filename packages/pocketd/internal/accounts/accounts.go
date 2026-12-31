@@ -4,19 +4,19 @@
 package accounts
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
-	"os/exec"
-	"os/user"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"pocketd/internal/atomicfile"
 	"pocketd/internal/envdir"
@@ -32,7 +32,7 @@ type login interface {
 	envKey() string
 	// unset are what would sign its agent in as someone else.
 	unset() []string
-	identity(s *Store, id string) (email, plan string)
+	identity(s *Store, id string) person
 	status(s *Store, id string) (signedIn, expired bool)
 	usage(ctx context.Context, s *Store, id string) (Usage, error)
 	// shared are the entries of its own folder that a managed account reads through.
@@ -50,10 +50,10 @@ var logins = map[string]login{providers.Claude.ID: claude{}, providers.Codex.ID:
 // on its own built-in login, which pocketd never reads or points elsewhere.
 type noLogin struct{}
 
-func (noLogin) envKey() string                           { return "" }
-func (noLogin) unset() []string                          { return nil }
-func (noLogin) identity(*Store, string) (string, string) { return "", "" }
-func (noLogin) status(*Store, string) (bool, bool)       { return false, false }
+func (noLogin) envKey() string                     { return "" }
+func (noLogin) unset() []string                    { return nil }
+func (noLogin) identity(*Store, string) person     { return person{} }
+func (noLogin) status(*Store, string) (bool, bool) { return false, false }
 func (noLogin) usage(context.Context, *Store, string) (Usage, error) {
 	return Usage{}, ErrUnknown
 }
@@ -93,11 +93,12 @@ var Unset = func() []string {
 }()
 
 var (
-	ErrUnknown   = errors.New("That account isn't on this machine anymore")
-	ErrRunning   = errors.New("Sessions are running on this account. Stop them first, then remove it.")
-	ErrSignedOut = errors.New("Sign in to this account before making it the default")
-	ErrBuiltIn   = errors.New("The built-in login stays. Sign out instead.")
-	ErrAgyOld    = errors.New("Update agy to " + agyLoginMinimum + " or later to add accounts, sign in to them or sign out")
+	ErrUnknown      = errors.New("That account isn't on this machine anymore")
+	ErrRunning      = errors.New("Sessions are running on this account. Stop them first, then remove it.")
+	ErrRenewRunning = errors.New("Sessions are running on this account. Stop them first, then sign in again.")
+	ErrSignedOut    = errors.New("Sign in to this account before making it the default")
+	ErrBuiltIn      = errors.New("The built-in login stays. Sign out instead.")
+	ErrAgyOld       = errors.New("Update agy to " + agyLoginMinimum + " or later to add accounts, sign in to them or sign out")
 )
 
 type Account struct {
@@ -127,14 +128,32 @@ type entry struct {
 	Provider string `json:"provider"`
 	Label    string `json:"label,omitempty"`
 	Email    string `json:"email,omitempty"`
+	Org      string `json:"org,omitempty"`
 	Plan     string `json:"plan,omitempty"`
 }
+
+// person is who an account signed in as. One email in two organizations is
+// two people, each with limits of its own.
+type person struct{ email, org, plan string }
+
+// same goes by the email alone while either organization isn't known, as in
+// an index from before it was kept.
+func (p person) same(o person) bool {
+	return p.email != "" && strings.EqualFold(p.email, o.email) && (p.org == "" || o.org == "" || p.org == o.org)
+}
+
+func (e entry) person() person { return person{e.Email, e.Org, e.Plan} }
+
+func (e *entry) signedInAs(p person) { e.Email, e.Org, e.Plan = p.email, p.org, p.plan }
 
 type index struct {
 	Accounts []entry           `json:"accounts"`
 	Defaults map[string]string `json:"defaults,omitempty"`
 	// AutoSwitch is nil until the user turns switching at a limit off or on again.
-	AutoSwitch *bool `json:"autoSwitch,omitempty"`
+	AutoSwitch  *bool `json:"autoSwitch,omitempty"`
+	ClaudeUsage bool  `json:"claudeUsage,omitempty"`
+	// Backups are each agent's backup models, by its id.
+	Backups map[string][]Backup `json:"backups,omitempty"`
 }
 
 type Store struct {
@@ -142,8 +161,9 @@ type Store struct {
 	Root string
 	// Home holds the built-in logins.
 	Home string
-	// Secret reads a Keychain item's password; nil reads Claude's credentials file.
-	Secret func(service string) (string, bool)
+	// ClaudeTokenFile holds the Claude login sent to a sandbox; on any other machine it isn't there.
+	ClaudeTokenFile string
+	ReadClaudeUsage func(ctx context.Context, id string) (json.RawMessage, error)
 	// Agy finds Antigravity's CLI as a launch would: its path and the login
 	// env. false when it isn't installed or is a shell function.
 	Agy func() (exe string, env []string, ok bool)
@@ -152,12 +172,22 @@ type Store struct {
 	agy    agyProbe // the built-in login's
 	agys   sync.Map // each account's *agyProbe, by id
 
-	mu      sync.Mutex
-	share   sync.Mutex // one Share at a time: launches and moves can overlap
-	usage   map[string]Usage
-	pending map[string]pending
-	// hits holds, by provider/id, until when an account that refused a turn at a limit counts as at one (unix ms).
-	hits map[string]int64
+	mu           sync.Mutex
+	share        sync.Mutex // one Share at a time: launches and moves can overlap
+	usage        map[string]Usage
+	claudeLogins map[string]claudeProfile
+	claudeProbe  chan struct{}
+	claudeReads  map[string]*claudeRead
+	pending      map[string]pending
+	// hits holds the limits accounts refused a turn at, by provider/id, and provider/id/name for a limit of some models only.
+	hits map[string]hit
+	// reads is when each account but Claude's was last read, by provider/id.
+	reads   map[string]time.Time
+	reading sync.Mutex // one ReadAll at a time, Claude's aside
+	// renewing holds who each account was before the sign-in now running on it, by provider/id.
+	renewing map[string]person
+	// refused says why an account's last sign-in wasn't kept, by provider/id.
+	refused map[string]string
 }
 
 type pending struct{ provider, err string }
@@ -184,6 +214,18 @@ func (s *Store) Env(provider, id string) []string {
 		env = append(env, agyFileToken)
 	}
 	return env
+}
+
+// SignIn is env with provider's CLI signed in to account id, and to no other.
+func (s *Store) SignIn(env []string, provider, id string) []string {
+	account := s.Env(provider, id)
+	if account == nil {
+		return env
+	}
+	return slices.Concat(slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		return slices.Contains(Unset, k)
+	}), account)
 }
 
 func envKey(provider string) string {
@@ -224,40 +266,67 @@ func (s *Store) Resolve(provider, id string) (string, error) {
 // List is every account, built-in first, and Antigravity's only once its
 // probe found agy or one was added. running counts the sessions on one.
 func (s *Store) List(running func(provider, id string) int) []Account {
-	return s.list(running, s.agy.installed())
+	return s.list(running, false)
 }
 
-func (s *Store) list(running func(provider, id string) int, agy bool) []Account {
+func (s *Store) list(running func(provider, id string) int, refresh bool) []Account {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	x := s.load()
 	var out []Account
 	for _, p := range Providers {
-		if p == providers.Antigravity.ID && !agy && !s.added(x, p) {
+		if refresh && p == providers.Claude.ID {
+			continue
+		}
+		if p == providers.Antigravity.ID && !refresh && !s.agy.installed() && !s.added(x, p) {
 			continue
 		}
 		def := x.Defaults[p]
 		if !slices.ContainsFunc(x.Accounts, func(e entry) bool { return e.ID == def && e.Provider == p }) {
 			def = BuiltIn
 		}
-		email, plan := s.identity(p, BuiltIn)
-		rows := []entry{{ID: BuiltIn, Provider: p, Email: email, Plan: plan}}
+		rows := []entry{{ID: BuiltIn, Provider: p}}
 		for _, e := range x.Accounts {
 			if e.Provider == p {
 				rows = append(rows, e)
 			}
 		}
-		for i, e := range rows {
-			in, expired := loginOf(p).status(s, e.ID)
+		var signedIn []entry
+		for i := range rows {
+			e := &rows[i]
+			var in, expired bool
+			if p == providers.Claude.ID {
+				var who person
+				if who, in = s.claudeLogin(e.ID); who.email != "" {
+					e.signedInAs(who)
+				}
+			} else {
+				if e.ID == BuiltIn {
+					e.signedInAs(s.identity(p, BuiltIn))
+				}
+				in, expired = loginOf(p).status(s, e.ID)
+			}
+			// Signing it out may have failed.
+			in = in && s.refused[p+"/"+e.ID] == ""
 			a := Account{ID: e.ID, Provider: p, Label: e.Label, Email: e.Email, Plan: e.Plan, SignedIn: in, Expired: in && expired, Default: e.ID == def, Running: running(p, e.ID)}
-			if j := slices.IndexFunc(rows[:i], func(o entry) bool { return e.Email != "" && o.Email == e.Email }); j >= 0 {
-				a.Same = rows[j].ID
+			if in {
+				if i := slices.IndexFunc(signedIn, func(o entry) bool { return o.person().same(e.person()) }); i >= 0 {
+					a.Same = signedIn[i].ID
+				} else {
+					signedIn = append(signedIn, *e)
+				}
+			}
+			if !in || a.Same != "" {
+				a.Error = s.refused[p+"/"+e.ID]
 			}
 			if u, ok := s.usage[p+"/"+e.ID]; ok {
+				if p == providers.Claude.ID {
+					u = u.open(time.Now().UnixMilli())
+				}
 				a.Usage = &u
 			}
 			if p == providers.Antigravity.ID {
-				a.Error = s.agyOf(e.ID).note()
+				a.Error = cmp.Or(a.Error, s.agyOf(e.ID).note())
 			}
 			out = append(out, a)
 		}
@@ -310,58 +379,113 @@ func (s *Store) Add(provider string) (string, error) {
 	return id, nil
 }
 
-// Finish keeps a new account id once its sign-in has ended, if it signed in
-// as someone not already listed. signOut undoes a sign-in it doesn't keep.
-// A listed account takes the identity it signed in again as.
+// Renew notes who account id is before it signs in again, for Finish to
+// compare. A managed account with running sessions refuses: a sign-in Finish
+// doesn't keep would sign them out.
+func (s *Store) Renew(provider, id string, running int) error {
+	if _, err := s.Resolve(provider, id); err != nil || id == BuiltIn {
+		return err
+	}
+	if running > 0 {
+		return ErrRenewRunning
+	}
+	who := s.identity(provider, id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.renewing == nil {
+		s.renewing = map[string]person{}
+	}
+	s.renewing[provider+"/"+id] = who
+	return nil
+}
+
+// Finish keeps the login account id holds once its sign-in has ended, unless
+// another account holds it. signOut undoes one it doesn't keep: a new account
+// goes, a listed one stays under the name it had. The built-in login is the
+// terminal's too, so it keeps whatever it signed in as.
 func (s *Store) Finish(provider, id string, signOut func()) {
 	if provider == providers.Antigravity.ID {
 		s.agyOf(id).forget()
 	}
-	email, plan := s.identity(provider, id)
+	who := s.identity(provider, id)
 	// agy may keep no email with its token.
-	unnamed := email == "" && provider == providers.Antigravity.ID && s.SignedIn(provider, id)
+	unnamed := who.email == "" && provider == providers.Antigravity.ID && s.SignedIn(provider, id)
 	s.mu.Lock()
 	x := s.load()
+	key := provider + "/" + id
 	if _, ok := s.pending[id]; !ok {
-		if i := slices.IndexFunc(x.Accounts, func(e entry) bool { return e.ID == id && e.Provider == provider }); i >= 0 && email != "" {
-			x.Accounts[i].Email, x.Accounts[i].Plan = email, plan
-			s.save(x)
+		i := slices.IndexFunc(x.Accounts, func(e entry) bool { return e.ID == id && e.Provider == provider })
+		was := s.renewing[key]
+		delete(s.renewing, key)
+		if i < 0 || who.email == "" {
+			s.mu.Unlock()
+			return
 		}
+		delete(s.refused, key)
+		taken := ""
+		if !who.same(was) && !who.same(x.Accounts[i].person()) {
+			taken = s.taken(x, provider, id, who)
+		}
+		if taken == "" {
+			x.Accounts[i].signedInAs(who)
+			s.save(x)
+			s.mu.Unlock()
+			return
+		}
+		if s.refused == nil {
+			s.refused = map[string]string{}
+		}
+		s.refused[key] = taken
+		s.forgetLimits(provider, id)
 		s.mu.Unlock()
+		signOut()
 		return
 	}
-	if unnamed || email != "" && !slices.Contains(s.emails(x, provider), email) {
+	taken := s.taken(x, provider, id, who)
+	if unnamed || who.email != "" && taken == "" {
 		delete(s.pending, id)
-		x.Accounts = append(x.Accounts, entry{ID: id, Provider: provider, Email: email, Plan: plan})
+		e := entry{ID: id, Provider: provider}
+		e.signedInAs(who)
+		x.Accounts = append(x.Accounts, e)
 		s.save(x)
 		s.mu.Unlock()
 		return
 	}
-	fail := "Sign-in didn't finish"
-	if email != "" {
-		fail = email + " is already added"
-	}
 	// Shown before signing out, which can take seconds, so a list read once the sign-in ends sees it.
-	s.pending[id] = pending{provider, fail}
+	s.pending[id] = pending{provider, cmp.Or(taken, "Sign-in didn't finish")}
 	s.mu.Unlock()
-	if email != "" {
+	if who.email != "" {
 		signOut()
 	}
 	os.RemoveAll(s.Dir(provider, id))
 }
 
-// emails is every email provider's accounts are signed in as.
-func (s *Store) emails(x index, provider string) []string {
-	emails := []string{}
-	if e, _ := s.identity(provider, BuiltIn); e != "" {
-		emails = append(emails, e)
+// taken says which account of provider other than id holds who's login, ""
+// when none does. A signed-out one still holds the login it was last kept with.
+func (s *Store) taken(x index, provider, id string, who person) string {
+	if s.identity(provider, BuiltIn).same(who) {
+		return who.email + " is already added"
 	}
 	for _, e := range x.Accounts {
-		if e.Provider == provider {
-			emails = append(emails, e.Email)
+		if e.Provider != provider || e.ID == id {
+			continue
 		}
+		holds := e.person()
+		if live := s.identity(provider, e.ID); live.email != "" {
+			holds = live
+		}
+		if !holds.same(who) {
+			continue
+		}
+		if s.SignedIn(provider, e.ID) {
+			return who.email + " is already added"
+		}
+		if e.Label != "" {
+			return who.email + " belongs to " + e.Label + ". Sign in there instead."
+		}
+		return who.email + " is already added but signed out. Sign in there instead."
 	}
-	return emails
+	return ""
 }
 
 // Dismiss forgets a sign-in that failed, reporting whether id was one.
@@ -422,8 +546,8 @@ func (s *Store) Remove(provider, id string, running int, signOut func()) error {
 		if x.Defaults[provider] == id {
 			delete(x.Defaults, provider)
 		}
-		delete(s.usage, provider+"/"+id)
-		delete(s.hits, provider+"/"+id)
+		delete(s.refused, provider+"/"+id)
+		s.forgetLimits(provider, id)
 		return os.RemoveAll(s.Dir(provider, id))
 	})
 }
@@ -458,8 +582,8 @@ func (s *Store) save(x index) error {
 	return atomicfile.Write(filepath.Join(s.Root, "accounts.json"), raw, 0o600)
 }
 
-// identity is the email and plan account id signed in as, from its CLI's own files.
-func (s *Store) identity(provider, id string) (email, plan string) {
+// identity is who account id signed in as, from its CLI's own files.
+func (s *Store) identity(provider, id string) person {
 	return loginOf(provider).identity(s, id)
 }
 
@@ -470,8 +594,22 @@ func title(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
+func (s *Store) forgetLimits(provider, id string) {
+	delete(s.usage, provider+"/"+id)
+	maps.DeleteFunc(s.hits, func(k string, _ hit) bool { return k == provider+"/"+id || strings.HasPrefix(k, provider+"/"+id+"/") })
+	if provider == providers.Claude.ID {
+		delete(s.claudeLogins, id)
+		delete(s.claudeReads, id)
+	}
+}
+
 // SignedOut notes that provider's own logout ran on account id.
 func (s *Store) SignedOut(provider, id string) {
+	if provider == providers.Claude.ID {
+		s.mu.Lock()
+		s.forgetLimits(provider, id)
+		s.mu.Unlock()
+	}
 	if provider == providers.Antigravity.ID {
 		s.agyOf(id).markSignedOut()
 	}
@@ -481,42 +619,4 @@ func (s *Store) SignedOut(provider, id string) {
 func (s *Store) SignedIn(provider, id string) bool {
 	in, _ := loginOf(provider).status(s, id)
 	return in
-}
-
-// Keychain reads a macOS Keychain item's password with the security tool,
-// which the items Claude Code writes trust.
-func Keychain(service string) (string, bool) {
-	return findPassword(service, keychainAccount())
-}
-
-// findPassword reads the item for service under account, in keychains or
-// else the user's search list. Without the account, security returns
-// whichever item with that service it finds first, which may be a stale one
-// that holds no login.
-func findPassword(service, account string, keychains ...string) (string, bool) {
-	args := append([]string{"find-generic-password", "-s", service, "-a", account, "-w"}, keychains...)
-	out, err := exec.Command("/usr/bin/security", args...).Output()
-	return strings.TrimSpace(string(out)), err == nil
-}
-
-// keychainAccount is the account Claude Code files its credentials under: the user's name.
-func keychainAccount() string {
-	if name := os.Getenv("USER"); name != "" {
-		return name
-	}
-	u, err := user.Current()
-	if err != nil {
-		return ""
-	}
-	return u.Username
-}
-
-// KeychainService mirrors Claude Code 2.1.296: a CLAUDE_CONFIG_DIR adds the
-// first 8 hex of its path's sha256.
-func KeychainService(dir string, builtIn bool) string {
-	if builtIn {
-		return "Claude Code-credentials"
-	}
-	sum := sha256.Sum256([]byte(dir))
-	return "Claude Code-credentials-" + hex.EncodeToString(sum[:])[:8]
 }

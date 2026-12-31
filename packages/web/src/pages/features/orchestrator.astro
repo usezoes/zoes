@@ -1,0 +1,90 @@
+---
+import Feature from "../../layouts/Feature.astro";
+import { seal } from "../../lib/ui.js";
+
+const reports = [
+	["OpenCode", "research-208", "Trace the folder mix-up", "All four chats saved the right path. On restart, restore() opened the project root for every chat."],
+	["Codex", "build", "Restore each worktree", "I changed restore() to use the folder saved with each chat. It skips folders that no longer exist."],
+	["Cursor", "write-208", "Test a missing folder", "I deleted one worktree and restarted the app. The other three chats reopened in the correct folders."],
+];
+---
+<Feature headline={["One prompt.", "A whole team."]} guide="/docs/delegation"
+	title="Zoes Orchestrator – Delegate tasks to multiple coding agents"
+	artAlt="A paper conductor leads three Zoes agents at their laptops on a theater stage."
+	description="Ask Claude Code to split a fix across agents. Follow their progress and get the results back in the chat where you started."
+	demo={["Meet the team behind a fix.", "Four chats reopened in the wrong folder. Select an agent to read what it found, changed or tested."]}
+	questions={[
+		["Which agents can delegate?", "Claude Code and Codex can delegate from a chat. Other agents need support for MCP servers over HTTP. Pi and omp can’t delegate, and terminal sessions don’t get the tools."],
+		["Can I choose who handles the tests?", "Yes. Name the agent and the job in your prompt. For example, ask Claude Code to investigate the failure and delegate the regression test to Codex."],
+		["Do the agents see my uncommitted changes?", "In a Git project, local agents start from your latest commit by default. Ask them to share your checkout if they need your edits. Remote tasks and tasks placed with Auto get a copy of your edits in a separate worktree."],
+		["Who approves a command?", "Permission requests come to you. The parent agent gets the worker’s questions and results. Open the Delegated panel to read the full conversation."],
+		["What if I start too many tasks?", "Extra tasks wait in a queue. By default, one session can run six delegated sessions at once, with a limit of twelve across a machine."],
+	]}
+	steps={[
+		["Describe the outcome", "Tell Claude Code or Codex what to delegate. You can name the agent for each task, down to who should write the tests."],
+		["Follow the work", "Open a row in the Delegated panel to read that agent’s conversation. Requests for permission still come to you."],
+		["Read the reports", "Each agent sends its findings back to the original chat. Ask a follow-up there to check a failure or refine the fix."],
+	]}>
+	<div class="team">
+		<div class="request">
+			<img src="/orbit/paper/plan.webp" width="90" height="90" alt="">
+			<span>“Find the bug, fix it and add a test.”</span>
+		</div>
+		<svg viewBox="0 0 420 85" fill="none" aria-hidden="true">
+			<path d="M210 0C210 54 60 16 60 85 M210 0V85 M210 0C210 54 360 16 360 85" />
+		</svg>
+		<div class="agents" role="radiogroup" aria-label="Read an agent’s report">
+			{reports.map(([name, avatar, task, report], i) => (
+				<div class="choice">
+					<label>
+						<input type="radio" name="report" checked={i === 0} aria-describedby={name}>
+						<img width="80" height="80" src={`/orbit/paper/${avatar}.webp`} alt="">
+						<span>{name}</span>
+					</label>
+					<div class="print z-ui" id={name}>
+						<b><Fragment set:html={seal(18)} />{task}</b>
+						{report}
+					</div>
+				</div>
+			))}
+		</div>
+	</div>
+</Feature>
+
+<style>
+	.team { width: min(100%, 420px); margin: auto; }
+	.request { display: flex; align-items: center; gap: 12px; justify-content: center; }
+	img { height: auto; filter: var(--shadow); }
+	.request img { width: 20%; }
+	.request span {
+		background: var(--paper) #fff4d7;
+		background-blend-mode: overlay;
+		color: #39252b;
+		border-radius: 18px 18px 18px 3px;
+		padding: 14px 18px;
+		font-size: clamp(14px, 1.3vw, 17px);
+		font-weight: 560;
+		letter-spacing: -.025em;
+		rotate: -2deg;
+		box-shadow: 0 2px #d5ac83, 2px 6px 10px #67300922;
+	}
+	svg { width: 100%; margin-block: -3% -9%; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 7; }
+	.agents { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px 4%; }
+	.choice { display: contents; }
+	.choice:not(:has(:checked)) .print { visibility: hidden; }
+	label { position: relative; text-align: center; cursor: pointer; }
+	input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+	label img { margin: auto auto 10px; transition: transform 160ms var(--site-ease); }
+	label span { display: inline-block; padding: 5px 12px; font-size: 14px; font-weight: 600; border-radius: 24px; background: var(--tint); }
+	label:has(:checked) span { color: var(--site-bg); background: var(--accent); }
+	label:has(:focus-visible) span { outline: 2px solid var(--site-ink); outline-offset: 3px; }
+	.print { grid-area: 2 / 1 / 3 / -1; padding: 22px; font-size: 15px; line-height: 1.55; }
+	b { display: flex; align-items: center; gap: 9px; font-size: 17px; margin-bottom: 8px; color: var(--z-success-text); }
+	@media (hover: hover) and (pointer: fine) {
+		label:hover img { transform: translateY(-5px) rotate(-6deg); }
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		svg { animation: send 1.2s linear infinite; }
+	}
+	@keyframes send { to { stroke-dashoffset: -24; } }
+</style>

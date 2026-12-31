@@ -9,7 +9,7 @@ const turnFig = figure({
 	html: `<div style="flex:1;padding-top:6px">${ui.transcript([f.CHAT[0], { kind: "text", md: "Done. `useRestore` now only wires the two halves." }, { kind: "end", files: 3, added: 40, removed: 12, worked: 64, time: "10:06" }], { width: 640 })}</div>`,
 });
 ---
-<Docs title="Restore a checkpoint – Zoes, coding agent workspace" description="See what each chat turn changed, and take a chat back to before a message, with or without its files." path="/docs/checkpoints">
+<Docs title="Restore a checkpoint – Zoes docs" description="See what each chat turn changed, and take a chat back to before a message, with or without its files." path="/docs/checkpoints">
 			<article>
 				<h1>Restore a checkpoint</h1>
 				<p class="lede">Inspect the files an agent changed in a single turn. Rewind the conversation to an earlier message and choose whether to restore the files too.</p>
@@ -17,7 +17,8 @@ const turnFig = figure({
 
 				<h2 id="see-what-a-turn-changed">See what a turn changed</h2>
 				<Fragment set:html={turnFig} />
-				<p>Under an answer that changed files, a chip shows how many files changed and the lines added and removed, such as <code>3 files +40 −12</code>. Click it to open <strong>Changes</strong> with only that turn's changes. On iPhone, tap it to see the turn's files, and tap a file for its diff.</p>
+				<p>Under an answer that changed files, click the file count, such as <code>3 files +40 −12</code>. <strong>Changes</strong> opens with only that turn's edits.</p>
+				<p>On iPhone, tap <strong>View details</strong> under the answer. Choose <strong>Changes</strong> and tap a file for its diff. <strong>Activity</strong> shows the commands and tool results for that turn, including recorded edits when a checkpoint is unavailable.</p>
 				<p>You can also click <strong>Turns</strong> in the scope switch of the <strong>Changes</strong> header. It lists the 20 newest turns in the worktree, each with the prompt that started it. The view is read-only, as when you compare with a branch. To go back, click <strong>Uncommitted</strong>.</p>
 
 				<h2 id="edit-from-here">Edit a message and go on from there</h2>

@@ -84,3 +84,23 @@ func TestDecodeTicketRefusesFieldsAClientMayNotSet(t *testing.T) {
 		}
 	}
 }
+
+// The desktop's board/logic.rs places tickets the same way.
+func TestATicketsColumnIsTheOnePickedElseWhatItsStateGives(t *testing.T) {
+	for want, tickets := range map[string][]Ticket{
+		"todo":     {{State: TicketTodo}, {State: TicketLive, Status: TicketIdle, Picked: "todo"}},
+		"queued":   {{State: TicketQueued}},
+		"working":  {{State: TicketLive, Status: TicketStarting}, {State: TicketLive, Status: TicketWorking}},
+		"needsYou": {{State: TicketLive, Status: TicketNeedsYou}, {State: TicketLive, Status: TicketFailed}, {State: TicketLive, Status: TicketStopped}},
+		"done":     {{State: TicketLive, Status: TicketDone}, {State: TicketTodo, Picked: "done"}},
+		"inReview": {{State: TicketLive, Status: TicketIdle}},
+		"merged":   {{State: TicketClosed, ClosedWhy: ClosedMerged}},
+		"closed":   {{State: TicketClosed, ClosedWhy: ClosedByUser}, {State: TicketClosed, ClosedWhy: ClosedDeleted}},
+	} {
+		for _, x := range tickets {
+			if got := x.Column(); got != want {
+				t.Errorf("%+v is in %s, want %s", x, got, want)
+			}
+		}
+	}
+}

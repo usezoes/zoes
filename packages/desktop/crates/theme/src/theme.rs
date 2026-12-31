@@ -36,6 +36,7 @@ static THEMED: [AtomicU64; KEYS.len()] = [const { AtomicU64::new(0) }; KEYS.len(
 static GLASS_ALPHA: AtomicU32 = AtomicU32::new(WINDOW.pick(true) & 0xff);
 /// Whether the user's background image is behind the page on screen, which menus veil themselves against.
 static IMAGE_BEHIND: AtomicBool = AtomicBool::new(false);
+static NATIVE_VIEW_BEHIND: AtomicBool = AtomicBool::new(false);
 /// The interface and code fonts the user picked; `None` is `SANS` and `MONO`.
 static CHOSEN_FONTS: RwLock<(Option<SharedString>, Option<SharedString>)> = RwLock::new((None, None));
 
@@ -303,7 +304,6 @@ themed! {
     pub CANVAS "canvas" = Token::new(0xffffffff, 0x00000000);
     /// A recessed block inside a page: tables, code blocks.
     pub WELL "well" = Token::new(0xf4f4f5ff, 0xebebeb0d);
-    pub SIDE "side" = Token::new(0xfafafbb3, 0x00000000);
     /// The left sidebar, and the rail it folds to; read it through `nav_fill`.
     NAV "sidebar" = Token::new(0xfafafbb3, 0x0e0e0eff);
     /// Opaque, for floating surfaces with no blur behind them.
@@ -851,7 +851,6 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "battery-medium",
     "bell",
     "blocks",
-    "boat",
     "bolt",
     "book",
     "bot",
@@ -903,6 +902,8 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "github",
     "github-mark",
     "globe",
+    "goal",
+    "goal-paused",
     "google-blue",
     "google-green",
     "google-red",
@@ -915,6 +916,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "image-off",
     "inbox",
     "info",
+    "instabox",
     "keyboard",
     "kimi",
     "kimi-dot",
@@ -922,6 +924,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "layers",
     "layout-grid",
     "link",
+    "linux",
     "list",
     "list-checks",
     "list-flat",
@@ -940,13 +943,8 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "machine-plus",
     "machine-server",
     "machine-wifi",
-    "mascot-antenna",
-    "mascot-shine",
     "mascot-body",
     "mascot-eyes",
-    "mascot-eyes-closed",
-    "mascot-eyes-happy",
-    "mascot-eyes-squint",
     "mascot-halo",
     "mascot-light",
     "mascot-rim",
@@ -969,6 +967,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "minus",
     "moon",
     "more",
+    "nvidia",
     "omp",
     "openai",
     "opencode",
@@ -1065,6 +1064,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "window-maximize",
     "window-minimize",
     "window-restore",
+    "windows",
     "worktree",
     "x",
     "x-bold",
@@ -1171,6 +1171,14 @@ pub fn image_behind() -> bool {
     IMAGE_BEHIND.load(Ordering::Relaxed)
 }
 
+pub fn set_native_view_behind(on: bool) {
+    NATIVE_VIEW_BEHIND.store(on, Ordering::Relaxed);
+}
+
+pub fn native_view_behind() -> bool {
+    NATIVE_VIEW_BEHIND.load(Ordering::Relaxed)
+}
+
 fn scale_alpha(rgba: u32, opacity: u32) -> u32 {
     (rgba & !0xff) | (((rgba & 0xff) * opacity + 127) / 255)
 }
@@ -1214,7 +1222,7 @@ mod tests {
     use super::{
         ACCENT, ACCENT_BG, ACCENT_LINK, ACCENT_SWATCHES, BRANDS, BUBBLE, COMPOSER_SURFACE, DANGER, DIFF_ADD_BG, DIFF_ADD_TEXT, DIFF_DEL_TEXT, DIFF_DEL_WORD,
         FAILED, FAILED_TEXT, FILL_1, FILL_2, FILL_3, FILL_4, GOAL_TEXT, HAIRLINE, INDIGO, Look, MATERIAL, MATRIX_CROSS, MATRIX_FULL, MODIFIED, NAV, ON_PRIMARY,
-        ON_TEXT, PAGE, PIXEL_PACK, POPOVER, PRIMARY, PROVIDER_NAMES, SELECTION, SEPARATOR, SEPARATOR_STRONG, SIDE, SPRING, SUCCESS, SUCCESS_TEXT, SURFACE,
+        ON_TEXT, PAGE, PIXEL_PACK, POPOVER, PRIMARY, PROVIDER_NAMES, SELECTION, SEPARATOR, SEPARATOR_STRONG, SPRING, SUCCESS, SUCCESS_TEXT, SURFACE,
         SURFACE_SOLID, SURFACE_SUNKEN, SYN_COMMENT, SYN_FN, SYN_KEYWORD, SYN_STRING, SYNTAX_THEMES, TEXT, TEXT_2, TEXT_3, TEXT_BODY, Token, WAITING,
         WAITING_TEXT, WHITE, WINDOW, WINDOW_SOLID, WORKING, accent_rgba, glass_alpha, gradient_delay, gradient_opacity, highlight_theme_with, lit_at, material,
         material_icon, nav_rgba, pixel_icon, provider_glyph, provider_name, provider_svg, scale_alpha, shows_through,
@@ -1251,8 +1259,8 @@ mod tests {
             ("SURFACE", on_window(SURFACE)),
             ("SURFACE_SUNKEN", on_window(SURFACE_SUNKEN)),
             ("PAGE", on_window(PAGE)),
+            ("NAV", on_window(NAV)),
             ("POPOVER", on_window(POPOVER)),
-            ("SIDE", on_window(SIDE)),
         ]
     }
 

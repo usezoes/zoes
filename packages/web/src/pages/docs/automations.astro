@@ -1,7 +1,7 @@
 ---
 import Docs from "../../layouts/Docs.astro";
 ---
-<Docs title="Automate a task – Zoes, coding agent workspace" description="Run a prompt on a schedule or local webhook, respond to requests and inspect run history." path="/docs/automations">
+<Docs title="Automate a task – Zoes docs" description="Run a prompt on a schedule or local webhook, respond to requests and inspect run history." path="/docs/automations">
 			<article>
 				<h1>Automate a task</h1>
 				<p class="lede">Run a prompt on a schedule or trigger it with a local webhook. The background service can start runs while the desktop app is closed.</p>
@@ -22,8 +22,16 @@ import Docs from "../../layouts/Docs.astro";
 					<li>Pick the project. Choose <strong>Worktree</strong> to start each run on a new branch off the branch you pick, or <strong>Local</strong> to run in the project's checkout.</li>
 					<li>Click <strong>Create</strong>.</li>
 				</ol>
-				<p>The automation's page shows its trigger, folder, agent, and its next run under <strong>Next</strong>. To try it now, click <strong>Run now</strong>.</p>
-				<p>New automations use <strong>Edits</strong> access by default. To change the default, go to Settings › <strong>Automations</strong> › <strong>Permission mode</strong>. With <strong>Ask</strong>, a run pauses until you approve its actions from the Mac or the phone.</p>
+				<p>Check the trigger, folder, agent and <strong>Next</strong> run on the automation's page. Choose <strong>Run now</strong> to try it without changing the next scheduled time.</p>
+				<p>Automations created in the desktop app default to <strong>Edits</strong>. To change the default, go to <strong>Settings › Automations › Permission mode</strong>. With <strong>Ask</strong>, a run can pause until you approve an action from your computer or phone.</p>
+
+				<h2 id="schedule-from-chat">Schedule a task from chat</h2>
+				<p>Ask a <a href="/docs/tools">chat with MCP tools</a> to create a paused automation so you can check the settings before its first run.</p>
+				<pre><code>Schedule a weekday summary of this project's open pull requests.
+Run at 09:00 in Asia/Ho_Chi_Minh. Post the summary in this chat.
+Leave the automation paused until I review it.</code></pre>
+				<p>For a new automation, <code>schedule_task</code> starts with the chat's access. Use <code>enabled: false</code> to pause it. A days-and-time schedule uses the machine's local time unless you specify an IANA <code>timeZone</code>. Check <strong>Next</strong> after enabling the schedule.</p>
+				<p>With <code>bindToThisSession: true</code>, the automation posts the prompt in the current chat. If the chat is gone, Zoes starts a new session.</p>
 
 				<h2 id="webhooks">Trigger a run with a local webhook</h2>
 				<p>Ask an agent in a <a href="/docs/tools">chat with MCP tools</a> to create a webhook trigger. The <code>schedule_task</code> tool accepts <code>webhook: true</code> without a time schedule.</p>
@@ -68,14 +76,14 @@ Leave the files unchanged.</code></pre>
 						<tr><td><strong>Done</strong></td><td>The run ended.</td></tr>
 						<tr><td><strong>Failed</strong></td><td>The run ended with an error.</td></tr>
 						<tr><td><strong>Stopped</strong></td><td>The run's session closed before the run ended.</td></tr>
-						<tr><td><strong>Skipped</strong></td><td>The run never started: the Mac was asleep past the grace window, or the last run was still working.</td></tr>
+						<tr><td><strong>Skipped</strong></td><td>The run was too late to start or the last run was still active.</td></tr>
 					</tbody>
 				</table>
 				</div>
 				<p>Settings › <strong>Automations</strong> › <strong>Keep run history</strong> sets how many runs to keep. The default is 50.</p>
 
 				<h2 id="choose-what-happens-to-missed-runs">Choose what happens to missed runs</h2>
-				<p>pocketd fires runs only while it is running and the machine is awake. A run that comes due while the Mac sleeps starts when it wakes, if it is late by less than the grace window. Otherwise the run is skipped. The grace window is 12 hours by default.</p>
+				<p>The machine must be awake and pocketd running to start a task. If the machine wakes within the grace window, pocketd can start a missed run. By default, it skips runs more than 12 hours late.</p>
 				<p>To change it, go to Settings › <strong>Automations</strong> and set <strong>Run late if missed by less than</strong>. To turn late runs off, turn off <strong>Catch up after sleep</strong>.</p>
 			</article>
 </Docs>

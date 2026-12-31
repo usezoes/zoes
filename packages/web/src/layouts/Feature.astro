@@ -1,0 +1,298 @@
+---
+import Head from "../components/Head.astro";
+import SiteNav from "../components/SiteNav.astro";
+import SiteFooter from "../components/SiteFooter.astro";
+import { features } from "../data/features";
+import { icon } from "../lib/ui.js";
+
+type Props = {
+	title: string;
+	artAlt: string;
+	headline: [string, string];
+	description: string;
+	guide: string;
+	demo: [string, string];
+	steps: [string, string][];
+	questions: [string, string][];
+};
+
+const { title, artAlt, headline, description, guide, demo, steps, questions } = Astro.props;
+const index = features.findIndex(feature => feature.href === Astro.routePattern);
+const { href, name, icon: glyph, color } = features[index];
+const slug = href.split("/").pop();
+const cover = { src: `/orbit${href}.webp`, width: 1200, height: 800, alt: artAlt };
+const next = features[index + 1];
+---
+<!doctype html>
+<html lang="en">
+<head>
+	<Head title={title} path={href} description={description} cover={cover} themeColor="#fff7e8" paper>
+		<link rel="stylesheet" href="/site.css">
+		<link rel="stylesheet" href="/orbit/pages.css">
+		<link rel="stylesheet" href="/ui/base.css">
+		<link rel="stylesheet" href="/ui/status.css">
+	</Head>
+</head>
+<body>
+	<SiteNav current="features" />
+	<main id="main" class={`feature-${slug}`} style={{ "--color": color }}>
+		<section class="hero" aria-labelledby="title">
+			<div class="intro s-container">
+				<div class="copy">
+					<div class="name">
+						<Fragment set:html={icon(glyph, 20)} />{name}
+						<a href="#faq">Q&amp;A</a>
+					</div>
+					<h1 id="title">{headline[0]} <span>{headline[1]}</span></h1>
+					<p>{description}</p>
+					<div class="s-actions">
+						<a class="s-btn s-btn-primary" href="/#download">Download Zoes</a>
+						<a class="s-btn s-btn-ghost" href="#demo">Try the demo <Fragment set:html={icon("arrow-right", 19)} /></a>
+					</div>
+				</div>
+				<img class="art" {...cover} fetchpriority="high">
+			</div>
+		</section>
+		<section id="demo" class="sheet" aria-labelledby="demo-title">
+			<div class="tour s-container">
+				<div class="instructions">
+					<h2 id="demo-title">{demo[0]}</h2>
+					<p>{demo[1]}</p>
+				</div>
+				<div class="scene"><slot /></div>
+				<ol>
+					{steps.map(([title, body]) => (
+						<li><h3>{title}</h3><p>{body}</p></li>
+					))}
+				</ol>
+			</div>
+		</section>
+		<section id="faq" class="sheet" aria-labelledby="faq-title">
+			<div class="questions s-container">
+				<div>
+					<img src="/orbit/paper/book.webp" width="424" height="300" alt="" loading="lazy">
+					<h2 id="faq-title">Q&amp;A</h2>
+					<a class="more" href={guide}>Read the guide <Fragment set:html={icon("arrow-right", 19)} /></a>
+				</div>
+				<div>
+					{questions.map(([question, answer], i) => (
+						<details open={i === 0}>
+							<summary>{question}<Fragment set:html={icon("plus", 22)} /></summary>
+							<p>{answer}</p>
+						</details>
+					))}
+				</div>
+			</div>
+		</section>
+		<nav class="sheet" aria-label="More features">
+			<div class="s-container">
+				<a class="more" href="/#features"><Fragment set:html={icon("layers", 18)} />All features</a>
+				<a class="next" href={next.href}>
+					<img src={next.href === "/phone" ? "/orbit/paper/departure.webp" : `/orbit${next.href}.webp`} alt="" loading="lazy" width="180" height="120">
+					<span><small>Up next</small>{next.name}</span>
+					<Fragment set:html={icon("arrow-right", 30)} />
+				</a>
+			</div>
+		</nav>
+	</main>
+	<SiteFooter paper />
+</body>
+</html>
+
+<style>
+	main {
+		--accent: color-mix(in srgb, var(--color) 58%, light-dark(#391322, white));
+		--tint: color-mix(in srgb, var(--color) 16%, var(--site-bg));
+		--shadow: drop-shadow(1px 2px 1px #39132033) drop-shadow(4px 7px 5px #3913202b);
+		--horizon: color-mix(in srgb, var(--color) 33%, var(--site-bg));
+	}
+	.hero {
+		position: relative;
+		margin-top: calc(-1 * var(--site-nav-h));
+		padding-top: var(--site-nav-h);
+		overflow: clip;
+		background: var(--paper), linear-gradient(var(--site-bg), var(--horizon));
+		background-blend-mode: overlay;
+	}
+	.hero::before, .hero::after {
+		content: "";
+		position: absolute;
+		pointer-events: none;
+	}
+	.hero::before {
+		inset: auto -4% 0;
+		height: min(50%, 27vw);
+		background: url("/orbit/paper/landscapes.webp") right top / 200.6% 200.6% no-repeat;
+		mask-image: linear-gradient(transparent 5%, black 88%);
+	}
+	:is(.feature-hosts, .feature-accounts) .hero::before { background-position: left top; }
+	:is(.feature-orchestrator, .feature-automations) .hero::before { background-position: right bottom; }
+	.feature-checkpoints .hero::before { background-position: left bottom; }
+	.feature-sandboxes .hero::before { background: url("/orbit/paper/sandboxes.webp") center bottom / 100% 222% no-repeat; }
+	.hero::after {
+		inset: var(--site-nav-h) 0 0;
+		--cloud: url("/orbit/clouds.webp");
+		background: var(--cloud) -9% 6% / 15% auto no-repeat, var(--cloud) 110% 28% / 19% auto no-repeat,
+			url("/orbit/paper/birds.webp") 47% 14% / 5% auto no-repeat;
+	}
+	:global(.night) main .hero::before { background: url("/orbit/paper/night.webp") center bottom / cover no-repeat; }
+	:global(.night) .hero::after {
+		--star: url("/orbit/paper/star.webp");
+		background: var(--star) 3% 14% / 14px no-repeat, var(--star) 93% 5% / 20px no-repeat,
+			var(--star) 45% 10% / 14px no-repeat, var(--star) 96% 68% / 13px no-repeat,
+			var(--star) 4% 65% / 20px no-repeat, var(--star) 53% 75% / 10px no-repeat;
+	}
+	.intro {
+		position: relative;
+		z-index: 1;
+		display: grid;
+		grid-template-columns: 46% 52%;
+		gap: 2%;
+		align-items: center;
+		padding-block: clamp(42px, 6vw, 100px) clamp(140px, 13vw, 240px);
+	}
+	.copy { container-type: inline-size; }
+	.name, .more, .next { display: inline-flex; align-items: center; gap: 9px; font-weight: 620; text-decoration: none; }
+	.name, .more { color: var(--accent); }
+	.name a { margin-left: 4px; padding: 6px 0 6px 14px; background: linear-gradient(var(--site-line-strong), var(--site-line-strong)) left center / 1px 1em no-repeat; text-decoration-color: currentColor; }
+	h1, h2, h3 { margin: 0; color: var(--site-ink); font-weight: 720; letter-spacing: -.05em; line-height: 1.04; text-wrap: balance; }
+	h1, h2 { text-shadow: var(--type-shadow); }
+	h1 { font-size: 14cqw; margin-block: 16px 32px; }
+	h1 span {
+		display: block;
+		position: relative;
+		width: fit-content;
+		font-size: .93em;
+		margin: .22em 0 0 .14em;
+		rotate: -2deg;
+		color: #fff9e6;
+		text-shadow: 1px 2px 2px #6d310f50;
+	}
+	h1 span::before {
+		content: "";
+		position: absolute;
+		z-index: -1;
+		inset: -.19em -.34em -.23em;
+		background: var(--paper) var(--accent);
+		background-blend-mode: overlay;
+		mask: url("/orbit/paper/ivory-720.webp") center / 100% 100%;
+	}
+	:global(.night) h1 span { color: #2f1e31; text-shadow: none; }
+	:global(.night) h1 span::before { background-color: color-mix(in srgb, var(--color) 22%, #fff5df); }
+	p { margin: 0; text-wrap: pretty; }
+	.copy p, .instructions p { max-width: 25em; font-size: clamp(17px, 1.5vw, 20px); line-height: 1.5; letter-spacing: -.016em; }
+	.s-actions { margin-top: 28px; gap: 14px; }
+	.s-btn { height: 52px; padding-inline: 22px; border-radius: 28px; font-size: 16px; }
+	.s-btn-ghost { background: var(--paper) var(--site-panel); background-blend-mode: overlay; box-shadow: 0 2px #63341638, 2px 5px 8px #67300924; }
+	.s-btn-ghost :global(.z-icon) { rotate: 90deg; }
+	.art { justify-self: center; width: 106%; max-width: none; height: auto; filter: var(--shadow); }
+	.sheet {
+		position: relative;
+		margin-top: calc(-1 * var(--edge));
+		padding-block: var(--site-section) calc(var(--site-section) + var(--edge));
+		background: var(--paper) var(--site-bg);
+		background-blend-mode: overlay;
+		mask: url("/orbit/paper/edge.webp") top / 100% var(--edge) no-repeat,
+			linear-gradient(black, black) bottom / 100% calc(100% - var(--edge) + 1px) no-repeat;
+	}
+	.tour { display: grid; grid-template-columns: 45% 49%; align-items: center; gap: 34px 6%; }
+	h2 { font-size: clamp(38px, 4.3vw, 62px); }
+	.instructions p { margin-top: 18px; }
+	.scene { grid-area: 1 / 2 / 3; position: relative; min-width: 0; }
+	.scene :global(.print) { border-radius: 15px; box-shadow: var(--print); background: #1d1922; }
+	ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 24px; }
+	li { position: relative; padding-left: 48px; }
+	li::before {
+		content: counter(list-item);
+		position: absolute;
+		left: 0;
+		width: 32px;
+		font: 650 16px/32px var(--site-font);
+		text-align: center;
+		background: var(--paper) var(--tint);
+		background-blend-mode: overlay;
+		border-radius: 50%;
+		box-shadow: 0 2px var(--accent);
+	}
+	h3 { font-size: 21px; font-weight: 650; line-height: 1.2; letter-spacing: -.025em; }
+	li p { margin-top: 6px; }
+	#faq { background-color: var(--tint); }
+	.questions { display: grid; grid-template-columns: 32% 1fr; }
+	.questions img { width: min(60%, 190px); height: auto; filter: var(--shadow); margin-bottom: 22px; rotate: -5deg; }
+	.more { min-height: 44px; margin-top: 12px; }
+	details { border-bottom: 1px dashed var(--site-line-strong); }
+	summary {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding-block: 21px;
+		gap: 16px;
+		color: var(--site-ink);
+		font: 610 clamp(18px, 1.65vw, 22px)/1.35 var(--site-font);
+		letter-spacing: -.022em;
+		cursor: pointer;
+	}
+	summary::-webkit-details-marker { display: none; }
+	details:first-child summary { padding-top: 6px; }
+	summary :global(.z-icon) { color: var(--accent); transition: transform 170ms var(--site-ease); }
+	details[open] :global(.z-icon) { transform: rotate(45deg); }
+	details p { max-width: 39em; margin: -5px 36px 22px 0; font-size: 17px; }
+	nav.sheet { padding-block: calc(var(--edge) + 40px); }
+	nav .s-container { display: flex; justify-content: space-between; align-items: center; }
+	nav .more { margin-top: 0; }
+	.next { gap: 24px; color: var(--site-ink); font-size: clamp(26px, 3vw, 42px); letter-spacing: -.04em; line-height: 1.1; }
+	.next img { width: min(16vw, 180px); height: auto; filter: var(--shadow); }
+	.next small { display: block; color: var(--site-muted); font-size: 15px; letter-spacing: 0; margin-bottom: 7px; }
+	:global(.s-footer-paper) { margin-top: calc(-1 * var(--edge)); }
+	@media (hover: hover) and (pointer: fine) {
+		summary:hover, .next:hover { color: var(--accent); }
+		.name a:hover { color: var(--site-ink); }
+		.more:hover { text-decoration: underline; }
+		.s-btn-ghost:hover { background-color: light-dark(white, #51405d); }
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		html { scroll-behavior: smooth; }
+		.art { animation: lift 550ms var(--site-ease) backwards; }
+		.feature-sandboxes .art { animation: float 5s ease-in-out infinite alternate; }
+	}
+	@keyframes lift { from { transform: translateY(14px) rotate(2deg); opacity: 0; } }
+	@keyframes float { to { transform: translateY(-4%); } }
+	@media (min-width: 901px) {
+		:is(.feature-sandboxes, .feature-accounts) .intro { grid-template-columns: 52% 46%; }
+		:is(.feature-sandboxes, .feature-accounts) .art { order: -1; }
+		:is(.feature-orchestrator, .feature-hosts, .feature-automations) .tour { grid-template-columns: 49% 45%; }
+		:is(.feature-orchestrator, .feature-hosts, .feature-automations) .scene { grid-column: 1; }
+		.feature-parallel-agents .tour { grid-template-columns: 1fr; gap: 42px; }
+		.feature-parallel-agents .instructions { text-align: center; }
+		.feature-parallel-agents .instructions p { margin-inline: auto; max-width: 36em; }
+		.feature-parallel-agents .scene { grid-area: auto; }
+		.feature-parallel-agents ol { grid-template-columns: repeat(3, 1fr); }
+	}
+	@media (max-width: 900px) {
+		.intro, .tour, .questions { grid-template-columns: minmax(0, 1fr); }
+		.intro { justify-items: center; gap: 44px; padding-block: 32px clamp(90px, 18vw, 154px); }
+		.hero::before { height: 56vw; }
+		.hero::after { top: 44%; }
+		.copy, .art, .scene, .instructions, ol { width: min(100%, 560px); margin-inline: auto; }
+		.copy, .instructions { text-align: center; }
+		.copy p, .instructions p { margin-inline: auto; text-wrap: balance; }
+		.s-actions { justify-content: center; }
+		h1 { font-size: min(14cqw, 74px); }
+		h1 span { margin-inline: auto; }
+		.scene { grid-area: auto; margin-block: 20px; }
+		.questions { gap: 28px; }
+		.questions > div:first-child { display: flex; align-items: center; gap: 12px; }
+		.questions img { width: 72px; margin: 0; }
+		.questions .more { margin: 0 0 0 auto; }
+	}
+	@media (max-width: 660px) {
+		.s-actions { gap: 10px; }
+		.s-btn { height: 46px; padding-inline: clamp(10px, 8vw - 16px, 15px); font-size: 14px; }
+		nav .s-container { flex-direction: column-reverse; gap: 20px; }
+		.next { gap: 12px; font-size: 22px; }
+		.next img { width: 23vw; }
+		.questions img { width: min(54px, 12vw); }
+		.questions > div:first-child { gap: 8px; }
+		.more { font-size: 15px; }
+	}
+</style>

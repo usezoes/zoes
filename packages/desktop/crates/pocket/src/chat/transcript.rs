@@ -1,3 +1,4 @@
+use super::file_card;
 use super::files::Files;
 use super::fold::{self, Live};
 use super::images::{self, Images, Opener};
@@ -156,6 +157,7 @@ pub(crate) struct View {
     editing: Option<edit::Editing>,
     /// Where the pointer is on the prompt timeline; its moves redraw only the transcript.
     pub(super) pointer: Entity<timeline::Pointer>,
+    hovered: Entity<meta::Hovered>,
     /// Where the prompt timeline's long tick is sliding.
     pub(super) lit: Option<timeline::Lit>,
     /// Whether the chat has shown what it opened with; text after that streams in.
@@ -269,6 +271,7 @@ impl View {
             sticky_open: None,
             editing: None,
             pointer,
+            hovered: cx.new(|_| meta::Hovered::default()),
             lit: None,
             primed: false,
             at_top,
@@ -476,8 +479,7 @@ impl View {
         let lengths = |t: &Transcript| latest_texts(t).map(|m| (m.id.clone(), m.text.len())).collect::<HashMap<_, _>>();
         let before = (self.session.revision() != agents.revision(&agent.id)).then(|| lengths(&self.session.transcript));
         let tail = self.session.live_tail().map(|f| self.session.transcript.turns[f].id.clone());
-        self.session.outgoing.set_compacting(agent.compacting);
-        if let Some((changed, range, count)) = self.session.update_agent(agents, &agent.id, &agent.provider, super::composer::working(agent), now_ms()) {
+        if let Some((changed, range, count)) = self.session.update_agent(agents, agent, super::composer::working(agent), now_ms()) {
             if let Some(turn) = chat::settled_tail(tail.as_deref(), &self.session.transcript) {
                 self.settled = Some((format!("{turn}#fold"), Instant::now()));
             }
@@ -648,24 +650,38 @@ fn taking_in(t: &Transcript, turns: &Range<usize>, closes: bool, ask: Option<boo
     !closes && ask.is_none() && chat::at_work_on(t, turns.clone())
 }
 
-/// A reply's answer: the text each of its turns ends on, after its work.
+/// A reply's answer: the text its shut fold leaves in sight, without a plan it went on to work on.
 fn answer(t: &Transcript, turns: Range<usize>) -> String {
-    let tail = |turn: &Turn| turn.blocks.iter().rposition(chat::is_work).map_or(0, |b| b + 1);
-    let texts = t.turns[turns]
-        .iter()
-        .flat_map(|turn| turn.blocks[tail(turn)..].iter().filter_map(|b| if let Block::Text(m) | Block::Plan(m) = b { Some(m.text.as_str()) } else { None }));
-    texts.collect::<Vec<_>>().join("\n\n")
+    let texts = turns.flat_map(|ix| {
+        let blocks = &t.turns[ix].blocks;
+        let worked = blocks.iter().rposition(chat::is_work).map_or(0, |b| b + 1);
+        let left = blocks.iter().enumerate().filter(move |&(b, block)| chat::outlasts_fold(t, ix, b) && (b >= worked || !matches!(block, Block::Plan(_))));
+        left.filter_map(|(_, block)| text_of(block))
+    });
+    texts.map(|m| m.text.as_str()).collect::<Vec<_>>().join("\n\n")
 }
 
-/// Whether `row` hangs off its fold's rail: a phase, or the text between phases while the fold is open. The live tail's
-/// fold shows no header, its line having moved to the bottom, so nothing hangs off it.
+/// Whether `row` hangs off its fold's rail: a phase, or the text and compactions amid the work while the fold is open.
+/// The live tail's fold shows no header, its line having moved to the bottom, so nothing hangs off it.
 fn in_fold(t: &Transcript, live_tail: Option<usize>, row: &Row, fold_open: bool) -> bool {
     let headed = row.turn().and_then(|turn| chat::fold_of(t, turn)).is_some_and(|fold| live_tail != Some(fold));
-    headed && (matches!(row, Row::Phase { .. }) || (fold_open && narration(t, row)))
+    headed && (matches!(row, Row::Phase { .. }) || (fold_open && (narration(t, row) || compacts_amid_work(t, row))))
+}
+
+/// The rows of the reply whose fold is row `ix`, on `turn`: follow-ups sent into it and all.
+fn under_fold(t: &Transcript, rows: &[Row], ix: usize, turn: usize) -> Range<usize> {
+    let over = chat::folded(t, turn).end;
+    let len = rows[ix + 1..].iter().take_while(|row| row.turn().is_some_and(|turn| turn < over)).count();
+    ix + 1..ix + 1 + len
 }
 
 fn narration(t: &Transcript, row: &Row) -> bool {
     matches!(row, Row::Text { turn, block, .. } if chat::narrates(&t.turns[*turn], *block))
+}
+
+/// Whether `row` is a compaction its turn worked on after.
+fn compacts_amid_work(t: &Transcript, row: &Row) -> bool {
+    matches!(row, Row::Compacted { turn, block } if t.turns[*turn].blocks[*block..].iter().any(chat::is_work))
 }
 
 /// Whether `a` and `b` are markdown blocks of one message.
@@ -673,18 +689,26 @@ fn same_message(a: &Row, b: &Row) -> bool {
     matches!((a, b), (Row::Text { turn: x, block: i, .. }, Row::Text { turn: y, block: j, .. }) if (x, i) == (y, j))
 }
 
-/// Whether a row under a fold shows: the work does while the fold is open; a phase holding a failed sub-agent always does.
-fn shown(t: &Transcript, row: &Row, fold_open: bool) -> bool {
+/// Whether a row under a fold shows. Shut, it hides tasks, text along the way, phases with no failed sub-agent, and
+/// pages that aren't `local`.
+fn shown(t: &Transcript, row: &Row, fold_open: bool, local: bool) -> bool {
     match row {
         Row::Phase { turn, blocks } => fold_open || t.turns[*turn].blocks[blocks.clone()].iter().any(failed_agent),
         Row::Tasks { .. } => fold_open,
+        Row::Text { turn, block, .. } => fold_open || chat::outlasts_fold(t, *turn, *block),
+        Row::Page { .. } => fold_open || local,
         _ => true,
     }
 }
 
-/// Whether the live line, shut, stands for `row`: a phase, unless a sub-agent in it runs on or failed.
-fn hides_under_live(t: &Transcript, row: &Row) -> bool {
-    matches!(row, Row::Phase { turn, blocks } if !t.turns[*turn].blocks[blocks.clone()].iter().any(|b| failed_agent(b) || chat::running_agent(b)))
+/// Whether the live line, shut, stands for `row`: a phase with no running or failed sub-agent, or a page that isn't
+/// `local`.
+fn hides_under_live(t: &Transcript, row: &Row, local: bool) -> bool {
+    match row {
+        Row::Phase { turn, blocks } => !t.turns[*turn].blocks[blocks.clone()].iter().any(|b| failed_agent(b) || chat::running_agent(b)),
+        Row::Page { .. } => !local,
+        _ => false,
+    }
 }
 
 fn failed_agent(b: &Block) -> bool {
@@ -752,11 +776,10 @@ fn prompt_bubble(
     window: &mut Window,
     cx: &mut Context<View>,
 ) -> Div {
-    let lines = user_bubble::lines(text, width, window);
-    let toggle = user_bubble::needs_collapse(lines).then(|| {
-        let toggled = view.toggled.as_ref().filter(|(row, _)| row == id).map(|(_, at)| *at);
+    let toggled = view.toggled.as_ref().filter(|(row, _)| row == id).map(|(_, at)| *at);
+    let toggle = user_bubble::Fold::of(&user_bubble::part_lines(text, width, window), toggled).map(|fold| {
         let row = id.to_string();
-        (user_bubble::Fold { lines, toggled }, cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_expanded(&row, cx)))
+        (fold, cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_expanded(&row, cx)))
     });
     let open = {
         let this = cx.weak_entity();
@@ -782,7 +805,7 @@ fn prompt_bubble(
         let key = format!("prompt:{id}");
         user_bubble::actions(id, view.copied(&key), copy(key, text.to_string(), cx), None, Some(at))
     });
-    div().flex().flex_col().items_end().gap(px(4.)).child(bubble).child(under)
+    div().group(user_bubble::PROMPT_GROUP).flex().flex_col().items_end().gap(px(4.)).child(bubble).child(under)
 }
 
 /// The colours of the code each quote in a prompt holds, once worked out; the first ask for them is left in `highlight`.
@@ -874,11 +897,7 @@ impl View {
         s.toggle(id, default);
         if let Some(ix) = s.ids.iter().position(|i| i == id) {
             let end = match s.rows[ix] {
-                Row::Fold { .. } => (ix + 1..s.rows.len())
-                    .find(|&i| {
-                        matches!(s.rows[i], Row::Prompt { .. } | Row::Notice { .. } | Row::Fold { .. } | Row::Live { .. } | Row::Pending(_) | Row::Working)
-                    })
-                    .unwrap_or(s.rows.len()),
+                Row::Fold { turn } => under_fold(&s.transcript, &s.rows, ix, turn).end,
                 _ => ix + 1,
             };
             self.list.remeasure_items(ix..end);
@@ -1069,7 +1088,8 @@ impl View {
         let fold_live = fold.is_some_and(|f| chat::at_work_on(t, chat::folded(t, f)));
         let fold_open = fold_id.as_ref().is_none_or(|f| fold_live || s.open(f, false));
         let live_shut = fold.is_some() && fold == s.live_tail() && fold_id.as_ref().is_some_and(|f| !s.open(f, false));
-        if !shown(t, &row, fold_open) || (live_shut && hides_under_live(t, &row)) {
+        let files = view.files();
+        if !shown(t, &row, fold_open, files.local()) || (live_shut && hides_under_live(t, &row, files.local())) {
             return div().id(SharedString::from(id)).into_any_element();
         }
         let agent = view.agent.clone();
@@ -1093,7 +1113,6 @@ impl View {
         let creates = view.creates.clone();
         let this = cx.weak_entity();
         let diagrams = view.diagrams.clone();
-        let files = view.files();
         let pictures = Opener::new(cx, view.images.drawn.clone(), view.embeds.clone(), files.clone());
         let who = fold::who(&provider);
         let rail = in_fold(t, s.live_tail(), &row, fold_open);
@@ -1320,6 +1339,7 @@ impl View {
                                 markdown::block(TextView::new(doc), open.clone()).plugin(pr_link::PrLinks { peeks, open: open.clone(), view: this.clone() });
                             // An image amid text draws as TextView draws it, which reads a file only under an `image_base`.
                             let reply = if files.local() { reply.image_base(Path::new(&side.agent.cwd)) } else { reply };
+                            let reply = reply.plugin(file_card::FileCards { cwd: side.agent.cwd.clone(), open: open.clone() });
                             reply.plugin(images::ReplyImages {
                                 cwd: side.agent.cwd.clone(),
                                 files: files.clone(),
@@ -1337,6 +1357,7 @@ impl View {
                 div().flex().flex_col().gap(px(8.)).children(plan.then(todos::plan_header)).child(body)
             }
             Row::Page { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
+                Some(Block::Tool(call)) if !fold_open || live_shut => super::tool_row::page(call, &pictures).unwrap_or_else(div),
                 Some(Block::Tool(call)) => super::tool_row::row(call, true, Some(&pictures), &view.tools, cx),
                 _ => div(),
             },
@@ -1400,7 +1421,7 @@ impl View {
                 _ => div(),
             },
             Row::Compacted { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
-                Some(Block::Compacted { auto, .. }) => end_row::compacted(*auto),
+                Some(Block::Compacted { auto, .. }) => end_row::compacted(*auto, !chat::compaction(&t.turns[*turn])),
                 _ => div(),
             },
             Row::End { turn } => match t.turns.get(*turn).and_then(|t| t.end.as_ref()) {
@@ -1428,7 +1449,8 @@ impl View {
                                 let emit = cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ViewEvent::ShowTurn(seq)));
                                 meta::changed(&id, c.files, c.added, c.removed, emit)
                             });
-                        meta::meta(&id, view.copied(&key), copy(key.clone(), answer(t, turns), cx), retry, changed, worked, at)
+                        meta::meta(&id, view.copied(&key), copy(key.clone(), answer(t, turns.clone()), cx), retry, changed, worked, at)
+                            .opacity(if view.hovered.read(cx).is_on(&t.turns[turns.start].id) { 1. } else { 0. })
                     }
                     None => return div().id(SharedString::from(id)).into_any_element(),
                 },
@@ -1453,6 +1475,7 @@ impl View {
                     live => fold::live_fold(&id, fold::live_label(who, &model, &live), open, cx.reduce_motion(), on_toggle),
                 }
             }
+            Row::Working if side.agent.waking => fold::live(&id, i18n::t("Starting…").into(), cx.reduce_motion()),
             Row::Working if s.outgoing.compacting() => working::compacting(),
             Row::Working if s.outgoing.trail() == Some(agents::PromptState::Resending) => working::resending(),
             Row::Working => {
@@ -1530,8 +1553,21 @@ impl View {
             _ => inner,
         };
 
+        let hovered = view.hovered.clone();
+        let reply = row.turn().filter(|_| !prompt(&row)).map(|turn| t.turns[chat::reply_start(t, turn)].id.clone());
         let element = div()
             .id(SharedString::from(id.clone()))
+            .on_hover({
+                let id = id.clone();
+                move |over, _, cx| {
+                    hovered.update(cx, |h, cx| {
+                        let changed = if *over { h.enter(&id, reply.as_deref()) } else { h.leave(&id) };
+                        if changed {
+                            cx.notify();
+                        }
+                    })
+                }
+            })
             .w_full()
             .flex()
             .justify_center()
@@ -1550,7 +1586,7 @@ impl View {
 mod tests {
     use super::{
         Live, answer, code_span, content_width, easing, hides_under_live, in_fold, live_state, moved_at, notice_label, phase_live, reaches_top, shown,
-        stream_in, tells_scroll, took,
+        stream_in, tells_scroll, took, under_fold,
     };
     use chat::{Block, End, Message, Row, SubAgent, ToolCall, ToolKind, ToolStatus, Transcript, Turn};
     use std::collections::HashMap;
@@ -1703,9 +1739,9 @@ mod tests {
         let agent = |status| tool(ToolKind::Agent(SubAgent::default()), status, 1);
         let t = turn(vec![shell(1), agent(ToolStatus::Ok), agent(ToolStatus::Failed)], None);
         let phase = |blocks| Row::Phase { turn: 0, blocks };
-        assert!(!shown(&t, &phase(0..2), false));
-        assert!(shown(&t, &phase(2..3), false));
-        assert!(shown(&t, &phase(0..2), true));
+        assert!(!shown(&t, &phase(0..2), false, true));
+        assert!(shown(&t, &phase(2..3), false, true));
+        assert!(shown(&t, &phase(0..2), true, true));
     }
 
     #[test]
@@ -1713,25 +1749,82 @@ mod tests {
         let agent = |status| tool(ToolKind::Agent(SubAgent::default()), status, 1);
         let t = turn(vec![shell(1), agent(ToolStatus::Running), agent(ToolStatus::Failed)], None);
         let phase = |blocks| Row::Phase { turn: 0, blocks };
-        assert!(hides_under_live(&t, &phase(0..1)));
-        assert!(!hides_under_live(&t, &phase(1..2)), "a running sub-agent stays in reach");
-        assert!(!hides_under_live(&t, &phase(2..3)));
-        assert!(!hides_under_live(&t, &Row::Text { turn: 0, block: 0, range: 0..1 }));
+        assert!(hides_under_live(&t, &phase(0..1), true));
+        assert!(!hides_under_live(&t, &phase(1..2), true), "a running sub-agent stays in reach");
+        assert!(!hides_under_live(&t, &phase(2..3), true));
+        assert!(!hides_under_live(&t, &Row::Text { turn: 0, block: 0, range: 0..1 }, true));
     }
 
     #[test]
-    fn a_closed_fold_still_shows_the_text_between_its_work() {
+    fn a_closed_fold_hides_the_text_between_its_work_but_not_the_answer() {
         let t = turn(vec![Block::Text(msg("Let me look.", 1)), shell(2), Block::Text(msg("All good.", 3))], Some(End::Done { duration_ms: 1, usage: None }));
         let text = |block| Row::Text { turn: 0, block, range: 0..1 };
-        assert!(shown(&t, &text(0), false) && shown(&t, &text(2), false));
-        assert!(in_fold(&t, None, &text(0), true) && !in_fold(&t, None, &text(0), false), "it hangs off the rail only while the work shows");
-        assert!(!in_fold(&t, None, &text(2), true));
+        assert!(!shown(&t, &text(0), false, true) && shown(&t, &text(2), false, true));
+        assert!(shown(&t, &text(0), true, true));
+        assert!(in_fold(&t, None, &text(0), true) && !in_fold(&t, None, &text(2), true));
+    }
+
+    #[test]
+    fn a_fold_holds_the_rows_after_a_follow_up_but_not_the_next_reply() {
+        let turn = |id: &str, end| Turn { handoff: None, id: id.into(), prompt: Some(msg("go", 1)), blocks: vec![shell(1), Block::Text(msg("Ok.", 2))], end };
+        let done = || Some(End::Done { duration_ms: 1, usage: None });
+        let t = Transcript { turns: vec![turn("a", None), turn("steer", done()), turn("b", done())] };
+        let rows = chat::rows(&t, 0, false);
+        let next = rows.iter().position(|r| *r == Row::Prompt { turn: 2 }).unwrap();
+        assert_eq!(under_fold(&t, &rows, 1, 0), 2..next);
+        assert_eq!(under_fold(&t, &rows, next + 1, 2), next + 2..rows.len());
+    }
+
+    #[test]
+    fn a_closed_fold_shows_a_page_only_where_its_card_can_open_it() {
+        let write = ToolKind::Write { path: "/r/a.html".into(), diff: None };
+        let t = turn(vec![tool(write, ToolStatus::Ok, 1), shell(2)], None);
+        let page = Row::Page { turn: 0, block: 0 };
+        assert!(shown(&t, &page, false, true) && !shown(&t, &page, false, false));
+        assert!(shown(&t, &page, true, false), "open, the step that wrote it shows wherever it ran");
+        assert!(!hides_under_live(&t, &page, true) && hides_under_live(&t, &page, false));
+    }
+
+    #[test]
+    fn a_compaction_hangs_off_the_rail_only_while_a_step_follows_it() {
+        let compacted = |id: &str| Block::Compacted { id: id.into(), auto: true };
+        let row = |block| Row::Compacted { turn: 0, block };
+        let blocks = vec![compacted("first"), shell(1), compacted("mid"), shell(2), compacted("last"), Block::Text(msg("All good.", 3))];
+        let t = turn(blocks, Some(End::Done { duration_ms: 1, usage: None }));
+        assert!(in_fold(&t, None, &row(0), true) && in_fold(&t, None, &row(2), true));
+        assert!(!in_fold(&t, None, &row(2), false), "it hangs off the rail only while the work shows");
+        assert!(!in_fold(&t, None, &row(4), true));
     }
 
     #[test]
     fn a_replys_answer_leaves_out_the_text_between_its_work() {
         let t = turn(vec![Block::Text(msg("Let me look.", 1)), shell(2), Block::Text(msg("All good.", 3))], Some(End::Done { duration_ms: 1, usage: None }));
         assert_eq!(answer(&t, 0..1), "All good.");
+    }
+
+    #[test]
+    fn a_replys_answer_leaves_out_a_progress_note_before_a_follow_up() {
+        let turn = |id: &str, text: &str, end| Turn {
+            handoff: None,
+            id: id.into(),
+            prompt: Some(msg("go", 1)),
+            blocks: vec![shell(1), Block::Text(msg(text, 2))],
+            end,
+        };
+        let t = Transcript { turns: vec![turn("a", "Tests next.", None), turn("b", "All good.", Some(End::Done { duration_ms: 1, usage: None }))] };
+        assert_eq!(answer(&t, 0..2), "All good.");
+        let long = "x".repeat(400);
+        let t = Transcript { turns: vec![turn("a", &long, None), turn("b", "All good.", Some(End::Done { duration_ms: 1, usage: None }))] };
+        assert_eq!(answer(&t, 0..2), format!("{long}\n\nAll good."));
+    }
+
+    #[test]
+    fn a_reply_ending_on_a_step_answers_with_its_last_text_but_not_a_plan_it_worked_on_after() {
+        let end = || Some(End::Done { duration_ms: 1, usage: None });
+        let t = turn(vec![Block::Text(msg("Let me look.", 1)), shell(2), Block::Text(msg("Fixed it.", 3)), shell(4)], end());
+        assert_eq!(answer(&t, 0..1), "Fixed it.");
+        let t = turn(vec![Block::Plan(msg("1. Split it", 1)), shell(2), Block::Text(msg("Split.", 3))], end());
+        assert_eq!(answer(&t, 0..1), "Split.");
     }
 
     #[test]

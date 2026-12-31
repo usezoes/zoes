@@ -24,7 +24,10 @@
       "objective": "tests pass",
       "status": "active",
       "tokensUsed": 16510,
-      "tokenBudget": 50000
+      "tokenBudget": 50000,
+      "startedAt": 1782000000000,
+      "unmet": "Condition not met. 2 tests fail.",
+      "checkedAt": 1782000060000
     }
   }
 }

@@ -1,5 +1,6 @@
 use super::machine::Blocker;
 use super::machine::Machine;
+use crate::agent_cli::Row;
 use crate::composer::Chips;
 use gpui_kit::Entity;
 use std::path::PathBuf;
@@ -11,11 +12,19 @@ pub(crate) struct Project {
 }
 
 pub(crate) struct Side {
+    /// None where a session can't go to Instabox.
+    pub(crate) sandbox: Option<super::sandbox::SandboxSide>,
     pub(crate) machine: Machine,
     pub(crate) preparation: Option<agents::setup::Preparation>,
     pub(crate) offline: Option<crate::machine_notice::Note>,
     pub(crate) agent: String,
     pub(crate) signing_in: bool,
+    /// Whether the picked machine runs Windows.
+    pub(crate) windows: bool,
+    /// Where the picked agent's install on this machine stands; none where the page can't run one.
+    pub(crate) install: Option<Row>,
+    /// What the failed install printed.
+    pub(crate) install_error: Option<String>,
     pub(crate) machines: Vec<Machine>,
     pub(crate) host: Option<String>,
     pub(crate) blocker: Option<Blocker>,

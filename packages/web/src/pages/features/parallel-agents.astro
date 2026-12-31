@@ -1,0 +1,108 @@
+---
+import Feature from "../../layouts/Feature.astro";
+import { fileIcon, icon, providerIcon } from "../../lib/ui.js";
+
+const branches = [
+	{
+		name: "Claude Code", provider: "claude", avatar: "plan", task: "Fix session restore", branch: "fix/restore", paper: "#ffce92",
+		file: "restore.ts", diff: ["- openSession(project.root)", "+ const dir = session.worktree", "+ if (existsSync(dir)) openSession(dir)"],
+	},
+	{
+		name: "Codex", provider: "codex", avatar: "build", task: "Test a missing folder", branch: "test/missing-folder", paper: "#9de1c3",
+		file: "restore.test.ts", diff: ["+ removeWorktree(first)", "+ restore([first, second])", "+ expect(activeDir()).toBe(second.worktree)"],
+	},
+	{
+		name: "Cursor", provider: "cursor", avatar: "research-208", task: "Update the guide", branch: "docs/sessions", paper: "#bedffa",
+		file: "sessions.md", diff: ["- Chats reopen in the project folder.", "+ Each chat reopens in its own worktree.", "+ Zoes skips folders you deleted."],
+	},
+];
+---
+<Feature headline={["One repo.", "Many agents."]} guide="/docs/worktrees"
+	title="Run coding agents in parallel with Git worktrees – Zoes"
+	artAlt="Three Zoes agents drive paper trams along separate tracks through a forest."
+	description="Let Claude Code fix a bug while Codex writes tests. Each agent edits its own copy of the files in a separate Git worktree."
+	demo={["One fix, three branches.", "Chats keep reopening in the wrong folder. Choose an agent to see the fix, the regression test or the guide. All three branches start from main."]}
+	questions={[
+		["Can two agents edit the same file?", "Yes. Give them separate worktrees and each agent writes to its own copy. If their edits overlap, you can resolve the conflict when you merge the branches."],
+		["When should I choose Local?", "Choose Local when you want an agent to use the files and branch already open in your project. Two Local sessions share that checkout. Choose Worktree for independent edits."],
+		["Can I start from a pull request?", "Yes. Use the pull request button beside the branch selector and enter a PR number or URL. Zoes creates a worktree based on that pull request."],
+		["Does each worktree need a fresh setup?", "New worktrees start with committed files. Zoes copies root .env files and can run your install or build commands before the agent starts. List other untracked files in .worktreeinclude."],
+		["What happens when I close the Zoes window?", "The background service keeps your sessions running while the machine is awake. Open Zoes again to check their progress."],
+	]}
+	steps={[
+		["Pick a starting point", "Click the + beside your project and choose Worktree. Start from the default branch, another branch or a pull request."],
+		["Give each agent a task", "Open a session for each piece of work. Zoes creates the branches and runs your project’s setup commands in each new folder."],
+		["Review one change at a time", "Switch sessions in the sidebar to see each agent’s chat and diff. Stage the edits you want and commit them on that branch."],
+	]}>
+	<div class="branches" role="radiogroup" aria-label="Inspect a worktree">
+		<span class="root"><Fragment set:html={icon("branch", 17)} />main</span>
+		<svg viewBox="0 0 900 100" preserveAspectRatio="none" aria-hidden="true">
+			<path d="M450 0V100 M450 0C450 68 135 4 135 100 M450 0C450 68 765 4 765 100"/>
+		</svg>
+		{branches.map(({ name, provider, avatar, task, branch, paper, file, diff }, i) => (
+			<div class="choice">
+				<label class="task" style={{ "--sheet": paper }}>
+					<input type="radio" name="patch" checked={i === 0} aria-describedby={`patch-${provider}`}>
+					<img src={`/orbit/paper/${avatar}.webp`} width="104" height="104" loading="lazy" alt="">
+					<b><Fragment set:html={providerIcon(provider, 18, "currentColor")} />{name}</b>
+					<strong>{task}</strong>
+					<code><Fragment set:html={icon("worktree", 16)} />{branch}</code>
+				</label>
+				<div class="patch print z-ui" id={`patch-${provider}`}>
+					<b><Fragment set:html={fileIcon(file, 18)} />{file}<small>{branch}</small></b>
+					{diff.map(line => <pre class:list={{ removed: line.startsWith("-") }}>{line}</pre>)}
+				</div>
+			</div>
+		))}
+	</div>
+</Feature>
+
+<style>
+	.branches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 4%; margin: auto; max-width: 1000px; }
+	.choice { display: contents; }
+	.choice:not(:has(:checked)) .patch { visibility: hidden; }
+	.root, b, code { display: flex; align-items: center; gap: 8px; }
+	.root { grid-column: 1 / -1; justify-self: center; background: var(--site-ink); color: var(--site-bg); padding: 8px 16px; border-radius: 22px; font: 550 15px var(--site-mono); }
+	svg { grid-column: 1 / -1; width: 100%; height: 94px; stroke: var(--accent); stroke-width: 2; fill: none; stroke-dasharray: 5 6; }
+	.task {
+		grid-row: 3;
+		position: relative;
+		cursor: pointer;
+		text-align: left;
+		padding: clamp(15px, 2vw, 24px);
+		background: var(--paper) var(--sheet);
+		background-blend-mode: overlay;
+		box-shadow: 0 3px 0 #55321d40, 2px 10px 16px #44122522;
+		border-radius: 4px 4px 22px 4px;
+		color: #30252e;
+		rotate: -3deg;
+		transition: transform 180ms var(--site-ease);
+	}
+	.choice:nth-of-type(2) .task { rotate: 0deg; }
+	.choice:last-child .task { rotate: 3deg; }
+	input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+	.task:has(:checked) { outline: 3px solid var(--accent); outline-offset: 4px; }
+	.task:has(:focus-visible) { outline-color: var(--site-ink); }
+	@media (hover: hover) and (pointer: fine) {
+		.task:hover { transform: translateY(-4px); }
+	}
+	img { position: absolute; width: 35%; height: auto; right: 2%; top: -43%; filter: var(--shadow); }
+	b { font-size: 14px; font-weight: 560; }
+	strong { display: block; margin-block: 12px 16px; font-size: clamp(17px, 2vw, 23px); letter-spacing: -.035em; }
+	code { border-top: 1px dashed #30252e55; padding-top: 12px; font: 500 13px var(--site-mono); }
+	.patch { width: min(100%, 690px); margin: 48px auto 12px; grid-area: 4 / 1 / 5 / -1; padding: 0 0 16px; }
+	.patch b { padding: 16px; }
+	small { margin-left: auto; color: var(--z-text-2); font: 12px var(--site-mono); }
+	pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 4px 16px; font: 14px/1.55 var(--site-mono); background: var(--z-diff-add-bg); color: #93e7c3; }
+	.removed { background: var(--z-diff-del-bg); color: #ffaaa6; }
+	@media (max-width: 900px) {
+		.task { padding: 12px 4px; border-radius: 12px; text-align: center; }
+		img { position: static; width: 55%; max-width: 74px; margin: -40px auto 4px; }
+		strong, code, .task :global(.z-icon) { display: none; }
+		b { justify-content: center; font-size: clamp(12px, 3vw, 15px); }
+		svg { height: 65px; }
+		.patch { margin-top: 32px; }
+		.patch b { flex-wrap: wrap; justify-content: start; }
+		pre { font-size: 12px; padding-inline: 10px; }
+	}
+</style>

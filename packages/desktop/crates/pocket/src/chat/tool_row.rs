@@ -311,22 +311,24 @@ fn file_chip(path: &str, failed: bool) -> Div {
         .child(div().min_w_0().truncate().child(name))
 }
 
+/// The card that opens the page `call` made; none for an edit, or a page on another machine.
+pub(crate) fn page(call: &ToolCall, opener: &Opener) -> Option<Div> {
+    let page = chat::preview(call).filter(|_| opener.files.local() && !matches!(call.kind, ToolKind::Edit { .. }))?;
+    let inline = matches!(call.kind, ToolKind::Page { .. }).then(|| super::pages::embed(&call.id, &page.title, &page.path, opener)).flatten();
+    Some(inline.unwrap_or_else(|| page_card(&call.id, page, opener)))
+}
+
 /// One tool call: dim and shut when it went well, red with its error a click away when it failed.
 /// An edit's chip opens its diff, a command's row the command whole and what it printed. `settled` says the work around it is over, so a call still running runs in the background.
 pub(crate) fn row(call: &ToolCall, settled: bool, pictures: Option<&Opener>, tools: &Entity<Tools>, cx: &App) -> Div {
-    let local = pictures.filter(|o| o.files.local());
-    let page = chat::preview(call).zip(local);
-    let edits = matches!(call.kind, ToolKind::Edit { .. });
-    let card = page.clone().filter(|_| !edits).map(|(page, opener)| {
-        let inline = matches!(call.kind, ToolKind::Page { .. }).then(|| super::pages::embed(&call.id, &page.title, &page.path, opener)).flatten();
-        inline.unwrap_or_else(|| page_card(&call.id, page, opener))
-    });
+    let card = pictures.and_then(|o| page(call, o));
     // A write's card shows the page as it is now; its diff, what the call changed, stays under it.
     let card = match card {
         Some(card) if !matches!(call.kind, ToolKind::Write { .. }) || colour(call).is_none() => return card,
         card => card,
     };
-    let preview = page.filter(|_| edits).map(|(page, opener)| preview_button(&call.id, page, opener));
+    let edited = pictures.filter(|o| o.files.local() && matches!(call.kind, ToolKind::Edit { .. }));
+    let preview = edited.and_then(|opener| Some(preview_button(&call.id, chat::preview(call)?, opener)));
     let state = tools.read(cx);
     let background = settled && call.status == ToolStatus::Running;
     let (running, failed) = (call.status == ToolStatus::Running && !background, call.status == ToolStatus::Failed);

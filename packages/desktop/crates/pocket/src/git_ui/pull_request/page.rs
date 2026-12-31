@@ -1,6 +1,5 @@
 use super::hero::check_glyph;
 use super::hero::{summary_outcome, vd};
-use super::merge_bar::row_button;
 use super::{Branch, Page, PrEvent, PrSide, card_busy, checks_summary, fix_action, merge_head, plural};
 use crate::util::{ago, now_ms};
 use git::github::{Gate, Outcome, Pr, PrState};
@@ -10,6 +9,25 @@ use theme::*;
 
 /// How wide what a PR says runs before its lines get too long to read.
 pub(super) const READABLE: f32 = 800.;
+
+fn row_button(id: &'static str, label: &'static str, bg: Token, fg: Token) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .h(px(34.))
+        .px(px(14.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(9.))
+        .bg(bg)
+        .text_color(fg)
+        .font_weight(FontWeight::MEDIUM)
+        .cursor_pointer()
+        .hover(|s| s.opacity(0.88))
+        .active(|s| s.opacity(0.76))
+        .child(label)
+}
 
 impl PrSide {
     pub(super) fn pr_page(&self, page: &Page, tree: &str, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {

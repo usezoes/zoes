@@ -7,7 +7,7 @@ use store::Store;
 use store::prefs::sidebar::{Details, InboxSort, Pages, SessionSort};
 use theme::*;
 
-const SORTS: [SessionSort; 4] = [SessionSort::Newest, SessionSort::Status, SessionSort::Activity, SessionSort::Name];
+const SORTS: [SessionSort; 5] = [SessionSort::Manual, SessionSort::Newest, SessionSort::Status, SessionSort::Activity, SessionSort::Name];
 const PAGES: [Pages; 2] = [Pages::Rail, Pages::Bottom];
 const INBOX_SORTS: [InboxSort; 3] = [InboxSort::Urgent, InboxSort::Newest, InboxSort::Oldest];
 
@@ -32,17 +32,28 @@ pub(super) const ROWS: &[Setting] = &[
         |s| s.sidebar.pages as usize,
         |s, i| s.sidebar.pages = PAGES[i],
     )
-    .hint("Bottom bar moves the page buttons under the list, and lists projects by recent activity with working agents first"),
+    .hint("Bottom bar moves the page buttons under the list. Sorting by recent activity there puts working agents first"),
+    Setting::choice(
+        "session-filter",
+        "Session list",
+        "Show sessions",
+        &["All", "Active only"],
+        Look::Segmented,
+        |s| usize::from(s.sections.active_only),
+        |s, i| s.sections.active_only = i == 1,
+    )
+    .hint("Active only folds quiet sessions and hides sidebar counts")
+    .effect(|d, cx| d.settle_quiet(cx)),
     Setting::choice(
         "session-sort",
         "Session list",
         "Sort sessions by",
-        &["Newest", "Status", "Last activity", "Name"],
+        &["Manual", "Newest", "Status", "Last activity", "Name"],
         Look::Dropdown,
         |s| s.sidebar.sort as usize,
         |s, i| s.sidebar.sort = SORTS[i],
     )
-    .hint("Status puts Needs you and Failed first"),
+    .hint("Manual keeps the order you drag sessions into. Status puts Needs you and Failed first"),
     Setting::custom("session-details", "Session list", "Details on each row", |d, s, cx| d.details_row(s, cx))
         .resets(details, |s, d| s.sidebar.details = d.sidebar.details),
     Setting::switch(
@@ -133,5 +144,18 @@ mod tests {
                 assert_eq!(get(&store), options.len() - 1, "{}", r.id);
             }
         }
+    }
+
+    #[test]
+    fn the_session_filter_uses_the_active_list_and_resets_to_all() {
+        let mut store = Store::default();
+        let filter = ROWS.iter().find(|r| r.id == "session-filter").expect("session filter");
+        let super::super::catalog::Control::Choice { get, set, .. } = filter.control else { panic!() };
+        assert_eq!(get(&store), 0);
+        set(&mut store, 1);
+        assert!(store.sections.active_only);
+        assert_eq!(get(&store.settings_view()), 1);
+        filter.reset_to_default(&mut store);
+        assert!(!store.sections.active_only);
     }
 }

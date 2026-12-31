@@ -11,6 +11,14 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "app-server" {
+		fakeCodex()
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "record-mic" {
+		fakeRecorder()
+		return
+	}
 	if os.Getenv(fakeVar) != "" || os.Getenv("ZOES_FAKE_AUTH") != "" {
 		fakeClaude()
 		return

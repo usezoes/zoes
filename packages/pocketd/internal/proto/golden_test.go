@@ -69,14 +69,17 @@ var serverGolden = map[string]any{
 		s.Status, s.Recap = "done", Recap{Asked: "fix it", Read: 2, Edited: 1, Said: "Fixed."}
 	})),
 	"agent_update_goal": NewAgentUpdate(with(func(s *AgentSummary) {
-		s.Status, s.Goal = "working", Goal{Objective: "tests pass", Status: "active", TokensUsed: 16510, TokenBudget: 50000}
+		s.Status, s.Goal = "working", Goal{
+			Objective: "tests pass", Status: "active", TokensUsed: 16510, TokenBudget: 50000,
+			StartedAt: 1_782_000_000_000, Unmet: "Condition not met. 2 tests fail.", CheckedAt: 1_782_000_060_000,
+		}
 	})),
 	"agent_commands": NewAgentCommands("p9", "a1", []Command{
 		{Name: "goal", Description: "Set a goal — keep working until the condition is met"},
 		{Name: "review", Description: "Review a pull request", ArgumentHint: "<pr>"},
 	}),
 	"skills_list": NewSkillsList("s1", "claude", "3f9a0c1b2d4e", "/Users/me/dev/pocket", []Command{
-		{Name: "fix-root-cause", Description: "Trace each symptom to its root cause"},
+		{Name: "fix-root-cause", Description: "Trace each symptom to its root cause", Scope: "project", Path: ".agents/skills/fix-root-cause/SKILL.md"},
 		{Name: "skill-creator:skill-creator", ArgumentHint: "<skill>"},
 	}),
 	"agent_btw":                NewAgentBtw("b1", "a1", "It reads the config once at start."),
@@ -212,7 +215,7 @@ var serverGolden = map[string]any{
 	"pair_offer":         NewPairOffer("b1", "anywhere://pair?v=1&h=100.64.0.1:4517&c=abcdefghijklmnopqrstuv", "abcdefghijklmnopqrstuv", 1790000000000),
 	"pair_done":          NewPairDone("d1", "iPhone"),
 	"error_scope_denied": NewErrorCode("r1", CodeScopeDenied, "permission.resolve needs approve; run it outside Pocket Terminals, or against a scratch pocketd (POCKETD_SOCK)"),
-	"project_list": NewProjectList("p1", []Project{{ID: "p1a2b3c4d5e6f7a8", Path: "/Users/me/dev/pocket", Name: "pocket", Worktrees: []Worktree{
+	"project_list": NewProjectList("p1", []Project{{ID: "p1a2b3c4d5e6f7a8", Path: "/Users/me/dev/pocket", Name: "pocket", Repo: "https://github.com/me/pocket", Worktrees: []Worktree{
 		{Name: "pocket", Path: "/Users/me/dev/pocket", Branch: "main", IsMain: true},
 		{Name: "calm-otter", Path: "/Users/me/.worktrees/pocket/calm-otter", Branch: ""},
 	}}}),
@@ -258,7 +261,7 @@ func all(goldens ...map[string]any) map[string]any {
 
 // TestServerGolden pins the exact JSON the phone decodes.
 func TestServerGolden(t *testing.T) {
-	for name, msg := range all(serverGolden, phoneServerGolden, hostsServerGolden, cloudServerGolden, portsServerGolden, simServerGolden, boatServerGolden) {
+	for name, msg := range all(serverGolden, phoneServerGolden, hostsServerGolden, cloudServerGolden, portsServerGolden, simServerGolden, sandboxServerGolden) {
 		got, err := json.MarshalIndent(msg, "", "  ")
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)

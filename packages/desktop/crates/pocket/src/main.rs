@@ -6,9 +6,9 @@ mod actions;
 mod activity;
 mod add_to_chat;
 mod agent_cli;
+mod app_icon;
 mod automations;
 mod board;
-mod boat;
 mod browser;
 mod capture;
 mod chat;
@@ -28,7 +28,6 @@ mod inbox;
 mod lightbox;
 mod machine_notice;
 mod machines;
-mod mascot;
 mod modals;
 mod models;
 mod notch;
@@ -42,6 +41,7 @@ mod region;
 mod registry;
 mod removal;
 mod renames;
+mod sandbox;
 mod settings;
 mod side_panel;
 mod sidebar;
@@ -80,8 +80,6 @@ fn main() {
     }
     if channel::is_release() {
         std::thread::spawn(daemon::service::register_if_needed);
-        #[cfg(not(target_os = "macos"))]
-        std::thread::spawn(daemon::service::add_to_app_menu);
     }
     let capture = capture::Capture::from_args();
     let own = daemon::Endpoint::own();
@@ -111,6 +109,7 @@ fn main() {
     });
     app.run(move |cx| {
         gpui_kit::init(cx);
+        app_icon::apply(store.appearance.app_icon);
         if web::OFFSCREEN {
             browser::pump(cx);
         }
@@ -137,6 +136,9 @@ fn main() {
         cx.bind_keys(actions::keymap(&store.keys, &store.added));
         cx.bind_keys(keys::bindings());
         cx.on_action(|_: &actions::Quit, cx| cx.quit());
+        if cfg!(target_os = "linux") {
+            desktop::alert::init(cx);
+        }
         // Names the app to the OS's notifications: unset, Linux labels banners with the binary's name, and Windows, with no
         // package identity to fall back on, shows none. macOS takes both from the bundle.
         cx.set_app_identity(channel::bundle_id(), "Zoes");
@@ -197,7 +199,7 @@ fn main() {
                                 d.poll_git(tick, cx);
                             }
                             if tick % accounts::CHECK_EVERY == 0 {
-                                d.refresh_accounts(cx);
+                                d.refresh_accounts(false, cx);
                             }
                         };
                         if this.update(cx, refresh).is_err() {

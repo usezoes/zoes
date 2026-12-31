@@ -128,6 +128,7 @@ type Agent struct {
 	failed          bool
 	lastError       string // first line of this turn's result error
 	compacting      bool
+	waking          bool
 	pinned          bool
 	account         string
 	switching       string
@@ -261,6 +262,7 @@ type Restored struct {
 	Origin                                    string
 	Fallback                                  string // title until the provider names the Conversation
 	CreatedAt                                 int64
+	UpdatedAt                                 int64 // when it last moved; none is now, as for a save from before it was kept
 	Done, Failed, Pinned                      bool
 	Account                                   string
 	ChatOnly                                  bool
@@ -274,7 +276,7 @@ type Restored struct {
 func (r *Registry) Restore(x Restored, d Driver) *Agent {
 	a := &Agent{id: x.ID, cwd: x.Cwd, provider: x.Provider, hub: r.hub, reg: r, Timeline: timeline.New(), driver: &driverSlot{d}, terminal: x.Terminal,
 		conversation: x.Conversation, named: x.Named, fallback: x.Fallback, phase: cmp.Or(x.Phase, "idle"), unseenEnd: x.Done, failed: x.Failed, pinned: x.Pinned, account: x.Account, chatOnly: x.ChatOnly, attached: true,
-		origin: cmp.Or(x.Origin, "desktop"), createdAt: x.CreatedAt, updatedAt: now(), remoteURL: x.RemoteURL}
+		origin: cmp.Or(x.Origin, "desktop"), createdAt: x.CreatedAt, updatedAt: cmp.Or(x.UpdatedAt, now()), remoteURL: x.RemoteURL}
 	if x.Seq > 0 {
 		a.Timeline.Continue(x.Epoch, x.Seq)
 	}
@@ -394,9 +396,37 @@ func (a *Agent) Driver() Driver {
 	return a.driver.Driver
 }
 
+// Wake resumes a sleeping chat. Read the driver again after it wakes.
+func (a *Agent) Wake() error {
+	if d, ok := a.Driver().(interface{ Wake() error }); ok {
+		return d.Wake()
+	}
+	return nil
+}
+
 // SetDriver installs a new process.
 func (a *Agent) SetDriver(d Driver) {
 	a.setDriver(d, "")
+}
+
+// TrySleep checks the snapshot again before stopping. Remote Control may
+// already be starting even though it hasn't published its link yet.
+func (a *Agent) TrySleep(s proto.AgentSummary, d Driver) bool {
+	if !a.remoteMu.TryLock() {
+		return false
+	}
+	defer a.remoteMu.Unlock()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !s.ChatOnly || s.Status != "idle" || !s.Attached || s.ProviderSessionID == "" ||
+		s.Compacting || s.RemoteURL != "" || s.Switching != "" || s.Goal.Status != "" ||
+		a.prompted || len(a.held) != 0 || !reflect.DeepEqual(s, a.summary()) ||
+		len(a.Timeline.Lasting()) != 0 || len(a.Timeline.Running()) != 0 || a.Timeline.Unanswered() {
+		return false
+	}
+	a.driver = &driverSlot{d}
+	a.remoteEpoch++
+	return true
 }
 
 // ReattachDriver takes over the same running process and its carried Remote Control link.
@@ -453,8 +483,8 @@ func (a *Agent) summary() proto.AgentSummary {
 	return proto.AgentSummary{
 		ID: a.id, TerminalID: a.terminal, Title: cmp.Or(a.named, a.title, a.fallback), Provisional: a.naming && !a.gaveUp && a.named == "" && !a.titled && !a.kept && a.title != "", Cwd: a.cwd, Provider: a.provider, Model: a.model, Effort: a.effort, Access: a.access,
 		Status: status, Failed: failed, Error: lastError, Attached: a.attached, Restore: a.restore, Compacting: a.compacting, Pinned: a.pinned, Account: a.account, Switching: a.switching,
-		RemoteURL: a.remoteURL,
-		Epoch:     epoch, MaxSeq: maxSeq, Resets: a.Timeline.Resets(), Cut: a.Timeline.WasCut(), ProviderSessionID: a.conversation, CreatedAt: a.createdAt, UpdatedAt: a.updatedAt,
+		RemoteURL: a.remoteURL, Waking: a.waking,
+		Epoch: epoch, MaxSeq: maxSeq, Resets: a.Timeline.Resets(), Cut: a.Timeline.WasCut(), ProviderSessionID: a.conversation, CreatedAt: a.createdAt, UpdatedAt: a.updatedAt,
 		Project: a.project, ProjectID: a.projectID, Tree: a.tree, Worktree: a.worktree, MainWorktree: a.mainWorktree, Branch: a.branch,
 		TokensUsed: a.tokensUsed, ContextWindow: a.contextWindow, Origin: a.origin, Activity: a.activity, ChatOnly: a.chatOnly, Goal: a.goal,
 		Options: maps.Clone(a.options), Parent: a.parent, Relationship: a.relationship, CreatedBy: a.createdBy, Delegation: a.delegation, Recap: a.recap,
@@ -751,6 +781,10 @@ func (a *Agent) SetAttached(attached bool) {
 // SetRestore shows how the Agent came back from a restart, until its next turn.
 func (a *Agent) SetRestore(outcome string) {
 	a.update(false, func() { a.restore = outcome })
+}
+
+func (a *Agent) SetWaking(waking bool) {
+	a.update(false, func() { a.waking = waking })
 }
 
 func (a *Agent) SetCwd(cwd string) {

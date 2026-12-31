@@ -20,6 +20,8 @@ public enum Caps {
     public static let subagents = "subagents.v1"
     public static let settings = "settings.v1"
     public static let commands = "commands.v1"
+    /// `skills.list`: the slash commands a provider offers in a project before any agent runs there.
+    public static let skills = "skills.v1"
     public static let access = "access.v1"
     public static let terminal = "terminal.v1"
     public static let workspace = "workspace.v1"
@@ -53,7 +55,7 @@ public enum Caps {
     /// Everything the phone speaks, sent in every hello.
     public static let phone: [String] = [
         pair, scopes, host, registry, summaryV2, launch, restore, open, names, automations, locals, fork, accounts,
-        subagents, settings, commands, access, terminal, workspace, git, gh, fs, push, compare, ghState, front, models, machines, board, sim, checkpoint,
+        subagents, settings, commands, skills, access, terminal, workspace, git, gh, fs, push, compare, ghState, front, models, machines, board, sim, checkpoint,
     ]
 }
 
@@ -71,6 +73,8 @@ public enum Limits {
     public static let diffLineMaxChars = 1024
     public static let fsReadMax = 524_288
     public static let fsSearchLimit = 50
+    /// The most paths pocketd returns for one search.
+    public static let fsSearchMost = 500
     public static let attachChunk = 512 * 1024
     public static let attachTotal = 20 * 1024 * 1024
 }

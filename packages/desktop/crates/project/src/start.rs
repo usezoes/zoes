@@ -9,6 +9,8 @@ pub enum Reach {
 pub enum Blocker {
     Unreachable(Reach),
     Elsewhere,
+    /// The machine's pocketd finds no CLI for the picked agent.
+    NotInstalled,
     Agent,
     Capability(String),
 }
@@ -17,11 +19,14 @@ pub fn checkout<'a>(checkouts: &'a [String], machine: Option<&str>) -> Option<&'
     checkouts.iter().find(|p| hosts::split(p).0 == machine).map(String::as_str)
 }
 
-pub fn blocker(has_project: bool, reach: Reach, signed_in: bool) -> Option<Blocker> {
+/// `installed` is pocketd's word on the picked agent's CLI, none until it has said.
+pub fn blocker(has_project: bool, reach: Reach, installed: Option<bool>, signed_in: bool) -> Option<Blocker> {
     if reach != Reach::Online {
         Some(Blocker::Unreachable(reach))
     } else if !has_project {
         Some(Blocker::Elsewhere)
+    } else if installed == Some(false) {
+        Some(Blocker::NotInstalled)
     } else {
         (!signed_in).then_some(Blocker::Agent)
     }
@@ -44,15 +49,27 @@ mod tests {
 
     #[test]
     fn offline_blocks_before_a_missing_project_and_a_missing_account() {
-        assert_eq!(blocker(false, Reach::Offline, false), Some(Blocker::Unreachable(Reach::Offline)));
-        assert_eq!(blocker(false, Reach::Connecting, false), Some(Blocker::Unreachable(Reach::Connecting)));
-        assert_eq!(blocker(false, Reach::Online, false), Some(Blocker::Elsewhere));
+        assert_eq!(blocker(false, Reach::Offline, Some(false), false), Some(Blocker::Unreachable(Reach::Offline)));
+        assert_eq!(blocker(false, Reach::Connecting, Some(false), false), Some(Blocker::Unreachable(Reach::Connecting)));
+        assert_eq!(blocker(false, Reach::Online, Some(false), false), Some(Blocker::Elsewhere));
     }
 
     #[test]
     fn an_account_is_needed_only_after_the_machine_has_the_project() {
-        assert_eq!(blocker(true, Reach::Online, false), Some(Blocker::Agent));
-        assert_eq!(blocker(true, Reach::Online, true), None);
+        assert_eq!(blocker(true, Reach::Online, Some(true), false), Some(Blocker::Agent));
+        assert_eq!(blocker(true, Reach::Online, Some(true), true), None);
+    }
+
+    #[test]
+    fn a_missing_cli_blocks_before_sign_in_even_with_an_account_left_behind() {
+        assert_eq!(blocker(true, Reach::Online, Some(false), false), Some(Blocker::NotInstalled));
+        assert_eq!(blocker(true, Reach::Online, Some(false), true), Some(Blocker::NotInstalled));
+    }
+
+    #[test]
+    fn a_machine_that_has_not_said_what_it_has_is_not_called_not_installed() {
+        assert_eq!(blocker(true, Reach::Online, None, false), Some(Blocker::Agent));
+        assert_eq!(blocker(true, Reach::Online, None, true), None);
     }
 
     #[test]

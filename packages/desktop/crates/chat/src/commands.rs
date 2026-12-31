@@ -39,6 +39,9 @@ pub struct Slash {
     pub hint: String,
     pub description: String,
     pub kind: Kind,
+    /// Where a skill comes from, as `agents::Command` has it; empty for `b`'s own.
+    pub scope: String,
+    pub path: String,
 }
 
 /// The command `text` runs and its argument; none when it is a prompt, as one that starts with a path.
@@ -53,20 +56,29 @@ pub fn skips_queue(text: &str) -> bool {
     slash(text) == Some(("goal", "clear"))
 }
 
+/// What the chat does with `/name arg`: a skill `listed` from a file goes to the agent, though its own terminal has a command
+/// of that name.
+pub fn kind<B: Backend + ?Sized>(b: &B, listed: &[agents::Command], name: &str, arg: &str) -> Kind {
+    match b.command(name, arg) {
+        Kind::Unsupported if listed.iter().any(|c| c.name == name && !c.scope.is_empty()) => Kind::Send,
+        kind => kind,
+    }
+}
+
 /// The commands whose name holds `query`, those it starts first: `b`'s own, then what its CLI `listed`, without what
 /// the chat can't run.
 pub fn menu<B: Backend + ?Sized>(b: &B, listed: &[agents::Command], query: &str) -> Vec<Slash> {
     let query = query.to_lowercase();
-    let own = b.builtins().iter().map(|c| (c.name, c.hint, c.description));
-    let theirs = listed.iter().map(|c| (c.name.as_str(), c.argument_hint.as_str(), c.description.as_str()));
+    let own = b.builtins().iter().map(|c| (c.name, c.hint, c.description, "", ""));
+    let theirs = listed.iter().map(|c| (c.name.as_str(), c.argument_hint.as_str(), c.description.as_str(), c.scope.as_str(), c.path.as_str()));
     let mut rows: Vec<Slash> = Vec::new();
-    for (name, hint, description) in own.chain(theirs) {
+    for (name, hint, description, scope, path) in own.chain(theirs) {
         if !name.to_lowercase().contains(&query) || rows.iter().any(|r| r.name == name) {
             continue;
         }
-        let kind = b.command(name, "");
+        let kind = kind(b, listed, name, "");
         if kind != Kind::Unsupported {
-            rows.push(Slash { name: name.into(), hint: hint.into(), description: description.into(), kind });
+            rows.push(Slash { name: name.into(), hint: hint.into(), description: description.into(), kind, scope: scope.into(), path: path.into() });
         }
     }
     rows.sort_by_key(|r| !r.name.to_lowercase().starts_with(&query));
@@ -99,6 +111,15 @@ mod tests {
         assert_eq!(slash("/etc.conf"), None);
         assert_eq!(slash("/"), None);
         assert_eq!(slash("why /model?"), None);
+    }
+
+    #[test]
+    fn a_skill_named_as_a_terminal_command_is_sent() {
+        let codex = for_provider("codex");
+        let skill = agents::Command { name: "review".into(), scope: "machine".into(), ..Default::default() };
+        assert_eq!(names(&menu(codex, std::slice::from_ref(&skill), "rev")), ["review"]);
+        assert_eq!(kind(codex, &[skill], "review", "42"), Kind::Send);
+        assert_eq!(kind(codex, &listed(&["review"]), "review", ""), Kind::Unsupported);
     }
 
     #[test]
@@ -222,6 +243,15 @@ mod tests {
         let rows = menu(for_provider("claude"), &listed(&["goal", "cost", "clear", "review"]), "");
         assert_eq!(names(&rows), ["model", "effort", "compact", "btw", "goal", "mcp", "remote-control", "review"]);
         assert_eq!(rows[0].kind, Kind::Local(Local::Model));
+    }
+
+    #[test]
+    fn a_skill_keeps_where_it_comes_from_and_the_agents_own_command_has_none() {
+        let skill = agents::Command { name: "ship".into(), scope: "project".into(), path: ".agents/skills/ship/SKILL.md".into(), ..Default::default() };
+        let rows = menu(for_provider("claude"), &[skill], "");
+        let from = |name: &str| rows.iter().find(|r| r.name == name).map(|r| (r.scope.as_str(), r.path.as_str()));
+        assert_eq!(from("ship"), Some(("project", ".agents/skills/ship/SKILL.md")));
+        assert_eq!(from("goal"), Some(("", "")));
     }
 
     #[test]

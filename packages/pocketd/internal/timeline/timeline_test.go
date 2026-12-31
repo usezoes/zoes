@@ -113,6 +113,78 @@ func TestClaudesTaskToolsBecomeTasks(t *testing.T) {
 	}
 }
 
+func createTask(tl *Timeline, id, subject string) proto.Item {
+	tl.Apply(Event{Kind: "tool_start", ToolUseID: "c", Name: "TaskCreate", Input: json.RawMessage(`{"subject":"` + subject + `"}`)}, 1)
+	it, _ := tl.Apply(Event{Kind: "tool_end", ToolUseID: "c", OK: true, Output: str("Task #" + id + " created successfully: " + subject)}, 2)
+	return it
+}
+
+func completeTask(tl *Timeline, id string) proto.Item {
+	tl.Apply(Event{Kind: "tool_start", ToolUseID: "u", Name: "TaskUpdate", Input: json.RawMessage(`{"taskId":"` + id + `","status":"completed"}`)}, 3)
+	it, _ := tl.Apply(Event{Kind: "tool_end", ToolUseID: "u", OK: true}, 4)
+	return it
+}
+
+func TestATaskCreatedOnceAllAreDoneStartsANewList(t *testing.T) {
+	tl := New()
+	createTask(tl, "1", "read")
+	createTask(tl, "2", "fix")
+	completeTask(tl, "1")
+	completeTask(tl, "2")
+	it := createTask(tl, "3", "next feature")
+	if want := []proto.TaskItem{{ID: "3", Text: "next feature", Status: "pending"}}; !reflect.DeepEqual(it.Tasks, want) {
+		t.Fatalf("%+v", it.Tasks)
+	}
+}
+
+func TestATaskCreatedWhileOneIsOpenJoinsItsList(t *testing.T) {
+	tl := New()
+	createTask(tl, "1", "read")
+	createTask(tl, "2", "fix")
+	completeTask(tl, "1")
+	it := createTask(tl, "3", "ship")
+	if want := []proto.TaskItem{{ID: "1", Text: "read", Status: "completed"}, {ID: "2", Text: "fix", Status: "pending"}, {ID: "3", Text: "ship", Status: "pending"}}; !reflect.DeepEqual(it.Tasks, want) {
+		t.Fatalf("%+v", it.Tasks)
+	}
+}
+
+func TestAReusedTaskIDStartsANewListAndUpdatesReachIt(t *testing.T) {
+	tl := New()
+	createTask(tl, "1", "read")
+	createTask(tl, "2", "left open")
+	completeTask(tl, "1")
+	createTask(tl, "1", "react")
+	it := completeTask(tl, "1")
+	if want := []proto.TaskItem{{ID: "1", Text: "react", Status: "completed"}}; !reflect.DeepEqual(it.Tasks, want) {
+		t.Fatalf("%+v", it.Tasks)
+	}
+}
+
+func TestTasksNumberedFromOneAgainStartANewListWhileAnOldOneIsOpen(t *testing.T) {
+	tl := New()
+	createTask(tl, "1", "read")
+	completeTask(tl, "1")
+	createTask(tl, "2", "tune")
+	createTask(tl, "1", "react")
+	it := createTask(tl, "2", "group chat")
+	if want := []proto.TaskItem{{ID: "1", Text: "react", Status: "pending"}, {ID: "2", Text: "group chat", Status: "pending"}}; !reflect.DeepEqual(it.Tasks, want) {
+		t.Fatalf("%+v", it.Tasks)
+	}
+}
+
+func TestAnUpdateOfATaskFromAnEarlierListShowsNothing(t *testing.T) {
+	tl := New()
+	createTask(tl, "1", "read")
+	completeTask(tl, "1")
+	createTask(tl, "2", "next feature")
+	if it, ok := tl.Apply(Event{Kind: "tool_start", ToolUseID: "late", Name: "TaskUpdate", Input: json.RawMessage(`{"taskId":"1","status":"completed"}`)}, 5); ok {
+		t.Fatalf("its start produced %+v", it)
+	}
+	if it, ok := tl.Apply(Event{Kind: "tool_end", ToolUseID: "late", OK: true}, 6); ok {
+		t.Fatalf("its end produced %+v", it)
+	}
+}
+
 func TestATaskUpdateThatChangesNothingShownAddsNoTasks(t *testing.T) {
 	tl := New()
 	tl.Apply(Event{Kind: "tool_start", ToolUseID: "c1", Name: "TaskCreate", Input: json.RawMessage(`{"subject":"read"}`)}, 1)
@@ -840,6 +912,72 @@ func TestRenderedPageUsesOnlyTheResultEvenInOlderTranscripts(t *testing.T) {
 	call.Name, call.Output = "anywhere.html_render", str(`{"path":"/tmp/shown.html"`)
 	if RenderedPage(items, "/tmp/shown.html") {
 		t.Fatal("accepted a malformed result")
+	}
+}
+
+func TestAFileIsSentByALinkOrItsPathInCodeInTheAgentsReply(t *testing.T) {
+	const file = "/home/me/out/Q3 report.pdf"
+	for _, c := range []struct {
+		name, kind, text string
+		want             bool
+	}{
+		{"a link", "assistant", "Here it is: [Q3 report](/home/me/out/Q3%20report.pdf)", true},
+		{"a link in angle brackets", "assistant", "[Q3 report](</home/me/out/Q3 report.pdf>)", true},
+		{"a file URL in angle brackets", "assistant", "<file:///home/me/out/Q3%20report.pdf>", true},
+		{"its path in code", "assistant", "Saved to `/home/me/out/Q3 report.pdf`.", true},
+		{"an image", "assistant", "![Q3 report](/home/me/out/Q3%20report.pdf)", false},
+		{"a fenced example", "assistant", "```md\n[Q3 report](/home/me/out/Q3%20report.pdf)\n```", false},
+		{"plain text", "assistant", "Saved to /home/me/out/Q3 report.pdf", false},
+		{"a link to its folder", "assistant", "[out](/home/me/out/)", false},
+		{"the user's link", "user", "[Q3 report](/home/me/out/Q3%20report.pdf)", false},
+	} {
+		if got := LinksFile([]proto.Item{{Kind: c.kind, Text: c.text}}, file, ""); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+func TestAPathAloneInCodeSendsItsFile(t *testing.T) {
+	const file = "/home/me/out/report.pdf"
+	for _, c := range []struct {
+		name, kind, text string
+		want             bool
+	}{
+		{"its path", "assistant", "Saved to `/home/me/out/report.pdf`.", true},
+		{"its path and line", "assistant", "See `/home/me/out/report.pdf:12`.", true},
+		{"a path from the session's folder", "assistant", "See `../out/report.pdf`.", true},
+		{"a command", "assistant", "Run `cat /home/me/out/report.pdf`.", false},
+		{"a command that climbs out of its own words", "assistant", "Run `cat ../../../out/report.pdf`.", false},
+		{"a flag that climbs out of its own name", "assistant", "Pass `--out=../../../out/report.pdf`.", false},
+		{"a path that climbs after naming a folder", "assistant", "See `src/../../out/report.pdf`.", false},
+		{"code in an image's alt text", "assistant", "![`/home/me/out/report.pdf`](/home/me/out/shot.png)", false},
+		{"a code block", "assistant", "```\n/home/me/out/report.pdf\n```", false},
+		{"the user's code", "user", "`/home/me/out/report.pdf`", false},
+	} {
+		if got := LinksFile([]proto.Item{{Kind: c.kind, Text: c.text}}, file, "/home/me/app"); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+func TestARelativeLinkSendsTheFileItNamesFromTheSessionsFolder(t *testing.T) {
+	reply := []proto.Item{{Kind: "assistant", Text: "[report](out/report.pdf), `out/data.csv` and [notes](../notes.txt)"}}
+	for path, want := range map[string]bool{
+		"/home/me/app/out/report.pdf": true,
+		"/home/me/app/out/data.csv":   true,
+		"/home/me/notes.txt":          true,
+		"/home/me/out/report.pdf":     false,
+	} {
+		if got := LinksFile(reply, path, "/home/me/app"); got != want {
+			t.Errorf("%s: %v", path, got)
+		}
+	}
+	if LinksFile(reply, "/home/me/app/out/report.pdf", "") {
+		t.Error("a session with no folder resolved a relative link")
+	}
+	web := []proto.Item{{Kind: "assistant", Text: "[docs](https://x.dev/../../../secret.txt)"}}
+	if LinksFile(web, "/home/me/secret.txt", "/home/me/app") {
+		t.Error("a web address sent a file")
 	}
 }
 

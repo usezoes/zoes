@@ -26,9 +26,9 @@ const accessPill = (provider, access) => {
  * `state` is idle or working; `text` is what's typed, `caret` shows a blinking caret after it.
  * @example composer({ text: "Fix the stale terminal on resume", caret: true, provider: "claude", model: "Opus 5.5", effort: "High" })
  */
-export const composer = ({ text = "", caret = false, state = "idle", provider = "claude", model = "Opus 5.5", effort = "High", access = ACCESS[0], focused = caret, width = 904, pills = true, pr = false } = {}) =>
+export const composer = ({ text = "", caret = false, state = "idle", provider = "claude", model = "Opus 5.5", effort = "High", access = ACCESS[0], focused = caret, width = 904, pills = true, pr = false, placeholder = PLACEHOLDER[state] } = {}) =>
 	`<div class="${cls("z-ui z-composer", focused && "z-focus")}" style="--cw:${width}px"><div class="z-input">${
-		text ? esc(text) : `<span class="z-placeholder">${PLACEHOLDER[state]}</span>`
+		text ? esc(text) : `<span class="z-placeholder">${esc(placeholder)}</span>`
 	}${caret ? '<i class="z-caret"></i>' : ""}</div><div class="z-bar">${
 		pills
 			? `<span class="z-cpill">${providerIcon(provider, 16)}<b>${esc(model)}</b><span class="z-effort">${esc(effort)}</span>${chev()}</span>${accessPill(provider, access)}`
@@ -47,7 +47,7 @@ const chip = (inner) => `<span class="z-chip">${inner}${chev()}</span>`;
  * @example newSession({ machine: { name: "This Mac" }, project: "app-android", branch: "main" })
  */
 export const newSession = ({ machine = { name: "This Mac" }, project = "app-android", checkout = "worktree", branch = "main", text = "", caret = false, provider = "claude", model } = {}) =>
-	`<div class="z-ui z-new-session"><h3>What should we build next?</h3>${composer({ text, caret, width: 600, provider, model, pr: true })}<div class="z-chips">${chip(
+	`<div class="z-ui z-new-session"><h3 role="presentation">What should we build next?</h3>${composer({ text, caret, width: 600, provider, model, pr: true })}<div class="z-chips">${chip(
 		`${machineGlyph(machine)}<b>${esc(machine.name)}</b>`,
 	)}<i>·</i>${chip(project ? `${repoTile(project, 16)}<b>${esc(project)}</b>` : `${icon("folder", 14, "text-3")}<b>No project</b>`)}<i>·</i>${chip(
 		checkout === "local" ? `${icon("laptop", 14, "text-3")}<b>Local</b>` : `${icon("worktree", 14, "text-3")}<b>Worktree</b>`,

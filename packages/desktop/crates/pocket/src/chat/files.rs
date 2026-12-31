@@ -1,7 +1,9 @@
 use crate::composer::save_private;
+use crate::explorer::preview::Stamp;
 use crate::fs::fs_for;
 use crate::lightbox::size_of;
 use gpui_kit::*;
+use std::fs::File;
 use std::future::Future;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, ErrorKind};
@@ -114,17 +116,61 @@ fn copy_path(key: &str, copies: &Path) -> PathBuf {
     copies.join(format!("{:016x}", hash.finish())).with_extension(ext)
 }
 
+/// Keeps the file's own name, which the viewer shows and saves under.
+fn pdf_path(key: &str, copies: &Path) -> PathBuf {
+    let name = web::download_name(key);
+    let name = if cfg!(windows) { name.replace(['<', '>', ':', '"', '|', '?', '*'], "_") } else { name };
+    copy_path(key, copies).with_extension("").join(name)
+}
+
+/// The copy last made here of the host's PDF at `key`, and the stamp the host's file had.
+pub(crate) fn pdf_copy(key: &str, copies: &Path) -> Option<(PathBuf, Stamp)> {
+    let copy = pdf_path(key, copies);
+    let kept = std::fs::metadata(&copy).ok()?;
+    Some((copy, (kept.len(), kept.modified().ok()?)))
+}
+
+/// The host's PDF at `key` as its copy here, sent again only when `stamp`, the host's, isn't the copy's.
+pub(crate) fn copy_pdf(key: &str, stamp: Stamp, copies: &Path) -> io::Result<PathBuf> {
+    copy_pdf_with(key, stamp, copies, |to| fs_for(key).copy(Path::new(key), to))
+}
+
+pub(crate) fn copy_pdf_with(key: &str, stamp: Stamp, copies: &Path, send: impl FnOnce(&mut dyn io::Write) -> io::Result<()>) -> io::Result<PathBuf> {
+    if let Some((copy, _)) = pdf_copy(key, copies).filter(|(_, kept)| *kept == stamp) {
+        return Ok(copy);
+    }
+    let copy = pdf_path(key, copies);
+    let part = part_beside(&copy);
+    save_private(b"", &part)?;
+    let fill = || {
+        let mut file = File::options().write(true).open(&part)?;
+        send(&mut file)?;
+        file.set_modified(stamp.1)
+    };
+    let sent = fill().and_then(|()| std::fs::rename(&part, &copy));
+    if sent.is_err() {
+        std::fs::remove_file(&part).ok();
+    }
+    sent.map(|()| copy)
+}
+
+/// A new file each time, as the chat and the preview may copy the same file at once. It leaves out `copy`'s name, which may
+/// already be as long as names go.
+fn part_beside(copy: &Path) -> PathBuf {
+    static PARTS: AtomicUsize = AtomicUsize::new(0);
+    copy.with_file_name(format!("{}.part", PARTS.fetch_add(1, Ordering::Relaxed)))
+}
+
 fn save(key: &str, copies: &Path) -> io::Result<PathBuf> {
     // A host answers with at most `MAX_READ` bytes, so a bigger image would be saved cut off.
     let bytes = fs_for(key).read(Path::new(key), |len| len <= git::MAX_READ as u64)?.ok_or(ErrorKind::FileTooLarge)?;
     keep(key, &bytes, copies)
 }
 
+/// Saves `bytes` as the copy here of the host's file at `key`, where only its owner reads.
 fn keep(key: &str, bytes: &[u8], copies: &Path) -> io::Result<PathBuf> {
     let copy = copy_path(key, copies);
-    // The chat and the preview may copy the same image at once, each into its own part.
-    static PARTS: AtomicUsize = AtomicUsize::new(0);
-    let part = copy.with_extension(format!("{}.part", PARTS.fetch_add(1, Ordering::Relaxed)));
+    let part = part_beside(&copy);
     save_private(bytes, &part)?;
     std::fs::rename(&part, &copy)?;
     Ok(copy)
@@ -132,8 +178,9 @@ fn keep(key: &str, bytes: &[u8], copies: &Path) -> io::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Files, Unreachable, copy_path, keep, latest};
+    use super::{Files, Unreachable, copy_path, copy_pdf_with, keep, latest};
     use std::path::Path;
+    use std::time::{Duration, SystemTime};
 
     fn png() -> Vec<u8> {
         let mut png = std::io::Cursor::new(Vec::new());
@@ -174,6 +221,31 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_pdf_comes_over_again_only_once_it_changes_and_a_copy_cut_off_keeps_the_last() {
+        let dir = std::env::temp_dir().join(format!("host-pdf-{}", std::process::id()));
+        let key = "//devbox/out/Q3 report.pdf";
+        let at = |secs| SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+        let copy = copy_pdf_with(key, (3, at(1)), &dir, |to| to.write_all(b"one")).unwrap();
+        assert_eq!(copy.file_name().unwrap(), "Q3 report.pdf", "the page shows this name");
+        assert_eq!(copy_pdf_with(key, (3, at(1)), &dir, |_| unreachable!("the copy is as new as the host's")).unwrap(), copy);
+        let cut = copy_pdf_with(key, (3, at(2)), &dir, |to| to.write_all(b"t").and(Err(std::io::ErrorKind::ConnectionReset.into())));
+        assert!(cut.is_err());
+        assert_eq!(std::fs::read(&copy).unwrap(), b"one");
+        assert_eq!(copy_pdf_with(key, (3, at(2)), &dir, |to| to.write_all(b"two")).unwrap(), copy);
+        assert_eq!(std::fs::read(&copy).unwrap(), b"two");
+        assert_eq!(std::fs::read_dir(copy.parent().unwrap()).unwrap().count(), 1, "no part is left behind");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_pdf_with_the_longest_name_a_disk_takes_is_copied() {
+        let dir = std::env::temp_dir().join(format!("host-pdf-long-{}", std::process::id()));
+        let key = format!("//devbox/{}.pdf", "a".repeat(251));
+        assert!(copy_pdf_with(&key, (1, SystemTime::UNIX_EPOCH), &dir, |to| to.write_all(b"a")).unwrap().is_file());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

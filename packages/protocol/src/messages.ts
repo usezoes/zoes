@@ -19,7 +19,7 @@ import { GhClient, GhServer } from "./gh.js";
 import { FsClient, FsServer } from "./fs.js";
 import { PushClient } from "./push.js";
 import { HostsClient, HostsServer, Machine } from "./hosts.js";
-import { BoatClient, BoatServer } from "./boat.js";
+import { SandboxClient, SandboxServer } from "./sandbox.js";
 import { CloudClient, CloudServer } from "./cloud.js";
 import { RegistryClient, RegistryServer } from "./registry.js";
 import { CheckpointClient, CheckpointServer } from "./checkpoint.js";
@@ -27,7 +27,7 @@ import { CheckpointClient, CheckpointServer } from "./checkpoint.js";
 export const ProjectListRequest = Schema.Struct({ type: Schema.Literal("project.list"), id: Schema.String });
 export const Worktree = Schema.Struct({ name: Schema.String, path: Schema.String, branch: Schema.String, isMain: Schema.Boolean, createdAt: Schema.optional(Schema.Number) });
 export type Worktree = typeof Worktree.Type;
-export const Project = Schema.Struct({ id: Schema.optional(Schema.String), path: Schema.String, name: Schema.String, worktrees: Schema.Array(Worktree) });
+export const Project = Schema.Struct({ id: Schema.optional(Schema.String), path: Schema.String, name: Schema.String, repo: Schema.optional(Schema.String), worktrees: Schema.Array(Worktree) });
 export type Project = typeof Project.Type;
 export const ProjectList = Schema.Struct({
   type: Schema.Literal("project.list"),
@@ -39,6 +39,8 @@ export const Command = Schema.Struct({
   name: Schema.String,
   description: Schema.optional(Schema.String),
   argumentHint: Schema.optional(Schema.String),
+  scope: Schema.optional(Schema.String),
+  path: Schema.optional(Schema.String),
 });
 export type Command = typeof Command.Type;
 
@@ -224,7 +226,7 @@ export const ClientMessage = Schema.Union(
   ...FsClient,
   ...PushClient,
   ...HostsClient,
-  ...BoatClient,
+  ...SandboxClient,
   ...CloudClient,
   ...CheckpointClient,
 );
@@ -389,7 +391,7 @@ export const ServerMessage = Schema.Union(
   ...GhServer,
   ...FsServer,
   ...HostsServer,
-  ...BoatServer,
+  ...SandboxServer,
   ...CloudServer,
   ...CheckpointServer,
 );

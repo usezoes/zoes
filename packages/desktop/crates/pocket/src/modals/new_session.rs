@@ -2,6 +2,7 @@ pub(crate) mod machine;
 mod page;
 pub(crate) mod picker;
 mod preparing;
+pub(crate) mod sandbox;
 pub(crate) mod side;
 
 use crate::chat::composer::suggest::{Prompt, Suggest};
@@ -17,7 +18,7 @@ use crate::modals::host_finder::Opener;
 use crate::terminals::link;
 use crate::util::{LOCAL_ICON, WORKTREE_ICON};
 use agents::locals::Local;
-use agents::{Agents, CreateReply, Event};
+use agents::{Agents, Event};
 use git::github;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
@@ -88,6 +89,10 @@ pub(crate) enum NewFormEvent {
     OpenFolder,
     CloneProject,
     AddHost,
+    NewMachine,
+    /// Gives up this Instabox machine, which is still in line.
+    /// This machine, by id.
+    LeaveLine(String),
     Machine(String),
     Setup(bool),
     AddTo,
@@ -95,8 +100,11 @@ pub(crate) enum NewFormEvent {
     CancelGithub,
     SignInAgent,
     CheckAccounts,
+    CheckInstall,
+    InstallAgent,
     CancelAgent,
     HostAction(crate::machine_notice::Action),
+    SandboxSettings,
 }
 
 impl EventEmitter<NewFormEvent> for NewForm {}
@@ -133,6 +141,10 @@ struct Draft {
     taken: HashSet<String>,
     seed: usize,
     picked_checkout: Target,
+    /// The session runs on Instabox, on a new branch or the one picked; kept for the next session.
+    sandbox: bool,
+    /// The Instabox machine picked for it, by name; None for the one pocketd picks.
+    sandbox_on: Option<agents::sandbox::Picked>,
     /// The pocketds taking Locals, this Mac's as "" and a host's by its id; in a project on any other, every session gets a Worktree, whatever was picked.
     locals_offered: HashSet<String>,
     /// The Local an earlier send made, so a retry after a failed create starts there instead of making another.
@@ -153,7 +165,7 @@ struct Draft {
     base: usize,
     /// The base to pick once the branches load, instead of the repo's.
     want_base: Option<String>,
-    reply: CreateReply,
+    error: Option<(String, String)>,
     picker: Option<Picker>,
     /// Each project's branches as last read, shown at once when it's picked again while a fresh read runs.
     read: HashMap<String, RepoBranches>,
@@ -165,6 +177,8 @@ impl Default for Draft {
             taken: HashSet::new(),
             seed: 0,
             picked_checkout: Target::NewLocal,
+            sandbox: false,
+            sandbox_on: None,
             locals_offered: HashSet::from([String::new()]),
             local: None,
             repo: None,
@@ -177,7 +191,7 @@ impl Default for Draft {
             source: Source::New,
             base: 0,
             want_base: None,
-            reply: CreateReply::default(),
+            error: None,
             picker: None,
             read: HashMap::new(),
         }
@@ -216,7 +230,7 @@ impl Draft {
 
     /// A pull request always gets its own worktree; the checkout picked returns once it is unlinked.
     fn in_worktree(&self) -> bool {
-        self.picked_checkout == Target::Worktree || !self.locals_here() || matches!(self.source, Source::Pr(_))
+        self.sandbox || self.picked_checkout == Target::Worktree || !self.locals_here() || matches!(self.source, Source::Pr(_))
     }
 
     /// Whether the pocketd holding the project, this Mac's with none picked, takes Locals.
@@ -276,7 +290,7 @@ impl Draft {
 
     fn ready(&self, name: &str) -> bool {
         if self.scratch {
-            return !self.making_scratch && !self.copying && !self.reply.waiting();
+            return !self.making_scratch && !self.copying;
         }
         let place = match (self.in_worktree(), &self.source) {
             (false, _) => self.repo.is_some(),
@@ -284,12 +298,12 @@ impl Draft {
             (true, Source::Branch(_)) => self.repo.is_some() && !name.is_empty(),
             (true, Source::Pr(_)) => self.repo.is_some() && parse_pr(name).is_some(),
         };
-        place && !self.copying && !self.reply.waiting()
+        place && !self.copying
     }
 
     /// Starting in a worktree that exists needs no branch or name.
     fn ready_here(&self) -> bool {
-        self.repo.is_some() && !self.copying && !self.reply.waiting()
+        self.repo.is_some() && !self.copying
     }
 
     /// The copies made on `project`'s host, which its prompt names instead of the files here.
@@ -322,26 +336,14 @@ impl Draft {
         pick.spec(project, checkout, prompt.trim())
     }
 
-    /// Reopening the page clears its error row, so a failure that arrives while it is gone goes to the window's error line; either way it frees the page for the next start.
-    fn failed(&mut self, request: &str, message: String, detail: String, open: bool) -> Option<String> {
-        let shown = open.then(|| (message.clone(), detail));
-        if self.reply.answer(request, shown) && open {
-            return None;
-        }
-        Some(message)
-    }
-
-    /// The page opened again: a kept draft keeps its checkout, base and Local, and waits on a send still out.
+    /// The page opened again: a kept draft keeps its checkout, base and Local.
     fn reopen(&mut self, keep: bool, worktree: bool, locals_offered: HashSet<String>) {
         self.want_base = Some(self.base_branch()).filter(|b| keep && !b.is_empty());
         if !keep {
             (self.source, self.local) = (Source::New, None);
             self.picked_checkout = if worktree { Target::Worktree } else { Target::NewLocal };
         }
-        if !self.reply.waiting() {
-            self.reply = CreateReply::default();
-        }
-        (self.locals_offered, self.picker) = (locals_offered, None);
+        (self.locals_offered, self.picker, self.error) = (locals_offered, None, None);
         self.taken.clear();
     }
 
@@ -530,17 +532,21 @@ impl NewForm {
         self.shown
     }
 
-    /// Whether a create it sent waits on pocketd's answer.
-    pub(crate) fn waiting(&self) -> bool {
-        self.draft.reply.waiting()
-    }
-
     pub(crate) fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        // A hidden window draws no frame, so `covered` may not run for long.
+        if !shown {
+            self.field.free(cx);
+        }
         if self.shown != shown {
             self.shown = shown;
             self.here = None;
             cx.notify();
         }
+    }
+
+    /// Frees what only the drawn page needs.
+    pub(crate) fn covered(&self, cx: &mut App) {
+        self.field.free(cx);
     }
 
     pub(crate) fn ready(&self) -> bool {
@@ -652,7 +658,7 @@ impl NewForm {
                     cx.notify();
                 }
                 ComposerEvent::Unsaved(title, error) => {
-                    this.draft.reply.error = Some((title.to_string(), error.clone()));
+                    this.draft.error = Some((title.to_string(), error.clone()));
                     cx.notify();
                 }
                 _ => {}
@@ -759,6 +765,8 @@ impl Desktop {
             NewFormEvent::OpenFolder => self.open_folder(Opener::NewSession, window, cx),
             NewFormEvent::CloneProject => self.clone_project(window, cx),
             NewFormEvent::AddHost => self.add_host_from_sidebar(window, cx),
+            NewFormEvent::NewMachine => self.open_new_machine(window, cx),
+            NewFormEvent::LeaveLine(machine) => _ = self.outbox.local.sandbox_machine_leave(machine),
             NewFormEvent::Machine(machine) => self.pick_machine(machine.clone(), window, cx),
             NewFormEvent::Setup(copy) => self.setup_project(*copy, window, cx),
             NewFormEvent::AddTo => self.open_add_to(window, cx),
@@ -766,10 +774,13 @@ impl Desktop {
             NewFormEvent::CancelGithub => self.cancel_setup_github(cx),
             NewFormEvent::CheckAccounts => self.check_accounts(self.draft_machine(cx).map(str::to_string), false, cx),
             NewFormEvent::SignInAgent => self.sign_in_draft_agent(window, cx),
+            NewFormEvent::CheckInstall => self.check_draft_install(cx),
+            NewFormEvent::InstallAgent => self.install_draft_agent(cx),
             NewFormEvent::HostAction(action) => {
                 let host = self.new_form.read(cx).machine.clone();
                 self.machine_action(&host, *action, window, cx);
             }
+            NewFormEvent::SandboxSettings => self.show_sandbox_settings(window, cx),
             NewFormEvent::CancelAgent => {
                 let host = Some(self.new_form.read(cx).machine.clone()).filter(|m| !m.is_empty());
                 let provider = self.new_form_pick(cx).provider;
@@ -788,6 +799,8 @@ impl Desktop {
     pub fn reset_new_form(&mut self, prompt: Option<String>, worktree: bool, window: &mut Window, cx: &mut Context<Self>) {
         let worktree = worktree || self.store.agents.new_worktree;
         let locals = self.agents.locals_offered_by();
+        let machines = &self.fleet.sandboxes.state.machines;
+        self.new_form.update(cx, |f, _| _ = f.draft.sandbox_on.take_if(|m| machines.get(&m.id).is_none()));
         let (keep_project, none, repo) = self.new_form.update(cx, |f, cx| f.reopen(prompt, worktree, locals, window, cx));
         match reopen_project(keep_project, none, repo, self.project.clone()) {
             ReopenProject::Keep => {}
@@ -824,7 +837,7 @@ impl Desktop {
                     match read {
                         Ok(read) => f.draft.branches_read(repo, read),
                         Err(reason) if !capability_note && f.project() == Some(repo.as_str()) => {
-                            f.draft.reply.error = Some((reason, String::new()));
+                            f.draft.error = Some((reason, String::new()));
                         }
                         Err(_) => {}
                     }
@@ -839,6 +852,21 @@ impl Desktop {
 
     pub(crate) fn draft_machine<'a>(&self, cx: &'a App) -> Option<&'a str> {
         Some(self.new_form.read(cx).machine.as_str()).filter(|m| !m.is_empty())
+    }
+
+    /// Has the picked machine's pocketd look for agents again, and reads the accounts one just installed came with.
+    fn check_draft_install(&mut self, cx: &mut Context<Self>) {
+        let host = self.draft_machine(cx).map(str::to_string);
+        match &host {
+            Some(host) => _ = self.outbox.host_providers_fresh(host),
+            None => self.outbox.local.providers_fresh(),
+        }
+        self.check_accounts(host, false, cx);
+    }
+
+    fn install_draft_agent(&mut self, cx: &mut Context<Self>) {
+        let id = agents::providers::known(&self.new_form_pick(cx).provider).id;
+        self.sidebar.read(cx).agent_cli.clone().update(cx, |a, cx| a.install(id, cx));
     }
 
     fn draft_blocker(&self, cx: &App) -> Option<Blocker> {
@@ -857,7 +885,11 @@ impl Desktop {
         {
             return Some(Blocker::Capability(note.into()));
         }
-        blocker(has_project, self.machine_reach(host), signed_in)
+        let installed = match host {
+            Some(host) => self.agents.host_has(host, &pick.provider),
+            None => Some(self.installed(&pick.provider)),
+        };
+        blocker(has_project, self.machine_reach(host), installed, signed_in)
     }
 
     pub(crate) fn pick_machine(&mut self, machine: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -892,6 +924,9 @@ impl Desktop {
     }
 
     fn session_ready(&self, cx: &App) -> bool {
+        if let Some(sandbox) = self.new_sandbox_side(cx).filter(|s| s.on) {
+            return self.new_form.read(cx).ready() && sandbox.blocker.is_none();
+        }
         self.new_form.read(cx).ready()
             && self.draft_blocker(cx).is_none()
             && self.draft_preparation(cx).is_none_or(|p| matches!(p.phase, agents::setup::Phase::Ready(_)))
@@ -902,7 +937,6 @@ impl Desktop {
         cx.notify();
     }
 
-    /// A new worktree's page leaves at once for its progress; a session's waits for pocketd.
     pub(crate) fn start_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.session_ready(cx) {
             return;
@@ -914,7 +948,8 @@ impl Desktop {
         if !self.new_form.read(cx).tickets.is_empty() {
             return self.start_form_tickets(window, cx);
         }
-        if self.new_form.read(cx).draft.scratch {
+        let sandbox = self.new_sandbox_side(cx).is_some_and(|s| s.on);
+        if self.new_form.read(cx).draft.scratch && !sandbox {
             return self.start_in_scratch(window, cx);
         }
         let Some(project) = self.new_form.read(cx).draft.repo.clone() else { return };
@@ -922,7 +957,7 @@ impl Desktop {
             return cx.notify();
         }
         if let Some(tree) = self.new_form.read(cx).here.clone() {
-            return self.start_here(tree, project, cx);
+            return self.start_here(tree, project, window, cx);
         }
         let (name, prompt, target) = {
             let f = self.new_form.read(cx);
@@ -961,20 +996,37 @@ impl Desktop {
             self.store.collapsed.remove(&project);
         }
         self.store.save();
-        let Some(request) = self.send_create(spec.clone(), cx) else { return cx.notify() };
-        if !worktree {
-            self.creates.update(cx, |c, _| c.sent_in_place(request.clone(), spec["prompt"].as_str().unwrap_or_default()));
-            self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.reply.sent(request)));
-            return cx.notify();
+        if sandbox {
+            let on = self.new_form.read(cx).draft.sandbox_on.clone();
+            self.start_sandbox(spec, on, cx);
+            self.clear_new_form(window, cx);
+            return self.leave_new_session(window, cx);
         }
-        let path = format!("{}/{folder}", self.store.worktrees_dir(&project, &self.host_agents.shared_of(&project)));
-        self.creates.update(cx, |c, _| c.list.push(Create::new(request, path.clone(), spec, Instant::now())));
-        self.clear_new_form(window, cx);
-        self.leave_new_session(window, cx);
-        self.select_tree(project, Some(path), cx);
+        let Some(request) = self.send_create(spec.clone(), cx) else { return cx.notify() };
+        let create = match local {
+            Some(local) => self.create_in_place(request, local, spec),
+            None => {
+                let path = format!("{}/{folder}", self.store.worktrees_dir(&project, &self.host_agents.shared_of(&project)));
+                Create::new(request, path, spec, Instant::now())
+            }
+        };
+        self.leave_for_create(create, window, cx);
     }
 
-    fn start_here(&mut self, tree: String, project: String, cx: &mut Context<Self>) {
+    fn create_in_place(&self, request: String, tree: String, spec: serde_json::Value) -> Create {
+        let name = self.place_name(&tree);
+        Create::in_place(request, tree, name, spec, Instant::now())
+    }
+
+    fn leave_for_create(&mut self, create: Create, window: &mut Window, cx: &mut Context<Self>) {
+        let (project, tree) = (create.project().to_string(), create.path.clone());
+        self.creates.update(cx, |c, _| c.add(create));
+        self.clear_new_form(window, cx);
+        self.leave_new_session(window, cx);
+        self.select_tree(project, Some(tree), cx);
+    }
+
+    fn start_here(&mut self, tree: String, project: String, window: &mut Window, cx: &mut Context<Self>) {
         let pick = self.new_form_pick(cx);
         let sent = {
             let f = self.new_form.read(cx);
@@ -983,17 +1035,12 @@ impl Desktop {
         };
         let mut spec = pick.spec(&project, agents::locals::checkout(&tree), sent.trim());
         self.fill_launch(&mut spec, pick, &project, cx);
-        let chat = spec["chat"] == true;
         self.store.save();
-        let Some(request) = self.send_create(spec, cx) else { return cx.notify() };
-        self.creates.update(cx, |c, _| c.sent_in_place(request.clone(), sent.trim()));
-        self.terminals.update(cx, |t, _| {
-            let tabs = if chat { &mut t.tab_chats } else { &mut t.tab_terms };
-            tabs.insert(request.clone(), workspace::Place::Top);
-        });
-        // The page stays until pocketd makes the terminal, so the tab it leaves for never shows in between.
-        self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.reply.sent(request)));
-        cx.notify();
+        let Some(request) = self.send_create(spec.clone(), cx) else { return cx.notify() };
+        let mut create = self.create_in_place(request, tree, spec);
+        create.top_tab = true;
+        self.terminals.update(cx, |t, _| t.place_create(&create));
+        self.leave_for_create(create, window, cx);
     }
 
     /// Copies the draft's attachments to `project`'s host, then starts the session again, so the agent there can read them.
@@ -1030,7 +1077,7 @@ impl Desktop {
                     }
                     Err(e) => d
                         .new_form
-                        .update(cx, |f, cx| f.edit(cx, |d| d.reply.error = Some((i18n::tf("Couldn't copy the attachments to {}", &[&host]), e.to_string())))),
+                        .update(cx, |f, cx| f.edit(cx, |d| d.error = Some((i18n::tf("Couldn't copy the attachments to {}", &[&host]), e.to_string())))),
                 }
                 cx.notify();
             })
@@ -1053,7 +1100,7 @@ impl Desktop {
                 let prompt = f.prompt.read(cx).value().to_string();
                 f.composer.read(cx).draft.prompt_with(&prompt, f.draft.copied_for(&folder))
             };
-            return self.send_in_scratch(folder, pick, sent, cx);
+            return self.send_in_scratch(folder, pick, sent, window, cx);
         }
         self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.making_scratch = true));
         let task = self.make_scratch_on(Some(self.new_form.read(cx).machine.clone()).filter(|m| !m.is_empty()), cx);
@@ -1073,7 +1120,7 @@ impl Desktop {
                         d.start_session(window, cx);
                     }
                     Err(e) => {
-                        d.new_form.update(cx, |f, cx| f.edit(cx, |d| d.reply.error = Some((i18n::t("Couldn't make a folder for the session").to_string(), e))));
+                        d.new_form.update(cx, |f, cx| f.edit(cx, |d| d.error = Some((i18n::t("Couldn't make a folder for the session").to_string(), e))));
                         cx.notify();
                     }
                 }
@@ -1096,20 +1143,16 @@ impl Desktop {
         self.publish_registry(cx);
     }
 
-    fn send_in_scratch(&mut self, folder: String, pick: LaunchPick, sent: String, cx: &mut Context<Self>) {
+    fn send_in_scratch(&mut self, folder: String, pick: LaunchPick, sent: String, window: &mut Window, cx: &mut Context<Self>) {
         let mut spec = pick.spec(&folder, json!({"worktree": folder}), sent.trim());
         if names_folder(self.agents.names_offered(), self.agents.given_name(&folder), sent.trim()) {
             spec["checkout"]["autoName"] = true.into();
         }
         self.fill_launch(&mut spec, pick, &folder, cx);
         self.store.save();
-        self.select_tree(folder, None, cx);
-        // Stays up until pocketd answers, as in a project; under it the folder's empty checkout would reopen it.
-        self.new_form.update(cx, |f, cx| f.set_shown(true, cx));
         let Some(request) = self.send_create(spec.clone(), cx) else { return cx.notify() };
-        self.creates.update(cx, |c, _| c.sent_in_place(request.clone(), spec["prompt"].as_str().unwrap_or_default()));
-        self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.reply.sent(request)));
-        cx.notify();
+        let create = self.create_in_place(request, folder, spec);
+        self.leave_for_create(create, window, cx);
     }
 
     /// pocketd's replies to a create. The Terminal opens once pocketd lists it (`Terminals::arrived`).
@@ -1121,33 +1164,24 @@ impl Desktop {
                     self.save_soon(cx);
                 }
                 self.terminals.update(cx, |t, _| t.created(&request, terminal.clone(), cwd.clone(), setup));
-                self.creates.update(cx, |c, _| c.made_terminal(&request, terminal.clone(), Instant::now()));
+                self.creates.update(cx, |c, _| c.made_terminal(&request, terminal.clone()));
                 if let Some(reads) = hosts::session::untag(&request).0.and_then(|id| self.fleet.cloud.reads.get(id)) {
                     reads.terminals();
                 } else {
                     self.daemon.send(json!({"op": "list"}));
                 }
                 if let Some(chat) = self.creates.update(cx, |c, _| c.get(&request).map(|c| c.chat())) {
-                    self.store.track(&cwd);
                     if chat {
-                        self.store.chats.insert(terminal.clone());
+                        self.store.chats.insert(terminal);
                     }
                     self.save_soon(cx);
                 }
                 if let Some(expected) = self.creates.update(cx, |c, _| c.started(&request, cwd.clone(), &mut self.worktrees)) {
+                    self.store.track(&cwd);
                     if self.worktree.as_ref() == Some(&expected) {
                         self.worktree = Some(cwd);
                     }
                     self.refresh_git(cx);
-                } else if self.new_form.update(cx, |f, _| f.draft.reply.answer(&request, None)) {
-                    if self.starts_as_chat(&cwd, &self.new_form_pick(cx).provider) {
-                        self.store.chats.insert(terminal);
-                        self.save_soon(cx);
-                    }
-                    self.clear_new_form(window, cx);
-                    if self.new_form.read(cx).shown() {
-                        self.leave_new_session(window, cx);
-                    }
                 }
             }
             Event::Progress { request, step, note } => {
@@ -1161,11 +1195,9 @@ impl Desktop {
                 if let Some(quote) = self.chats.sidechat.made(&request, &agent) {
                     self.chats.composer.update(cx, |c, cx| c.add_quote(&agent, &quote, "", window, cx));
                 }
-                self.creates.update(cx, |cs, _| {
-                    if let Some(c) = cs.get(&request) {
-                        c.finish(agent, Instant::now());
-                    }
-                });
+                if self.creates.update(cx, |cs, _| cs.get(&request).map(|c| c.finish(agent, Instant::now())).is_some()) {
+                    self.hand_off_soon(cx);
+                }
             }
             Event::CreateFailed { request, message, detail, .. } => {
                 self.terminals.update(cx, |t, _| {
@@ -1173,9 +1205,8 @@ impl Desktop {
                     t.tab_terms.remove(&request);
                 });
                 self.chats.sidechat.failed(&request);
-                self.creates.update(cx, |c, _| c.failed_in_place(&request));
-                let made = self.creates.update(cx, |cs, _| cs.get(&request).map(|c| c.fail(message.clone(), detail.clone(), Instant::now())).is_some());
-                if !made && let Some(message) = self.new_form.update(cx, |f, _| f.draft.failed(&request, message, detail, f.shown)) {
+                let shown = self.shown_create(cx).is_some_and(|c| c.request == request);
+                if self.creates.update(cx, |c, _| c.fail(&request, message.clone(), detail, shown, Instant::now())) {
                     self.fail(message, cx);
                 }
             }
@@ -1205,10 +1236,7 @@ impl Desktop {
 
     pub(crate) fn can_open_detached_session(&self, cx: &App) -> bool {
         let form = self.new_form.read(cx);
-        may_start(&self.agents)
-            && !form.draft.reply.waiting()
-            && form.prompt.read(cx).value().trim().is_empty()
-            && !form.composer.read(cx).draft.sends_without_text()
+        may_start(&self.agents) && form.prompt.read(cx).value().trim().is_empty() && !form.composer.read(cx).draft.sends_without_text()
     }
 
     pub(crate) fn open_detached_board_session(&mut self, prompt: String, launch: DetachedBoardLaunch, window: &mut Window, cx: &mut Context<Self>) {
@@ -1219,6 +1247,7 @@ impl Desktop {
             f.prompt.update(cx, |s, cx| s.set_value(prompt, window, cx));
             f.composer.update(cx, |c, _| c.draft.choose(Some(project.clone()), pick));
             f.detached_plan = Some(plan);
+            f.draft.sandbox = false;
             f.draft.pick_checkout(if local { Target::NewLocal } else { Target::Worktree });
             if let Some(base) = base {
                 if let Some(position) = f.draft.branches.iter().position(|(branch, _)| *branch == base) {
@@ -1267,9 +1296,20 @@ impl Desktop {
     pub(crate) fn reopen_new_worktree(&mut self, c: &Create, window: &mut Window, cx: &mut Context<Self>) {
         self.new_session(Some(c.prompt().to_string()), true, window, cx);
         self.new_form.update(cx, |f, _| {
+            f.draft.sandbox = false;
             f.draft.pick_checkout(Target::Worktree);
             f.draft.want_base = Some(c.base().to_string());
             f.draft.source = Source::of(c.asked());
+        });
+    }
+
+    pub(crate) fn reopen_in_place(&mut self, c: &Create, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_here_action(c.path.clone(), window, cx);
+        self.new_form.update(cx, |f, cx| {
+            f.prompt.update(cx, |s, cx| {
+                let text = appended(&s.value(), Some(c.prompt().to_string()));
+                s.set_value(text, window, cx);
+            });
         });
     }
 
@@ -1284,15 +1324,23 @@ impl Desktop {
         let machines = if f.picker() == Some(Picker::Machine) { self.composer_machines(repo.as_deref()) } else { Vec::new() };
         let projects = if f.picker() == Some(Picker::Project) { self.aside.merges.projects().iter().map(|p| project(&p.id)).collect() } else { Vec::new() };
         let pick = self.new_form_pick(cx);
+        let sandbox = self.new_sandbox_side(cx);
+        let on_machine = !sandbox.as_ref().is_some_and(|s| s.on);
+        let installs = self.sidebar.read(cx).agent_cli.read(cx);
+        let runs_here = host.is_none() && !agents::providers::install_command(&pick.provider, cfg!(windows)).is_empty();
         Side {
+            install: runs_here.then(|| installs.install_row(&pick.provider)),
+            install_error: installs.error(&pick.provider).filter(|_| runs_here),
+            sandbox,
             machine: self.composer_machine(host, repo.as_deref()),
-            preparation: self.draft_preparation(cx).cloned(),
-            offline: self.offline_note(host),
+            preparation: self.draft_preparation(cx).filter(|_| on_machine).cloned(),
+            offline: self.offline_note(host).filter(|_| on_machine),
             agent: pick.provider.clone(),
             signing_in: self.accounts.signins.iter().any(|s| s.on(&host.map(str::to_string), &pick.provider)),
             machines,
             host: host.map(|h| self.host_name(h)),
-            blocker: self.draft_blocker(cx),
+            windows: self.machine_windows(host),
+            blocker: self.draft_blocker(cx).filter(|_| on_machine),
             project: repo.as_deref().map(project),
             projects,
             opens: self.agents.opens(),
@@ -1319,17 +1367,10 @@ mod tests {
         Draft, Local, ReopenProject, RepoBranches, Source, Target, appended, checkout_choice, default_first, is_taken, listed_branches, name_problem,
         names_folder, parse_pr, project_selection, reopen_project,
     };
-    use agents::CreateReply;
     use hosts::start::taken_names;
     use serde_json::json;
     use std::collections::HashSet;
     use store::LaunchPick;
-
-    fn sent(request: &str) -> CreateReply {
-        let mut reply = CreateReply::default();
-        reply.sent(request.into());
-        reply
-    }
 
     fn claude() -> LaunchPick {
         LaunchPick { provider: "claude".into(), ..LaunchPick::default() }
@@ -1381,13 +1422,6 @@ mod tests {
     }
 
     #[test]
-    fn a_send_still_out_is_still_awaited_when_the_page_comes_back() {
-        let mut draft = Draft { reply: sent("r1"), ..kept() };
-        draft.reopen(true, false, Draft::default().locals_offered);
-        assert!(draft.reply.answer("r1", None));
-    }
-
-    #[test]
     fn another_project_forgets_the_last_ones_branch_base_and_local() {
         let mut draft = Draft { want_base: Some("dev".into()), ..kept() };
         draft.pick_repo(Some("/p".into()), false);
@@ -1408,10 +1442,9 @@ mod tests {
     }
 
     #[test]
-    fn a_scratch_folder_starts_at_once_but_not_while_a_send_is_out_its_folder_is_being_made_or_attachments_copy() {
+    fn a_scratch_folder_starts_at_once_but_not_while_its_folder_is_being_made_or_attachments_copy() {
         let scratch = Draft { repo: Some("/s".into()), scratch: true, ..Draft::default() };
         assert!(scratch.ready("") && !scratch.no_project());
-        assert!(!Draft { reply: sent("r1"), repo: Some("/s".into()), scratch: true, ..Draft::default() }.ready(""));
         assert!(!Draft { making_scratch: true, scratch: true, ..Draft::default() }.ready(""));
         assert!(!Draft { copying: true, repo: Some("//devbox/s".into()), scratch: true, ..Draft::default() }.ready(""));
     }
@@ -1420,7 +1453,7 @@ mod tests {
     fn a_page_for_an_existing_worktree_starts_before_its_branches_are_read() {
         let draft = Draft { repo: Some("/r".into()), picked_checkout: Target::Worktree, ..Draft::default() };
         assert!(!draft.ready(&draft.name()) && draft.ready_here());
-        assert!(!Draft { reply: sent("r1"), ..draft }.ready_here());
+        assert!(!Draft { copying: true, ..draft }.ready_here());
         assert!(!Draft::default().ready_here());
     }
 
@@ -1718,31 +1751,6 @@ mod tests {
         assert!(draft.is_picked(Some(1), "dev") && !draft.is_picked(Some(0), "main"));
         draft.open_branch("fix/login".into());
         assert!(draft.is_picked(None, "fix/login") && !draft.is_picked(Some(1), "dev"));
-    }
-
-    #[test]
-    fn a_create_error_keeps_the_draft() {
-        let mut draft = Draft { repo: Some("/p".into()), reply: sent("r1"), ..Draft::default() };
-        assert!(!draft.ready(""));
-        assert!(!draft.reply.answer("r0", None));
-        assert!(draft.reply.answer("r1", Some(("Setup exited 1".into(), "npm ERR!".into()))));
-        assert_eq!((draft.reply.waiting(), draft.ready("")), (false, true));
-        assert_eq!(draft.reply.error, Some(("Setup exited 1".to_string(), "npm ERR!".to_string())));
-    }
-
-    #[test]
-    fn a_create_error_after_the_page_left_goes_to_the_window_and_frees_the_page() {
-        let mut draft = Draft { repo: Some("/p".into()), reply: sent("r1"), ..Draft::default() };
-        assert_eq!(draft.failed("r1", "Setup exited 1".into(), "npm ERR!".into(), false), Some("Setup exited 1".to_string()));
-        assert_eq!((draft.reply.error.clone(), draft.reply.waiting()), (None, false));
-        assert!(draft.ready(""));
-    }
-
-    #[test]
-    fn a_create_error_on_the_open_page_shows_there() {
-        let mut draft = Draft { reply: sent("r1"), ..Draft::default() };
-        assert_eq!(draft.failed("r1", "Setup exited 1".into(), "npm ERR!".into(), true), None);
-        assert_eq!(draft.reply.error, Some(("Setup exited 1".to_string(), "npm ERR!".to_string())));
     }
 
     #[test]

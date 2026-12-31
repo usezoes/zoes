@@ -5,9 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
-	"strings"
 
-	"pocketd/internal/accounts"
 	"pocketd/internal/agent"
 	"pocketd/internal/naming"
 	"pocketd/internal/nextprompt"
@@ -58,12 +56,5 @@ func (l *Launcher) env(a *agent.Agent) []string {
 	if l.d.Accounts == nil || id == "" {
 		return env
 	}
-	account := l.d.Accounts.Env(a.Provider(), id)
-	if account == nil {
-		return env
-	}
-	return slices.Concat(slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
-		k, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(accounts.Unset, k)
-	}), account)
+	return l.d.Accounts.SignIn(env, a.Provider(), id)
 }

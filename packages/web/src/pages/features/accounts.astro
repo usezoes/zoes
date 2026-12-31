@@ -1,0 +1,83 @@
+---
+import Feature from "../../layouts/Feature.astro";
+import { icon, providerIcon } from "../../lib/ui.js";
+---
+<Feature headline={["New account.", "Same chat."]} guide="/docs/accounts"
+	title="Auto-switch Claude Code and Codex accounts – Zoes"
+	artAlt="Two Zoes agents switch from a nearly empty red battery to a full green one."
+	description="When Claude Code or Codex nears a usage limit, Zoes can switch to a second account for the same agent and continue the conversation."
+	demo={["What happens at 100%?", "The Work account has used 80% of its allowance. Simulate hitting the limit to see which account picks up the turn."]}
+	questions={[
+		["Which account takes over?", "When switching is enabled, Zoes chooses the account with the most remaining usage for that same agent on the machine running the session."],
+		["Does this change Claude Code to Codex?", "Only if you ask for it. A Claude Code session continues on another Claude Code account. When every account is at its limit, it can continue on a backup model you listed, which may be a Codex one, and it returns after the reset."],
+		["Can I set a default for one project?", "Yes. Choose the project in Settings → Projects and select its account. Other projects still use the default you chose for new sessions."],
+		["How often do the meters refresh?", "Turn on Claude Code usage access in Settings → Accounts to see limits before your first message and as you chat. Access starts off on each machine. Automatic checks are at least four minutes apart, and manual checks are at least one minute apart. Zoes checks Codex and Antigravity every five minutes while the app is open."],
+		["Can I turn off automatic switching?", "Yes. Turn off Switch accounts near a limit in the account settings. With only one account for that agent, there’s no second login to switch to."],
+	]}
+	steps={[
+		["Add another login", "Open Settings → Accounts on the machine that runs your agent. Sign in to a second account and give each one a name."],
+		["Pick a default", "Choose which account starts new sessions. You can set a different default for a particular project in its settings."],
+		["Watch the meters", "Check the five-hour and weekly usage windows. With switching enabled, Zoes picks the account with the most usage left near a limit."],
+	]}>
+	<div class="accounts">
+		<div aria-live="polite">
+			{["Work", "Personal"].map((name, i) => (
+				<div class="account">
+					<img src={`/orbit/paper/${i ? "build" : "research-208"}.webp`} width="84" height="84" alt="">
+					<b>{name}<small><Fragment set:html={providerIcon("claude", 16)} />Claude Code</small></b>
+					<span class="initial">{i ? "Ready" : "In use"}</span>
+					<span class="limit">{i ? "In use" : "Limit reached"}</span>
+					<div class="meter"><i></i></div>
+					<strong class="initial">{i ? "26%" : "80%"}</strong>
+					<strong class="limit">{i ? "26%" : "100%"}</strong>
+				</div>
+			))}
+		</div>
+		<button type="button" class="s-btn s-btn-ghost"><Fragment set:html={icon("reload", 16)} /><span class="initial">Simulate a limit</span><span class="limit">Reset demo</span></button>
+	</div>
+</Feature>
+
+<script>
+	const accounts = document.querySelector(".accounts")!;
+	accounts.querySelector("button")!.addEventListener("click", () => accounts.toggleAttribute("data-limit"));
+</script>
+
+<style>
+	.accounts { width: min(88%, 420px); margin: auto; text-align: center; }
+	.account {
+		position: relative;
+		display: grid;
+		grid-template-columns: 1fr auto;
+		align-items: center;
+		gap: 18px 12px;
+		padding: 24px;
+		text-align: left;
+		color: #241e30;
+		background: var(--paper) #bedffa;
+		background-blend-mode: overlay;
+		border: 2px solid #fff9;
+		border-radius: 20px;
+		box-shadow: 1px 3px 0 #7d9bb4, 4px 10px 14px #20092826;
+		rotate: -6deg;
+		translate: -6%;
+	}
+	.account + .account { background-color: #b1e7cc; box-shadow: 1px 3px 0 #689889, 4px 10px 14px #20092826; rotate: 4deg; translate: 6%; margin-top: 18px; }
+	img { position: absolute; width: 20%; height: auto; right: 3%; bottom: 85%; filter: var(--shadow); }
+	b { font-size: 22px; line-height: 1.4; letter-spacing: -.035em; }
+	small { display: flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 14px; font-weight: 500; letter-spacing: 0; }
+	.account span { padding: 5px 10px; border-radius: 20px; background: #fff7; font-size: 13px; font-weight: 600; }
+	strong { grid-area: 2/2; font: 550 14px var(--site-mono); text-align: right; }
+	.meter { grid-column: 1 / -1; grid-row: 2; margin-right: 52px; height: 10px; border-radius: 5px; background: #1a14301a; }
+	i { display: block; height: 100%; border-radius: inherit; background: #1970b0; transform-origin: left; transform: scaleX(.8); transition: transform 240ms var(--site-ease); }
+	.account + .account i { transform: scaleX(.26); background: #148463; }
+	[data-limit] .account:first-child i { transform: scaleX(1); background: #c54c2f; }
+	.accounts:not([data-limit]) .limit, [data-limit] .initial { display: none; }
+	button { margin-top: 48px; min-width: 180px; height: 44px; border-radius: 22px; }
+	@media (max-width: 900px) {
+		.accounts { margin-top: 48px; }
+	}
+	@media (max-width: 540px) {
+		.account { padding: 16px 12px; gap: 12px 4px; }
+		.account span { font-size: 12px; padding-inline: 7px; }
+	}
+</style>

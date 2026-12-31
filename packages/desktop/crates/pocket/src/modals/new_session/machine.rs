@@ -2,6 +2,8 @@ pub(crate) use project::start::{Blocker, blocker};
 
 use super::side::Side;
 use super::{NewForm, NewFormEvent};
+use crate::agent_cli::Row;
+use agents::providers;
 use agents::setup::Phase;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -28,11 +30,19 @@ fn ghost(id: &'static str, label: &str) -> Stateful<Div> {
     ui::button(id, ui::Variant::Ghost, None, i18n::t(label).to_string()).h(px(26.)).px(px(10.)).text_size(px(12.5))
 }
 
-fn button(id: &'static str, glyph: Option<&str>, label: String, primary: bool) -> Stateful<Div> {
+pub(super) fn button(id: &'static str, glyph: Option<&str>, label: String, primary: bool) -> Stateful<Div> {
     ui::button(id, if primary { ui::Variant::Primary } else { ui::Variant::Secondary }, glyph, label).h(px(26.)).px(px(11.)).text_size(px(12.5))
 }
 
-fn note(lead: AnyElement, text: String, failed: bool) -> Div {
+/// What the page says of an agent with no CLI on `machine`; the command ends it, so nothing runs into what is typed.
+fn install_note(agent: &str, machine: &str, command: &str) -> String {
+    if command.is_empty() {
+        return i18n::tf("{} isn't installed on {}. Install it there, then check again.", &[agent, machine]);
+    }
+    i18n::tf("{} isn't installed on {}. To install it, run: {}", &[agent, machine, command])
+}
+
+pub(super) fn note(lead: AnyElement, text: String, failed: bool) -> Div {
     div()
         .w_full()
         .max_w(px(600.))
@@ -149,6 +159,42 @@ impl NewForm {
                     ),
                 )
             }
+            Some(Blocker::NotInstalled) => {
+                let agent = provider_name(&side.agent);
+                let command = providers::install_command(&side.agent, side.windows);
+                if side.install == Some(Row::Busy) {
+                    let text = i18n::tf("Installing {} on {}…", &[agent, &m.name]);
+                    return Some(note(spinner("form-agent-installing", 13., TEXT_3).into_any_element(), text, false));
+                }
+                let failed = side.install == Some(Row::Failed);
+                let (lead, text) = if failed {
+                    (icon("circle-x", 15., FAILED).into_any_element(), i18n::tf("Couldn't install {} on {}.", &[agent, &m.name]))
+                } else {
+                    (provider_icon(&side.agent, 15., TEXT).into_any_element(), install_note(agent, &m.name, command))
+                };
+                // A failed install's output starts with the command, so copying it covers both.
+                let copied = if failed { side.install_error.clone().unwrap_or_default() } else { command.to_string() };
+                let copy = if failed { "Copy error" } else { "Copy command" };
+                Some(
+                    note(lead, text, failed)
+                        .when(!copied.is_empty(), |d| {
+                            d.child(
+                                button("form-agent-copy-install", None, i18n::t(copy).into(), false)
+                                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.clone())))),
+                            )
+                        })
+                        .child(
+                            button("form-agent-install-check", None, i18n::t("Check again").into(), side.install.is_none())
+                                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::CheckInstall))),
+                        )
+                        .when(side.install.is_some(), |d| {
+                            d.child(
+                                button("form-agent-install", None, i18n::t(if failed { "Try again" } else { "Install" }).into(), true)
+                                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::InstallAgent))),
+                            )
+                        }),
+                )
+            }
             Some(Blocker::Agent) if m.direct => Some(
                 note(
                     provider_icon(&side.agent, 15., TEXT).into_any_element(),
@@ -173,5 +219,19 @@ impl NewForm {
             ),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::install_note;
+
+    #[test]
+    fn a_missing_cli_is_named_with_how_to_get_it() {
+        assert_eq!(
+            install_note("Claude Code", "This Mac", "curl -fsSL https://claude.ai/install.sh | bash"),
+            "Claude Code isn't installed on This Mac. To install it, run: curl -fsSL https://claude.ai/install.sh | bash"
+        );
+        assert_eq!(install_note("Cursor", "box", ""), "Cursor isn't installed on box. Install it there, then check again.");
     }
 }

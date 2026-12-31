@@ -27,6 +27,25 @@ type Launch struct {
 	Options map[string]string `json:"options,omitempty"`
 }
 
+// Left is the model a session left for a backup at its limit. It is kept
+// until the session has returned and finished a turn there.
+type Left struct {
+	Provider string            `json:"provider"`
+	Model    string            `json:"model,omitempty"`
+	Effort   string            `json:"effort,omitempty"`
+	Options  map[string]string `json:"options,omitempty"`
+	// Account is the account it was on, when only the model was at its limit there.
+	Account string `json:"account,omitempty"`
+	At      int64  `json:"at"`
+	// Until is when the limit resets; 0 when nothing said.
+	Until int64 `json:"until,omitempty"`
+	// Shown is whether a usage reading showed the limit.
+	Shown bool `json:"shown,omitempty"`
+	Tries int  `json:"tries,omitempty"`
+	// Back is whether it has returned, and its first turn there hasn't ended.
+	Back bool `json:"back,omitempty"`
+}
+
 // PreviousChat remembers one native session per provider. Only a cursor
 // and native identifiers are saved here. Content lives in the timeline.
 type PreviousChat struct {
@@ -59,14 +78,19 @@ type Terminal struct {
 	Pinned         bool    `json:"pinned,omitempty"`
 	Origin         string  `json:"origin,omitempty"`
 	Local          string  `json:"local,omitempty"`
+	// UpdatedAt is when the agent last moved, so a restart doesn't make every session look just touched.
+	UpdatedAt int64 `json:"updatedAt,omitempty"`
 	// Account is the managed account the agent ran on; empty is the built-in login.
 	Account string `json:"account,omitempty"`
+	// AccountPicked is whether the user picked Account for this session, so only its limit moves it.
+	AccountPicked bool  `json:"accountPicked,omitempty"`
+	Left          *Left `json:"left,omitempty"`
 	// Typed is whether the user started the agent in a shell, rather than Pocket.
 	Typed bool `json:"typed,omitempty"`
 	// Chat is whether the agent ran behind `pocketd pipe`, driven only by the chat.
-	Chat bool `json:"chat,omitempty"`
-	// KeepAccess resumes Full as Full: the agent moves to another account
-	// while it runs, rather than coming back from a restart.
+	Chat     bool `json:"chat,omitempty"`
+	Sleeping bool `json:"sleeping,omitempty"`
+	// KeepAccess preserves Full when restoring a chat or replacing a running agent.
 	KeepAccess bool `json:"-"`
 	// ResumeAt is the message a restart resumes the conversation at, dropping every turn after it, as a rewind
 	// does. It is never saved: a later restart resumes the conversation as it is.

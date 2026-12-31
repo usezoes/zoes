@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -91,6 +92,29 @@ func TestNewSettingsKeepTodaysBehaviourUntilSet(t *testing.T) {
 	s := newSettings(t, nil)
 	if !s.KeepAwake() || s.AwakeLinger() != 2*time.Minute || s.AutomationGrace() != 12*time.Hour || s.AutomationHistory() != 50 {
 		t.Fatalf("defaults: %v", s.Values())
+	}
+}
+
+func TestIdleChatSleepIsOptInAndPersists(t *testing.T) {
+	const key = "chat.sleepMinutes"
+	db := newDB(t, nil)
+	s, _ := NewSettings(db)
+	if got := s.Values()[key]; got != 0 {
+		t.Fatalf("default = %v, want Never", got)
+	}
+	for _, bad := range []string{"-1", "1441", "0.5"} {
+		if err := s.Set(key, bad); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	for _, minutes := range []int{1, 120, 1440, 0} {
+		if err := s.Set(key, strconv.Itoa(minutes)); err != nil {
+			t.Fatal(err)
+		}
+		again, _ := NewSettings(db)
+		if got := again.Values()[key]; got != minutes {
+			t.Fatalf("after reopening got %v, want %d minutes", got, minutes)
+		}
 	}
 }
 

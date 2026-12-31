@@ -54,7 +54,8 @@ func TestAManagedAccountReadsTheUsersClaudeFolderThroughLinks(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(dir, "CLAUDE.md")); err == nil {
 		t.Fatal("linked a file the user doesn't have")
 	}
-	if tok := s.claudeToken(id).AccessToken; tok != "tok-work@example.com" {
+	got := readJSON(t, filepath.Join(dir, ".credentials.json"))
+	if tok := got["claudeAiOauth"].(map[string]any)["accessToken"]; tok != "tok-work@example.com" {
 		t.Fatalf("credentials: %q", tok)
 	}
 }

@@ -9,6 +9,7 @@ public struct Marks: Hashable, Sendable {
 /// names no file.
 public func marks(_ text: String) -> Marks {
     var marks = Marks()
+    guard text.utf8.contains(UInt8(ascii: "@")) || text.utf8.contains(UInt8(ascii: "/")) else { return marks }
     var chars: [(Int, Unicode.Scalar)] = []
     var offset = 0
     for u in text.unicodeScalars {

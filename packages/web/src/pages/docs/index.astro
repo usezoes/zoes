@@ -1,33 +1,39 @@
 ---
 import Docs from "../../layouts/Docs.astro";
 ---
-<Docs title="Run your first agent – Zoes, coding agent workspace" description="Install Zoes, start Claude Code on a project, watch its status, and review what it changed." path="/docs/">
+<Docs title="Run your first agent – Zoes docs" description="Install Zoes on macOS, Linux or Windows, start Claude Code or Codex in a Git repository and review your first change." path="/docs/">
 			<article>
 				<h1>Run your first agent</h1>
-				<p class="lede">Ask Claude Code to update a README in Zoes. Follow the session, review the diff and commit the change.</p>
+				<p class="lede">Ask an agent to document your project's test command. You'll review the change to <code>README.md</code> and commit it yourself.</p>
 				<div class="callout">
-					<p><span class="callout-title">Before you start</span>You'll need a Git repository and macOS 13 or later. On <a href="/docs/install#install-on-linux">Linux</a> or <a href="/docs/install#install-on-windows">Windows</a>, install Zoes first, then <a href="#install-claude-code-and-sign-in">set up your agent</a>.</p>
+					<p><span class="callout-title">Before you start</span>Choose a Git repository with a README and a test suite. You'll need a sign-in for one agent. You can work locally without a Zoes account.</p>
 				</div>
 
 				<section class="step">
 					<h2 id="install-anywhere">Install Zoes</h2>
-					<p>Download <a href="/download/mac">Zoes.dmg</a>, open it and drag <strong>Zoes</strong> to <strong>Applications</strong>. If you use Homebrew, follow the <a href="/docs/install#install-on-macos">Homebrew instructions</a>.</p>
+					<ul>
+						<li><strong>macOS 13 or later.</strong> Open <a href="/download/mac">Zoes.dmg</a> and drag <strong>Zoes</strong> to <strong>Applications</strong>, or <a href="/docs/install#install-on-macos">install with Homebrew</a>.</li>
+						<li><strong>Linux x86-64.</strong> Follow the <a href="/docs/install#install-on-linux">Linux install steps</a> for the script or tarball.</li>
+						<li><strong>Windows x64.</strong> Run the <a href="/download/windows">Zoes installer</a> or use the <a href="/docs/install#install-on-windows">portable build</a>.</li>
+					</ul>
 				</section>
 				<section class="step">
-					<h2 id="install-claude-code-and-sign-in">Sign in to Claude Code</h2>
-					<p>Zoes uses the agent CLI on your machine. <a href="https://claude.com/product/claude-code">Install Claude Code</a> and sign in from a terminal. If you're already signed in, skip this command.</p>
-					<pre><code>claude auth login</code></pre>
-					<p>Open Zoes and check <strong>Settings › Agents › Providers</strong>. If you see <code>Claude Code not found</code>, check that <code>claude</code> runs in a new terminal, then restart Zoes.</p>
-					<p>Prefer Codex or another agent? Follow its <a href="/docs/agents#install-and-sign-in">sign-in instructions</a> and select it when you start the session.</p>
+					<h2 id="install-claude-code-and-sign-in">Sign in to an agent</h2>
+					<p>Zoes uses the agent command line tools on your machine. If you're already signed in to a <a href="/docs/agents#install-and-sign-in">supported agent</a>, skip to the next step. Otherwise, install one and sign in from a terminal.</p>
+					<ul>
+						<li>For <a href="https://claude.com/product/claude-code">Claude Code</a>, run <code>claude auth login</code>.</li>
+						<li>For <a href="https://developers.openai.com/codex/cli">Codex CLI</a>, run <code>codex login</code>.</li>
+					</ul>
+					<p>Open <strong>Settings › Agents › Providers</strong> in Zoes. If the agent is missing, check that its command runs in a new terminal, then restart Zoes.</p>
 				</section>
 				<section class="step">
 					<h2 id="add-a-project">Add a project</h2>
-					<p>Click the folder button above the projects in the sidebar. Choose <strong>Open folder</strong> and select your Git repository. Its name appears in the sidebar.</p>
+					<p>Click the folder button beside <strong>Sessions</strong> in the sidebar. Choose <strong>Open folder…</strong> for an existing checkout or <strong>Clone from URL…</strong> for a repository you haven't downloaded yet. Check that the project appears in the sidebar.</p>
 				</section>
 				<section class="step">
 					<h2 id="start-a-session">Start a session</h2>
-					<p>Press <kbd>⌘N</kbd>. Check the project, agent and branch. Choose <strong>Local</strong> to edit your checkout or <a href="/docs/worktrees">Worktree</a> to isolate the change on a new branch.</p>
-					<p>Try this prompt and press <kbd>Return</kbd>.</p>
+					<p>Press <kbd>⌘N</kbd> on macOS or <kbd>Ctrl+N</kbd> on Linux and Windows. Select the project and the agent you signed in to. Choose <a href="/docs/worktrees">Worktree</a> to isolate this change on a new branch. Choose <strong>Local</strong> if you want to edit your current checkout.</p>
+					<p>Check the <a href="/docs/sessions#access-modes">access mode</a>, enter this prompt and press <kbd>Enter</kbd>.</p>
 					<pre><code>Add a short section to README.md explaining how to run the tests.
 Use the test command from this repository. Leave the change uncommitted.</code></pre>
 				</section>
@@ -37,6 +43,7 @@ Use the test command from this repository. Leave the change uncommitted.</code><
 						<li><span class="status working">Working</span> means the agent is running a turn.</li>
 						<li><span class="status needs-you">Needs you</span> means it needs a reply or permission. Open the chat to answer.</li>
 						<li><span class="status done">Done</span> means a turn finished while you were away. If you were watching, the session goes straight to <strong>Idle</strong>.</li>
+						<li><span class="status failed">Failed</span> means the turn ended with an error. Open the session to read the error before retrying.</li>
 					</ul>
 					<p>Click the inbox button in the sidebar to open the <a href="/docs/sessions#inbox">Inbox</a>. It lists requests and unseen results, including failed turns.</p>
 				</section>
@@ -44,7 +51,7 @@ Use the test command from this repository. Leave the change uncommitted.</code><
 					<h2 id="review-its-changes">Review and commit</h2>
 					<ol>
 						<li>Click <strong>Tools</strong>, then <strong>Changes</strong>. Select <code>README.md</code> to read the diff.</li>
-						<li>Check the test command. If it needs work, ask for a correction in the chat.</li>
+						<li>Compare the suggested command with the repository's test script or CI configuration. Ask for a correction in chat if they disagree.</li>
 						<li>Click the plus beside <code>README.md</code>. Check that <strong>Staged Changes</strong> contains only what you want to commit.</li>
 						<li>Enter a message such as <code>Explain how to run the tests</code> and click <strong>Commit</strong>.</li>
 					</ol>
@@ -54,9 +61,13 @@ Use the test command from this repository. Leave the change uncommitted.</code><
 				<ul>
 					<li><a href="/docs/worktrees">Run agents in parallel</a> in separate worktrees.</li>
 					<li><a href="/docs/review">Review changes and open a pull request</a>.</li>
+					<li><a href="/docs/cloud#choose-a-connection">Choose how to connect another computer or phone</a>.</li>
 					<li><a href="/docs/install#install-the-anywhere-command">Install the Zoes CLI</a> and <a href="/blog/script-claude-code-codex-from-cli">script a session</a>.</li>
 					<li><a href="/docs/architecture">Learn how Zoes keeps agents running</a> after you close the window.</li>
 				</ul>
 				<p>For more examples, see how to run <a href="/blog/run-multiple-claude-code-agents-in-parallel">multiple Claude Code agents</a> or <a href="/blog/run-multiple-codex-agents-git-worktrees">multiple Codex agents</a> in parallel.</p>
+				<div class="callout">
+					<p><span class="callout-title">Disclaimer</span>Zoes is not affiliated with, endorsed by, or connected to Zoes Security.</p>
+				</div>
 			</article>
 </Docs>

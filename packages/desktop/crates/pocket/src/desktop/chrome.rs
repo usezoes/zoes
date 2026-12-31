@@ -1,7 +1,7 @@
 use crate::accounts::Key;
 use crate::actions::{ResetZoom, ToggleFocus, ToggleSidebar, ZoomIn, ZoomOut};
 use crate::desktop::Desktop;
-use crate::desktop::caption::{self, HAS_CAPTION, card_top, strip_shown};
+use crate::desktop::caption;
 use crate::removal::{Inspection, Removal};
 use crate::settings::Section;
 use crate::sidebar::column::{changes_dot, has_changes};
@@ -27,30 +27,11 @@ pub use store::Layout;
 
 pub(crate) const SEAM: f32 = 20.;
 
-const INSET: f32 = 8.;
 pub(crate) const CARD_RADIUS: f32 = 12.;
 
 /// The page's own colour: dark pages are glass, so the solid window colour stands in.
 pub(crate) fn card_fill() -> Hsla {
     if is_dark() { WINDOW_SOLID.into() } else { PAGE.into() }
-}
-
-/// A screen's page, inset and outlined as the panes' card is while the window shows through, where the page's fill alone draws no
-/// edge, and on Windows, whose caption buttons sit in the card's corner as they do on the panes'.
-pub(crate) fn page_frame(page: Div) -> AnyElement {
-    if theme::see_through() || HAS_CAPTION {
-        div()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .p(px(INSET))
-            .pt(px(card_top(strip_shown(), INSET)))
-            .child(page.border_1().border_color(SEPARATOR).rounded(px(CARD_RADIUS)))
-            .into_any_element()
-    } else {
-        page.into_any_element()
-    }
 }
 
 /// Where content starts to clear the window's traffic lights, at 100%.
@@ -82,8 +63,8 @@ pub enum Overlay {
     Confirm,
     PairPhone,
     Handoff,
-    Boat,
     AddTo,
+    NewMachine,
     /// The preview of an HTML page the agent left.
     Preview,
 }
@@ -152,11 +133,10 @@ pub enum Confirm {
         name: String,
         uninstall: bool,
     },
-    /// Removing a Boat machine deletes its sandbox and what's on it.
-    DeleteBoatHost {
-        id: String,
-        name: String,
-    },
+    /// The session this start made on a shared machine, which goes too when it is the last there.
+    CloseSandbox(String),
+    /// An Instabox machine no session is on, by name.
+    DeleteMachine(String),
     /// Windows' pocketd restarts to update, closing its terminals.
     UpdateHost {
         id: String,
@@ -196,6 +176,7 @@ pub enum RowMenu {
     Tree {
         project: String,
         tree: String,
+        sandbox: bool,
     },
     /// The project's own Local, by its main worktree's path, or one the user added, by its id.
     Local {
@@ -263,12 +244,30 @@ fn window_drag(d: Div, zoom: bool) -> Div {
         })
         .on_mouse_up(MouseButton::Left, disarm)
         .on_mouse_up_out(MouseButton::Left, disarm)
-        .on_mouse_move(|_, window, cx| {
-            if cx.try_global::<WindowMove>().is_some_and(|m| m.0) {
-                cx.set_global(WindowMove(false));
-                window.start_window_move();
-            }
-        })
+        .on_mouse_move(|_, window, cx| move_if_armed(window, cx))
+}
+
+fn move_if_armed(window: &mut Window, cx: &mut App) {
+    if cx.try_global::<WindowMove>().is_some_and(|m| m.0) {
+        cx.set_global(WindowMove(false));
+        window.start_window_move();
+    }
+}
+
+/// For drag areas so thin the pointer leaves before its first move, which gpui then never sends them.
+pub(crate) fn thin_drag_listener() -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        |_, _, window, _| {
+            window.on_mouse_event(|e: &MouseMoveEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture && e.dragging() {
+                    move_if_armed(window, cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 pub fn state(status: Status, added: usize, removed: usize) -> State {

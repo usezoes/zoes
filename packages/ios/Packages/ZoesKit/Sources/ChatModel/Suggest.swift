@@ -165,6 +165,20 @@ extension Suggest {
     }
 }
 
+/// The list for a new session's prompt with the cursor at `cursor`: only the commands sent as prompts, as nothing runs yet.
+public func launchRows(_ text: String, _ cursor: Int, adapter: Adapter, listed: [Command]) -> SuggestRows? {
+    guard let (at, query) = word(text, cursor, "/") else { return nil }
+    let rows = menu(adapter, listed, query).filter { $0.kind == .send }
+    return rows.isEmpty ? nil : .commands(at: at, query: query, rows: rows)
+}
+
+/// A new session's prompt with row `ix` of `rows` picked, and where the cursor goes.
+public func launchPick(_ rows: SuggestRows, _ ix: Int, _ text: String, _ cursor: Int) -> (text: String, cursor: Int)? {
+    guard case .commands(let at, _, let list) = rows, list.indices.contains(ix) else { return nil }
+    let name = list[ix].name
+    return startsDraft(text, at) ? named(name, slash(text)?.arg ?? "") : replaced(text, at, cursor, "/\(name)")
+}
+
 /// Whether the `/` at `at` starts the draft as `slash` takes it, after whitespace at most.
 public func startsDraft(_ text: String, _ at: Int) -> Bool {
     text.utf8.prefix(at).allSatisfy { $0 == 0x20 || $0 == 0x0A || $0 == 0x09 || $0 == 0x0D }
@@ -177,14 +191,17 @@ public func named(_ name: String, _ arg: String) -> (text: String, cursor: Int) 
 
 /// Where the `sigil` word the cursor ends starts, and what follows the `sigil`; it starts the draft or follows whitespace.
 public func word(_ text: String, _ cursor: Int, _ sigil: Character) -> (at: Int, query: String)? {
-    let bytes = Array(text.utf8)
-    guard cursor <= bytes.count else { return nil }
-    let before = String(decoding: bytes[..<cursor], as: UTF8.self)
-    var start = before.endIndex
-    while start > before.startIndex, !before[before.index(before: start)].isWhitespace { start = before.index(before: start) }
-    let w = before[start...]
+    guard cursor >= 0, let byte = text.utf8.index(text.startIndex, offsetBy: cursor, limitedBy: text.endIndex),
+          let end = byte.samePosition(in: text) else { return nil }
+    var start = end
+    while start > text.startIndex {
+        let previous = text.index(before: start)
+        if text[previous].isWhitespace { break }
+        start = previous
+    }
+    let w = text[start..<end]
     guard w.first == sigil else { return nil }
-    return (before.utf8.distance(from: before.startIndex, to: start), String(w.dropFirst()))
+    return (text.utf8.distance(from: text.startIndex, to: start), String(w.dropFirst()))
 }
 
 /// The `files` that hold the query: those the agent touched, latest first, then those changed, then the rest in order.

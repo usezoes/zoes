@@ -16,6 +16,7 @@ import (
 	"pocketd/internal/agent"
 	"pocketd/internal/codex"
 	"pocketd/internal/proto"
+	"pocketd/internal/state"
 	"pocketd/internal/timeline"
 )
 
@@ -124,7 +125,7 @@ func (x *codexChat) Notify(method string, params json.RawMessage) {
 	switch method {
 	case "thread/goal/updated", "thread/goal/cleared":
 		if x.wait() && p.ThreadID == x.threadID() {
-			x.pr.a.SetGoal(p.Goal.proto())
+			x.pr.a.SetGoal(p.Goal.proto(time.Now()))
 		}
 	case "thread/status/changed":
 		if x.wait() && p.ThreadID == x.threadID() {
@@ -182,6 +183,12 @@ func (x *codexChat) status(st threadStatus) {
 	}
 }
 
+func (x *codexChat) canSleep(e state.Terminal) bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.c != nil && x.err == nil && x.thread == e.ConversationID && x.turn == "" && len(x.queued) == 0
+}
+
 func (x *codexChat) driver(c termDriver) agent.Driver { return codexChatDriver{c, x.d, x} }
 
 // attach opens the thread: the one a resumed or handed-down codex had, else a new one.
@@ -212,7 +219,7 @@ func (d *Daemon) chatCodex(x *codexChat, saved string, handedDown bool) {
 	method, params := "thread/start", map[string]any{"cwd": pr.t.Info().Cwd}
 	if saved != "" {
 		method, params = "thread/resume", map[string]any{"threadId": saved}
-		if h != nil && h.saved.SwitchingProvider && h.saved.Launch != nil && h.saved.Launch.Model != "" {
+		if h.waitForOpen() && h.saved.Launch != nil && h.saved.Launch.Model != "" {
 			params["model"] = h.saved.Launch.Model
 		}
 	}
@@ -239,6 +246,10 @@ func (d *Daemon) chatCodex(x *codexChat, saved string, handedDown bool) {
 	}
 	json.Unmarshal(res, &r)
 	thread := r.Thread.ID
+	if d.wrongWake(h, thread) {
+		c.Close()
+		return
+	}
 	if pr.a.Summary().ProviderSessionID == thread && !stored && !x.s.Shown {
 		pr.a.ClearTimeline()
 	}
@@ -281,7 +292,7 @@ func (x *codexChat) fail(err error) {
 	x.err = err
 	x.mu.Unlock()
 	x.pr.a.SetAttached(false)
-	if h := x.d.hintOf(x.pr); h != nil && h.saved.SwitchingProvider {
+	if h := x.d.hintOf(x.pr); h.waitForOpen() {
 		if strings.HasPrefix(err.Error(), "thread/resume: no rollout found") {
 			x.d.finish(h, "wrong_session")
 		} else {
@@ -363,10 +374,16 @@ type codexGoal struct {
 	Status      string `json:"status"`
 	TokensUsed  int64  `json:"tokensUsed"`
 	TokenBudget int64  `json:"tokenBudget"`
+	// TimeUsedSeconds leaves out the time it was paused.
+	TimeUsedSeconds int64 `json:"timeUsedSeconds"`
 }
 
-func (g codexGoal) proto() proto.Goal {
-	return proto.Goal{Objective: g.Objective, Status: g.Status, TokensUsed: g.TokensUsed, TokenBudget: g.TokenBudget}
+func (g codexGoal) proto(now time.Time) proto.Goal {
+	p := proto.Goal{Objective: g.Objective, Status: g.Status, TokensUsed: g.TokensUsed, TokenBudget: g.TokenBudget}
+	if g.Status == "active" {
+		p.StartedAt = now.UnixMilli() - g.TimeUsedSeconds*1000
+	}
+	return p
 }
 
 // Turnless says whether text is a /goal that only reads, pauses or clears the goal, which starts no turn.
@@ -399,7 +416,7 @@ func (x *codexChat) goal(arg string) error {
 		Goal codexGoal `json:"goal"`
 	}
 	json.Unmarshal(res, &r)
-	x.pr.a.SetGoal(r.Goal.proto())
+	x.pr.a.SetGoal(r.Goal.proto(time.Now()))
 	return nil
 }
 

@@ -23,7 +23,7 @@ impl List {
     fn gap(&self) -> f32 {
         match self {
             List::Projects(Section::Pinned | Section::Group(_)) => 2.,
-            List::Trees(_) | List::Projects(Section::Other) | List::Threads => 1.,
+            List::Trees(_) | List::Projects(Section::Other | Section::Quiet) | List::Threads => 1.,
         }
     }
 
@@ -65,9 +65,10 @@ impl List {
                 })
                 .unwrap_or_default(),
             List::Projects(Section::Other) => paths(other()),
+            List::Projects(Section::Quiet) => vec![],
             List::Trees(project) => pinned()
                 .filter_map(|i| match i {
-                    PinnedItem::Project(b) => Some(b),
+                    PinnedItem::Project(b) => Some(&**b),
                     PinnedItem::Tree { .. } => None,
                 })
                 .chain(groups().flat_map(|g| match &g.body {
@@ -104,7 +105,7 @@ fn lay(s: Section, f: &AsideFrame) -> Lay {
         Section::Pinned => {
             let item = |i: &PinnedItem| match i {
                 PinnedItem::Project(p) => p.size(),
-                PinnedItem::Tree { row, .. } => Size { bare: if row.is_some() { ui::SIDEBAR_ROW_H } else { 0. }, pad: 0. },
+                PinnedItem::Tree { row, .. } => Size { bare: row.as_ref().map_or(0., |r| r.height()), pad: 0. },
             };
             Lay { rows: b.pinned.iter().flat_map(|p| &p.items).map(item).collect(), placeholder: 0. }
         }
@@ -117,6 +118,7 @@ fn lay(s: Section, f: &AsideFrame) -> Lay {
             Tail::Other { blocks, .. } => Lay { rows: sizes(blocks), placeholder: 0. },
             _ => Lay::default(),
         },
+        Section::Quiet => Lay::default(),
     }
 }
 

@@ -357,6 +357,7 @@ impl Desktop {
                 self.show_placed(window, cx);
             }
             PanelsEvent::Ask(prompt) => self.new_session(Some(prompt.clone()), false, window, cx),
+            PanelsEvent::Download(key) => self.download_file(key.clone(), cx),
             PanelsEvent::Shown => self.show_placed(window, cx),
             PanelsEvent::Changed => {
                 self.save_soon(cx);
@@ -382,7 +383,7 @@ impl Desktop {
             (w.at, focused, live, drawn, w.tree.zoomed)
         });
         self.terminal.focused = focused.map(|id| self.delegated_term(&id));
-        let creating = self.shown_create(cx).is_some();
+        let creating = self.making_page(cx);
         self.panels.update(cx, |p, _| p.sync(tree, at, live, &drawn, zoomed, creating));
     }
 

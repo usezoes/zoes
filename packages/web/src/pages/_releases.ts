@@ -1,8 +1,36 @@
+import ActiveSessions from "../components/ActiveSessions.astro";
+import BoardChat from "../components/BoardChat.astro";
+import CloudMachines from "../components/CloudMachines.astro";
+import ExpandComposer from "../components/ExpandComposer.astro";
 import SessionGroups from "../components/SessionGroups.astro";
 import SidebarStyle from "../components/SidebarStyle.astro";
 import TurnDetails from "../components/TurnDetails.astro";
 
 export const releases = [
+	{
+		version: "0.1.110", date: "2026-12-30",
+		title: "Manage your Board from a chat",
+		summary: "Ask a chat to add a ticket, set its labels and priority, start it or complete every ticket in the project, and the Board updates to match. Idle chats can now sleep to free memory until your next message: pick a delay under Settings › General › Quitting & sleep. The desktop app also speaks Korean.",
+		Demo: BoardChat,
+	},
+	{
+		version: "0.1.109", date: "2026-12-29",
+		title: "See only your active sessions",
+		summary: "Pick Active only under Settings › Sidebar & Inbox › Show sessions to fold away sessions that have been quiet for a day or whose pull request merged. They stay one click away, and you can change how long a session waits before it folds. You can also pick a new app icon on desktop and iPhone.",
+		Demo: ActiveSessions,
+	},
+	{
+		version: "0.1.108", date: "2026-12-28",
+		title: "Run sessions on cloud machines",
+		summary: "Connect your Instabox account under Settings › Sandboxes, and new sessions can run on a cloud machine that keeps working while your computer sleeps. Zoes makes a Linux machine when you need one and deletes it with its last session, or you can create one with a GPU, macOS or Windows. This replaces Boat machines.",
+		Demo: CloudMachines,
+	},
+	{
+		version: "0.1.107", date: "2026-12-27",
+		title: "More room for long prompts on iPhone",
+		summary: "In the iOS app, prompts of two or more lines now use the full width of the text box. From four lines, tap the expand button to write in a taller box without leaving the chat. On desktop, sidebar rows show how long ago their sessions were last active.",
+		Demo: ExpandComposer,
+	},
 	{
 		version: "0.1.106", date: "2026-12-25",
 		title: "A simpler chat on iPhone",

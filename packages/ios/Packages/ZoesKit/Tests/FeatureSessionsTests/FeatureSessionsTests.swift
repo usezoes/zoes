@@ -91,6 +91,21 @@ struct RowActionsTests {
         #expect(RowActions.lostMessage(3) == "Those 3 commits are on no other branch, remote or tag, so they will be lost.")
     }
 
+    @Test("closing a worktree's or Local's only session says that it goes too")
+    func closing() {
+        let worktree = HomeList.Tree(id: "/w/otter", kind: .worktree, label: "Fix login", sessions: ["s"], branch: "fix-login")
+        let local = HomeList.Tree(id: "review", kind: .local, label: "Review", sessions: ["s"])
+        #expect(RowActions.closeTitle("Fix login", with: nil) == "Close Fix login?")
+        #expect(RowActions.closeTitle("Fix login", with: worktree) == "Close Fix login and delete its worktree?")
+        #expect(RowActions.closeTitle("Fix login", with: local) == "Close Fix login and delete its Local?")
+        #expect(RowActions.closeMessage(with: nil) == "The agent and its terminal end.")
+        #expect(RowActions.closeMessage(with: worktree) == "It's the only session there. Its terminals close and its folder is removed, with any uncommitted changes.")
+        var shared = worktree
+        shared.sessions = ["s", "t"]
+        #expect(RowActions.closeMessage(with: shared) == "All 2 sessions there share a terminal and close. Its terminals close and its folder is removed, with any uncommitted changes.")
+        #expect(RowActions.closeMessage(with: local) == "It's the only session there. Its terminals close. The project's files stay.")
+    }
+
     @Test("a pull to refresh that failed says why, but not while offline or once cancelled")
     func refreshNote() {
         #expect(HomeView.refreshNote(DaemonError.timedOut, mac: "Studio", online: true) == "Couldn't refresh · Studio didn't answer in time")
@@ -258,7 +273,8 @@ struct HomeTests {
         ]
         let groups = SessionGroups(upNext: ["elsewhere", "done"], cards: cards, ids: ["idle", "run", "done"])
         #expect(groups.upNext == ["done"] && groups.working == ["run"] && groups.recent == ["idle"])
-        #expect(SessionGroups(upNext: ["elsewhere"], cards: cards, ids: []).isEmpty)
+        let empty = SessionGroups(upNext: ["elsewhere"], cards: cards, ids: [])
+        #expect(empty.upNext.isEmpty && empty.working.isEmpty && empty.recent.isEmpty)
     }
 
     @MainActor
@@ -267,15 +283,16 @@ struct HomeTests {
         func detail(_ upNext: [String], _ working: [String] = []) -> String {
             var groups = SessionGroups(upNext: upNext, cards: [], ids: Set(upNext))
             groups.working = working
-            return ScopeChoice(scope: .all, name: "All projects", face: .icon(.layers), groups: groups).detail
+            return ScopeChoice(scope: .all, name: "All projects", face: .icon(.layers), groups: [groups]).detail
         }
         #expect(detail([]) == "No sessions")
         #expect(detail([], ["run"]) == "1 session")
         #expect(detail(["done"], ["run"]) == "1 up next · 2 sessions")
         let host = HomeSample.host()
-        let choices = HomeView(host: host, mac: "m").scopeChoices(host.homeList())
+        let view = HomeView(host: host, mac: "m")
+        let choices = view.scopeChoices(view.sources)
         #expect(choices.map(\.name) == ["All projects"] + host.homeList().sections.map(\.name) + ["Threads"])
-        #expect(choices.last?.detail != "No sessions" && choices[0].groups.recent.count >= choices[1].groups.recent.count)
+        #expect(choices.last?.detail != "No sessions" && choices[0].groups[0].recent.count >= choices[1].groups[0].recent.count)
     }
 
     @Test("a search needs every word, in any of a session's fields, whatever the case or accent")
@@ -283,6 +300,142 @@ struct HomeTests {
         let fields = ["Réglages to SwiftData", "Lumen", "settings-swiftdata", "Claude Code"]
         #expect(Workspaces.matches("lumen reglages", in: fields) && Workspaces.matches("  ", in: fields))
         #expect(!Workspaces.matches("lumen codex", in: fields))
+    }
+
+    @Test("All machines interleaves sessions by status without losing identical ids, and keeps projects with no known repository apart")
+    func allMachines() {
+        var hello = Sample.hello
+        hello.serverId = "studio"
+        hello.hostname = "Studio"
+        var other = Sample.agents
+        for i in other.indices { other[i].updatedAt += 1 }
+        let studio = HostModel.offline(hello: hello, messages: [.projectList(.init(projects: Sample.projects)), .agentList(.init(agents: other))])
+        let view = HomeView(host: host, mac: host.mac, machines: [host, studio])
+        let sources = view.sources
+        let choices = view.scopeChoices(sources)
+        #expect(choices.first?.detail == "8 up next · 20 sessions")
+        #expect(Set(choices.map(\.scope)).count == choices.count)
+        let status = HomeSection.build(sources, grouping: .status, scope: .all, query: "")
+        #expect(status.map(\.id) == [.upNext, .working, .recent])
+        #expect(status.map(\.count) == [8, 6, 6])
+        #expect(status[0].rows.prefix(2).map(\.id) == [.chat(mac: host.mac, agentId: "a-needs-old"), .chat(mac: studio.mac, agentId: "a-needs-old")])
+        #expect(status[1].rows.prefix(2).map(\.id) == [.chat(mac: studio.mac, agentId: "a-working"), .chat(mac: host.mac, agentId: "a-working")])
+        let projects = HomeSection.build(sources, grouping: .project, scope: .all, query: "")
+        #expect(projects.map(\.title) == ["zoes", "website", "zoes", "website"])
+        #expect(projects.map(\.machine) == [host.name, host.name, studio.name, studio.name])
+        let ids = projects.flatMap(\.rows).map(\.id)
+        #expect(ids.count == 20 && Set(ids) == Set(status.flatMap(\.rows).map(\.id)))
+        let selection = Scope.project(Sample.projects[0].path, machine: studio.id)
+        let filtered = HomeSection.build(sources, grouping: .project, scope: selection, query: "commit graph")
+        #expect(filtered.flatMap(\.rows).map(\.id) == [.chat(mac: studio.mac, agentId: "a-working")])
+    }
+
+    private func machine(_ id: String, _ projects: [(path: String, name: String, repo: String?)]) -> HostModel {
+        var hello = Sample.hello
+        (hello.serverId, hello.hostname) = (id, id)
+        let agents = projects.enumerated().map { i, p in
+            HomeSample.agent("\(id)-\(i)", "\(p.name) work", "claude", cwd: p.path, status: .idle, minutesAgo: i)
+        }
+        return HostModel.offline(hello: hello, messages: [
+            .projectList(.init(projects: projects.map { p in
+                Project(path: p.path, name: p.name, worktrees: [Worktree(name: p.name, path: p.path, branch: "main", isMain: true)], repo: p.repo)
+            })),
+            .agentList(.init(agents: agents)),
+        ])
+    }
+
+    @Test("All machines lists a repository two machines cloned once, in the list and in the project picker")
+    func mergedProjects() {
+        let one = machine("one", [("/a/zoes", "zoes", "r/zoes"), ("/a/notes", "notes", nil)])
+        let two = machine("two", [("/b/api", "api", "r/api"), ("/b/zoes", "zoes", "r/zoes"), ("/b/notes", "notes", nil)])
+        let view = HomeView(host: one, mac: one.mac, machines: [one, two])
+        let sections = HomeSection.build(view.sources, grouping: .project, scope: .all, query: "")
+        #expect(sections.map(\.title) == ["zoes", "notes", "api", "notes"])
+        #expect(sections.map(\.machine) == [nil, "one", "two", "two"])
+        #expect(sections[0].rows.map(\.id) == [.chat(mac: one.mac, agentId: "one-0"), .chat(mac: two.mac, agentId: "two-1")])
+        let choices = view.scopeChoices(view.sources)
+        #expect(choices.map(\.name) == ["All projects", "zoes", "notes · one", "api", "notes · two", "Threads"])
+        #expect(choices[1].detail == "2 sessions")
+        let filtered = HomeSection.build(view.sources, grouping: .status, scope: choices[1].scope, query: "")
+        #expect(filtered.flatMap(\.rows).map(\.session.id) == ["one-0", "two-1"])
+        let fromTwo = HomeSection.build(view.sources, grouping: .status, scope: .project("/b/zoes", machine: two.id), query: "")
+        #expect(fromTwo.flatMap(\.rows).map(\.session.id) == ["one-0", "two-1"], "a pick made before the first machine loaded")
+    }
+
+    @Test("two clones on one machine stay two projects, and another machine's clones pair up with them in order")
+    func clonesOnOneMachine() {
+        let one = machine("one", [("/a/zoes", "zoes", "r/zoes"), ("/a/zoes-2", "zoes-2", "r/zoes")])
+        let two = machine("two", [("/b/zoes", "zoes", "r/zoes"), ("/b/zoes-2", "zoes-2", "r/zoes"), ("/b/zoes-3", "zoes-3", "r/zoes")])
+        func paths(_ hosts: HostModel...) -> [[String]] {
+            HomeProject.merge(HomeView(host: hosts[0], mac: hosts[0].mac, machines: hosts).sources).map { $0.checkouts.map(\.section.id) }
+        }
+        #expect(paths(one, two) == [["/a/zoes", "/b/zoes"], ["/a/zoes-2", "/b/zoes-2"], ["/b/zoes-3"]])
+        #expect(paths(one) == [["/a/zoes"], ["/a/zoes-2"]])
+    }
+
+    @Test("a new session in a shared project starts on the current machine, or on another that can start it")
+    func startsWhereItCan() {
+        let one = machine("one", [("/a/zoes", "zoes", "r/zoes"), ("/a/web", "web", "r/web")])
+        let two = machine("two", [("/b/zoes", "zoes", "r/zoes")])
+        let projects = HomeProject.merge(HomeView(host: two, mac: two.mac, machines: [one, two]).sources)
+        #expect(projects[0].startingPoint(preferring: two) { _ in true }.section.id == "/b/zoes")
+        #expect(projects[0].startingPoint(preferring: two) { $0 === one }.section.id == "/a/zoes")
+        #expect(projects[0].startingPoint(preferring: two) { _ in false }.section.id == "/b/zoes")
+        #expect(projects[1].startingPoint(preferring: two) { _ in true }.section.id == "/a/web")
+    }
+
+    @Test("a delegated question stays with the original project when grouped, filtered or searched")
+    func delegatedProject() {
+        let root = Sample.agents[4]
+        var child = Sample.agents[5], question = Sample.agents[0]
+        (child.parent, child.relationship) = (root.id, "subagent")
+        (question.parent, question.relationship) = (child.id, "subagent")
+        let host = HostModel.offline(hello: Sample.hello, messages: [
+            .projectList(.init(projects: Sample.projects)), .agentList(.init(agents: [root, child, question])),
+        ])
+        let sources = HomeView(host: host, mac: host.mac).sources
+        let sections = HomeSection.build(sources, grouping: .project, scope: .all, query: "")
+        #expect(sections.map(\.title) == ["zoes"])
+        #expect(sections.first?.rows.map(\.session.id) == [question.id, root.id])
+        let project = Scope.project(Sample.projects[0].path)
+        #expect(sources[0].groups(in: project, matching: "zoes").upNext == [question.id])
+    }
+
+    @Test("a thread keeps its delegated question after the chat that started the thread closes")
+    func delegatedThread() {
+        var thread = Sample.agents[4], question = Sample.agents[0]
+        (thread.parent, thread.relationship) = ("closed", "subagent")
+        (question.parent, question.relationship) = (thread.id, "subagent")
+        let host = HostModel.offline(hello: Sample.hello, messages: [.agentList(.init(agents: [thread, question]))])
+        let sources = HomeView(host: host, mac: host.mac).sources
+        #expect(host.sessions.upNext == [question.id])
+        #expect(sources[0].groups(in: .all).upNext == [question.id])
+        let threads = HomeSection.build(sources, grouping: .project, scope: .threads, query: "")
+        #expect(threads.flatMap(\.rows).map(\.session.id) == [question.id, thread.id])
+    }
+
+    @Test("a worktree being deleted does not move its sessions into Threads")
+    func hiddenWorktree() {
+        let tree = Sample.projects[0].worktrees[1].path
+        let sessions = host.sessions.recent.compactMap { host.sessions.session($0)?.listing }
+        let built = HomeList.build(projects: Sample.projects, names: [:], locals: [], localOfTerminal: [:], sessions: sessions, terminalCwds: [], hiding: [tree])
+        let source = HomeSource(host: host, mac: host.mac, built: built)
+        #expect(source.groups(in: .threads).upNext.isEmpty)
+        let projects = HomeSection.build([source], grouping: .project, scope: .all, query: "")
+        #expect(!projects.contains { $0.id == .threads })
+    }
+
+    @Test("grouping by project leaves out empty projects and keeps sessions outside a checkout in Threads")
+    func projectGroups() {
+        let host = HomeSample.host()
+        let sources = HomeView(host: host, mac: host.mac).sources
+        let sections = HomeSection.build(sources, grouping: .project, scope: .all, query: "")
+        #expect(sections.map(\.title) == ["Ferry", "Atlas", "Quill", "Lumen", "Threads"])
+        #expect(sections.first?.rows.map(\.session.id) == ["wallet", "pay", "golden", "backoff"])
+        #expect(sections.flatMap(\.rows).count == host.sessions.recent.count)
+        let threads = HomeSection.build(sources, grouping: .project, scope: .threads, query: "sqlite")
+        #expect(threads.map(\.id) == [.threads])
+        #expect(threads.flatMap(\.rows).map(\.session.id) == ["sqlite"])
     }
 
     @Test("a row's second line says in a few words what a session wants, or what it is doing")
@@ -309,7 +462,7 @@ struct HomeTests {
         #expect(working.name == "Phone terminal" && branch != working.name)
         #expect(places.parts("a-working", .idle, state: nil, inProject: false) == [.project("zoes"), .text(branch)])
         #expect(places.parts("a-working", .idle, state: nil, inProject: true) == [.branch(branch)])
-        places.places["here"] = SessionPlace(project: "zoes", kind: .own, name: "Local", branch: nil)
+        places.places["here"] = SessionPlace(project: "zoes", projectPath: "/zoes", kind: .own, name: "Local", branch: nil)
         #expect(places.parts("here", .idle, state: nil, inProject: false) == [.project("zoes")])
         #expect(places.parts("here", .idle, state: nil, inProject: true) == [.local("Local")])
         places.threads = ["t"]
@@ -384,12 +537,29 @@ struct UpNextTextTests {
         #expect(SessionText.outcome(.needsYou) == nil)
     }
 
-    @Test("only a plain yes or no, short enough to read whole, is answered on its row")
+    @Test("only short reads and searches with a simple yes or no can be answered on a session row")
     func answersInPlace() {
-        #expect(SessionText.answersInPlace(Sample.permission))
+        #expect(!SessionText.answersInPlace(Sample.permission))
         #expect(!SessionText.answersInPlace(Sample.question))
-        let long = PermissionRequest(requestId: "r", agentId: "a", toolName: "Bash", detail: .shell(command: String(repeating: "x", count: 300), description: "long"))
-        #expect(!SessionText.answersInPlace(long))
+        var request = PermissionRequest(requestId: "r", agentId: "a", toolName: "Bash", detail: .shell(command: "ls", description: nil))
+        #expect(!SessionText.answersInPlace(request))
+        request.detail = .shell(command: String(repeating: "x", count: 300), description: "long")
+        #expect(!SessionText.answersInPlace(request))
+        request.detail = .edit(path: "main.swift", diff: nil)
+        #expect(!SessionText.answersInPlace(request))
+        request.detail = .write(path: "main.swift", diff: nil)
+        #expect(!SessionText.answersInPlace(request))
+        request.detail = .task(description: "Run tests", model: nil, tokens: nil, phase: nil)
+        #expect(!SessionText.answersInPlace(request))
+        request.detail = .read(path: "main.swift")
+        #expect(SessionText.answersInPlace(request))
+        let query = String(repeating: "x", count: 200 - "Wants to search ".count)
+        request.detail = .search(query: query + "x", path: nil)
+        #expect(!SessionText.answersInPlace(request))
+        request.detail = .search(query: query, path: nil)
+        #expect(SessionText.answersInPlace(request))
+        request.options = [.init(id: "once", label: "Allow once")]
+        #expect(!SessionText.answersInPlace(request))
     }
 
     @Test("a launch says where it starts: the new branch and its base, a worktree's folder, or the project's Local")
@@ -516,10 +686,131 @@ struct PlaceChatsTests {
 @Suite("A new session's project")
 @MainActor
 struct NewSessionProjectTests {
+    @Test("starting in the empty detail keeps the sidebar's project, worktree or Local")
+    func fromSidebar() {
+        let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
+        let project = Sample.projects[1]
+        let tree = project.worktrees[1].path
+        let local = Sample.locals[0]
+        let mac = host.mac
+        #expect(host.newSession(in: nil) == .newSession(mac: mac, project: nil))
+        #expect(host.newSession(in: .project(mac: mac, path: project.path)) == .newSession(mac: mac, project: project.path))
+        #expect(host.newSession(in: .worktree(mac: mac, path: tree)) == .newSession(mac: mac, project: project.path, place: tree))
+        #expect(host.newSession(in: .local(mac: mac, id: local.id)) == .newSession(mac: mac, project: local.project, place: local.id))
+    }
+
+    @Test("a fold keeps the launch on this Mac until it leaves the stack")
+    func resumeDraft() {
+        let launch = SessionLaunch()
+        let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
+        let route = Route.newSession(mac: host.mac, project: nil)
+        func show(_ host: HostModel) -> LaunchForm {
+            let draft = NewSessionDraft(project: "", place: .newWorktree)
+            return launch.resume(LaunchForm(host: host, draft: draft, images: nil), for: route)
+        }
+        let form = show(host)
+        form.draft.prompt = "Trace the layout"
+        launch.keep(route)
+        #expect(show(host).draft.prompt == "Trace the layout")
+        #expect(show(host).images === form.images)
+        launch.keep(nil)
+        #expect(show(host).draft.prompt.isEmpty)
+        show(host).draft.prompt = "Try again"
+        #expect(show(HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)).draft.prompt.isEmpty)
+    }
+
+    @Test("a fold leaves the started agent for its form until the route or window closes", arguments: [false, true])
+    func foldingDuringLaunch(closeWindow: Bool) {
+        var launch: SessionLaunch? = SessionLaunch()
+        let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
+        let workspace = host.workspace
+        let route = Route.newSession(mac: host.mac, project: nil)
+        let draft = NewSessionDraft(project: "/p", place: .newWorktree)
+        let form = LaunchForm(host: host, draft: draft, images: nil)
+        _ = launch?.resume(form, for: route)
+        let plan = LaunchPlan(spec: .init(project: "/p", checkout: .worktree("/p"), provider: .claude, access: .edits, plan: false))
+        workspace.add(plan, requestId: "r", title: "", place: nil)
+        form.requestId = "r"
+        workspace.watch("r", true)
+        _ = workspace.apply(.agentCreating(.init(requestId: "r", terminalId: "t-a-working", cwd: "/p", setup: false)))
+        _ = workspace.apply(.agentList(.init(agents: Sample.agents)))
+        form.stopWatching(unlessKeptBy: launch)
+        #expect(workspace.takeStarted().isEmpty)
+        #expect(workspace.creations["r"]?.agentId == "a-working")
+        if closeWindow { launch = nil } else { launch?.keep(nil) }
+        #expect(workspace.takeStarted().map(\.agentId) == ["a-working"])
+    }
+
     @Test("a new session from All still starts in the first project")
     func firstProject() {
         let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
         let view = NewSessionView(host: host, project: .first, place: nil)
         #expect(view.draft.project == host.workspace.projects.first?.path)
+    }
+
+    @Test("a new session starts with what was picked for the last one, on each machine's own last project")
+    func lastSetup() throws {
+        let name = "last-setup-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
+        func open(_ project: StartProject = .first, _ place: NewSessionDraft.Place? = nil, on machine: HostModel? = nil) -> NewSessionView {
+            NewSessionView(host: machine ?? host, project: project, place: place, defaults: defaults)
+        }
+        #expect(open().draft.project == Sample.projects[0].path)
+
+        let first = open()
+        first.pick { $0.pick(project: Sample.projects[1].path) }
+        first.pick { $0.pick(provider: .codex) }
+        first.pick { ($0.model, $0.effort, $0.options, $0.chat, $0.place) = ("gpt", "high", ["fast": "true"], false, .newLocal) }
+        first.pick { ($0.base, $0.account, $0.plan, $0.prompt) = ("dev", "work", true, "Fix it") }
+        first.pickAccess("ask")
+
+        let next = open().draft
+        #expect(next.project == Sample.projects[1].path && next.place == .newLocal)
+        #expect(next.provider == .codex && next.model == "gpt" && next.effort == "high" && next.options == ["fast": "true"] && !next.chat)
+        #expect(next.access == .ask && open().form.accessPicked)
+        #expect(next.base == nil && next.account == nil && !next.plan && next.prompt.isEmpty)
+
+        let tree = open(.path(Sample.projects[0].path), .tree(Sample.projects[0].path)).draft
+        #expect(tree.project == Sample.projects[0].path && tree.place == .tree(Sample.projects[0].path) && tree.provider == .codex)
+
+        var hello = Sample.hello
+        hello.serverId = "studio"
+        let studio = HostModel.offline(hello: hello, messages: Sample.snapshot)
+        #expect(open(on: studio).draft.project == Sample.projects[0].path)
+        first.pick(host: studio)
+        #expect(LastSetup(from: defaults).machine == studio.id)
+        #expect(first.draft.access == .ask && first.draft.model == nil)
+        first.pick { $0.chat = true }
+        #expect(open().draft.project == Sample.projects[1].path)
+        #expect(open().draft.model == "gpt" && open(on: studio).draft.model == nil)
+
+        let bare = HostModel.offline(hello: hello, messages: [.projectList(.init(projects: [Sample.projects[0], Sample.projects[2]]))])
+        var kept = LastSetup(from: defaults)
+        kept.keep(NewSessionDraft(project: Sample.projects[2].path, place: .newWorktree), on: bare.id, accessPicked: false, canMakeLocal: true)
+        kept.save(to: defaults)
+        let moving = open(.path(Sample.projects[1].path))
+        moving.pick(host: bare)
+        #expect(moving.draft.project == Sample.projects[2].path)
+        moving.pickAccess("edits")
+        moving.pick { $0.access = .full }
+        moving.pick(host: host)
+        #expect(moving.draft.access == .auto && !moving.form.accessPicked)
+    }
+
+    @Test("Full access isn't kept for the next session, and a project that is gone gives way to the first")
+    func lastSetupLimits() {
+        var last = LastSetup(), draft = NewSessionDraft(project: "/gone", place: .newWorktree)
+        draft.access = .full
+        last.keep(draft, on: "m", accessPicked: true, canMakeLocal: true)
+        var next = NewSessionDraft(project: "", place: .newWorktree)
+        #expect(!last.fill(&next, on: "m", canMakeLocal: true) && next.access == .auto)
+        #expect(last.project(on: "m", in: Sample.projects) == nil)
+        draft.place = .newLocal
+        last.keep(draft, on: "m", accessPicked: false, canMakeLocal: true)
+        #expect(!last.fill(&next, on: "m", canMakeLocal: false) && next.place == .newWorktree)
+        last.keep(next, on: "m", accessPicked: false, canMakeLocal: false)
+        #expect(!last.fill(&next, on: "m", canMakeLocal: true) && next.place == .newLocal, "a machine that can't make one doesn't forget it")
     }
 }

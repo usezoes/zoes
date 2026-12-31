@@ -50,9 +50,22 @@ type hint struct {
 	remoteURL string
 	moved     bool   // a switch restarted the agent on another account; it stayed listed throughout
 	resend    string // the prompt a moved agent sends once it settles
+	woken     bool   // the presence it replaces was
 
-	wrongSession  bool          // the provider could not resume the saved conversation
-	providerReady chan struct{} // only while a context handoff waits for this driver
+	wrongSession  bool // the provider could not resume the saved conversation
+	providerReady chan struct{}
+}
+
+func (h *hint) waitForOpen() bool {
+	return h != nil && (h.saved.SwitchingProvider || h.saved.Sleeping)
+}
+
+func (d *Daemon) wrongWake(h *hint, id string) bool {
+	if h != nil && h.saved.Sleeping && h.saved.ConversationID != id {
+		d.finish(h, "wrong_session")
+		return true
+	}
+	return false
 }
 
 // pending drives an Agent whose provider hasn't come back.
@@ -81,6 +94,10 @@ func (p pending) Access(string) error                { return p.refuse() }
 func (p pending) Commands() ([]proto.Command, error) { return nil, p.refuse() }
 func (p pending) Close()                             { p.d.drop(p.h) }
 
+func terminalEntry(info terminal.Info) state.Terminal {
+	return state.Terminal{TerminalID: info.ID, LaunchDir: info.Cwd, Cols: info.Cols, Rows: info.Rows, Local: info.Local}
+}
+
 // Snapshot is what a restart needs to bring every Terminal back. An Agent
 // still resuming keeps its saved entry, so a second restart doesn't lose it, as
 // does one that failed in a Terminal the restart started: the next one tries
@@ -92,7 +109,7 @@ func (d *Daemon) Snapshot() state.File {
 		if info.SignIn {
 			continue
 		}
-		e := state.Terminal{TerminalID: info.ID, LaunchDir: info.Cwd, Cols: info.Cols, Rows: info.Rows, Local: info.Local}
+		e := terminalEntry(info)
 		var resuming *agent.Agent
 		d.mu.Lock()
 		h := d.restoring[info.ID]
@@ -103,7 +120,8 @@ func (d *Daemon) Snapshot() state.File {
 		}
 		d.mu.Unlock()
 		if resuming != nil {
-			e.Pinned = resuming.Summary().Pinned
+			s := resuming.Summary()
+			e.Pinned, e.UpdatedAt = s.Pinned, s.UpdatedAt
 		}
 		if pr := d.presentIn(info.ID); pr != nil && e.AgentID == "" {
 			pr.save(&e)
@@ -120,7 +138,8 @@ func (d *Daemon) Snapshot() state.File {
 	d.mu.Unlock()
 	for _, h := range placeholders {
 		e := h.saved
-		e.Pinned = h.a.Summary().Pinned
+		s := h.a.Summary()
+		e.Pinned, e.UpdatedAt = s.Pinned, s.UpdatedAt
 		f.Terminals = append(f.Terminals, e)
 	}
 	slices.SortFunc(f.Terminals, func(a, b state.Terminal) int { return strings.Compare(a.TerminalID, b.TerminalID) })
@@ -142,6 +161,17 @@ func (d *Daemon) Restore(f state.File, shell string) {
 		if e.Typed {
 			e = state.Terminal{TerminalID: e.TerminalID, LaunchDir: e.LaunchDir, Cols: e.Cols, Rows: e.Rows, Local: e.Local}
 		}
+		e.KeepAccess = e.Chat
+		// Before the resumed provider writes to it.
+		e.UpdatedAt = lastMoved(e)
+		if e.Sleeping && e.Chat && e.AgentID != "" && e.Launch != nil {
+			t, err := d.sleepingTerminal(e)
+			if err != nil {
+				log.Printf("restore %s: %v", e.AgentID, err)
+			}
+			d.expect(e, t, "", nil)
+			continue
+		}
 		t, reason := d.reopen(e, shell)
 		switch {
 		case e.AgentID == "":
@@ -153,12 +183,15 @@ func (d *Daemon) Restore(f state.File, shell string) {
 	}
 }
 
-// agentEnv is the env a resumed provider's Agent starts with; nil for the login env.
-func (d *Daemon) agentEnv(provider string) []string {
-	if d.AgentEnv == nil {
-		return nil
+// lastMoved is when e's agent last moved. A save from before that was kept has the provider's transcript, last
+// written then; without one, the agent counts as moving now.
+func lastMoved(e state.Terminal) int64 {
+	if e.UpdatedAt == 0 && e.TranscriptPath != "" {
+		if st, err := os.Stat(e.TranscriptPath); err == nil {
+			return st.ModTime().UnixMilli()
+		}
 	}
-	return d.AgentEnv(provider, d.LoginEnv())
+	return e.UpdatedAt
 }
 
 func (d *Daemon) reopen(e state.Terminal, shell string) (*terminal.Terminal, string) {
@@ -174,11 +207,7 @@ func (d *Daemon) reopen(e state.Terminal, shell string) (*terminal.Terminal, str
 			reason = r
 		}
 	}
-	var env []string
-	if origin != "" {
-		env = d.agentEnv(e.Provider)
-	}
-	t, err := d.spawn(terminal.Spec{ID: e.TerminalID, Cmd: cmd, Args: args, Cwd: e.LaunchDir, Env: env, Cols: e.Cols, Rows: e.Rows, Local: e.Local, Origin: origin})
+	t, err := d.spawn(terminal.Spec{ID: e.TerminalID, Cmd: cmd, Args: args, Cwd: e.LaunchDir, Cols: e.Cols, Rows: e.Rows, Local: e.Local, Origin: origin})
 	if err != nil {
 		log.Printf("restore %s: %v", e.TerminalID, err)
 		return nil, cmp.Or(reason, "resume_not_accepted")
@@ -190,9 +219,10 @@ func (d *Daemon) reopen(e state.Terminal, shell string) (*terminal.Terminal, str
 // Without t, or with a reason, it is a failed placeholder at once. A carried
 // Agent never stopped, so no clock fails it: a look at t that finds no agent does.
 func (d *Daemon) expect(e state.Terminal, t *terminal.Terminal, reason string, carried *handoff.Agent) {
+	e.UpdatedAt = lastMoved(e)
 	h := &hint{saved: e, started: time.Now(), handoff: carried != nil, carried: carried != nil && !carried.LaunchUnchecked}
 	x := agent.Restored{ID: e.AgentID, Cwd: e.LaunchDir, Provider: e.Provider, Conversation: e.ConversationID,
-		Origin: e.Origin, Fallback: filepath.Base(e.LaunchDir), CreatedAt: e.CreatedAt, Done: e.Status == "done", Failed: e.Failed, Pinned: e.Pinned, Account: e.Account, ChatOnly: e.Chat}
+		Origin: e.Origin, Fallback: filepath.Base(e.LaunchDir), CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt, Done: e.Status == "done", Failed: e.Failed, Pinned: e.Pinned, Account: e.Account, ChatOnly: e.Chat}
 	if carried != nil {
 		x.Named, x.Phase, x.Epoch, x.Seq, x.Background = carried.Named, carried.Phase, carried.Epoch, carried.Seq, carried.Background
 		h.read = carried.Read
@@ -207,7 +237,18 @@ func (d *Daemon) expect(e state.Terminal, t *terminal.Terminal, reason string, c
 	if t != nil {
 		x.Terminal = t.Info().ID
 	}
-	h.a = d.Agents.Restore(x, d.waiting(h))
+	driver := d.waiting(h)
+	if e.Sleeping && t != nil {
+		driver = d.park(h, t)
+	}
+	h.a = d.Agents.Restore(x, driver)
+	if e.Sleeping && e.Launch != nil {
+		h.a.SetAccess(e.Launch.Access)
+		h.a.SetModel(e.Launch.Model)
+		h.a.SetEffort(e.Launch.Effort)
+		h.a.SetOptions(e.Launch.Options)
+		d.placeAgent(h.a, e.LaunchDir)
+	}
 	if carried == nil && (e.Provider == providers.Claude.ID || e.Provider == providers.Codex.ID) && h.a.Stored() {
 		h.a.EndRunning()
 	}
@@ -216,7 +257,7 @@ func (d *Daemon) expect(e state.Terminal, t *terminal.Terminal, reason string, c
 		d.restoring = map[string]*hint{}
 	}
 	d.restoring[e.TerminalID] = h
-	if reason == "" && carried == nil && d.polled {
+	if reason == "" && carried == nil && !h.over && d.polled {
 		d.wait(h)
 	}
 	d.mu.Unlock()
@@ -225,6 +266,10 @@ func (d *Daemon) expect(e state.Terminal, t *terminal.Terminal, reason string, c
 	}
 	if t == nil {
 		time.AfterFunc(PlaceholderTTL, func() { d.drop(h) })
+		return
+	}
+	if p, ok := driver.(sleeping); ok {
+		go p.watch()
 		return
 	}
 	go func() {
@@ -292,10 +337,15 @@ func (d *Daemon) waiting(h *hint) agent.Driver {
 // falls back to a shell, where a late agent is one the user started. The Agent keeps refusing prompts until the restore
 // settles, as the provider may still be loading. Any other hint's placeholder
 // closes.
-func (d *Daemon) adopt(pr *presence, driver func(*agent.Agent) agent.Driver) *hint {
+func (d *Daemon) adopt(pr *presence, driver func(*agent.Agent) agent.Driver) (*hint, bool) {
 	d.mu.Lock()
 	h := d.restoring[pr.t.Info().ID]
 	fits := h != nil && h.pr == nil && h.saved.Provider == pr.provider && (!h.over || h.late && !h.handoff)
+	if h != nil && h.saved.Sleeping && (!fits || pr.stream == nil) {
+		d.mu.Unlock()
+		d.finish(h, "wrong_session")
+		return nil, false
+	}
 	revived := fits && h.over
 	if fits {
 		h.over = false
@@ -303,8 +353,8 @@ func (d *Daemon) adopt(pr *presence, driver func(*agent.Agent) agent.Driver) *hi
 		if h.timer != nil {
 			h.timer.Stop()
 		}
-		if h.saved.SwitchingProvider && providers.Get(pr.provider).OnlyChats() {
-			// ACP and Pi must finish opening and applying settings before a reviewed prompt can go out.
+		if h.saved.Sleeping || h.saved.SwitchingProvider && providers.Get(pr.provider).OnlyChats() {
+			// A wake or an ACP or Pi handoff needs positive confirmation before sending.
 			h.timer = time.AfterFunc(RestoreWait, func() { d.finish(h, "open_timeout") })
 		} else {
 			h.timer = time.AfterFunc(RestoreSettle, func() { d.finish(h, "") })
@@ -317,9 +367,9 @@ func (d *Daemon) adopt(pr *presence, driver func(*agent.Agent) agent.Driver) *hi
 	}
 	if h != nil && !fits {
 		d.drop(h)
-		return nil
+		return nil, true
 	}
-	return h
+	return h, true
 }
 
 // hintOf is the hint pr adopted, while it is still listed.
@@ -342,6 +392,17 @@ func (d *Daemon) shows(pr *presence) bool {
 // resumed settles pr's hint once pr is on the Conversation it was saved with.
 func (d *Daemon) resumed(pr *presence, conversation string) {
 	if h := d.hintOf(pr); h != nil && (conversation == h.saved.ConversationID || h.saved.SwitchingProvider && h.saved.Fresh && conversation != "") {
+		if h.saved.Sleeping && !pr.stream.connected() {
+			// SessionStart can beat the pipe. Keep the sleeping chat until both are ready.
+			go func() {
+				if waitForChat(pr.ctx, pr) != nil {
+					d.finish(h, "agent_exited")
+					return
+				}
+				d.finish(h, "")
+			}()
+			return
+		}
 		d.finish(h, "")
 	}
 }
@@ -362,7 +423,7 @@ func (d *Daemon) RestoreExited(id string) {
 // a timeout loses to an adoption.
 func (d *Daemon) finish(h *hint, reason string) {
 	d.mu.Lock()
-	if h.over || reason == "resume_timeout" && h.pr != nil {
+	if h.over || reason == "resume_timeout" && h.pr != nil || reason == "" && h.saved.Sleeping && h.pr == nil {
 		if reason == "agent_exited" {
 			// What shows up in its Terminal now is an agent the user started.
 			h.late = false
@@ -372,7 +433,7 @@ func (d *Daemon) finish(h *hint, reason string) {
 	}
 	h.over = true
 	h.wrongSession = reason == "wrong_session"
-	h.late = reason == "resume_timeout"
+	h.late = reason == "resume_timeout" && !h.saved.Sleeping
 	defer d.markSettled(h)
 	if h.timer != nil {
 		h.timer.Stop()
@@ -395,7 +456,7 @@ func (d *Daemon) finish(h *hint, reason string) {
 		// A switch picked while the agent was settling waits for it.
 		go d.switchPending(h.pr)
 	}
-	if h.handoff && reason == "" {
+	if h.saved.Sleeping || h.handoff && reason == "" {
 		return
 	}
 	if reason != "" {

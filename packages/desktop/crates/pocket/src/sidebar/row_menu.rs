@@ -90,6 +90,7 @@ pub(crate) enum MenuAction {
     Separate(String),
     Keep(String),
     Pin(Pin),
+    KeepActive(String),
     Import(String),
     SetGroup { project: String, group: Option<u32> },
     NewGroup(Option<String>),
@@ -140,6 +141,11 @@ pub(crate) fn open_on_right_click<V: 'static>(menu: RowMenu, send: Send<V>, cx: 
     cx.listener(move |this, e: &MouseDownEvent, window, cx| send(this, MenuEvent::Context(menu.clone(), e.position), window, cx))
 }
 
+/// On a shared machine the session goes with its worktree.
+fn delete_label(sandbox: bool) -> &'static str {
+    if sandbox { "Close session…" } else { "Delete worktree…" }
+}
+
 pub(crate) fn menu_button<V: 'static>(
     key: &str,
     menu: RowMenu,
@@ -150,13 +156,13 @@ pub(crate) fn menu_button<V: 'static>(
 ) -> AnyElement {
     let frame = shown.filter(|f| f.menu == menu);
     let delete = match &menu {
-        RowMenu::Tree { project, tree } => Some(("Delete worktree…", MenuAction::DeleteWorktree { project: project.clone(), tree: tree.clone() })),
+        RowMenu::Tree { project, tree, sandbox } => Some((delete_label(*sandbox), MenuAction::DeleteWorktree { project: project.clone(), tree: tree.clone() })),
         RowMenu::Local { local, .. } if local_deletable && is_local(local) => Some(("Delete Local…", MenuAction::DeleteLocal(local.clone()))),
         _ => None,
     };
     let button = if let Some((tip, action)) = delete {
         crate::sidebar::rail::tipped(icon_button_sized(id(format!("aside-delete:{key}")), "x", 22., TEXT_3).rounded(px(6.)), tip)
-            .mr(px(-3.))
+            .mr(px(-ui::ROW_BUTTON_HANG))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
@@ -260,6 +266,9 @@ impl Desktop {
     }
 
     fn ask_close_session(&mut self, id: String, cx: &mut Context<Self>) {
+        if let Some(request) = self.fleet.sandboxes.state.of_agent(&id).map(|s| s.request.clone()) {
+            return self.ask_close_sandbox(&request, cx);
+        }
         self.ask(Confirm::CloseSession(id), cx);
         cx.notify();
     }
@@ -335,6 +344,12 @@ impl Desktop {
             MenuAction::Pin(pin) => {
                 self.store.sections.toggle_pin(pin);
                 self.store.save();
+                self.settle_quiet(cx);
+            }
+            MenuAction::KeepActive(tree) => {
+                self.store.sections.toggle_kept(&tree);
+                self.store.save();
+                self.settle_quiet(cx);
             }
             MenuAction::Import(p) => return self.import_worktrees(&p, cx),
             MenuAction::SetGroup { project, group } => {
@@ -369,6 +384,13 @@ impl Desktop {
     fn pin_item(&self, pin: Pin) -> MenuItem {
         let label = if self.store.sections.is_pinned(&pin) { "Unpin" } else { "Pin to top" };
         row("aside-menu-pin", "pin", label, MenuAction::Pin(pin))
+    }
+
+    /// Keeps `tree`'s row in the Active list, or lets it leave again; none while the sidebar lists every row.
+    fn keep_item(&self, tree: &str) -> Option<MenuItem> {
+        let sections = &self.store.sections;
+        let label = if sections.kept.contains(tree) { "Let it go quiet" } else { "Keep active" };
+        sections.active_only.then(|| row("aside-menu-keep-active", "eye", label, MenuAction::KeepActive(tree.to_string())))
     }
 
     /// Names `tree` again from its latest session's conversation; none while it has no session or pocketd can't.
@@ -463,11 +485,15 @@ impl Desktop {
                 );
                 items
             }
-            RowMenu::Tree { project, tree } => {
+            RowMenu::Tree { project, tree, .. } if crate::sandbox::is_tree(&tree) => {
+                vec![danger("aside-menu-delete", "trash", "Delete sandbox…", MenuAction::DeleteWorktree { project, tree })]
+            }
+            RowMenu::Tree { project, tree, sandbox } => {
                 let mut rows = vec![];
                 if self.store.projects.contains(&project) {
                     rows.push(self.pin_item(Pin::Tree { project: project.clone(), tree: tree.clone() }));
                 }
+                rows.extend(self.keep_item(&tree));
                 if self.agents.names_offered() {
                     rows.push(row("aside-menu-rename", "compose", "Rename…", MenuAction::Rename(tree.clone())));
                 }
@@ -475,7 +501,7 @@ impl Desktop {
                 if !rows.is_empty() {
                     rows.push(MenuItem::Divider);
                 }
-                rows.push(danger("aside-menu-delete", "trash", "Delete worktree…", MenuAction::DeleteWorktree { project, tree }));
+                rows.push(danger("aside-menu-delete", "trash", delete_label(sandbox), MenuAction::DeleteWorktree { project, tree }));
                 rows
             }
             RowMenu::Local { project, local } => {
@@ -483,11 +509,12 @@ impl Desktop {
                 if self.store.projects.contains(&project) {
                     rows.push(self.pin_item(Pin::Tree { project: project.clone(), tree: local.clone() }));
                 }
+                rows.extend(self.keep_item(&local));
                 if self.agents.renames_offered(&local) {
                     rows.push(row("aside-menu-rename", "compose", "Rename…", MenuAction::Rename(local.clone())));
                 }
                 rows.extend(self.retitle_item(&project, &local, cx));
-                if is_local(&local) && self.agents.locals_offered_on(agents::locals::host(&local)) {
+                if is_local(&local) && self.agents.locals_offered_on(agents::host_of_id(&local)) {
                     if !rows.is_empty() {
                         rows.push(MenuItem::Divider);
                     }
@@ -506,7 +533,8 @@ impl Desktop {
             }
             RowMenu::Session(id) => {
                 let Some(s) = self.agents.get(&id) else { return vec![] };
-                let handoff = self.can_hand_off().then(|| self.handoff.read(cx).moving(&id));
+                let handoff =
+                    (self.can_hand_off() && !hosts::session::untag(&id).0.is_some_and(|host| self.is_sandbox(host))).then(|| self.handoff.read(cx).moving(&id));
                 let mut rows = vec![];
                 for item in session_items(s, self.agents.observe_only(), &self.store.agents, self.agents.fork_offered(), handoff) {
                     match item {
@@ -520,6 +548,10 @@ impl Desktop {
                         SessionItem::Fork => rows.push(row("aside-menu-fork", "branch", "Fork session", MenuAction::Fork(id.clone()))),
                         SessionItem::Handoff(moving) => {
                             rows.push(row("aside-menu-handoff", "server", crate::handoff::menu_label(moving), MenuAction::Handoff(id.clone())))
+                        }
+                        SessionItem::Close if self.fleet.sandboxes.state.of_agent(&id).is_some() => {
+                            rows.push(MenuItem::Divider);
+                            rows.push(danger("aside-menu-close", "trash", "Close session…", MenuAction::Close(id.clone())));
                         }
                         SessionItem::Close if self.is_kept(&s.terminal_id, cx) => {}
                         SessionItem::Close => {

@@ -9,6 +9,9 @@ import Foundation
 import Stores
 import SwiftUI
 import Wire
+#if os(iOS)
+    import UIKit
+#endif
 
 /// The real screens over fixture stores, with the live updates to time: run by `zoes-bench ui` in an offscreen
 /// `NSHostingView` and, in a debug build, by the app (`-bench <name>`) on iOS.
@@ -48,7 +51,7 @@ public enum BenchScenes {
     }
 
     public static let scenarios: [Scenario] = [
-        Scenario(name: "chat-5000", up: true, follows: true, make: chat),
+        Scenario(name: "chat-5000", up: true, follows: true, make: { chat() }),
         Scenario(name: "changes-1500", make: changes),
         Scenario(name: "diff-20k", make: { diff(sideBySide: false) }),
         Scenario(name: "diff-20k-split", size: CGSize(width: 1024, height: 768), make: { diff(sideBySide: true) }),
@@ -61,9 +64,12 @@ public enum BenchScenes {
         var extras = [
             Scenario(name: "chat-send", up: true, make: chatSend), Scenario(name: "chat-reply", make: chatReply), Scenario(name: "chat-agents", up: true, make: { chatAgents() }),
             Scenario(name: "chat-subagent", make: { chatAgents(open: "tu-a1") }),
+            Scenario(name: "chat-live", up: true, make: chatLive),
+            Scenario(name: "chat-burst", up: true, make: { chat(burst: true) }),
             Scenario(name: "chat-open", up: true, follows: true, make: chatOpen), Scenario(name: "chat-reopen", up: true, make: chatReopen),
         ]
         #if os(iOS)
+            if #available(iOS 26, *) { extras.append(Scenario(name: "chat-typing", up: true, make: chatTyping)) }
             // The sheet iOS selects markdown text in, over the 258 KB document.
             extras.append(Scenario(name: "select-text", make: { Screen(view: AnyView(SelectTextSheet(Sample.markdownDocument(bytes: 258 * 1024)))) }))
         #endif
@@ -74,7 +80,7 @@ public enum BenchScenes {
 
     public static let agentId = "a-perf"
 
-    public static func chat() -> Screen {
+    public static func chat(burst: Bool = false) -> Screen {
         var items = Sample.chatPerf(items: Int(ProcessInfo.processInfo.environment["UIBENCH_ITEMS"] ?? "") ?? 5000)
         let seq = items.count
         items.append(TimelineItem(id: "s-u", seq: seq + 1, ts: Sample.now, body: .user(text: "Stream a long answer")))
@@ -88,12 +94,110 @@ public enum BenchScenes {
         host.apply([.message(.agentTimeline(.init(agentId: agentId, epoch: 1, items: items, hasOlder: false, maxSeq: seq + 2)))])
         store.flush()
         var text = "Streaming "
+        if burst {
+            text += (1...10).map { "Step \($0) is complete. The results are ready for review." }.joined(separator: "\n\n")
+            let item = TimelineItem(id: "s-a", seq: seq + 2, ts: Sample.now, body: .assistant(text: text))
+            let receive: @MainActor () -> Void = { host.apply([.message(.agentStream(.init(agentId: agentId, epoch: 1, item: item)))]) }
+            return Screen(view: AnyView(NavigationStack { ChatView(host: host, agentId: agentId) }), updates: [receive] + Array(repeating: {}, count: 119))
+        }
         let frames = Int(ProcessInfo.processInfo.environment["UIBENCH_FRAMES"] ?? "") ?? 60
         let updates = (0..<frames).map { frame -> @MainActor () -> Void in
             text += frame % 20 == 19 ? "end.\n\n" : "word "
             let item = TimelineItem(id: "s-a", seq: seq + 2, ts: Sample.now, body: .assistant(text: text))
             return { host.apply([.message(.agentStream(.init(agentId: agentId, epoch: 1, item: item)))]) }
         }
+        return Screen(view: AnyView(NavigationStack { ChatView(host: host, agentId: agentId) }), updates: updates)
+    }
+
+    #if os(iOS)
+        private static func chatTyping() -> Screen {
+            let agentId = "a-typing"
+            let (host, store, page) = pagedChat(agentId: agentId)
+            host.apply([.message(page)])
+            store.flush()
+            let text = ProcessInfo.processInfo.environment["UIBENCH_DRAFT"]
+                ?? String(repeating: "Hãy kiểm tra lại phần chuyển màn hình và cuộn trong ứng dụng. ", count: 100)
+            store.draft.text = text
+            func editor(in view: UIView) -> UITextView? {
+                if let input = view as? UITextView { return input }
+                for child in view.subviews {
+                    if let input = editor(in: child) { return input }
+                }
+                return nil
+            }
+            weak var input: UITextView?
+            var updates: [@MainActor () -> Void] = [{
+                input = ChatPrewarm.keyWindow.flatMap(editor)
+                precondition(input?.becomeFirstResponder() == true, "No active chat editor")
+                input?.selectedRange = NSRange(location: text.utf16.count, length: 0)
+            }]
+            updates += Array(repeating: {}, count: 45)
+            updates += Array(repeating: { input?.insertText("a") }, count: 100)
+            updates.append { precondition(store.draft.text == text + String(repeating: "a", count: 100), "Missing edits") }
+            return Screen(view: AnyView(NavigationStack { ChatView(host: host, agentId: agentId) }), updates: updates)
+        }
+    #endif
+
+    /// A reply streaming at the end of a chat, with tools and every kind of block that grows.
+    public static func chatLive() -> Screen {
+        var items = Sample.chatPerf(items: 60)
+        let seq = items.count
+        items.append(TimelineItem(id: "l-u", seq: seq + 1, ts: Sample.now, body: .user(text: "Fix the scroll")))
+        let agent = AgentSummary(
+            id: agentId, terminalId: "t-perf", title: "Perf", cwd: "/Users/mingo/dev/zoes", provider: "claude", model: "claude-opus-5-5",
+            effort: "high", access: "edits", status: .working, attached: true, epoch: 1, maxSeq: seq + 1, createdAt: Sample.now - 600_000,
+            updatedAt: Sample.now, branch: "perf", tokensUsed: 48_000, contextWindow: 1_000_000)
+        let host = HostModel.offline(hello: Sample.hello, messages: [.agentList(.init(agents: [agent]))])
+        let store = host.chat(agentId)
+        host.apply([.message(.agentTimeline(.init(agentId: agentId, epoch: 1, items: items, hasOlder: false, maxSeq: seq + 1)))])
+        store.flush()
+        let idle: @MainActor () -> Void = {}
+        var next = seq + 1
+        var updates: [@MainActor () -> Void] = []
+        func stream(_ item: TimelineItem, wait: Int) {
+            updates.append { host.apply([.message(.agentStream(.init(agentId: agentId, epoch: 1, item: item)))]) }
+            updates += Array(repeating: idle, count: wait)
+        }
+        func write(_ id: String, _ text: String) {
+            next += 1
+            var shown = ""
+            for (n, character) in text.enumerated() {
+                shown.append(character)
+                if n % 24 == 23 || shown.count == text.count { stream(TimelineItem(id: id, seq: next, ts: Sample.now, body: .assistant(text: shown)), wait: 5) }
+            }
+        }
+        func read(_ id: String, _ path: String) {
+            next += 1
+            for status in [ToolCall.Status.running, .ok] {
+                stream(TimelineItem(id: id, seq: next, ts: Sample.now, body: .tool(.init(toolUseId: id, name: "Read", detail: .read(path: path), status: status, durationMs: 10))), wait: 20)
+            }
+        }
+        write("l-1", "I'll start with the list, since that is where the rows are laid out, and then read how it follows its end while the reply grows.")
+        read("l-r1", "Sources/TranscriptView.swift")
+        read("l-r2", "Sources/RowView.swift")
+        write("l-2", """
+            The list keeps to its end as the reply grows. Three kinds of block grow in their own way:
+
+            - A paragraph wraps onto a new line of 24 points.
+            - A code block takes a line at a time.
+            - A table becomes one once its second line arrives.
+
+            ```swift
+            func follow() {
+                guard following else { return }
+                proxy.scrollTo(end, anchor: .bottom)
+            }
+            ```
+
+            | Block | Grows by |
+            |---|---|
+            | Text | 24 pt |
+            | Code | 18 pt |
+
+            That covers every block a reply is made of, and the words stay readable while they arrive on the screen one by one.
+            """)
+        next += 1
+        stream(TimelineItem(id: "l-end", seq: next, ts: Sample.now, body: .result(ok: true, durationMs: 9000, error: nil, usage: nil)), wait: 60)
         return Screen(view: AnyView(NavigationStack { ChatView(host: host, agentId: agentId) }), updates: updates)
     }
 
@@ -135,7 +239,8 @@ public enum BenchScenes {
         }]
         updates += Array(repeating: {}, count: 20)
         updates.append {
-            let echo = TimelineItem(id: "r-u", seq: seq + 1, ts: Sample.now, body: .user(text: prompt))
+            // Sent just now: an older prompt wouldn't settle the send.
+            let echo = TimelineItem(id: "r-u", seq: seq + 1, ts: Int(Date.now.timeIntervalSince1970 * 1000), body: .user(text: prompt))
             host.apply([.message(.agentStream(.init(agentId: agentId, epoch: 1, item: echo)))])
         }
         var text = ""
@@ -148,7 +253,7 @@ public enum BenchScenes {
     }
 
     /// A host with one idle chat, its page on offer (`UIBENCH_ITEMS`, 500 items, older ones remaining) and its store still empty.
-    private static func pagedChat() -> (host: HostModel, store: ChatStore, page: ServerMessage) {
+    private static func pagedChat(agentId: String = BenchScenes.agentId) -> (host: HostModel, store: ChatStore, page: ServerMessage) {
         let items = Sample.chatPerf(items: Int(ProcessInfo.processInfo.environment["UIBENCH_ITEMS"] ?? "") ?? 500)
         let agent = AgentSummary(
             id: agentId, terminalId: "t-perf", title: "Perf", cwd: "/Users/mingo/dev/zoes", provider: "claude", model: "claude-opus-5-5",

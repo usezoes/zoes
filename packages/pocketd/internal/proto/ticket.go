@@ -240,6 +240,31 @@ func (t Ticket) HoldsSlot() bool {
 	return t.State == TicketLive && slices.Contains([]string{TicketStarting, TicketWorking, TicketNeedsYou}, t.Status)
 }
 
+// Column is where t shows on the Board: the column picked by hand, else the one its state gives.
+func (t Ticket) Column() string {
+	if slices.Contains(PickColumns, t.Picked) {
+		return t.Picked
+	}
+	switch t.State {
+	case TicketTodo, TicketQueued:
+		return t.State
+	case TicketClosed:
+		if t.ClosedWhy == ClosedMerged {
+			return "merged"
+		}
+		return TicketClosed
+	}
+	switch t.Status {
+	case TicketNeedsYou, TicketFailed, TicketStopped:
+		return "needsYou"
+	case TicketStarting, TicketWorking:
+		return "working"
+	case TicketDone:
+		return "done"
+	}
+	return "inReview"
+}
+
 // Board is the full snapshot; it is never a delta.
 type Board struct {
 	Type    string       `json:"type"`

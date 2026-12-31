@@ -147,7 +147,7 @@ func (a *agent) call(tool, args string) string {
 // toolsOf is the tools the session of terminal has, as tools/list sends them.
 func toolsOf(t *testing.T, k *mcp.Toolkit, terminal string) (names []string, bytes int) {
 	t.Helper()
-	b, err := json.Marshal(k.List(terminal, false))
+	b, err := json.Marshal(k.List(mcp.Grant{Terminal: terminal}, false))
 	if err != nil {
 		t.Fatal(err)
 	}

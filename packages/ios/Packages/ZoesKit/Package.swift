@@ -24,9 +24,9 @@ let modules: [(name: String, deps: [Target.Dependency], tested: Bool)] = [
     ("MarkdownView", ["MarkdownModel", "Highlight", "DesignSystem"], true),
     ("CodeView", ["Highlight", "DiffModel", "DesignSystem"], true),
     ("AttachUI", ["Stores", "DesignSystem"], true),
-    ("FeatureChat", ["Stores", "AttachUI", "ChatModel", "Wire", "MarkdownView", "CodeView", "DesignSystem", "Domain", "Fixtures"], true),
+    ("FeatureChat", ["Stores", "AttachUI", "ChatModel", "Wire", "MarkdownModel", "MarkdownView", "CodeView", "DesignSystem", "Domain", "FileIcons", "Fixtures"], true),
     ("FeatureSessions", ["Stores", "AttachUI", "ChatModel", "DesignSystem", "Domain", "Fixtures"], true),
-    ("FeatureGit", ["Stores", "Client", "CodeView", "DiffModel", "DesignSystem", "Domain", "Fixtures"], true),
+    ("FeatureGit", ["Stores", "Client", "CodeView", "DiffModel", "DesignSystem", "Domain", "FileIcons", "Fixtures"], true),
     ("FeatureGitHub", ["Stores", "ChatModel", "MarkdownView", "DesignSystem", "Domain", "Fixtures"], true),
     ("FeatureFiles", ["Stores", "CodeView", "MarkdownView", "Highlight", "DesignSystem", "Domain", "Fixtures"], true),
     ("FeaturePairing", ["Stores", "Client", "DesignSystem", "Domain", "Fixtures", "Wire"], true),
@@ -43,7 +43,7 @@ let modules: [(name: String, deps: [Target.Dependency], tested: Bool)] = [
     ("BenchScenes", ["Client", "DesignSystem", "Domain", "FeatureChat", "FeatureFiles", "FeatureGit", "FeatureSessions", "Fixtures", "Stores", "Wire"], false),
 ]
 
-let resources: [String: [Resource]] = ["FileIcons": [.copy("Resources/material")], "DesignSystem": [.copy("Resources/pixel"), .process("Resources/Brands.xcassets")]]
+let resources: [String: [Resource]] = ["FileIcons": [.copy("Resources/material")], "DesignSystem": [.copy("Resources/mascot"), .copy("Resources/pixel"), .process("Resources/Brands.xcassets")]]
 
 /// Test modules that talk to a pocketd stand-in on loopback.
 let loopbackTested: Set = ["Client", "Stores"]

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"slices"
@@ -76,6 +77,21 @@ type session interface {
 	// Checkpoint keeps the screen after the first read bytes Read returned, for a pocketd that reattaches.
 	Checkpoint(read int64, screen []byte)
 }
+
+type sleeper struct{ *io.PipeReader }
+
+func asleep() sleeper {
+	r, _ := io.Pipe()
+	return sleeper{r}
+}
+
+func (sleeper) Write([]byte) (int, error) { return 0, ErrClosed }
+func (sleeper) Resize(int, int) error     { return nil }
+func (sleeper) Pid() int                  { return 0 }
+func (sleeper) Foreground() (int, error)  { return 0, nil }
+func (sleeper) Wait() int                 { return 0 }
+func (sleeper) Checkpoint(int64, []byte)  {}
+func (s sleeper) Stop(time.Duration)      { s.Close() }
 
 // checkpointEvery is how much output a Terminal reads between checkpoints.
 const checkpointEvery = 256 << 10
@@ -234,6 +250,10 @@ func (m *Manager) Reattach(c *holder.Client) (*Terminal, error) {
 	return m.attach(Info{ID: c.ID, Cmd: c.Cmd, Args: c.Args, Cwd: c.Cwd, Cols: c.Cols, Rows: c.Rows, Local: c.Local, SignIn: c.SignIn}, c, c.Snapshot, c.Tail)
 }
 
+func (m *Manager) Sleeping(info Info) (*Terminal, error) {
+	return m.attach(info, asleep(), nil, nil)
+}
+
 // attach lists a Terminal whose process already runs, its screen redrawn from
 // screen and the output after it.
 func (m *Manager) attach(info Info, sess session, screen, tail []byte) (*Terminal, error) {
@@ -286,7 +306,9 @@ func (m *Manager) Roots() map[int]string {
 	defer m.mu.Unlock()
 	roots := make(map[int]string, len(m.terminals))
 	for id, s := range m.terminals {
-		roots[s.Pid()] = id
+		if pid := s.Pid(); pid > 0 {
+			roots[pid] = id
+		}
 	}
 	return roots
 }
@@ -491,13 +513,28 @@ func (s *Terminal) Replace(cmd string, args, env []string, origin string) error 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.closed || s.asked {
 		return ErrClosed
 	}
 	sess, err := s.open(bin, Spec{ID: s.info.ID, Cmd: cmd, Args: args, Cwd: s.info.Cwd, Env: env, Cols: s.info.Cols, Rows: s.info.Rows, Local: s.info.Local})
 	if err != nil {
 		return err
 	}
+	s.replace(sess, cmd, args, origin)
+	return nil
+}
+
+func (s *Terminal) Sleep() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.asked {
+		return ErrClosed
+	}
+	s.replace(asleep(), "", nil, "")
+	return nil
+}
+
+func (s *Terminal) replace(sess session, cmd string, args []string, origin string) {
 	old := s.sess
 	s.sess, s.fed, s.read = sess, 0, 0
 	s.info.Cmd, s.info.Args, s.origin = cmd, args, origin
@@ -507,7 +544,6 @@ func (s *Terminal) Replace(cmd string, args, env []string, origin string) error 
 	s.broadcast(Event{Kind: "output", Data: reset})
 	go old.Stop(0)
 	go s.pump(sess)
-	return nil
 }
 
 // Prompt types text, then Enter. TUIs treat a fast "text\r" burst as a paste

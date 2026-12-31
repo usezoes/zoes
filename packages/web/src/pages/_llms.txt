@@ -2,7 +2,7 @@
 
 > Zoes is a source-available desktop workspace for running coding agents in parallel on macOS, Linux and Windows. It uses the agent CLIs installed on each machine. The background service, pocketd, keeps sessions running after you close the window.
 
-Local use needs no Zoes account. Zoes Cloud optionally links machines and phones. The [Sustainable Use License 1.0](https://github.com/usezoes/zoes/blob/main/LICENSE) allows personal, noncommercial and internal business use. Redistribution must be free of charge and noncommercial.
+Local use needs no Zoes account. Zoes Cloud links computers and iPhones through direct connections. You can also pair an iPhone or Android phone over Tailscale. The [Sustainable Use License 1.0](https://github.com/usezoes/zoes/blob/main/LICENSE) allows personal, noncommercial and internal business use. Redistribution must be free of charge and noncommercial.
 
 For a specific task, read the relevant Markdown file below. Each file links to its source page on zoes.dev. The combined file includes all docs without the blog or comparisons.
 
@@ -45,9 +45,14 @@ For a specific task, read the relevant Markdown file below. Each file links to i
 
 - [Source on GitHub](https://github.com/usezoes/zoes): Code, issues, releases and the Sustainable Use License.
 - [Latest macOS DMG](https://zoes.dev/download/mac): Universal, signed and notarized, updated through Sparkle.
+- [Linux archive](https://zoes.dev/download/linux) for x86-64.
+- [Windows installer](https://zoes.dev/download/windows) or [portable ZIP](https://zoes.dev/download/windows-zip) for x64.
+- [iPhone app](https://zoes.dev/download/ios) for iOS 18 or later.
+- [Android build instructions](https://zoes.dev/docs/android.md) for Android 8.0 or later.
 
 ## Optional
 
 - [Privacy](https://zoes.dev/privacy): Privacy policy for the iPhone app, Zoes Cloud and this site.
 - [Terms](https://zoes.dev/terms): Terms of service.
 - [Support](https://zoes.dev/support): Where to get help.
+- [Sponsor](https://zoes.dev/sponsor): Pay for Zoes development, once or monthly. Optional; unlocks nothing.

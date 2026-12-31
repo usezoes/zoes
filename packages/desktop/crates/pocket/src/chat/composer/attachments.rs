@@ -1,7 +1,7 @@
 use super::ComposerState;
 use crate::composer::element_card::element_card;
 use crate::composer::elements;
-use crate::composer::file_card::file_card;
+use crate::composer::file_card::{Thumbnail, file_card};
 use crate::composer::{Draft, Held};
 use crate::desktop::Desktop;
 use gpui_kit::component::tooltip::Tooltip;
@@ -70,7 +70,7 @@ pub(super) fn strip(draft: &Draft, cx: &Context<ComposerState>) -> Option<Div> {
             .rounded(px(8.))
             .border_1()
             .border_color(hairline(0.10))
-            .child(img(a.image.clone()).size(px(54.)).rounded(px(7.)).object_fit(ObjectFit::Cover))
+            .child(Thumbnail { source: a.image.clone(), radius: 7. })
             .child(remove("chat-image-remove", |d, i| _ = d.images.remove(i), i))
     });
     let files = draft.files.iter().enumerate().map(|(i, path)| {

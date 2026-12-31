@@ -46,6 +46,7 @@ struct Lexer {
     var i: Int
     var end: Int
     var out: [RawSpan] = []
+    private var depth = 0
 
     init(_ bytes: UnsafeBufferPointer<UInt8>, start: Int = 0, end: Int? = nil) {
         b = bytes
@@ -53,10 +54,19 @@ struct Lexer {
         self.end = end ?? bytes.count
     }
 
+    /// Runs `lex` one level deeper, or leaves the rest plain: a thousand unclosed `$(` overflow the stack.
+    mutating func nested(_ lex: (inout Self) -> Void) {
+        guard depth < 64 else {
+            i = end
+            return
+        }
+        depth += 1
+        lex(&self)
+        depth -= 1
+    }
+
     /// The byte at `k`, or 0 past the end.
     @inline(__always) func at(_ k: Int) -> UInt8 { k < end && k >= 0 ? b[k] : 0 }
-
-    @inline(__always) func peek(_ offset: Int = 0) -> UInt8 { at(i + offset) }
 
     @inline(__always) mutating func emit(_ kind: TokenKind, _ start: Int, _ stop: Int) {
         // A token never reaches back over one already found.
@@ -115,21 +125,23 @@ struct Lexer {
         let start = i
         if b[i] == UInt8(ascii: "0"), "xXoObB".utf8.contains(at(i + 1)) {
             i += 2
-            while i < end, isIdent(b[i]) { i += 1 }
         } else {
-            while i < end, isDigit(b[i]) || b[i] == UInt8(ascii: "_") { i += 1 }
+            skipDecimalDigits()
             if at(i) == UInt8(ascii: "."), isDigit(at(i + 1)) {
                 i += 1
-                while i < end, isDigit(b[i]) || b[i] == UInt8(ascii: "_") { i += 1 }
+                skipDecimalDigits()
             }
-            if at(i) | 0x20 == UInt8(ascii: "e"), isDigit(at(i + 1)) || ((at(i + 1) == UInt8(ascii: "+") || at(i + 1) == UInt8(ascii: "-")) && isDigit(at(i + 2))) {
-                i += 2
-                while i < end, isDigit(b[i]) { i += 1 }
+            if "eE".utf8.contains(at(i)) {
+                i += 1
+                if "+-".utf8.contains(at(i)), isDigit(at(i + 1)) { i += 1 }
             }
-            // Suffixes: 10u32, 1.5f, 10L, 10n.
-            while i < end, isIdent(b[i]) { i += 1 }
         }
+        while i < end, isIdent(b[i]) { i += 1 }
         emit(.number, start, i)
+    }
+
+    private mutating func skipDecimalDigits() {
+        while i < end, isDigit(b[i]) || b[i] == UInt8(ascii: "_") { i += 1 }
     }
 
     /// Steps over one UTF-8 scalar.
@@ -142,7 +154,6 @@ struct Lexer {
 @inline(__always) func isDigit(_ c: UInt8) -> Bool { c &- 0x30 < 10 }
 @inline(__always) func isLetter(_ c: UInt8) -> Bool { (c | 0x20) &- 0x61 < 26 }
 @inline(__always) func isUpper(_ c: UInt8) -> Bool { c &- 0x41 < 26 }
-@inline(__always) func isLower(_ c: UInt8) -> Bool { c &- 0x61 < 26 }
 /// Letters, digits, `_`, `$` and any non-ASCII byte, so a word never ends inside a character.
 @inline(__always) func isIdent(_ c: UInt8) -> Bool { isLetter(c) || isDigit(c) || c == 0x5F || c == 0x24 || c >= 0x80 }
 @inline(__always) func isIdentStart(_ c: UInt8) -> Bool { isLetter(c) || c == 0x5F || c >= 0x80 }

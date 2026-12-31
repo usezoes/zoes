@@ -7,8 +7,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 import Wire
 
-/// One file: code, rendered markdown (or its source), an image to zoom, an SVG, or why it can't be shown. A path that
-/// turns out to be a folder shows the tree there.
+/// One file: code, rendered markdown (or its source), an image to zoom, an SVG, a document in Quick Look, or why it can't be
+/// shown. A path that turns out to be a folder shows the tree there.
 @MainActor
 struct FilePreviewScreen: View {
     let files: FilesStore
@@ -62,8 +62,21 @@ struct FilePreviewScreen: View {
             content(shown, read)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .topBar { bar(read, shown) }.screenBackground()
-        .task(id: preview.path) { if reads { files.load(preview) } }
+        .screenBackground()
+        #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                TopBarTitle(FileText.baseName(preview.path)) {
+                    if let subtitle = PreviewBody.subtitle(read, path: preview.path, source: showsSource) {
+                        Text(subtitle).truncationMode(.head)
+                    }
+                }
+            }
+            ToolbarItemGroup(placement: .primaryAction) { actions(read, shown) }
+        }
+        .task(id: ObjectIdentifier(preview)) { if reads { files.load(preview) } }
         .navigationDestination(item: $linked) { pick in
             FilePreviewScreen(files: files, preview: files.preview(tree: preview.tree, path: pick.path), line: pick.line, context: context)
         }
@@ -126,6 +139,8 @@ struct FilePreviewScreen: View {
             }
         case .image(let data):
             ImagePreview(data: data, name: FileText.baseName(preview.path), read: read)
+        case .document(let data):
+            DocumentPreview(data: data, name: FileText.baseName(preview.path))
         case .failed(let message):
             EmptyState("Can't show this file", mood: .stuck, detail: message, actionTitle: "Try Again") { files.load(preview) }
         case .note(let text, let systemImage, let detail):
@@ -160,33 +175,22 @@ struct FilePreviewScreen: View {
         finding = true
     }
 
-    private func bar(_ read: FsRead?, _ shown: PreviewBody) -> some View {
-        TopBar {
-            TopBarTitle(FileText.baseName(preview.path)) {
-                if let subtitle = PreviewBody.subtitle(read, path: preview.path, source: showsSource) {
-                    if case .code = shown {
-                        Text(subtitle).font(.system(size: 12, design: .monospaced)).truncationMode(.head)
-                    } else {
-                        Text(subtitle).truncationMode(.head)
-                    }
+    @ViewBuilder
+    private func actions(_ read: FsRead?, _ shown: PreviewBody) -> some View {
+        switch shown {
+        case .image, .svg, .document:
+            if let read { share(read) }
+        default:
+            if PreviewBody.hasSource(read, path: preview.path), !PreviewBody.isSVG(read) {
+                Button(showsSource ? "Show Rendered" : "Show Source", systemImage: "chevron.left.forwardslash.chevron.right") {
+                    setSource(!showsSource)
                 }
             }
-        } trailing: {
-            switch shown {
-            case .image, .svg:
-                if let read { share(read, iconOnly: true) }
-            default:
-                if PreviewBody.hasSource(read, path: preview.path), !PreviewBody.isSVG(read) {
-                    Button { setSource(!showsSource) } label: { CircleMenuLabel(systemName: "chevron.left.forwardslash.chevron.right") }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(showsSource ? "Show Rendered" : "Show Source")
-                }
-                if read?.kind == .text, !PreviewBody.hasSource(read, path: preview.path) || showsSource {
-                    CircleButton(.search, label: "Find") { find(shown) }
-                        .keyboardShortcut("f", modifiers: .command)
-                }
-                more(read, shown)
+            if read?.kind == .text, !PreviewBody.hasSource(read, path: preview.path) || showsSource {
+                Button("Find", systemImage: "magnifyingglass") { find(shown) }
+                    .keyboardShortcut("f", modifiers: .command)
             }
+            more(read, shown)
         }
     }
 
@@ -196,9 +200,11 @@ struct FilePreviewScreen: View {
     }
 
     private var sourcePicker: some View {
-        SegmentedControl([Segment("preview", title: "Preview"), Segment("source", title: "Source")], selected: showsSource ? "source" : "preview") {
-            setSource($0 == "source")
+        Picker("View", selection: Binding(get: { showsSource }, set: setSource)) {
+            Text("Preview").tag(false)
+            Text("Source").tag(true)
         }
+        .pickerStyle(.segmented)
     }
 
     private func more(_ read: FsRead?, _ shown: PreviewBody) -> some View {
@@ -214,14 +220,11 @@ struct FilePreviewScreen: View {
             #endif
             Button { goingTo = true } label: { Label("Go to File", systemImage: "doc.text.magnifyingglass") }
             if case .code = shown { settings }
-            if let read { share(read, iconOnly: false) }
+            if let read { share(read) }
             Button { files.load(preview) } label: { Label("Reload", systemImage: "arrow.clockwise") }
         } label: {
-            CircleMenuLabel(icon: .more)
+            Label("More", systemImage: "ellipsis")
         }
-        .menuIndicator(.hidden)
-        .buttonStyle(.plain)
-        .accessibilityLabel("More")
     }
 
     /// The desktop's Files settings for code: wrap, line numbers, text size.
@@ -251,34 +254,43 @@ struct FilePreviewScreen: View {
     }
 
     @ViewBuilder
-    private func share(_ read: FsRead, iconOnly: Bool) -> some View {
+    private func share(_ read: FsRead) -> some View {
         let name = FileText.baseName(preview.path)
-        let label = { shareLabel(iconOnly: iconOnly) }
+        let label = { Label("Share", systemImage: "square.and.arrow.up") }
         if let text = read.text {
             ShareLink(item: text, subject: Text(name), preview: SharePreview(name), label: label)
         } else if let data = read.data {
-            ShareLink(item: SharedImage(data: data, name: name), preview: SharePreview(name), label: label)
+            ShareLink(item: SharedFile(data: data, name: name), preview: SharePreview(name), label: label)
         }
-    }
-
-    @ViewBuilder
-    private func shareLabel(iconOnly: Bool) -> some View {
-        if iconOnly { CircleMenuLabel(icon: .external) } else { Label("Share", systemImage: "square.and.arrow.up") }
     }
 }
 
-/// An image shared as its own bytes, written to a file only once the reader shares it.
-struct SharedImage: Transferable {
+/// A file's bytes under its name, written out when shared or shown in Quick Look.
+struct SharedFile: Transferable {
     let data: Data
     let name: String
 
+    /// The bytes as a file of their own name, in a folder of its own.
+    func write() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appending(path: name)
+        try data.write(to: url)
+        return url
+    }
+
+    private var type: UTType { UTType(filenameExtension: FileText.ext(name)) ?? .data }
+
+    /// A representation's type is fixed, so each kind has its own and a file offers only the one that fits.
     static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(exportedContentType: .image) { image in
-            let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let url = dir.appending(path: image.name)
-            try image.data.write(to: url)
-            return SentTransferredFile(url)
-        }
+        representation(.image)
+        representation(.pdf)
+        FileRepresentation(exportedContentType: .data) { file in SentTransferredFile(try file.write()) }
+            .exportingCondition { !$0.type.conforms(to: .image) && !$0.type.conforms(to: .pdf) }
+    }
+
+    private static func representation(_ type: UTType) -> some TransferRepresentation<SharedFile> {
+        FileRepresentation(exportedContentType: type) { file in SentTransferredFile(try file.write()) }
+            .exportingCondition { $0.type.conforms(to: type) }
     }
 }

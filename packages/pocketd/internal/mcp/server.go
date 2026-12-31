@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -108,15 +109,30 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (r rpcRequest) uploadsTicketFiles() bool {
+	var p struct {
+		Name      string `json:"name"`
+		Arguments struct {
+			Files []struct{} `json:"files"`
+		} `json:"arguments"`
+	}
+	return r.Method == "tools/call" && json.Unmarshal(r.Params, &p) == nil && p.Name == "zoes_ticket_comment" && len(p.Arguments.Files) > 0
+}
+
 func (s *Server) post(w http.ResponseWriter, r *http.Request, g Grant, direct bool) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
+	// A single Board comment can carry 8 MiB of files, about 11 MiB in base64.
+	const maxUpload = 12 << 20
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxUpload+1))
 	if err != nil {
 		http.Error(w, "bad body", http.StatusBadRequest)
 		return
 	}
-	trimmed := strings.TrimSpace(string(body))
+	if len(body) > maxUpload {
+		http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
+		return
+	}
 	var reqs []rpcRequest
-	batch := strings.HasPrefix(trimmed, "[")
+	batch := bytes.HasPrefix(bytes.TrimSpace(body), []byte("["))
 	if batch {
 		err = json.Unmarshal(body, &reqs)
 	} else {
@@ -126,6 +142,10 @@ func (s *Server) post(w http.ResponseWriter, r *http.Request, g Grant, direct bo
 	}
 	if err != nil {
 		writeJSON(w, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32700, "parse error"}})
+		return
+	}
+	if len(body) > 4<<20 && (len(reqs) != 1 || !reqs[0].uploadsTicketFiles()) {
+		http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
 		return
 	}
 	var out []rpcResponse
@@ -173,12 +193,12 @@ func (s *Server) call(ctx context.Context, g Grant, direct bool, req rpcRequest)
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": true}},
 			"serverInfo":      map[string]any{"name": "zoes", "version": s.Version},
-			"instructions":    browserHint + " For delegation, call orchestrator_capabilities first. Use tool_search to discover more Zoes tools. The chat draws images. Whenever you make, take or find an image the user should see (a screenshot, a picture you drew, a chart), show it: put ![alt](/absolute/path.png) in your final reply as its own paragraph, with a blank line before and after; wrap a path with spaces in angle brackets, ![alt](</my shot.png>). Naming the path or linking it doesn't show it.",
+			"instructions":    browserHint + " For delegation, call orchestrator_capabilities first. Use tool_search to discover more Zoes tools; when the user talks of tickets or their Board, search \"ticket\". The chat draws images. Whenever you make, take or find an image the user should see (a screenshot, a picture you drew, a chart), show it: put ![alt](/absolute/path.png) in your final reply as its own paragraph, with a blank line before and after; wrap a path with spaces in angle brackets, ![alt](</my shot.png>). Naming the path or linking it doesn't show it. The chat also hands over files. To send the user a file (a PDF, a report, an archive), link it in your final reply as its own paragraph: [report.pdf](/absolute/path/report.pdf), or [my report](</my report.pdf>) for a path with spaces. They open and download it from any of their devices, wherever you run. A path alone in inline code opens too, as a small chip.",
 		}
 	case "ping":
 		res.Result = map[string]any{}
 	case "tools/list":
-		res.Result = map[string]any{"tools": s.Tools.List(g.Terminal, direct)}
+		res.Result = map[string]any{"tools": s.Tools.List(g, direct)}
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`

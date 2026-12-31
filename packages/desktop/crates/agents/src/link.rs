@@ -1,4 +1,4 @@
-use crate::caps::{BOAT_CAP, CAPS, CLOUD_CAP, DELIVERY_CAP, PORTS_CAP};
+use crate::caps::{CAPS, CLOUD_CAP, DELIVERY_CAP, PORTS_CAP, SANDBOX_CAP};
 use crate::event::{Frame, automation_event, board_event, delegation_event, host_event, launch_event, names_event, registry_event};
 use crate::ids::PAIR;
 use crate::linklog::LinkLog;
@@ -90,7 +90,7 @@ pub(crate) fn hello(token: Option<&str>, peer: Peer) -> Value {
         caps.push(CLOUD_CAP);
     }
     if peer == Peer::ThisMac {
-        caps.push(BOAT_CAP);
+        caps.push(SANDBOX_CAP);
     }
     if peer == Peer::Cloud {
         caps.push(crate::workspace::TERMINAL_CAP);
@@ -160,6 +160,7 @@ impl Carry {
         loop {
             let left = until.saturating_duration_since(Instant::now());
             match queue.recv_timeout(left) {
+                Ok(m) if stale_later(&m) => _ = self.report(tx, vec![Event::AutomationError(UNSENT.into())]),
                 Ok(m) => {
                     let events = if is_prompt(&m) { self.resend.hold(m.clone(), Instant::now()) } else { Vec::new() };
                     self.held.push_back(m);
@@ -283,7 +284,7 @@ pub(crate) fn serve<S: Socket>(
             .or_else(|| crate::ports::decode(&f.kind, &raw))
             .or_else(|| crate::sim::decode(&f.kind, &raw))
             .or_else(|| crate::setup::decode(&f.kind, &raw))
-            .or_else(|| crate::boat::decode(&f.kind, &raw))
+            .or_else(|| crate::sandbox::decode(&f.kind, &raw))
             .or_else(|| hosts::decode(&f.kind, &raw))
             .or_else(|| cloud::decode(&f.kind, &raw))
             .or_else(|| delegation_event(&f.kind, &raw))
@@ -399,6 +400,11 @@ fn prepares_ticket(m: &Value) -> bool {
     m["type"] == "board.save" && m["id"].as_str().is_some_and(|id| id.starts_with(crate::ids::BOARD_PREPARE))
 }
 
+/// Whether `m` would surprise the user if it went out once pocketd is back, rather than when they asked.
+fn stale_later(m: &Value) -> bool {
+    matches!(m["type"].as_str(), Some("automation.run" | "automation.enable" | "automation.delete"))
+}
+
 /// The failure event for requests that the app tracks.
 pub(super) fn refused(m: &Value, reason: &str) -> Option<Event> {
     let field = |key: &str| m[key].as_str().unwrap_or_default().to_string();
@@ -435,6 +441,20 @@ mod tests {
     use uds_windows::UnixListener;
 
     type Ws = tungstenite::WebSocket<UnixStream>;
+
+    #[test]
+    fn an_automation_isnt_run_paused_or_deleted_later_when_the_link_is_down() {
+        let (ask, queue) = std::sync::mpsc::channel();
+        let (tx, mut events) = unbounded();
+        for kind in ["automation.run", "automation.enable", "automation.delete", "automation.save"] {
+            ask.send(json!({"type": kind, "id": kind})).unwrap();
+        }
+        let mut carry = Carry::new("vps".into(), None);
+        carry.wait_out(&queue, &tx, Duration::from_millis(50));
+        assert_eq!(carry.held.iter().map(|m| m["type"].clone()).collect::<Vec<_>>(), [json!("automation.save")], "what was typed is kept");
+        let refused = std::iter::from_fn(|| events.try_recv().ok()).filter(|ev| matches!(ev, Event::AutomationError(m) if m == UNSENT)).count();
+        assert_eq!(refused, 3);
+    }
 
     #[test]
     fn an_acknowledged_setup_reports_failure_when_its_connection_drops() {
@@ -556,7 +576,7 @@ mod tests {
     #[test]
     fn browser_requests_come_from_this_mac_and_hosts_and_require_an_in_app_browser() {
         let mut local = CAPS.to_vec();
-        local.extend(["cloud.v1", "boat.v1"]);
+        local.extend(["cloud.v1", "sandbox.v1"]);
         if cfg!(any(feature = "browser", target_os = "windows", target_os = "macos")) {
             local.push("browser.v1");
         }
@@ -570,8 +590,8 @@ mod tests {
     }
 
     #[test]
-    fn only_this_macs_pocketd_is_asked_for_the_boat_account() {
-        let speaks = |peer| hello(None, peer)["caps"].as_array().unwrap().iter().any(|c| c == BOAT_CAP);
+    fn only_this_macs_pocketd_is_asked_for_sandboxes() {
+        let speaks = |peer| hello(None, peer)["caps"].as_array().unwrap().iter().any(|c| c == SANDBOX_CAP);
         assert!(speaks(Peer::ThisMac));
         assert!(!speaks(Peer::Host));
         assert!(!speaks(Peer::Cloud));

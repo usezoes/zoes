@@ -182,15 +182,32 @@ func agentTree() {
     #expect(rows.first { $0.index == 3 }?.through == [true])
 }
 
-@Test("layout scrolls to the end at most 120 times a second, and may again the next second")
-func layoutScrollsToTheEndAreCappedPerSecond() {
+@Test("layout scrolls a list at most 48 times in a tenth of a second, and may again in the next")
+func layoutScrollsAreCapped() {
     var limit = SnapLimit()
     let start = Date(timeIntervalSinceReferenceDate: 0)
-    let burst = (0..<121).map { _ in limit.allows(at: start) }
-    #expect(burst.filter { $0 }.count == 120)
+    let burst = (0..<49).map { _ in limit.allows(at: start) }
+    #expect(burst.filter { $0 }.count == 48)
     #expect(burst.last == false)
-    let nextSecond = limit.allows(at: start.addingTimeInterval(1))
-    #expect(nextSecond)
+    let next = limit.allows(at: start.addingTimeInterval(0.1))
+    #expect(next)
+}
+
+@Test("two scrolls a frame at 120 Hz, as a row easing taller makes, are never capped")
+func anEasingRowStaysUnderTheScrollCap() {
+    var limit = SnapLimit()
+    let frames = (0..<240).map { limit.allows(at: Date(timeIntervalSinceReferenceDate: Double($0 / 2) / 120)) }
+    #expect(!frames.contains(false))
+}
+
+@Test("a row eases to its new height when its text changes, not when it first shows or the screen turns")
+func rowsEaseOnlyAsTheirTextChanges() {
+    let short = CGSize(width: 361, height: 40), tall = CGSize(width: 361, height: 80)
+    #expect(EasedHeight.eases(from: short, to: tall, opening: false))
+    #expect(EasedHeight.eases(from: tall, to: short, opening: false))
+    #expect(!EasedHeight.eases(from: nil, to: short, opening: false))
+    #expect(EasedHeight.eases(from: nil, to: short, opening: true))
+    #expect(!EasedHeight.eases(from: short, to: CGSize(width: 700, height: 20), opening: false))
 }
 
 @Test("the Simulator page's posts read as a shot, a prompt or a close, and anything else is ignored")
@@ -325,4 +342,127 @@ func theBrowserNamesTheSite() throws {
 @MainActor
 private final class Reads {
     var count = 0
+}
+
+@MainActor
+@Test func takingTheListCancelsTheGlideToItsEnd() {
+    let scroll = ScrollState()
+    let glide = Task { @MainActor in }
+    scroll.glide = glide
+    scroll.userMoves(true)
+    #expect(glide.isCancelled)
+    #expect(scroll.glide == nil)
+    #expect(!scroll.following)
+}
+
+@MainActor
+@Test("a list that follows goes back for less than a line, and not under a finger")
+func aFollowingListGoesBackForLessThanALine() {
+    let scroll = ScrollState()
+    #expect(scroll.strays(1))
+    #expect(scroll.strays(-1))
+    #expect(!scroll.strays(0.5))
+    scroll.userMoves(true)
+    #expect(!scroll.strays(100))
+}
+
+@MainActor
+@Test func aListFlickedToItsEndFollowsOnceItRests() {
+    let scroll = ScrollState()
+    scroll.userMoves(true)
+    scroll.laidOut(distance: 2)
+    #expect(!scroll.following)
+    scroll.userMoves(false)
+    #expect(scroll.following)
+}
+
+@MainActor
+@Test("a list flicked to its end follows even if a row eased taller before it rested")
+func aListFlickedToAnEasingEndFollows() {
+    let scroll = ScrollState()
+    scroll.userMoves(true)
+    scroll.laidOut(distance: 300)
+    scroll.laidOut(distance: -20)
+    scroll.laidOut(distance: 25)
+    scroll.userMoves(false)
+    #expect(scroll.following)
+}
+
+@MainActor
+@Test("a list brought to its end and pulled back up in one drag stays there")
+func aListPulledBackFromItsEndStaysThere() {
+    let scroll = ScrollState()
+    scroll.userMoves(true)
+    scroll.laidOut(distance: 300, moved: 0)
+    scroll.laidOut(distance: 0, moved: -300)
+    scroll.laidOut(distance: 40, moved: 40)
+    scroll.userMoves(false)
+    #expect(!scroll.following)
+}
+
+@Test("a list's movement is read off a row above its end, not off the row that grew")
+func aListsMovementLeavesOutGrowth() {
+    let old = [RowFrame(ix: 4, minY: 100, maxY: 200), RowFrame(ix: 5, minY: 200, maxY: 220), RowFrame(ix: RowFrame.end, minY: 220, maxY: 220)]
+    let grown = [RowFrame(ix: 4, minY: 100, maxY: 200), RowFrame(ix: 5, minY: 200, maxY: 248), RowFrame(ix: RowFrame.end, minY: 248, maxY: 248)]
+    let pulled = [RowFrame(ix: 5, minY: 230, maxY: 250), RowFrame(ix: RowFrame.end, minY: 250, maxY: 250)]
+    #expect(RowFrame.moved(from: old, to: grown) == 0)
+    #expect(RowFrame.moved(from: old, to: pulled) == 30)
+    #expect(RowFrame.moved(from: [], to: old) == 0)
+}
+
+@MainActor
+@Test("a list nudged up from its end stays there")
+func aListNudgedUpFromItsEndStaysThere() {
+    let scroll = ScrollState()
+    scroll.laidOut(distance: 0)
+    scroll.userMoves(true)
+    scroll.laidOut(distance: 1)
+    scroll.laidOut(distance: 25)
+    scroll.userMoves(false)
+    #expect(!scroll.following)
+}
+
+@MainActor
+@Test func aListLeftAboveItsEndStaysThere() {
+    let scroll = ScrollState()
+    scroll.userMoves(true)
+    scroll.laidOut(distance: 3)
+    scroll.userMoves(false)
+    #expect(!scroll.following)
+}
+
+@MainActor
+@Test func aParkedListStaysPutThroughAScrollToItsEnd() {
+    let scroll = ScrollState()
+    scroll.parked = true
+    scroll.userMoves(true)
+    scroll.laidOut(distance: 0)
+    scroll.userMoves(false)
+    #expect(!scroll.following)
+}
+
+@Suite("Sent files")
+struct SentFileTests {
+    @Test("a paragraph of file links sends each file with its name, type, folder and link")
+    func files() {
+        let files = SentFile.all(in: "[the report](/home/dev/out/Q3%20report.pdf)\n[log](logs/build.log:12)")
+        #expect(files?.map(\.name) == ["Q3 report.pdf", "build.log"])
+        #expect(files?.map(\.detail) == ["PDF · /home/dev/out", "LOG · logs"])
+        #expect(files?.map(\.link) == [.file(path: "/home/dev/out/Q3 report.pdf", line: nil), .file(path: "logs/build.log", line: 12)])
+    }
+
+    @Test("a file with no extension or no folder says only what it has")
+    func partial() {
+        #expect(SentFile.all(in: "[m](/w/Makefile) [e](/w/.env) [r](report.pdf) [n](notes) [t](/Makefile)")?.map(\.detail) == ["/w", "/w", "PDF", "", ""])
+    }
+
+    @Test("web addresses, sessions, folders and links amid other text stay links")
+    func stayLinks() {
+        for markdown in [
+            "[w](https://x.dev/a.pdf)", "[s](anywhere://session/a2)", "[m](mailto:a@x.dev)", "[d](/home/dev/out/)", "[h](#top)",
+            "[a](/a.pdf) [w](https://x.dev)", "See [a](/a.pdf)", "[a](/a.pdf) and [b](/b.pdf)", "- [a](/a.pdf)", "> [a](/a.pdf)", "    [a](/a.pdf)",
+        ] {
+            #expect(SentFile.all(in: markdown) == nil, "\(markdown)")
+        }
+    }
 }

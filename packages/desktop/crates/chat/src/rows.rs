@@ -57,7 +57,7 @@ pub enum Row {
         turn: usize,
         block: usize,
     },
-    /// A page the agent rendered for the user, which stays in sight when its reply's work folds.
+    /// A page the agent rendered for the user, whose card stays in sight when its reply's work folds.
     Page {
         turn: usize,
         block: usize,
@@ -306,12 +306,39 @@ pub fn narrates(turn: &Turn, block: usize) -> bool {
     block < work_end(turn) && matches!(turn.blocks.get(block), Some(Block::Text(_)))
 }
 
+/// Shorter text before a follow-up is a progress note, not what the user followed up on.
+const FOLLOWED_UP_CHARS: usize = 160;
+
+/// Whether a reply's shut fold leaves block `block` of `turn` in sight. Text along the way stays only if the reply says
+/// nothing after it, or it is part of a long text the user followed up on.
+pub fn outlasts_fold(t: &Transcript, turn: usize, block: usize) -> bool {
+    let own = &t.turns[turn];
+    if !matches!(own.blocks.get(block), Some(Block::Text(_))) {
+        return true;
+    }
+    let Some(fold) = fold_of(t, turn) else { return true };
+    let end = folded(t, fold).end;
+    // Reports lay out as one row, so a reply a follow-up came into while it took one in has no fold to open.
+    if end > fold + 1 && reports(&t.turns[fold]) {
+        return true;
+    }
+    let step = |b: &Block| matches!(b, Block::Tool(c) if !matches!(c.kind, ToolKind::Question(_)));
+    let tail = own.blocks.iter().rposition(step).map_or(0, |b| b + 1);
+    let length = |b: &Block| if let Block::Text(m) | Block::Plan(m) = b { m.text.trim().chars().count() } else { 0 };
+    if block >= tail && (turn + 1 == end || own.blocks[tail..].iter().map(length).sum::<usize>() >= FOLLOWED_UP_CHARS) {
+        return true;
+    }
+    let later = t.turns[turn + 1..end].iter().flat_map(|turn| &turn.blocks);
+    own.blocks[block + 1..].iter().chain(later).all(|b| length(b) == 0)
+}
+
 /// A block that says something happened without the agent being at work: a compaction, or news of a delegated session.
 fn aside(b: &Block) -> bool {
     matches!(b, Block::Compacted { .. } | Block::Delivered(_))
 }
 
-fn compaction(turn: &Turn) -> bool {
+/// Whether `turn` is a compaction between replies, rather than part of one.
+pub fn compaction(turn: &Turn) -> bool {
     turn.prompt.is_none() && !turn.blocks.is_empty() && turn.blocks.iter().all(aside)
 }
 
@@ -434,8 +461,12 @@ pub fn reply(t: &Transcript, turn: usize) -> Option<Range<usize>> {
     if turn + 1 < t.turns.len() && steered(t, turn + 1) {
         return None;
     }
-    let start = (0..=turn).rev().find(|&ix| ix == 0 || !steered(t, ix))?;
-    Some(start..turn + 1)
+    Some(reply_start(t, turn)..turn + 1)
+}
+
+/// The turn that begins the reply `turn` is part of, which no later steer changes.
+pub fn reply_start(t: &Transcript, turn: usize) -> usize {
+    (0..=turn).rev().find(|&ix| !steered(t, ix)).unwrap_or(0)
 }
 
 /// What a reply that ended well took, summed over its turns; None when its last turn failed or is still open.
@@ -699,6 +730,51 @@ mod tests {
     }
 
     #[test]
+    fn a_shut_fold_leaves_the_answer_but_not_the_text_between_steps() {
+        let plan = Block::Plan(msg("1. Split it"));
+        let t = one(vec![text("Let me look."), shell(), plan, text("Now the tests."), shell(), text("All green."), text("Ship it?")]);
+        let kept: Vec<usize> = (0..7).filter(|&b| outlasts_fold(&t, 0, b)).collect();
+        assert_eq!(kept, [1, 2, 4, 5, 6], "a plan is for the user to read, wherever it comes");
+    }
+
+    #[test]
+    fn a_written_page_is_a_step_to_the_text_around_it_but_a_question_is_not() {
+        let around = |step| one(vec![text("I'll build the page."), step, text("Done.")]);
+        let page = around(call(ToolKind::Write { path: "/r/a.html".into(), diff: None }, ToolStatus::Ok));
+        assert!(!outlasts_fold(&page, 0, 0) && outlasts_fold(&page, 0, 1) && outlasts_fold(&page, 0, 2));
+        let question = around(call(ToolKind::Question(vec![]), ToolStatus::Ok));
+        assert!(outlasts_fold(&question, 0, 0), "what leads up to a question stays with it");
+    }
+
+    #[test]
+    fn a_shut_fold_never_hides_all_a_reply_said() {
+        let t = one(vec![text("Let me look."), shell(), text("Now the tests."), shell(), text(" ")]);
+        assert!(!outlasts_fold(&t, 0, 0) && outlasts_fold(&t, 0, 2), "the last text stands in for an answer that never came");
+        let t = Transcript { turns: vec![turn("u1", vec![text("Let me look."), shell()], None), turn("u2", vec![shell()], done())] };
+        assert!(outlasts_fold(&t, 0, 0), "a follow-up that got no text back leaves the text before it");
+    }
+
+    #[test]
+    fn a_shut_fold_leaves_the_long_text_a_follow_up_came_right_after() {
+        let long = "ế".repeat(FOLLOWED_UP_CHARS);
+        let steered = |blocks: Vec<Block>| Transcript { turns: vec![turn("u1", blocks, None), turn("u2", vec![shell(), text("Done.")], done())] };
+        assert!(outlasts_fold(&steered(vec![shell(), text(&long)]), 0, 1));
+        assert!(outlasts_fold(&steered(vec![shell(), text(&long), think()]), 0, 1), "a thought after it isn't a step the user saw");
+        let asked = steered(vec![shell(), text(&long), think(), text("Shall I?")]);
+        assert!(outlasts_fold(&asked, 0, 1) && outlasts_fold(&asked, 0, 3), "what it ends on stays whole");
+        assert!(!outlasts_fold(&steered(vec![shell(), text(&"ế".repeat(FOLLOWED_UP_CHARS - 1))]), 0, 1), "a short one is a progress note");
+        assert!(!outlasts_fold(&steered(vec![text(&long), shell()]), 0, 0), "the user followed up on the step, not the text");
+        assert!(outlasts_fold(&steered(vec![]), 1, 1));
+    }
+
+    #[test]
+    fn each_reply_keeps_its_own_last_text() {
+        let t =
+            Transcript { turns: vec![turn("u1", vec![text("Looking."), shell()], done()), turn("u2", vec![text("Again."), shell(), text("Done.")], done())] };
+        assert!(outlasts_fold(&t, 0, 0) && !outlasts_fold(&t, 1, 0) && outlasts_fold(&t, 1, 2));
+    }
+
+    #[test]
     fn sub_agents_are_steps_of_the_phase_they_run_in_and_the_latest_todos_follow_the_work() {
         let t = one(vec![todos("a"), shell(), agent(), shell(), agent(), todos("b"), text("Both reported.")]);
         assert_eq!(ids_of(&t), ["u1", "u1#fold", "u1#p1", "u1#5", "u1#6.0", "u1#end", "u1#live"], "the running sub-agents keep the reply at work");
@@ -767,6 +843,13 @@ mod tests {
     }
 
     #[test]
+    fn a_compaction_right_after_a_prompt_is_already_part_of_its_reply() {
+        let compacted = || vec![Block::Compacted { id: "c".into(), auto: true }];
+        assert!(!compaction(&turn("u1", compacted(), None)));
+        assert!(compaction(&Turn { prompt: None, ..turn("c", compacted(), None) }));
+    }
+
+    #[test]
     fn a_turn_the_agent_begins_itself_heads_its_own_reply() {
         let own = Turn { prompt: None, ..turn("n1", vec![shell(), text("reported")], done()) };
         let compact = Turn { prompt: None, ..turn("c", vec![Block::Compacted { id: "c".into(), auto: true }], done()) };
@@ -776,6 +859,7 @@ mod tests {
         assert_eq!(folds, [0, 1, 3], "a compaction gets none");
         assert_eq!((fold_of(&t, 1), folded(&t, 0)), (Some(1), 0..1));
         assert_eq!((fold_of(&t, 3), folded(&t, 3)), (Some(3), 3..4));
+        assert_eq!((0..4).map(|ix| reply_start(&t, ix)).collect::<Vec<_>>(), [0, 1, 2, 3], "a compaction is in no other turn's reply");
     }
 
     #[test]
@@ -1093,6 +1177,14 @@ mod tests {
     }
 
     #[test]
+    fn a_report_a_follow_up_came_into_keeps_its_text_as_no_fold_opens_it() {
+        let mut t = Transcript { turns: vec![report("r1", vec![text("The first is in."), shell()], None), turn("u2", vec![shell(), text("Done.")], done())] };
+        assert!(outlasts_fold(&t, 0, 1));
+        t.turns.push(turn("u3", vec![text("Again."), shell(), text("Done.")], done()));
+        assert!(!outlasts_fold(&t, 2, 0), "the next reply has a fold of its own");
+    }
+
+    #[test]
     fn a_report_that_failed_or_asks_the_user_stands_apart_and_a_prompt_ends_the_group() {
         let ask = call(ToolKind::Question(Default::default()), ToolStatus::Running);
         let card = Block::HostLink { id: "h1".into(), hint: "vps".into(), reason: String::new() };
@@ -1208,6 +1300,7 @@ mod tests {
         assert_eq!(ids_of(&t), ["u1", "u1#fold", "u1#p0", "u2", "u2#p0", "u2#1.0", "u2#end"], "the steer stands between the work it divides");
         assert_eq!((fold_of(&t, 1), folded(&t, 0)), (Some(0), 0..2));
         assert_eq!((reply(&t, 0), reply(&t, 1)), (None, Some(0..2)), "one footer for the whole reply");
+        assert_eq!((reply_start(&t, 0), reply_start(&t, 1)), (0, 0));
         assert_eq!(worked(&t, 0..2), Some((1, None)), "the agent times the turn once");
     }
 

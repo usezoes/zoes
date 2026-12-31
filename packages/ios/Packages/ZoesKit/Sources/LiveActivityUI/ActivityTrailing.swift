@@ -17,7 +17,7 @@ public struct ActivityTrailing: View {
                 .foregroundStyle(ActivityInk.needsYou)
                 .accessibilityLabel("\(n) \(n == 1 ? "needs" : "need") you")
         case .timer(let since):
-            Text(timerInterval: since...Date.distantFuture, countsDown: false)
+            Text(timerInterval: min(since, .distantFuture)...Date.distantFuture, countsDown: false)
                 .font(.system(size: 13, weight: .semibold, design: .monospaced))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.trailing)

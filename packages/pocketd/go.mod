@@ -5,6 +5,7 @@ go 1.27.1
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
+	github.com/gen2brain/malgo v0.11.28
 	github.com/klauspost/compress v1.20.5
 	github.com/mingo023/zoes-device v0.1.9
 	github.com/yuin/goldmark v1.8.8

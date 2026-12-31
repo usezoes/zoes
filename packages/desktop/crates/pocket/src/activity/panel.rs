@@ -10,6 +10,7 @@ use git::github::{Check, Outcome, Pr};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
+use i18n::t;
 use theme::*;
 
 fn tool_line(name: &str, verb: &'static str, what: String) -> Div {
@@ -17,7 +18,7 @@ fn tool_line(name: &str, verb: &'static str, what: String) -> Div {
 }
 
 fn files(n: usize) -> String {
-    format!("{n} file{}", if n == 1 { "" } else { "s" })
+    if n == 1 { t("1 file").to_string() } else { i18n::tf("{} files", &[&n.to_string()]) }
 }
 
 /// Failed checks first, then running, passed and skipped, as GitHub orders them.
@@ -79,7 +80,7 @@ impl Activity {
             .child(item_glyph(item, 12.))
             .child(item.label());
         let go = item.id.clone();
-        let open = ui::button("activity-open-session", ui::Variant::Secondary, None, "Open session")
+        let open = ui::button("activity-open-session", ui::Variant::Secondary, None, t("Open session"))
             .child(ui::kbd("↵"))
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ActivityEvent::Open(go.clone()))));
         let close =
@@ -132,18 +133,18 @@ impl Activity {
         if item.failed() {
             let dismiss = {
                 let id = id.clone();
-                button(sm_button("activity-panel-dismiss".into(), None, "Dismiss", false))
+                button(sm_button("activity-panel-dismiss".into(), None, t("Dismiss"), false))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ActivityEvent::Seen(id.clone()))))
             };
             let retry = extra.retry.then(|| {
-                button(sm_button("activity-panel-retry".into(), None, "Retry", true))
+                button(sm_button("activity-panel-retry".into(), None, t("Retry"), true))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ActivityEvent::Retry(id.clone()))))
             });
             return Some(
                 act_box()
                     .items_center()
                     .child(item_glyph(item, 14.))
-                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(FAILED_TEXT).child("Turn failed"))
+                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(FAILED_TEXT).child(t("Turn failed")))
                     .child(div().min_w_0().truncate().font_family(MONO).text_size(px(11.5)).text_color(TEXT_2).child(item.note.clone()))
                     .child(div().flex_1())
                     .child(dismiss)
@@ -162,7 +163,7 @@ impl Activity {
                         .flex()
                         .gap(px(4.))
                         .child(div().font_weight(FontWeight::SEMIBOLD).child(p.tool_name.clone()))
-                        .child(div().text_color(TEXT_BODY).child(i18n::t(&verb.replacen("Wants", "wants", 1)).to_string()));
+                        .child(div().text_color(TEXT_BODY).child(t(&verb.replacen("Wants", "wants", 1)).to_string()));
                     let code = div()
                         .px(px(10.))
                         .py(px(8.))
@@ -191,13 +192,13 @@ impl Activity {
                 }
                 [q, ..] => (line(div().child(q.question.clone())), None),
             };
-            let answers = answers.unwrap_or_else(|| div().text_size(px(12.)).text_color(TEXT_2).child("Answer it in the session."));
+            let answers = answers.unwrap_or_else(|| div().text_size(px(12.)).text_color(TEXT_2).child(t("Answer it in the session.")));
             return Some(act_box().flex_col().gap(px(10.)).child(ask).child(answers));
         }
         (quick(item.col(), &item.branch, extra.diff.is_some(), extra.pr.is_some()) == Some(Quick::CreatePr)).then(|| {
-            let create = button(sm_button("activity-panel-pr".into(), Some("pull-request"), "Create PR", false))
+            let create = button(sm_button("activity-panel-pr".into(), Some("pull-request"), t("Create PR"), false))
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ActivityEvent::CreatePr(id.clone()))));
-            act_box().items_center().child(div().text_color(TEXT_BODY).child("Changes aren’t in a PR yet.")).child(div().flex_1()).child(create)
+            act_box().items_center().child(div().text_color(TEXT_BODY).child(t("Changes aren’t in a PR yet."))).child(div().flex_1()).child(create)
         })
     }
 
@@ -209,9 +210,9 @@ impl Activity {
                 .justify_end()
                 .child(div().max_w(relative(0.8)).px(px(12.)).py(px(8.)).rounded(px(16.)).bg(BUBBLE).text_color(TEXT).child(first_line(&r.asked)))
         });
-        let read = (r.read > 0).then(|| tool_line("file", "Read", files(r.read)));
+        let read = (r.read > 0).then(|| tool_line("file", t("Read"), files(r.read)));
         let diff = diff.filter(|&(a, d)| a + d > 0);
-        let edited = (r.edited > 0).then(|| tool_line("pencil", "Edited", files(r.edited)).children(diff.map(|(a, d)| ui::meta_diff(a, d, 11.5))));
+        let edited = (r.edited > 0).then(|| tool_line("pencil", t("Edited"), files(r.edited)).children(diff.map(|(a, d)| ui::meta_diff(a, d, 11.5))));
         let steps = (read.is_some() || edited.is_some())
             .then(|| div().flex().flex_col().gap(px(8.)).pl(px(12.)).border_l_2().border_color(RAIL).children(read).children(edited));
         let last = if item.col() == Col::Working && !item.note.is_empty() {
@@ -242,7 +243,7 @@ impl Activity {
                 .child(div().flex_1().min_w_0().truncate().child(path.clone()))
                 .child(ui::meta_diff(*added, *removed, 11.5))
         });
-        Some(titled_box(div().child("Changes").child(div().flex_1()).child(ui::meta_diff(added, removed, 11.5))).children(rows))
+        Some(titled_box(div().child(t("Changes")).child(div().flex_1()).child(ui::meta_diff(added, removed, 11.5))).children(rows))
     }
 
     /// The PR with each of its checks, as GitHub lists them; a check opens its log.
@@ -251,13 +252,16 @@ impl Activity {
         let (name, color) = pr_glyph(pr);
         let (id, url) = (item.id.clone(), pr.url.clone());
         let open = ui::icon_button_sized("activity-pr-open", "external", 22., TEXT_3)
-            .tooltip(|window, cx| Tooltip::new("Open on GitHub").build(window, cx))
+            .tooltip(|window, cx| Tooltip::new(t("Open on GitHub")).build(window, cx))
             .my(px(-4.))
             .mr(px(-6.))
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ActivityEvent::OpenPr { id: id.clone(), url: url.clone() })));
         let summary = div().ml_auto().flex_none().font_weight(FontWeight::NORMAL).text_color(tone(pr)).child(detail(pr));
-        let head =
-            div().child(icon(name, 13., color)).child(div().min_w_0().truncate().child(format!("Pull request #{}", pr.number))).child(summary).child(open);
+        let head = div()
+            .child(icon(name, 13., color))
+            .child(div().min_w_0().truncate().child(i18n::tf("Pull request #{}", &[&pr.number.to_string()])))
+            .child(summary)
+            .child(open);
         let rows = by_urgency(&pr.runs).into_iter().enumerate().map(|(i, check)| {
             let glyph = match check.outcome {
                 Outcome::Passed => ui::seal(14.).into_any_element(),
@@ -284,7 +288,7 @@ impl Activity {
             let (id, log) = (item.id.clone(), check.url.clone());
             row.cursor_pointer()
                 .hover(|s| s.bg(FILL_2))
-                .child(div().flex_none().text_size(px(11.5)).text_color(TEXT_4).child("Details"))
+                .child(div().flex_none().text_size(px(11.5)).text_color(TEXT_4).child(t("Details")))
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ActivityEvent::OpenPr { id: id.clone(), url: log.clone() })))
         });
         Some(titled_box(head).children(rows))

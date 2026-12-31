@@ -23,6 +23,7 @@ jobs:
       pushrelay: ${{ steps.files.outputs.pushrelay }}
       protocol: ${{ steps.files.outputs.protocol }}
       ios: ${{ steps.files.outputs.ios }}
+      android: ${{ steps.files.outputs.android }}
       desktop: ${{ steps.files.outputs.desktop }}
       cloud: ${{ steps.files.outputs.cloud }}
     steps:
@@ -33,13 +34,14 @@ jobs:
         run: |
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty')
           touched() { grep -qE "^(scripts/build-ghostty\.sh|\.github/workflows/ci\.yml)$|$1" <<< "$files" && echo true || echo false; }
-          echo "go=$(touched '^(packages/pocketd/|scripts/sign-update/|scripts/go-test-shard\.sh$)')" >> "$GITHUB_OUTPUT"
+          echo "go=$(touched '^(packages/pocketd/|\.claude/skills/verify-session-handoff/|scripts/sign-update/|scripts/go-test-shard\.sh$|\.github/actions/setup-(zig|ghostty-linux)/)')" >> "$GITHUB_OUTPUT"
           echo "pushrelay=$(touched '^(packages/pushrelay/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-push\.yml)$)')" >> "$GITHUB_OUTPUT"
-          # The protocol and iOS tests decode every golden frame pocketd writes.
+          # The protocol, iOS and Android tests decode every golden frame pocketd writes.
           echo "protocol=$(touched '^((packages/protocol|packages/pocketd/internal/proto/testdata)/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$)')" >> "$GITHUB_OUTPUT"
           echo "ios=$(touched '^(packages/ios/Packages|packages/pocketd/internal/proto/testdata)/')" >> "$GITHUB_OUTPUT"
+          echo "android=$(touched '^(packages/android|packages/pocketd/internal/proto/testdata)/')" >> "$GITHUB_OUTPUT"
           # Desktop tests read pocketd's golden frames and the chat fixture.
-          echo "desktop=$(touched '^(packages/desktop|packages/pocketd/internal/proto/testdata|\.ui-review/fixture)/')" >> "$GITHUB_OUTPUT"
+          echo "desktop=$(touched '^(packages/desktop|packages/pocketd/internal/proto/testdata|\.ui-review/fixture|\.github/actions/setup-(mbx|zig|ghostty-linux|windows))/')" >> "$GITHUB_OUTPUT"
           echo "cloud=$(touched '^(packages/cloud/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-cloud\.yml)$)')" >> "$GITHUB_OUTPUT"
 
   go:
@@ -88,10 +90,16 @@ jobs:
         working-directory: scripts/sign-update
         run: test -z "$(gofmt -l . | tee /dev/stderr)" && go vet ./... && go test ./...
 
+      # In this job because it is the required one: a session change can't merge unverified.
+      - name: Session handoff
+        if: ${{ !cancelled() }}
+        run: JAVA_HOME="$JAVA_HOME_21_arm64" .claude/skills/verify-session-handoff/scripts/check.sh
+
   # The e2e tests take ~16m in one process on macOS. Runners are too few to give parts a job each and have
   # three cores, so two parts run at once on one (three starve timing tests). Outside the required go.
+  # Waits for go, so a push that fails it or is soon superseded doesn't take a second Mac.
   go-e2e:
-    needs: changes
+    needs: [changes, go]
     if: needs.changes.outputs.go == 'true'
     runs-on: macos-15
     timeout-minutes: 30
@@ -135,19 +143,11 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: packages/pocketd/go.mod
-          cache-dependency-path: packages/pocketd/go.sum
+          cache-dependency-path: |
+            packages/pocketd/go.sum
+            scripts/build-ghostty.sh
 
-      # Saved by cache-mac.yml, which builds linux-amd64 too.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: third_party/ghostty
-          key: ghostty-${{ hashFiles('scripts/build-ghostty.sh') }}
-
-      - uses: ./.github/actions/setup-zig
-        if: hashFiles('third_party/ghostty/zig-out-linux-amd64/lib/libghostty-vt.a') == ''
-
-      - name: Ghostty
-        run: scripts/build-ghostty.sh linux-amd64
+      - uses: ./.github/actions/setup-ghostty-linux
 
       - name: Vet
         if: matrix.shard == 'unit'
@@ -240,6 +240,31 @@ jobs:
         working-directory: packages/ios/Packages/ZoesKit
         run: swift test -Xswiftc -warnings-as-errors
 
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('packages/android/gradle/libs.versions.toml', 'packages/android/gradle/wrapper/gradle-wrapper.properties', 'packages/android/**/*.gradle.kts') }}
+
+      # The runner image has the SDK and its tools, but not always this platform.
+      - name: SDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
+
+      - name: Test and build
+        working-directory: packages/android
+        run: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew test :app:assembleDebug
+
   desktop:
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
@@ -252,10 +277,6 @@ jobs:
         working-directory: packages/desktop
         run: cargo fmt --all --check
 
-      - name: Rust version
-        id: rust
-        run: echo "rustc=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
-
       # Same key as cache-mac.yml.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: ghostty
@@ -263,23 +284,7 @@ jobs:
           path: third_party/ghostty
           key: ghostty-${{ hashFiles('scripts/build-ghostty.sh') }}
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            packages/desktop/target
-          key: cargo-ci-${{ github.event.repository.name }}-${{ steps.rust.outputs.rustc }}-${{ hashFiles('packages/desktop/Cargo.lock', 'packages/desktop/Cargo.toml') }}
-          restore-keys: cargo-ci-${{ github.event.repository.name }}-${{ steps.rust.outputs.rustc }}-
-
-      # Checkout stamps every file with now, which cargo reads as every path crate having changed since the cache
-      # was built. Files still as target/sources lists them go back to before it.
-      - name: Source mtimes
-        run: |
-          sources=packages/desktop/target/sources
-          [ -f "$sources" ] || exit 0
-          git ls-files -s | grep -Fxf "$sources" | cut -f2 | tr '\n' '\0' | xargs -0 touch -h -t 200001010000
+      - uses: ./.github/actions/setup-mbx
 
       - uses: ./.github/actions/setup-zig
         if: steps.ghostty.outputs.cache-hit != 'true'
@@ -289,33 +294,23 @@ jobs:
 
       - name: Build
         working-directory: packages/desktop
-        run: cargo build --workspace
+        run: mbx build --workspace
 
       - name: Clippy
         working-directory: packages/desktop
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: mbx clippy --workspace --all-targets -- -D warnings
 
       - name: Test
         working-directory: packages/desktop
-        run: cargo test --workspace
-
-      - name: Link the update helper
-        working-directory: packages/desktop
-        run: |
-          swiftc -parse-as-library -import-objc-header crates/update-scene/scene.h notch/Sources/ZoesUpdate/*.swift \
-            target/debug/libupdate_scene.a -framework Metal -framework QuartzCore -o "$RUNNER_TEMP/zoes-update"
+        run: mbx test --workspace
 
       # CEF's C++ wrapper builds with ninja, which the runner may lack.
       - name: Chromium
         working-directory: packages/desktop
         run: |
           command -v ninja >/dev/null || brew install ninja
-          cargo clippy -p web -p pocket --features pocket/cef --all-targets -- -D warnings
-          cargo test -p web --features cef
-
-      # A cache this run saves must list the sources it was built from, not those of the cache it restored.
-      - name: Sources
-        run: git ls-files -s > packages/desktop/target/sources
+          mbx clippy -p web -p pocket --features pocket/cef --all-targets -- -D warnings
+          mbx test -p web --features cef
 
   desktop-linux:
     needs: changes
@@ -337,54 +332,52 @@ jobs:
           # draws_emoji_in_colour_rather_than_as_placeholder_boxes needs a colour emoji font.
           sudo apt-get install -y --no-install-recommends fonts-noto-color-emoji
 
-      - name: Rust version
-        id: rust
-        run: echo "rustc=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-ghostty-linux
 
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: third_party/ghostty
-          key: ghostty-${{ hashFiles('scripts/build-ghostty.sh') }}
-
-      # Saved by cache-mac.yml's ci-linux. Restore-only: the repo's caches are at GitHub's 10 GB limit.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            packages/desktop/target
-          key: cargo-ci-linux-${{ github.event.repository.name }}-${{ steps.rust.outputs.rustc }}-${{ hashFiles('packages/desktop/Cargo.lock', 'packages/desktop/Cargo.toml') }}
-          restore-keys: cargo-ci-linux-${{ github.event.repository.name }}-${{ steps.rust.outputs.rustc }}-
-
-      - name: Source mtimes
-        run: |
-          sources=packages/desktop/target/sources
-          [ -f "$sources" ] || exit 0
-          git ls-files -s | grep -Fxf "$sources" | cut -f2 | tr '\n' '\0' | xargs -0 touch -h -t 200001010000
-
-      - uses: ./.github/actions/setup-zig
-        if: hashFiles('third_party/ghostty/zig-out-linux-amd64/lib/libghostty-vt.a') == ''
-
-      - name: Ghostty
-        run: scripts/build-ghostty.sh linux-amd64
+      - uses: ./.github/actions/setup-mbx
 
       - name: Build
         working-directory: packages/desktop
-        run: cargo build --workspace
+        run: mbx build --workspace
 
       - name: Clippy
         working-directory: packages/desktop
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: mbx clippy --workspace --all-targets -- -D warnings
 
       - name: Test
         working-directory: packages/desktop
-        run: cargo test --workspace
+        run: mbx test --workspace
 
       # The in-app browser's Chromium backend, which only the Linux release builds (the `cef` feature). CEF's build
       # downloads its runtime; cmake and ninja build its C++ wrapper.
       - name: Chromium
         working-directory: packages/desktop
         run: |
-          cargo clippy -p web --features cef --all-targets -- -D warnings
-          cargo test -p web --features cef
+          mbx clippy -p web --features cef --all-targets -- -D warnings
+          mbx test -p web --features cef
+
+  # Same runner, target and linker as the Windows release in release-desktop.yml, but the dev profile.
+  desktop-windows:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-windows
+
+      - name: Build
+        working-directory: packages/desktop
+        run: cargo zigbuild --workspace --target x86_64-pc-windows-gnu
+
+      - name: Clippy
+        working-directory: packages/desktop
+        run: cargo-zigbuild clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+
+      - name: Test
+        working-directory: packages/desktop
+        run: cargo-zigbuild test --workspace --target x86_64-pc-windows-gnu

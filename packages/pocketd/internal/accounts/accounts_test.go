@@ -213,86 +213,111 @@ func TestRenameLabelsAnAccount(t *testing.T) {
 	}
 }
 
-func TestTheKeychainItemIsNamedAfterTheFolder(t *testing.T) {
-	if got := KeychainService("/Users/me/.anywhere/accounts/claude/abc", false); len(got) != len("Claude Code-credentials-")+8 {
-		t.Fatalf("%q", got)
+func TestClaudeSignInFollowsTheCLIProfile(t *testing.T) {
+	s := store(t)
+	profile := filepath.Join(s.Home, ".claude.json")
+	write(t, profile, map[string]any{"oauthAccount": map[string]string{"emailAddress": "me@example.com"}})
+	if !s.SignedIn("claude", BuiltIn) {
+		t.Error("the CLI profile needs no credentials file")
 	}
-	if got := KeychainService("", true); got != "Claude Code-credentials" {
-		t.Fatalf("%q", got)
+	signInClaude(t, s, BuiltIn, "me@example.com")
+	write(t, profile, map[string]any{})
+	if s.SignedIn("claude", BuiltIn) {
+		t.Error("signed in after the CLI cleared its profile")
 	}
 }
 
-func TestUsageReadsBothProvidersLimits(t *testing.T) {
+type rejectUsageRequests struct{ t *testing.T }
+
+func (r rejectUsageRequests) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+	return nil, context.Canceled
+}
+
+func enableClaudeUsage(t *testing.T, s *Store) {
+	t.Helper()
+	if err := s.SetClaudeUsage(true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClaudeRefreshKeepsEachAccountsReportedUsageWithoutRequests(t *testing.T) {
 	s := store(t)
-	claude := add(t, s, "claude", "a@x.com")
-	codex := add(t, s, "codex", "b@x.com")
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/claude" {
-			if r.Header.Get("Authorization") != "Bearer tok-a@x.com" {
-				w.WriteHeader(401)
-				return
+	enableClaudeUsage(t, s)
+	signInClaude(t, s, BuiltIn, "home@example.com")
+	work := add(t, s, "claude", "work@example.com")
+	old := client.Transport
+	t.Cleanup(func() { client.Transport = old })
+	client.Transport = rejectUsageRequests{t}
+
+	s.Reporter("claude", BuiltIn)(Usage{Session: &Window{Percent: 30}})
+	s.Reporter("claude", work)(Usage{Session: &Window{Percent: 80}})
+	for _, id := range []string{"", BuiltIn, work} {
+		s.Refresh(context.Background(), id)
+		list := s.List(none)
+		for account, want := range map[string]float64{BuiltIn: 30, work: 80} {
+			a, _ := find(list, account)
+			if a.Usage == nil || a.Usage.Stale || a.Usage.Peak() != want {
+				t.Errorf("refresh %q, account %q: got %+v, want %v%%", id, account, a.Usage, want)
 			}
-			w.Write([]byte(`{"five_hour":{"utilization":42,"resets_at":"2026-10-13T10:00:00Z"},"seven_day":{"utilization":7,"resets_at":null}}`))
-			return
 		}
-		if r.Header.Get("ChatGPT-Account-Id") != "acct-b@x.com" {
+	}
+}
+
+func TestUsageRefreshKeepsTheLastCodexLimitsOnFailure(t *testing.T) {
+	s := store(t)
+	first := add(t, s, "codex", "a@x.com")
+	second := add(t, s, "codex", "b@x.com")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Header.Get("ChatGPT-Account-Id") {
+		case "acct-a@x.com":
+			w.Write([]byte(`{"rate_limit":{"primary_window":{"used_percent":42}}}`))
+		case "acct-b@x.com":
+			w.Write([]byte(`{"rate_limit":{"primary_window":{"used_percent":12,"reset_at":1760000000},"secondary_window":{"used_percent":80,"reset_at":1760500000}}}`))
+		default:
 			w.WriteHeader(401)
-			return
 		}
-		w.Write([]byte(`{"rate_limit":{"primary_window":{"used_percent":12,"reset_at":1760000000},"secondary_window":{"used_percent":80,"reset_at":1760500000}}}`))
 	}))
 	defer srv.Close()
-	t.Cleanup(func(claude, codex string) func() {
-		return func() { ClaudeUsageURL, CodexUsageURL = claude, codex }
-	}(ClaudeUsageURL, CodexUsageURL))
-	ClaudeUsageURL, CodexUsageURL = srv.URL+"/claude", srv.URL+"/codex"
+	old := CodexUsageURL
+	t.Cleanup(func() { CodexUsageURL = old })
+	CodexUsageURL = srv.URL
 	s.Refresh(context.Background(), "")
-	list := s.List(none)
-	a, _ := find(list, claude)
-	if a.Usage == nil || a.Usage.Session.Percent != 42 || a.Usage.Session.ResetsAt != time.Date(2026, 10, 13, 10, 0, 0, 0, time.UTC).UnixMilli() || a.Usage.Week.Percent != 7 || a.Usage.Week.ResetsAt != 0 {
-		t.Fatalf("%+v", a.Usage)
-	}
-	b, _ := find(list, codex)
+	b, _ := find(s.List(none), second)
 	if b.Usage == nil || b.Usage.Session.Percent != 12 || b.Usage.Week.ResetsAt != 1760500000000 {
 		t.Fatalf("%+v", b.Usage)
 	}
 
-	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) })
-	s.Refresh(context.Background(), claude)
-	list = s.List(none)
-	if a, _ := find(list, claude); !a.Usage.Stale || a.Usage.Session.Percent != 42 {
+	srv.Close()
+	s.Refresh(context.Background(), first)
+	list := s.List(none)
+	if a, _ := find(list, first); a.Usage == nil || !a.Usage.Stale || a.Usage.Session.Percent != 42 {
 		t.Fatalf("a failed fetch lost the last values: %+v", a.Usage)
 	}
-	if b, _ := find(list, codex); b.Usage.Stale {
+	if b, _ := find(list, second); b.Usage.Stale {
 		t.Fatal("refreshing one account touched another")
 	}
 }
 
 func TestAnAccountWhoseTokenExpiredSaysSoUntilItIsRenewed(t *testing.T) {
 	s := store(t)
-	claude := add(t, s, "claude", "a@x.com")
+	first := add(t, s, "codex", "a@x.com")
 	codex := add(t, s, "codex", "b@x.com")
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Write([]byte(`{"five_hour":{"utilization":42}}`))
-	}))
-	defer srv.Close()
-	t.Cleanup(func(was string) func() { return func() { ClaudeUsageURL = was } }(ClaudeUsageURL))
-	ClaudeUsageURL = srv.URL
-	s.Refresh(context.Background(), claude)
-
-	write(t, filepath.Join(s.Dir("claude", claude), ".credentials.json"), map[string]any{"claudeAiOauth": map[string]any{"accessToken": "old", "expiresAt": time.Now().Add(-time.Minute).UnixMilli()}})
-	write(t, filepath.Join(s.Dir("codex", codex), "auth.json"), map[string]any{"tokens": map[string]any{"access_token": jwt(map[string]any{"exp": time.Now().Add(-time.Minute).Unix()})}})
+	used(s, "codex", first, 42, 7)
+	for _, id := range []string{first, codex} {
+		write(t, filepath.Join(s.Dir("codex", id), "auth.json"), map[string]any{"tokens": map[string]any{"access_token": jwt(map[string]any{"exp": time.Now().Add(-time.Minute).Unix()})}})
+	}
 	s.Refresh(context.Background(), "")
 	list := s.List(none)
-	if a, _ := find(list, claude); !a.SignedIn || !a.Expired || a.Usage == nil || !a.Usage.Stale || a.Usage.Session.Percent != 42 {
+	if a, _ := find(list, first); !a.SignedIn || !a.Expired || a.Usage == nil || !a.Usage.Stale || a.Usage.Session.Percent != 42 {
 		t.Fatalf("an expired account with usage read before: %+v %+v", a, a.Usage)
 	}
 	if b, _ := find(list, codex); !b.SignedIn || !b.Expired || b.Usage != nil {
 		t.Fatalf("an expired account never read: %+v", b)
 	}
 
-	signInClaude(t, s, claude, "a@x.com")
-	if a, _ := find(s.List(none), claude); a.Expired {
+	signInCodex(t, s, codex, "b@x.com")
+	if a, _ := find(s.List(none), codex); a.Expired {
 		t.Fatal("a renewed token still reads as expired")
 	}
 }
@@ -321,8 +346,8 @@ func TestAProviderWithoutAccountsRunsOnItsOwnLoginOnly(t *testing.T) {
 		if got := s.Of(p.ID, []string{"CLAUDE_CONFIG_DIR=" + filepath.Join(s.Root, p.ID, "abc123")}); got != "" {
 			t.Errorf("%s: runs on account %q", p.ID, got)
 		}
-		if email, plan := s.identity(p.ID, BuiltIn); email != "" || plan != "" || s.SignedIn(p.ID, BuiltIn) {
-			t.Errorf("%s: read as signed in as %q", p.ID, email)
+		if who := s.identity(p.ID, BuiltIn); who != (person{}) || s.SignedIn(p.ID, BuiltIn) {
+			t.Errorf("%s: %+v", p.ID, who)
 		}
 		if id, err := s.Resolve(p.ID, ""); err != nil || id != BuiltIn {
 			t.Errorf("%s: resolves to %q, %v", p.ID, id, err)
@@ -337,5 +362,136 @@ func TestUnsetIsEveryLoginsKeysInProviderOrder(t *testing.T) {
 	want := []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}
 	if !reflect.DeepEqual(Unset, want) {
 		t.Fatal(Unset)
+	}
+}
+
+func TestALoginSentToASandboxCountsAsTheBuiltInClaudeAccounts(t *testing.T) {
+	s := store(t)
+	s.ClaudeTokenFile = filepath.Join(s.Home, "claude.token")
+	signedIn := func() bool {
+		a, _ := find(s.List(none), BuiltIn)
+		return a.Provider == "claude" && a.SignedIn && !a.Expired
+	}
+	if signedIn() {
+		t.Fatal("signed in before a login was sent")
+	}
+	if err := os.WriteFile(s.ClaudeTokenFile, []byte("tok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !signedIn() || s.SignedIn("claude", "another") || s.SignedIn("codex", BuiltIn) {
+		t.Fatalf("the login sent isn't the built-in Claude account's alone: %+v", s.List(none))
+	}
+	if err := os.Remove(s.ClaudeTokenFile); err != nil {
+		t.Fatal(err)
+	}
+	if signedIn() {
+		t.Fatal("still signed in once the login was taken away")
+	}
+}
+
+func TestAnAccountSentToASandboxShowsTheUsageClaudeReports(t *testing.T) {
+	s := store(t)
+	enableClaudeUsage(t, s)
+	s.ClaudeTokenFile = filepath.Join(s.Home, "claude.token")
+	now := time.Now()
+	open, week := now.Add(time.Hour).UnixMilli(), now.Add(24*time.Hour).UnixMilli()
+	report := Usage{Session: &Window{41, open}, Week: &Window{16, week}, At: now.UnixMilli()}
+	usage := func() *Usage {
+		a, _ := find(s.List(none), BuiltIn)
+		return a.Usage
+	}
+	s.Reporter("claude", BuiltIn)(report)
+	if u := usage(); u != nil {
+		t.Fatalf("a signed-out account took a report: %+v", u)
+	}
+	if err := os.WriteFile(s.ClaudeTokenFile, []byte("tok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.Reporter("claude", "another")(report)
+	if s.Reporter("codex", BuiltIn) != nil {
+		t.Fatal("Claude reports allowed for Codex")
+	}
+	if u := usage(); u != nil {
+		t.Fatalf("took another login's report: %+v", u)
+	}
+	s.Reporter("claude", BuiltIn)(report)
+	s.Refresh(context.Background(), "")
+	if u := usage(); !reflect.DeepEqual(u, &report) {
+		t.Fatalf("after a refresh: %+v", u)
+	}
+	s.Reporter("claude", BuiltIn)(Usage{Session: &Window{100, now.Add(-time.Minute).UnixMilli()}, Week: &Window{17, week}, At: now.UnixMilli()})
+	if u := usage(); u == nil || u.Session != nil || u.Week == nil || u.Week.Percent != 17 {
+		t.Fatalf("a window that has reset still shows: %+v", u)
+	}
+	s.Reporter("claude", BuiltIn)(Usage{Week: &Window{Percent: 18}, At: now.UnixMilli()})
+	if u := usage(); u == nil || u.Week == nil || u.Week.Percent != 18 {
+		t.Fatalf("a window with no reset time is gone: %+v", u)
+	}
+	if err := os.Remove(s.ClaudeTokenFile); err != nil {
+		t.Fatal(err)
+	}
+	signInClaude(t, s, BuiltIn, "me@example.com")
+	if u := usage(); u != nil {
+		t.Fatalf("a new login inherited the sandbox limits: %+v", u)
+	}
+}
+
+func TestSigningOutClearsClaudeUsageForTheNextLogin(t *testing.T) {
+	s := store(t)
+	enableClaudeUsage(t, s)
+	signInClaude(t, s, BuiltIn, "me@example.com")
+	s.Reporter("claude", BuiltIn)(Usage{Week: &Window{Percent: 3}})
+	s.Hit("claude", BuiltIn, Limit{})
+	s.SignedOut("claude", BuiltIn)
+	signInClaude(t, s, BuiltIn, "other@example.com")
+	if a, _ := find(s.List(none), BuiltIn); a.Usage != nil || s.stops(a, "") {
+		t.Fatalf("inherited the previous login's limits: %+v", a)
+	}
+}
+
+func TestClaudeUsageNeedsPermissionOnThisMachine(t *testing.T) {
+	s := store(t)
+	signInClaude(t, s, BuiltIn, "me@example.com")
+	s.Reporter("claude", BuiltIn)(Usage{Week: &Window{Percent: 3}})
+	if a, _ := find(s.List(none), BuiltIn); a.Usage != nil {
+		t.Fatalf("kept a report without permission: %+v", a)
+	}
+	enableClaudeUsage(t, s)
+	s = &Store{Root: s.Root, Home: s.Home}
+	if !s.ClaudeUsage() || store(t).ClaudeUsage() {
+		t.Fatal("access must persist only on the machine that allowed it")
+	}
+	s.Reporter("claude", BuiltIn)(Usage{Week: &Window{Percent: 5}})
+	if a, _ := find(s.List(none), BuiltIn); a.Usage.Peak() != 5 {
+		t.Fatal("no usage after granting access")
+	}
+	used(s, "codex", BuiltIn, 10, 20)
+	if err := s.SetClaudeUsage(false); err != nil {
+		t.Fatal(err)
+	}
+	s.Reporter("claude", BuiltIn)(Usage{Week: &Window{Percent: 7}})
+	enableClaudeUsage(t, s)
+	if a, _ := find(s.List(none), BuiltIn); a.Usage != nil {
+		t.Fatalf("kept usage after revoking access: %+v", a)
+	}
+	if u := s.usage["codex/"+BuiltIn]; u.Peak() != 20 {
+		t.Fatal("revoking access discarded Codex limits")
+	}
+}
+
+func TestClaudeUsageStaysWithTheLoginThatReportedIt(t *testing.T) {
+	s := store(t)
+	enableClaudeUsage(t, s)
+	signInClaude(t, s, BuiltIn, "me@example.com")
+	s.Reporter("claude", BuiltIn)(Usage{Week: &Window{Percent: 3}})
+	signInClaude(t, s, BuiltIn, "other@example.com")
+	if a, _ := find(s.List(none), BuiltIn); a.Usage != nil {
+		t.Fatalf("the new CLI login inherited usage: %+v", a)
+	}
+	s.Hit("claude", BuiltIn, Limit{})
+	signInClaude(t, s, BuiltIn, "next@example.com")
+	s.Reporter("claude", BuiltIn)(Usage{Week: &Window{Percent: 14}})
+	if a, _ := find(s.List(none), BuiltIn); a.Usage.Peak() != 14 || s.stops(a, "") {
+		t.Fatalf("a reply on a new login inherited the old limit: %+v", a)
 	}
 }

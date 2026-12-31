@@ -143,13 +143,15 @@ public final class WorkspaceStore: HostStore {
     public private(set) var accounts: [String: [Account]] = [:]
     /// What each provider's CLI offers, as last asked.
     public private(set) var models: [String: [AgentModel]] = [:]
+    /// The commands a new session offers, by what was asked.
+    public private(set) var skills: [ClientMessage.SkillsList: [Command]] = [:]
     public private(set) var providers: AgentProviders?
     /// Creations by request id, until they are seen started or dismissed.
     public private(set) var creations: [String: Creation] = [:]
     /// Worktrees and Locals being deleted, or that couldn't be, by path or id.
     public private(set) var removals: [String: Removal] = [:]
     /// What the Mac lets this phone do, from hello.ok.
-    public private(set) var hello: HelloOk?
+    public internal(set) var hello: HelloOk?
 
     @ObservationIgnored let connection: DaemonConnection?
     /// Told of each launch as it starts.
@@ -195,6 +197,11 @@ public final class WorkspaceStore: HostStore {
         case .agentProviders(let m):
             guard providers != m else { return false }
             providers = m
+            return true
+        case .skillsList(let m):
+            let asked = ClientMessage.SkillsList(provider: m.provider, account: m.account, project: m.project)
+            guard skills[asked] != m.commands else { return false }
+            skills[asked] = m.commands
             return true
         case .agentList(let m):
             return started(m.agents)
@@ -269,6 +276,12 @@ public final class WorkspaceStore: HostStore {
         models[provider] = list.models
     }
 
+    /// Sent rather than requested: pocketd may answer twice, and `apply` takes both.
+    public func loadSkills(_ list: ClientMessage.SkillsList) async {
+        guard hello?.has(Caps.skills) == true, let connection else { return }
+        _ = try? await connection.send(.skillsList(list))
+    }
+
     /// Makes a worktree; its steps land in `creations[requestId]` as pocketd reports them.
     public func createWorktree(_ create: ClientMessage.WorktreeCreate) async throws -> WorktreeCreated {
         creations[create.requestId] = Creation(kind: .worktree)
@@ -285,13 +298,13 @@ public final class WorkspaceStore: HostStore {
     }
 
     /// Deletes a worktree, and its branch when asked. Without `force`, a branch with commits nowhere else is refused:
-    /// `unpushedCommits(error)` says how many.
-    public func deleteWorktree(path: String, deleteBranch: Bool, force: Bool = false) async throws {
-        _ = try await request(Self.deletion(path: path, deleteBranch: deleteBranch, force: force), timeout: .seconds(600))
+    /// `unpushedCommits(error)` says how many. pocketd keeps the branch when the worktree is no longer on `branch`.
+    public func deleteWorktree(path: String, deleteBranch: Bool, branch: String? = nil, force: Bool = false) async throws {
+        _ = try await request(Self.deletion(path: path, deleteBranch: deleteBranch, branch: branch, force: force), timeout: .seconds(600))
     }
 
-    nonisolated static func deletion(path: String, deleteBranch: Bool, force: Bool) -> ClientMessage {
-        .worktreeDelete(.init(path: path, deleteBranch: deleteBranch ? true : nil, force: force ? true : nil))
+    nonisolated static func deletion(path: String, deleteBranch: Bool, branch: String?, force: Bool) -> ClientMessage {
+        .worktreeDelete(.init(path: path, deleteBranch: deleteBranch ? true : nil, force: force ? true : nil, branch: deleteBranch ? branch : nil))
     }
 
     /// How many commits a forced delete would lose, when `error` is the refusal that says so.
@@ -474,7 +487,7 @@ public final class WorkspaceStore: HostStore {
             if removal.local {
                 try await deleteLocal(id: removal.id)
             } else {
-                try await deleteWorktree(path: removal.id, deleteBranch: removal.deleteBranch, force: removal.force)
+                try await deleteWorktree(path: removal.id, deleteBranch: removal.deleteBranch, branch: removal.branch, force: removal.force)
                 // pocketd's next list drops it; until then it would come back.
                 for i in projects.indices { projects[i].worktrees.removeAll { $0.path == removal.id } }
             }

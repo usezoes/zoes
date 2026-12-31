@@ -185,7 +185,7 @@ impl Settings {
         let (title, line) = if starting {
             (t("Starting Zoes\u{2019}s background service\u{2026}").to_string(), t("This usually takes a few seconds").to_string())
         } else {
-            let missed = missed(&self.side.automations.items, now_ms());
+            let missed = missed(self.side.automations.local(), now_ms());
             (t("Zoes\u{2019}s background service is off").to_string(), off_line(missed, self.store.automations.grace_hours > 0))
         };
         let start = (!starting)
@@ -219,7 +219,7 @@ impl Settings {
     }
 
     fn runs_row(&mut self, cx: &mut Context<Self>) -> Div {
-        let items = &self.side.automations.items;
+        let items = self.side.automations.local();
         let next = up_next(items, 1).first().map(|&i| stamp(items[i].next_run_at, now_ms(), &Local));
         let title = div().flex().items_center().gap(px(8.)).child(ui::dot(8., SUCCESS)).child(t("Zoes's background service is on"));
         let open = self.side.can_open_automations.then(|| {

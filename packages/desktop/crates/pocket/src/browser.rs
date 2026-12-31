@@ -267,7 +267,7 @@ impl Desktop {
 
     /// Covers that move the panes or draw something else there, where a page left up for its picture would hide them.
     fn covers_moving_panes(&self, cx: &App) -> bool {
-        self.panels.read(cx).parks_pages() || self.shown_create(cx).is_some() || self.settings.read(cx).sign_in.gate != crate::sign_in::Gate::Open
+        self.panels.read(cx).parks_pages() || self.making_page(cx) || self.settings.read(cx).sign_in.gate != crate::sign_in::Gate::Open
     }
 
     pub(crate) fn sync_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -431,6 +431,14 @@ impl Desktop {
         cx.notify();
     }
 
+    /// Asks before a page's link opens another app, unless something else is asking.
+    pub(crate) fn ask_external(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlay.is_none() {
+            self.hold_confirm(Confirm::OpenExternal(url), cx);
+            self.open(Overlay::Confirm, window, cx);
+        }
+    }
+
     pub(crate) fn browse(&mut self, id: u64, url: String, window: &mut Window, cx: &mut Context<Self>) {
         // An error toast left up would keep the page under it parked through the retry.
         self.toasts.update(cx, |t, cx| t.clear_error(cx));
@@ -550,12 +558,7 @@ impl Desktop {
                 self.open_browser_reaching(Place::Pane(None), Some(url), reach, private, window, cx);
             }
             // wry reports frame and script navigations too, so a page could launch apps unasked, or swap out a sheet the user is answering.
-            web::Event::External(url) => {
-                if self.overlay.is_none() {
-                    self.hold_confirm(Confirm::OpenExternal(url), cx);
-                    self.open(Overlay::Confirm, window, cx);
-                }
-            }
+            web::Event::External(url) => self.ask_external(url, window, cx),
             // A page's own script can post a pick; only one made while picking counts.
             web::Event::Picked(element) => {
                 if b.picking {

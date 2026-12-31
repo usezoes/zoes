@@ -24,6 +24,26 @@ pub(crate) enum Target {
     Prompt(Entity<TextareaState>),
 }
 
+/// The session a dictation is for, so pocketd uses its agent's own voice, on its account, when it can.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Recipient {
+    pub agent: String,
+    /// Empty for a new session, or one whose account is another machine's.
+    pub account: String,
+    pub project: String,
+}
+
+impl Recipient {
+    pub(crate) fn chat(agent: &agents::Summary) -> Self {
+        let account = match (hosts::session::untag(&agent.id).0, agent.account.as_str()) {
+            (Some(_), _) => "",
+            (None, "") => crate::accounts::BUILT_IN,
+            (None, id) => id,
+        };
+        Self { agent: agent.provider.clone(), account: account.to_string(), project: String::new() }
+    }
+}
+
 enum Phase<T> {
     Unavailable,
     Idle,
@@ -355,11 +375,11 @@ fn pill(id: ElementId, pill: Pill, still: bool, press: impl Fn(&ClickEvent, &mut
 }
 
 /// `voice` is `host`'s own, passed in because the chat box draws this while `host` is being updated.
-pub(crate) fn control(host: &Entity<ComposerState>, voice: &Voice<Target>, target: Target, id: ElementId, still: bool) -> Option<AnyElement> {
+pub(crate) fn control(host: &Entity<ComposerState>, voice: &Voice<Target>, target: Target, to: Recipient, id: ElementId, still: bool) -> Option<AnyElement> {
     let (begin, end, of) = (host.clone(), host.clone(), target.clone());
     match voice.show(&target) {
         Show::Hidden => None,
-        Show::Mic => Some(mic(id, move |_, window, cx| begin.update(cx, |this, cx| this.dictate(target.clone(), window, cx))).into_any_element()),
+        Show::Mic => Some(mic(id, move |_, window, cx| begin.update(cx, |this, cx| this.dictate(target.clone(), &to, window, cx))).into_any_element()),
         Show::Pill(shown) => {
             Some(pill(id, shown, still, move |_, window, cx| _ = end.update(cx, |this, cx| this.stop_dictation(&of, window, cx))).into_any_element())
         }
@@ -379,7 +399,7 @@ impl ComposerState {
         if !self.voice.due_check(Instant::now()) {
             return;
         }
-        let reply = ask("voice.check", CHECK_WITHIN, cx);
+        let reply = ask(json!({ "op": "voice.check" }), CHECK_WITHIN, cx);
         cx.spawn(async move |this, cx| {
             let usable = reply.await.is_ok();
             _ = this.update(cx, |this, cx| {
@@ -390,12 +410,12 @@ impl ComposerState {
         .detach();
     }
 
-    fn dictate(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+    fn dictate(&mut self, target: Target, to: &Recipient, window: &mut Window, cx: &mut Context<Self>) {
         if !self.voice.begin(target) {
             return;
         }
         cx.notify();
-        let reply = ask("voice.start", START_WITHIN, cx);
+        let reply = ask(json!({ "op": "voice.start", "agent": to.agent, "key": to.account, "cwd": to.project }), START_WITHIN, cx);
         cx.spawn_in(window, async move |this, cx| {
             let reply = reply.await.map(|_| ());
             _ = this.update_in(cx, |this, window, cx| {
@@ -416,7 +436,7 @@ impl ComposerState {
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(HEAR_EVERY).await;
-                let Ok(reply) = this.update(cx, |_, cx| ask("voice.heard", HEAR_EVERY * 5, cx)) else { return };
+                let Ok(reply) = this.update(cx, |_, cx| ask(json!({ "op": "voice.heard" }), HEAR_EVERY * 5, cx)) else { return };
                 let heard = reply.await;
                 let on = this.update_in(cx, |this, window, cx| {
                     let Some(target) = this.voice.listening().filter(|(_, at)| *at == since).map(|(t, _)| t.clone()) else { return false };
@@ -458,7 +478,7 @@ impl ComposerState {
     }
 
     fn end(&mut self, op: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-        let reply = ask(op, END_WITHIN, cx);
+        let reply = ask(json!({ "op": op }), END_WITHIN, cx);
         cx.spawn_in(window, async move |this, cx| {
             let reply = reply.await.map(|m| m.text);
             _ = this.update_in(cx, |this, window, cx| {
@@ -539,11 +559,11 @@ fn keep(target: &Target, before: Option<Shown>, written: Option<Shown>) -> Optio
 }
 
 /// An op of this machine's pocketd, answered off the UI thread: voice is always local, wherever the chat's project is.
-fn ask(op: &'static str, within: Duration, cx: &mut Context<ComposerState>) -> Task<Result<daemon::Msg, String>> {
-    cx.background_executor().spawn(async move { daemon::request_to(&daemon::Endpoint::own(), &json!({ "op": op }), within) })
+fn ask(request: serde_json::Value, within: Duration, cx: &mut Context<ComposerState>) -> Task<Result<daemon::Msg, String>> {
+    cx.background_executor().spawn(async move { daemon::request_to(&daemon::Endpoint::own(), &request, within) })
 }
 
-/// Checks for voice at launch and again when the window is used, which is when Claude Code may have been installed or signed in.
+/// Checks for voice at launch and again when the window is used, which is when Claude Code or Codex may have been installed or signed in.
 pub(super) fn watch(window: &mut Window, cx: &mut Context<Desktop>) -> Subscription {
     let check = |d: &mut Desktop, cx: &mut App| d.chats.composer.update(cx, |c, cx| c.check_voice(cx));
     cx.spawn(async move |this, cx| _ = this.update(cx, |d, cx| check(d, cx))).detach();
@@ -556,7 +576,7 @@ pub(super) fn watch(window: &mut Window, cx: &mut Context<Desktop>) -> Subscript
 
 #[cfg(test)]
 mod tests {
-    use super::{BARS, Clock, Done, Order, Pill, Show, Shown, Started, Voice, bar_scale, clock_label, outside, spaced, written};
+    use super::{BARS, Clock, Done, Order, Pill, Recipient, Show, Shown, Started, Voice, bar_scale, clock_label, outside, spaced, written};
     use std::time::{Duration, Instant};
 
     fn ready() -> Voice<&'static str> {
@@ -570,6 +590,16 @@ mod tests {
         assert!(voice.begin("a"));
         assert_eq!(voice.started(Ok(()), now), Started::Listening);
         voice
+    }
+
+    #[test]
+    fn a_chat_is_dictated_to_on_the_account_it_runs_on() {
+        let on = |id: &str, account: &str| {
+            Recipient::chat(&agents::Summary { id: id.into(), provider: "codex".into(), account: account.into(), ..Default::default() }).account
+        };
+        assert_eq!(on("a1", "work"), "work");
+        assert_eq!(on("a1", ""), "builtin");
+        assert_eq!(on(&hosts::session::tag("devbox", "a1"), "work"), "");
     }
 
     #[test]

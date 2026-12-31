@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"pocketd/internal/proto"
 	"pocketd/internal/timeline"
@@ -55,6 +56,7 @@ type line struct {
 		Met         bool            `json:"met"`
 		Failed      bool            `json:"failed"`
 		Condition   string          `json:"condition"`
+		Reason      string          `json:"reason"`
 		CommandMode string          `json:"commandMode"`
 		Prompt      json.RawMessage `json:"prompt"`
 		Origin      origin          `json:"origin"`
@@ -163,12 +165,30 @@ func (p Line) Goal() (g proto.Goal, ok bool) {
 			g.Status = proto.GoalComplete
 		} else if l.Attachment.Failed {
 			g.Status = proto.GoalFailed
+		} else if at, err := time.Parse(time.RFC3339Nano, l.Timestamp); err == nil {
+			g.StartedAt = at.UnixMilli()
+			if l.Attachment.Reason != "" {
+				g.Unmet, g.CheckedAt = l.Attachment.Reason, g.StartedAt
+			}
 		}
 		return g, true
 	case l.Type == "system" && l.Subtype == "local_command" && l.CommandRun.Command == "goal" && strings.TrimSpace(l.CommandRun.Args) == "clear":
 		return g, true
 	}
 	return g, false
+}
+
+// GoalAfter is next as it follows prev in a transcript. Claude writes a goal again at each check and each resume, so it
+// began at the first of those lines and its last check stands until the next.
+func GoalAfter(prev, next proto.Goal) proto.Goal {
+	if prev.Status != "active" || next.Status != "active" || prev.Objective != next.Objective {
+		return next
+	}
+	next.StartedAt = prev.StartedAt
+	if next.CheckedAt == 0 {
+		next.Unmet, next.CheckedAt = prev.Unmet, prev.CheckedAt
+	}
+	return next
 }
 
 type block struct {
@@ -829,9 +849,14 @@ func pastedImages(blocks []block) []timeline.Event {
 
 // Command says whether text is a slash command, which newer Claude writes as typed; a prompt may start with a path instead.
 func Command(text string) bool {
-	rest, ok := strings.CutPrefix(strings.TrimSpace(text), "/")
-	words := strings.Fields(rest)
-	return ok && len(words) > 0 && !strings.ContainsAny(words[0], "/.")
+	name, ok := strings.CutPrefix(strings.TrimSpace(text), "/")
+	if !ok {
+		return false
+	}
+	if i := strings.IndexFunc(name, unicode.IsSpace); i >= 0 {
+		name = name[:i]
+	}
+	return name != "" && !strings.ContainsAny(name, "/.")
 }
 
 func blocks(raw json.RawMessage) []block {

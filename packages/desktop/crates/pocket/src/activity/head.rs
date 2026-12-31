@@ -33,7 +33,7 @@ impl Activity {
                 this.fold(col, cx);
             }));
         let mark_all = (col == Col::Done && count > 1).then(|| {
-            sm_button("activity-seen-all".into(), Some("check"), "Mark all seen", false).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            sm_button("activity-seen-all".into(), Some("check"), i18n::t("Mark all seen"), false).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 cx.emit(ActivityEvent::SeenAll(this.grouped.ids(col)));
             }))

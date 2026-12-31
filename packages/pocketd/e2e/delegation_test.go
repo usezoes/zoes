@@ -83,7 +83,8 @@ const initialTools = "browser_act browser_console browser_open browser_record br
 func TestACodexParentSeesTheZoesToolsAndDelegates(t *testing.T) {
 	h, phone, _, parent := chatCodex(t, map[string]any{"access": "ask"})
 	phone.Prompt(parent, "mcp tools/list")
-	phone.WaitStream(parent, "assistant", "echo: "+initialTools+" zoes_thread_wait")
+	phone.WaitStream(parent, "assistant", "echo: "+initialTools+" zoes_thread_wait "+
+		"zoes_ticket_comment zoes_ticket_limit zoes_ticket_list zoes_ticket_read zoes_ticket_save zoes_ticket_set")
 
 	phone.Prompt(parent, "mcp orchestrator_capabilities")
 	capabilities := saysAbout(parent, "echo: ", "agents")

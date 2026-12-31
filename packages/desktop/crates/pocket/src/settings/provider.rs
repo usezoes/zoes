@@ -237,7 +237,7 @@ impl Settings {
         cx.notify();
     }
 
-    fn launch_efforts(&self, provider: &str, model: &str) -> Vec<String> {
+    pub(super) fn launch_efforts(&self, provider: &str, model: &str) -> Vec<String> {
         let settings = self.store.agents.provider(provider).model;
         let model = if model.is_empty() { &settings } else { model };
         match self.models_of(provider).iter().find(|m| m.value == model || m.resolved == model) {

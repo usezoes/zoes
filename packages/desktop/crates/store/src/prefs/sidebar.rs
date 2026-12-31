@@ -5,6 +5,9 @@ use std::collections::HashMap;
 #[serde(rename_all = "lowercase")]
 pub enum SessionSort {
     #[default]
+    Manual,
+    /// Saved under a new name: files hold `newest` from when it was the default and a project's rows ignored it.
+    #[serde(rename = "latest")]
     Newest,
     Status,
     Activity,
@@ -12,18 +15,22 @@ pub enum SessionSort {
 }
 
 /// What a session row shows under and beside its title.
+///
+/// `model` and `branch` are saved under new names: files hold `true` for both from when the sidebar showed neither.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(default)]
 pub struct Details {
+    #[serde(rename = "show_model")]
     pub model: bool,
     pub time: bool,
+    #[serde(rename = "show_branch")]
     pub branch: bool,
     pub diff: bool,
 }
 
 impl Default for Details {
     fn default() -> Self {
-        Self { model: true, time: true, branch: true, diff: true }
+        Self { model: false, time: true, branch: false, diff: true }
     }
 }
 
@@ -37,14 +44,14 @@ pub enum InboxSort {
     Oldest,
 }
 
-/// Where the sidebar keeps the page buttons, and with them how it lists projects.
+/// Where the sidebar keeps the page buttons.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Pages {
-    /// A rail of their own at the window's left; projects list as the user sorts them.
-    #[default]
+    /// A rail of their own at the window's left.
     Rail,
-    /// A bar under the list; projects and their threads list by recency, those at work first.
+    /// A bar under the list.
+    #[default]
     Bottom,
 }
 
@@ -99,20 +106,38 @@ mod tests {
     #[test]
     fn an_unknown_sort_falls_back_alone() {
         let s: Sidebar = serde_json::from_str(r#"{"sort":"random","jump_hints":false,"inbox_filter":"needsYou"}"#).unwrap();
-        assert_eq!((s.sort, s.jump_hints), (SessionSort::Newest, false));
+        assert_eq!((s.sort, s.jump_hints), (SessionSort::Manual, false));
     }
 
     #[test]
-    fn the_page_buttons_place_is_kept_and_an_unknown_one_falls_back_to_the_rail() {
+    fn the_newest_saved_as_the_old_default_loads_as_manual_and_a_picked_sort_is_kept() {
+        let load = |json: &str| serde_json::from_str::<Sidebar>(json).unwrap().sort;
+        assert_eq!([r#"{"sort":"newest"}"#, r#"{"sort":"name"}"#].map(load), [SessionSort::Manual, SessionSort::Name]);
+        for sort in [SessionSort::Manual, SessionSort::Newest, SessionSort::Status, SessionSort::Activity, SessionSort::Name] {
+            assert_eq!(load(&serde_json::to_string(&Sidebar { sort, ..Sidebar::default() }).unwrap()), sort);
+        }
+    }
+
+    #[test]
+    fn the_sidebar_defaults_to_the_bottom_bar_and_keeps_a_saved_style() {
         let pages = |json: &str| serde_json::from_str::<Sidebar>(json).unwrap().pages;
-        assert_eq!([r#"{"pages":"bottom"}"#, r#"{"pages":"top"}"#, "{}"].map(pages), [Pages::Bottom, Pages::Rail, Pages::Rail]);
+        assert_eq!([r#"{"pages":"rail"}"#, r#"{"pages":"bottom"}"#].map(pages), [Pages::Rail, Pages::Bottom]);
+        assert_eq!(["{}", r#"{"pages":"top"}"#].map(pages), [Pages::Bottom; 2]);
     }
 
     #[test]
     fn a_sidebar_from_before_these_settings_keeps_todays_list() {
         let s: Sidebar = serde_json::from_str("{}").unwrap();
         assert_eq!(s, Sidebar::default());
-        assert_eq!((s.sort, s.details, s.hint_delay_ms), (SessionSort::Newest, Details::default(), 280));
+        assert_eq!((s.sort, s.details, s.hint_delay_ms), (SessionSort::Manual, Details::default(), 280));
+    }
+
+    #[test]
+    fn details_saved_before_rows_showed_a_model_or_branch_load_with_both_off_and_new_ones_are_kept() {
+        let old: Sidebar = serde_json::from_str(r#"{"details":{"model":true,"time":false,"branch":true,"diff":true}}"#).unwrap();
+        assert_eq!(old.details, Details { model: false, time: false, branch: false, diff: true });
+        let all = Details { model: true, time: true, branch: true, diff: true };
+        assert_eq!(serde_json::from_str::<Details>(&serde_json::to_string(&all).unwrap()).unwrap(), all);
     }
 
     #[test]

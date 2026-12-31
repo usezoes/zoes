@@ -1,0 +1,9 @@
+# A web link in a reply, clicked with a pointer that slips 2pt while the button is down: it opens in the browser panel.
+fixture chat
+env FIXTURE_CHAT=web-link
+chat
+dark
+wait 900
+jiggle-click 1202 198
+wait 1500
+shot web-link-slipped-click

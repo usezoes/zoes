@@ -1,19 +1,23 @@
 pub(crate) mod aside;
 pub(crate) mod column;
 pub(crate) mod drawer;
-mod facts;
 mod filter;
 pub(crate) mod fold;
 pub(crate) mod header;
 pub(crate) mod host;
+mod jump;
 pub(crate) mod machine_menu;
 pub(crate) mod merged;
+mod more;
 pub(crate) mod open;
 mod project_preview;
+mod quiet;
 pub(crate) mod rail;
 mod recency;
 pub(crate) mod rename;
 mod reorder;
+mod row_age;
+mod row_details;
 pub(crate) mod row_menu;
 mod scratch;
 pub(crate) mod sections;
@@ -31,17 +35,20 @@ use crate::region;
 use crate::renames::{self, Renames, Slot};
 use crate::sidebar::fold::{Closing, Fold};
 use crate::sidebar::header::{HeaderEvent, ProjectsHeader};
+use crate::sidebar::jump::Jump;
 use crate::sidebar::machine_menu::MachineMenu;
+use crate::sidebar::quiet::{Quiet, Stand};
 use crate::sidebar::rail::Rail;
-use crate::sidebar::recency::Recency;
+use crate::sidebar::recency::{Key, Recency};
 use crate::sidebar::rename::Rename;
 use crate::sidebar::reorder::Reorder;
+use crate::sidebar::row_details::{RowDetails, Under};
 use crate::sidebar::sections::{Kind, Organize, TreeRow};
 use crate::sidebar::sessions::SessionList;
 use crate::sidebar::tree_card::Hover;
-use crate::spaces::Space;
+use crate::spaces::space_of;
 use crate::status::{self, Card};
-use crate::util::basename;
+use crate::util::{ago_long, basename, now_ms};
 use agents::Agents;
 use agents::hosts::Link;
 use aside::{AsideFrame, CardFrame, MachineMark, RowMark, SidebarEvent, Tools, TreeFrame};
@@ -51,7 +58,7 @@ use gpui_kit::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use store::prefs::sidebar::Pages;
+use store::prefs::sidebar::{Pages, SessionSort};
 use theme::*;
 
 pub(crate) struct State {
@@ -64,6 +71,11 @@ impl State {
     pub fn new(store: &store::Store) -> Self {
         Self { machines: crate::machines::Machines::new(store.sidebar.machine.as_deref()), merges: merged::Merges::default(), flashed: open::Flash::default() }
     }
+}
+
+/// How long ago the last of `cards` moved, as a hover card says it.
+fn last_moved(cards: &[Card], now: i64) -> Option<String> {
+    cards.iter().map(|c| c.at).max().map(|at| ago_long(at, now)).filter(|w| !w.is_empty())
 }
 
 fn rolled_state(cards: &[Card]) -> Option<ui::State> {
@@ -203,12 +215,14 @@ pub struct Sidebar {
     pub(crate) organize: Organize,
     pub(crate) closing: Closing,
     recency: Recency,
+    quiet: Quiet,
     /// Set only while the sidebar draws; see `Desktop::placed`.
     pub(crate) placement: RefCell<Option<Placement>>,
     frame: Option<AsideFrame>,
     /// The lead column, between its `lead_stop`s.
     pub(crate) lead: Glide,
     reorder: Reorder,
+    jump: Jump,
     pub(crate) drawer: drawer::Drawer,
 }
 
@@ -235,10 +249,12 @@ impl Sidebar {
             organize: Organize::default(),
             closing: Closing::default(),
             recency: Recency::default(),
+            quiet: Quiet::default(),
             placement: RefCell::default(),
             frame: None,
             lead: Glide::default().response(LEAD_RESPONSE),
             reorder: Reorder::default(),
+            jump: Jump::default(),
             drawer: Default::default(),
         }
     }
@@ -329,6 +345,12 @@ impl Desktop {
             HeaderEvent::GroupBy(group_by) => {
                 self.store.sections.group_by = *group_by;
                 self.store.save();
+                self.settle_quiet(cx);
+            }
+            HeaderEvent::QuietAfter(after) => {
+                self.store.sections.quiet_after = *after;
+                self.store.save();
+                self.settle_quiet(cx);
             }
             HeaderEvent::FoldAll(fold) => {
                 let ids: Vec<String> = self.aside.merges.projects().iter().map(|m| m.id.clone()).collect();
@@ -346,10 +368,8 @@ impl Desktop {
 
     fn on_sidebar_event(&mut self, _: &Entity<Sidebar>, ev: &SidebarEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            SidebarEvent::SelectTree { project, tree, progress } => {
-                if let Some(tree) = tree.as_ref().filter(|_| *progress) {
-                    self.creates.update(cx, |c, _| c.show_progress(tree));
-                }
+            SidebarEvent::SelectTree { project, tree } => {
+                self.creates.update(cx, |c, _| c.show_progress(tree.as_ref().unwrap_or(project)));
                 self.select_tree(project.clone(), tree.clone(), cx);
             }
             SidebarEvent::NewPlace(project) => self.new_place(project.clone(), window, cx),
@@ -363,6 +383,7 @@ impl Desktop {
                 self.store.save();
                 cx.notify();
             }
+            SidebarEvent::ToggleFold(fold) => self.toggle_quiet_fold(fold, cx),
             SidebarEvent::OpenChanges => self.show_panel(workspace::Panel::Changes, cx),
             SidebarEvent::Rename(tree) => self.start_rename(tree.clone(), window, cx),
             SidebarEvent::Renamed { tree, title } => self.save_rename(tree, title, cx),
@@ -453,9 +474,13 @@ impl Desktop {
         self.store.sidebar.pages == Pages::Rail
     }
 
-    /// Whether the sidebar lists projects by recency, those at work first, rather than as the user sorts them.
+    /// Whether the sidebar lists its rows by recency, those at work first.
     pub(super) fn by_recency(&self) -> bool {
-        !self.has_rail()
+        recency::orders(self.store.sidebar.pages, self.store.sections.sort)
+    }
+
+    pub(super) fn trees_by_hand(&self) -> bool {
+        self.store.sidebar.sort == SessionSort::Manual && !self.by_recency()
     }
 
     pub(super) fn rail_width(&self) -> f32 {
@@ -491,8 +516,17 @@ impl Desktop {
 
     /// `state` of a tree in `p`, as a row shows it: a host that can't be reached has nothing working, so its spinners stop.
     pub(super) fn calm(&self, p: &str, state: Option<ui::State>) -> Option<ui::State> {
-        let unreachable = hosts::split(p).0.is_some_and(|h| !self.fleet.hosts.links.online(h));
+        let unreachable = self.unreachable(p);
         state.filter(|s| !(unreachable && *s == ui::State::Working))
+    }
+
+    pub(super) fn unreachable(&self, p: &str) -> bool {
+        hosts::split(p).0.is_some_and(|h| !self.fleet.hosts.links.online(h))
+    }
+
+    /// The row `card` is listed in, of the project at `checkout` whose worktrees are `listed`.
+    fn row_key(&self, card: &Card, checkout: &str, listed: Option<&[agents::worktrees::Tree]>, cx: &App) -> Option<String> {
+        if card.local.is_empty() { row_of(self.tree_of(&card.cwd, cx), listed, || self.tree_of(checkout, cx)) } else { Some(card.local.clone()) }
     }
 
     pub(super) fn tree_cards(&self, project: &str, tree: &str, cx: &App) -> Vec<Card> {
@@ -502,9 +536,10 @@ impl Desktop {
 
     pub(crate) fn sync_aside(&self, cx: &mut Context<Self>) {
         self.machine_menu_set(cx);
-        self.projects_header(cx);
         let frame = self.placed(cx, |cx| {
             self.sync_recency(cx);
+            self.sync_quiet(cx);
+            self.projects_header(cx);
             self.aside_frame(cx)
         });
         self.sidebar.update(cx, |s, cx| s.set_frame(frame, cx));
@@ -516,6 +551,7 @@ impl Desktop {
         let sidebar = self.sidebar.read(cx);
         let title = crate::desktop::chrome::aside_title(HAS_LIGHTS, self.has_rail(), self.layout, sidebar.lead.at(), sidebar.drawer.open);
         let pages = (!self.has_rail()).then(|| sidebar.rail.clone());
+        let show_counts = !self.store.sections.active_only;
         AsideFrame {
             width: self.aside_width(),
             // The session pane already leaves an 8px gutter beside the docked sidebar.
@@ -526,12 +562,15 @@ impl Desktop {
             body: self.body_frame(&query, cx),
             toggle: title.toggle,
             pages,
+            show_counts,
             by_recency: self.by_recency(),
+            trees_by_hand: self.trees_by_hand(),
             rule: title.rule,
             head_pad: crate::desktop::chrome::aside_head_pad(HAS_LIGHTS, self.has_rail(), self.store.appearance.zoom_factor()),
-            tools: self
-                .tools_in_aside(cx)
-                .then(|| Tools { unseen: crate::inbox::count(&self.agents), inbox: Inbox::hung_from(&self.sidebar.read(cx).inbox, cx) }),
+            tools: self.tools_in_aside(cx).then(|| Tools {
+                unseen: if show_counts { crate::inbox::count(&self.agents) } else { 0 },
+                inbox: Inbox::hung_from(&self.sidebar.read(cx).inbox, cx),
+            }),
             new_keys: crate::settings::hint(&crate::actions::StartSession, cx),
             update: self.updates.update.clone(),
             star: self.star.read(cx).visible().then(|| self.star.clone()),
@@ -539,16 +578,20 @@ impl Desktop {
         }
     }
 
-    fn row_machine(&self, project: &str) -> Option<MachineMark> {
-        let host = hosts::split(project).0?;
-        let space = Space::Host(host.to_string());
-        let asleep = self.is_boat(host) && self.fleet.hosts.links.get(host) == Some(&Link::Asleep);
-        Some(MachineMark {
+    fn machine_mark(&self, project: &str) -> MachineMark {
+        let space = space_of(project);
+        let asleep = space.host().is_some_and(|host| self.is_sandbox(host) && self.fleet.hosts.links.get(host) == Some(&Link::Asleep));
+        MachineMark {
             glyph: if asleep { "moon" } else { self.space_glyph(&space) },
             tint: self.space_colour(&space),
-            name: self.host_name(host),
+            name: self.space_name(&space),
             offline: self.space_offline(&space),
-        })
+        }
+    }
+
+    /// The machine a row marks: none for This Mac.
+    fn row_machine(&self, project: &str) -> Option<MachineMark> {
+        hosts::split(project).0.map(|_| self.machine_mark(project))
     }
 
     /// A tree's pull request icon, if it has one.
@@ -573,14 +616,11 @@ impl Desktop {
             project: p.to_string(),
             key: key.to_string(),
             was: row_was(&self.renames, key, &label),
-            card: hovered.then(|| {
-                let cards = self.tree_cards(p, key, cx);
-                CardFrame {
-                    pr: self.prs.get(key).filter(|_| shows_pr).cloned(),
-                    when: facts::last_moved(&cards),
-                    ticket: crate::board::origin::tree_ticket_line(&self.agents, key),
-                    facts: if self.has_rail() { vec![] } else { self.tree_facts(p, row, cards, cx) },
-                }
+            card: hovered.then(|| CardFrame {
+                machine: self.machine_mark(p),
+                pr: self.prs.get(key).filter(|_| shows_pr).cloned(),
+                when: last_moved(&self.tree_cards(p, key, cx), now_ms()),
+                ticket: crate::board::origin::tree_ticket_line(&self.agents, key),
             }),
             label,
             tip: row.tip.clone(),
@@ -592,14 +632,19 @@ impl Desktop {
             state,
             mark,
             pr,
+            under: None,
             diff: None,
+            age: None,
             lit,
             renames,
             menus,
+            sandbox: self.sandbox_on(key).is_some(),
+            quiet: self.sidebar.read(cx).quiet.stand(&Key::Tree(key.to_string())) == Stand::Quiet,
         };
         match row.kind {
             Kind::Worktree => {
-                let (failed, setting) = (self.creates.read(cx).failed(key), setting_up(setups, key));
+                let sandbox_failed = self.sandbox_at(key).is_some_and(|s| s.state == agents::sandbox::State::Failed);
+                let (failed, setting) = (sandbox_failed || self.creates.read(cx).failed(key), setting_up(setups, key));
                 let cards = self.tree_cards(p, key, cx);
                 let state = self.calm(p, rolled_state(&cards).filter(|_| !failed && !setting));
                 let mark = if failed {
@@ -610,7 +655,9 @@ impl Desktop {
                     RowMark::Status
                 };
                 let diff = self.repos.get(key).filter(|r| !r.files.is_empty()).map(|r| r.totals);
-                TreeFrame { diff, sub, ..base(row.label.clone(), state, mark, self.pr_mark(key), self.agents.names_offered(), true, true) }
+                let age = row_age::row_age(&cards, state, crate::util::now_ms());
+                let RowDetails { under, diff, age } = RowDetails::new(self.store.sidebar.details, &row.label, &row.tip, &cards, diff, age);
+                TreeFrame { under, diff, sub, age, ..base(row.label.clone(), state, mark, self.pr_mark(key), self.agents.names_offered(), true, true) }
             }
             Kind::Own | Kind::Local => {
                 let own = row.kind == Kind::Own;
@@ -622,7 +669,9 @@ impl Desktop {
                     Some(project) if own => (project, Some(self.local_name(key))),
                     sub => (self.local_name(key), sub),
                 };
-                TreeFrame { sub, ..base(label, state, RowMark::Status, self.pr_mark(key).filter(|_| own), renames, pins || renames, own) }
+                let age = row_age::row_age(&cards, state, crate::util::now_ms());
+                let RowDetails { under, age, .. } = RowDetails::new(self.store.sidebar.details, &label, &row.tip, &cards, None, age);
+                TreeFrame { under, sub, age, ..base(label, state, RowMark::Status, self.pr_mark(key).filter(|_| own), renames, pins || renames, own) }
             }
         }
     }
@@ -643,9 +692,26 @@ fn with_sub(label: AnyElement, sub: Option<String>, editing: bool) -> AnyElement
     }
 }
 
+fn with_under(label: AnyElement, under: Under, trail: Option<Div>, diff: Option<AnyElement>) -> AnyElement {
+    let title = div().flex().items_center().h(px(22.)).gap(px(6.)).child(div().flex_1().min_w_0().line_height(px(18.)).truncate().child(label)).children(trail);
+    let details = div()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .line_height(px(15.))
+        .text_size(px(11.))
+        .font_weight(FontWeight::NORMAL)
+        .text_color(TEXT_3)
+        .children(under.agent.map(|agent| provider_icon(&agent, 11., TEXT_3)))
+        .child(div().flex_1().min_w_0().truncate().child(under.text))
+        .children(diff);
+    div().flex().flex_col().min_w_0().child(title).child(details).into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ProjectRow, in_tree, lead_stop, lead_width, row_of, setting_up, sweep_base, tree_label};
+    use super::{ProjectRow, in_tree, last_moved, lead_stop, lead_width, row_of, setting_up, sweep_base, tree_label};
     use crate::desktop::chrome::Layout;
     use crate::status::{self, Card};
     use agents::{Agents, Summary};
@@ -653,6 +719,15 @@ mod tests {
 
     fn card(id: &str, cwd: &str) -> Card {
         status::card(&Summary { id: id.into(), status: "idle".into(), attached: true, ..Default::default() }, cwd)
+    }
+
+    #[test]
+    fn a_hover_card_says_when_its_last_session_moved_and_nothing_for_none() {
+        let at = |at| Card { at, ..card("a", "/w") };
+        let min = 60_000;
+        assert_eq!(last_moved(&[at(min), at(10 * min), at(4 * min)], 13 * min).as_deref(), Some("3m ago"));
+        assert_eq!(last_moved(&[at(0)], 13 * min), None);
+        assert_eq!(last_moved(&[], 13 * min), None);
     }
 
     fn ids(cards: Vec<Card>) -> Vec<String> {

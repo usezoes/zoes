@@ -1,0 +1,12 @@
+# A session on another machine sends back PDFs of every kind: one over 16 MB opens in the panel, and one over 50 MB says it is too large.
+fixture chat
+env FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=moved FIXTURE_CHAT=worst-pdfs
+wait 1500
+click #aside-tree://devbox/home/dev/code/app-android-search
+wait 2500
+click #file-card:/srv/pdfs/scan-16MB-and-a-byte.pdf
+wait 3500
+shot host-pdf-preview
+click #file-card:/srv/pdfs/scan-50MB-and-a-byte.pdf
+wait 1500
+shot host-pdf-too-large

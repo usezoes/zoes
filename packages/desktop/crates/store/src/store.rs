@@ -212,6 +212,15 @@ pub enum Mode {
     Dark,
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum AppIcon {
+    #[default]
+    Peek,
+    Iris,
+    Cutout,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub struct Appearance {
@@ -238,6 +247,8 @@ pub struct Appearance {
     /// `0xRRGGBB`; `None` is the theme's.
     #[serde(deserialize_with = "lenient")]
     pub accent: Option<u32>,
+    #[serde(deserialize_with = "lenient")]
+    pub app_icon: AppIcon,
     /// Font families; `None` is the app's own.
     #[serde(deserialize_with = "lenient")]
     pub ui_font: Option<String>,
@@ -1022,11 +1033,12 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let mut s = Store::load(&dir, |_| None);
         assert_eq!(s.general.language, i18n::Language::System);
-        s.general.language = i18n::Language::ChineseSimplified;
-        s.save();
-        let back = Store::load(&dir, |_| None);
+        for language in i18n::Language::ALL {
+            s.general.language = language;
+            s.save();
+            assert_eq!(Store::load(&dir, |_| None).general.language, language);
+        }
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(back.general.language, i18n::Language::ChineseSimplified);
     }
 
     #[test]
@@ -1311,6 +1323,14 @@ mod tests {
     }
 
     #[test]
+    fn missing_and_unknown_app_icons_use_peek_and_keep_the_theme() {
+        for json in [r#"{"theme":"light"}"#, r#"{"theme":"light","app_icon":"unknown"}"#] {
+            let appearance: Appearance = serde_json::from_str(json).unwrap();
+            assert_eq!((appearance.app_icon, appearance.theme.as_deref()), (AppIcon::Peek, Some("light")));
+        }
+    }
+
+    #[test]
     fn settings_round_trip_through_desktop_json() {
         let dir = std::env::temp_dir().join(format!("pocket-store-settings-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1328,6 +1348,7 @@ mod tests {
             added: Some(0x8e4ec6),
             removed: None,
             accent: Some(0x3e8ef7),
+            app_icon: AppIcon::Iris,
             ui_font: Some("Inter".into()),
             code_font: None,
             code_size: Some(14),

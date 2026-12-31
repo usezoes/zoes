@@ -1,0 +1,91 @@
+---
+import Feature from "../../layouts/Feature.astro";
+import { icon, providerIcon } from "../../lib/ui.js";
+---
+<Feature headline={["Every weekday.", "At nine."]} guide="/docs/automations"
+	title="Schedule coding agents with automations – Zoes"
+	artAlt="A paper alarm clock shows nine as a Zoes agent opens a laptop at sunrise."
+	description="Schedule a coding agent to run tests every morning or trigger a task with a local webhook. Zoes starts a new session for each run."
+	demo={["Plan the next test run.", "Pick the days for a sample run at 9 AM. The calendar shows when Codex will check that sessions reopen correctly."]}
+	questions={[
+		["Does Zoes need to stay open?", "You can close the desktop window. The background service starts scheduled runs while the computer is awake."],
+		["What if the computer is asleep at 9 AM?", "By default, Zoes catches up if the machine wakes less than twelve hours late. You can adjust the grace period or turn off catch-up in Settings → Automations."],
+		["Can I trigger a run from a script?", "Yes. Ask an agent in a chat with MCP tools to create a local webhook trigger. A request to that webhook starts the automation with its saved instructions."],
+		["What happens if a run needs approval?", "The run pauses and shows Needs you. Open its session or answer from your iPhone. If it’s still active at the next scheduled time, Zoes skips that run."],
+		["Where can I see what happened?", "Open the automation and select a session under Recent runs. It shows the agent’s conversation, the commands it ran and any edits it made."],
+	]}
+	steps={[
+		["Set the trigger", "Pick days and a time, choose a repeat interval or use a local webhook. For scheduled runs, keep the machine awake."],
+		["Write the instructions", "Choose the project, agent and permissions. Give each run its own worktree or use the project’s current checkout."],
+		["Check the results", "Open a past run to read the chat. If the agent needs permission, you can respond from your computer or iPhone."],
+	]}>
+	<div class="calendar">
+		<img src="/orbit/sun-224.webp" width="180" height="180" alt="">
+		<div class="page">
+			<b><Fragment set:html={icon("bolt", 20)} />Session restore tests</b>
+			<time>09:00</time>
+			<div class="week" role="group" aria-label="Days to run the tests">
+				{["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((day, i) => (
+					<label>
+						<input type="checkbox" checked={i < 5} aria-label={day}>
+						<span>{day[0]}</span>
+					</label>
+				))}
+			</div>
+		</div>
+		<div class="run z-ui">
+			<b><Fragment set:html={providerIcon("codex", 19)} />Codex <output>5 runs per week</output></b>
+			Run the tests and report any chats that reopen in the wrong folder.
+		</div>
+	</div>
+</Feature>
+
+<script>
+	const calendar = document.querySelector(".calendar")!;
+	calendar.addEventListener("change", () => {
+		const runs = calendar.querySelectorAll(":checked").length;
+		calendar.querySelector("output")!.value = runs ? `${runs} run${runs === 1 ? "" : "s"} per week` : "Pick a day";
+	});
+</script>
+
+<style>
+	.calendar { position: relative; width: min(82%, 390px); margin: 50px auto 8px; text-align: center; }
+	img { position: absolute; width: 42%; height: auto; top: -17%; right: -17%; filter: var(--shadow); }
+	.page {
+		rotate: -5deg;
+		border-radius: 14px;
+		background: var(--paper) #fff8de;
+		background-blend-mode: overlay;
+		box-shadow: 0 4px #efd7b5, 0 6px #b8763c, 0 10px #ffedca, 0 12px #c18646, 4px 18px 20px #6b320e40;
+		color: #442633;
+		padding-bottom: 15%;
+	}
+	.page::before, .page::after {
+		content: "";
+		position: absolute;
+		width: 4%;
+		height: 13%;
+		background: var(--paper) #4e3140;
+		background-blend-mode: overlay;
+		border-radius: 20px;
+		top: -6%; left: 15%;
+		box-shadow: inset -3px 0 #240c2355, 1px 3px 4px #56181170;
+	}
+	.page::after { left: 81%; }
+	b, .week { display: flex; align-items: center; gap: 7px; }
+	.page b { justify-content: center; padding: 7% 4% 5%; background: var(--paper) #ca481c; background-blend-mode: overlay; color: #fff6df; border-radius: 14px 14px 0 0; font-size: clamp(14px, 1.6vw, 19px); }
+	time { font-size: clamp(56px, 8vw, 90px); font-weight: 730; line-height: 1.45; letter-spacing: -.06em; }
+	.week { padding-inline: 5%; gap: 0; }
+	label { flex: 1; position: relative; padding: 6px 2px; cursor: pointer; }
+	input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+	span { aspect-ratio: 1; display: grid; place-items: center; font-weight: 640; font-size: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px #612f2244; }
+	:checked + span { background: #a83a16; color: #fff8de; box-shadow: 0 2px #68220c; }
+	:checked + span::after { content: ""; position: absolute; bottom: -3px; width: 4px; height: 4px; border-radius: 50%; background: #a83a16; }
+	:focus-visible + span { outline: 2px solid #a53710; outline-offset: 1px; }
+	@media (hover: hover) and (pointer: fine) {
+		label:hover span { outline: 2px solid #a83a16; outline-offset: 1px; }
+	}
+	.run { position: relative; margin: -6% -6% 0 12%; padding: 18px; border-radius: 15px; background: #241c27; box-shadow: var(--print); line-height: 1.5; rotate: 4deg; }
+	.run b { margin-bottom: 8px; font-size: 15px; }
+	output { margin-left: auto; font-size: 13px; color: var(--z-success-text); }
+</style>

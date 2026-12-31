@@ -68,6 +68,8 @@ zoes ticket delete "$id"
 
 Use a ticket for work the user will pick up or follow on the Board. Use a session when you need the reply yourself.
 
+Inside a Zoes chat, search `ticket` with `tool_search`. For a batch, list tickets in the requested project and pass each `nextAfter` back as `after` until it disappears. Keep the same `project` or `allProjects` when applying a batch. Use `allProjects` only if asked. Give `numbers` to `zoes_ticket_save` to change priority, agent or labels together, or to `zoes_ticket_set` to move tickets. Report any skips. Use `start` only when asked to run work.
+
 ## Rules
 
 - Use `--new-worktree` when sessions run side by side, or when the user may be working in the main worktree.
@@ -76,4 +78,4 @@ Use a ticket for work the user will pick up or follow on the Board. Use a sessio
 - Don't delete a ticket unless the user asks.
 - Permission prompts are the user's. Never try to answer one.
 - Don't close a session you didn't create unless the user asks.
-- If `zoes` says a process inside a Zoes terminal can only read sessions, you are running inside Zoes. Don't retry; tell the user.
+- If `zoes` says a process inside a Zoes terminal can only read sessions, you are running inside Zoes. Don't retry. If you have Zoes's `tool_search` tool, search `ticket` for the Board or `thread` for sessions. Otherwise tell the user.

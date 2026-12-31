@@ -402,6 +402,11 @@ impl Desktop {
             })
             .collect();
         let files = project::reads(files, due, |(_, f, _, _)| on_host(f)).read;
+        // A host's PDF can take a while to come over, so the rest of the refresh doesn't wait on it.
+        let (pdfs, files): (Vec<_>, Vec<_>) = files.into_iter().partition(|(_, f, _, _)| preview::copies_pdf(f));
+        for (pane, ..) in pdfs {
+            self.load_file(pane, cx);
+        }
         let root = self.cwd(cx);
         let root_on_host = root.as_deref().is_some_and(on_host);
         let read_root = root.clone().filter(|_| due.reads(root_on_host));
@@ -414,7 +419,7 @@ impl Desktop {
             .chain(self.worktrees.values().flatten().filter(|w| !w.main).map(|w| w.path.clone()))
             .collect();
         let known = project::reads(known, due, |t| on_host(t)).read;
-        let (untracked, options) = (self.store.git.untracked, self.diff.options);
+        let (untracked, options, copies) = (self.store.git.untracked, self.diff.options, self.pdf_copies());
         let diffs: Vec<_> = self
             .diff
             .views(cx)
@@ -446,7 +451,7 @@ impl Desktop {
                     (p, w)
                 })
                 .collect();
-            let files: Vec<_> = files.into_iter().map(|(p, f, changed, known)| (p, preview::load(&f, changed, known))).collect();
+            let files: Vec<_> = files.into_iter().map(|(p, f, changed, known)| (p, preview::load(&f, changed, known, &copies))).collect();
             let gone = project::vanished(known, &worktrees, |t| fs_for(t).exists(Path::new(t)));
             (repos, diffs, tree, worktrees, unread, files, gone)
         });
@@ -495,7 +500,7 @@ impl Desktop {
                 }
                 for (pane, file) in files {
                     let on = on_host(&file.0);
-                    changed.note(on, d.preview.update(cx, |p, _| p.state.apply(pane, file)));
+                    changed.note(on, d.preview.update(cx, |p, _| p.land(pane, file)));
                 }
                 for (pane, load) in diffs {
                     changed.note(root_on_host, d.diff.apply(pane, load, cx));

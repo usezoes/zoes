@@ -1,0 +1,173 @@
+---
+import { features } from "../data/features";
+import { icon } from "../lib/ui.js";
+import type { Translate } from "../data/home";
+
+type Props = { t?: Translate; home?: string };
+const { t = String, home = "/" } = Astro.props;
+const path = Astro.routePattern;
+---
+<details id="feature-menu">
+	<summary>{t("Features")} <Fragment set:html={icon("chevron-down", 15)} /></summary>
+	<div class="panel">
+		<div class="links">
+			{features.map(feature => (
+				<a href={feature.href} aria-current={path === feature.href ? "page" : undefined} style={{ "--color": feature.color }}>
+					<span class="stamp" set:html={icon(feature.icon, 21)} />
+					<span>{t(feature.name)}<small>{t(feature.hint)}</small></span>
+				</a>
+			))}
+			<a class="all" href={`${home}#features`}>
+				{t("All features")} <Fragment set:html={icon("arrow-right", 17)} />
+				<span class="crew" aria-hidden="true">
+					{["research-208", "plan", "build"].map(name => <img width="40" height="40" src={`/orbit/paper/${name}.webp`} alt="">)}
+				</span>
+			</a>
+		</div>
+	</div>
+</details>
+
+<script>
+	import { dismissOnExit } from "../lib/menu";
+
+	const menu = document.querySelector<HTMLDetailsElement>("#feature-menu")!;
+	const trigger = dismissOnExit(menu);
+	const compact = matchMedia("(max-width: 760px)");
+	let timer: number;
+	let hovering = false;
+
+	menu.addEventListener("pointerenter", event => {
+		clearTimeout(timer);
+		if (event.pointerType !== "mouse" || compact.matches || menu.open) return;
+		hovering = true;
+		menu.open = true;
+	});
+	menu.addEventListener("pointerleave", event => {
+		if (event.pointerType !== "mouse" || compact.matches) return;
+		timer = window.setTimeout(() => {
+			if (!menu.querySelector("a:focus")) menu.open = false;
+		}, 140);
+	});
+	trigger.addEventListener("click", event => {
+		if (hovering && menu.open && event.detail) event.preventDefault();
+		hovering = false;
+	});
+	menu.querySelector(".links")!.addEventListener("click", event => {
+		if ((event.target as Element).closest("a")) menu.open = false;
+	});
+</script>
+
+<style>
+	details { position: relative; }
+	details :global(.z-icon) { display: inline-flex; width: var(--s); height: var(--s); }
+	summary {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		min-height: 44px;
+		cursor: pointer;
+		list-style: none;
+		border-radius: 8px;
+		font-size: 15px;
+		font-weight: 550;
+	}
+	summary::-webkit-details-marker { display: none; }
+	:global(.s-nav) summary { color: var(--site-ink); padding-inline: 10px; }
+	details:is([open], :has([aria-current])) summary { color: var(--link, inherit); }
+	details[open] summary :global(.z-icon) { transform: rotate(180deg); }
+	.panel {
+		position: absolute;
+		top: 100%;
+		left: -20px;
+		padding-top: 6px;
+		width: min(568px, 100vw - 24px);
+	}
+	.links {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 4px;
+		padding: 10px 10px 0;
+		max-height: calc(100dvh - 96px);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		border: 1px solid light-dark(#fffdf4, #61495b);
+		border-radius: 22px;
+		background: var(--paper, none) light-dark(#fff8e9, #2a2033);
+		background-blend-mode: overlay;
+		box-shadow: 0 1px 2px #230f1933, 0 5px 12px #230f191a, 0 20px 48px light-dark(#53260838, #08041480);
+		transform-origin: 56px top;
+	}
+	.links a {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 12px;
+		border-radius: 13px;
+		font-size: 15px;
+		font-weight: 630;
+		letter-spacing: -.015em;
+		line-height: 1.35;
+		text-decoration: none;
+		color: light-dark(#35242b, #fff4e1);
+	}
+	.links small { display: block; margin-top: 3px; font-size: 13px; font-weight: 430; color: light-dark(#73594b, #d0bfbc); }
+	.stamp {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 38px;
+		height: 38px;
+		border-radius: 11px;
+		color: color-mix(in srgb, var(--color) 70%, #341023);
+		background: var(--paper, none) color-mix(in srgb, var(--color) 36%, #fff8e7);
+		background-blend-mode: overlay;
+		box-shadow: inset 0 1px #fff7, 0 1px var(--color), 1px 3px 5px #25111d26;
+		rotate: -4deg;
+	}
+	a:nth-child(even) .stamp { rotate: 4deg; }
+	.links a[aria-current]::after { content: none; }
+	.links a[aria-current], .links a:focus-visible { background-color: light-dark(#84361210, #fff0dc12); }
+	.links .all {
+		grid-column: 1 / -1;
+		border-top: 1px dashed light-dark(#90623e4d, #ffefd638);
+		margin: 4px 6px 0;
+		border-radius: 0;
+		padding: 0 6px;
+		gap: 6px;
+		font-size: 14px;
+		color: var(--link, inherit);
+		height: 52px;
+		outline-offset: -2px;
+	}
+	.crew { margin-left: auto; display: flex; align-self: end; overflow: hidden; }
+	.crew img { translate: 0 6px; }
+	.crew img + img { margin-left: -6px; }
+	.crew img:nth-child(2) { translate: 0 1px; }
+	@media (hover: hover) and (pointer: fine) {
+		summary:hover { color: var(--link, inherit); }
+		.links a:hover { background-color: light-dark(#84361210, #fff0dc12); }
+		.links .all:hover { background: none; text-decoration: underline; }
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		details:not(:has(:focus-visible)) .links {
+			transition: transform 180ms var(--site-ease), opacity 140ms ease;
+			@starting-style { opacity: 0; transform: translateY(-5px) scale(.97); }
+		}
+		summary :global(.z-icon), .stamp { transition: transform 180ms var(--site-ease); }
+		@media (hover: hover) and (pointer: fine) {
+			.links a:hover .stamp { transform: rotate(-6deg) translateY(-2px); }
+		}
+	}
+	@media (max-width: 760px) {
+		details { position: static; }
+		.panel { left: 50%; translate: -50%; padding: 0; }
+		.links { transform-origin: center top; }
+		:global(.s-nav) .panel { position: static; translate: none; width: auto; }
+		:global(.s-nav) .links { max-height: none; box-shadow: none; }
+	}
+	@media (max-width: 580px) {
+		.links { grid-template-columns: 1fr; gap: 0; padding: 6px 6px 0; }
+		.links a { padding: 9px 12px; }
+		.links .all { height: 44px; }
+	}
+</style>

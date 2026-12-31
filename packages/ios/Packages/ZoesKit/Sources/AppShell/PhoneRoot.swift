@@ -40,9 +40,10 @@ private struct PhoneHome: View {
     let navigator: Navigator
 
     var body: some View {
-        let host = navigator.host(in: app)
+        let host = navigator.homeHost(in: app)
         Destination.root(
-            .sessions, host: host, app: app, pair: { navigator.pairing = PairingRequest() }, open: navigator.push,
+            .sessions, host: host, app: app, allMachines: navigator.allMachines, pair: { navigator.pairing = PairingRequest() },
+            open: { navigator.openFromHome($0, in: app) },
             leave: navigator.leave)
             .safeAreaInset(edge: .top, spacing: 0) {
                 if host?.reachability(at: .now).isFinal != false { HomeBar(host: host) { navigator.push(.settings) } }
@@ -63,8 +64,16 @@ private struct PhoneHeldLink: View {
 }
 
 extension Navigator {
-    /// The selected Mac.
-    func host(in app: AppModel) -> HostModel? {
-        macId.flatMap { id in app.hosts.first { $0.id == id } }
+    func homeHost(in app: AppModel) -> HostModel? {
+        let selected = macId.flatMap { id in app.hosts.first { $0.id == id } }
+        guard allMachines, selected?.link != .online else { return selected }
+        return app.hosts.first { $0.link == .online } ?? app.sessionHosts.first ?? selected
+    }
+
+    func openFromHome(_ route: Route, in app: AppModel, inDetail: Bool = false) {
+        if allMachines, let mac = route.mac, let target = app.host(mac: mac) {
+            select(mac: target.id, allMachines: true)
+        }
+        if inDetail { setPath([route], for: .sessions) } else { push(route) }
     }
 }

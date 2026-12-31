@@ -1,0 +1,62 @@
+---
+import Docs from "../../layouts/Docs.astro";
+---
+<Docs title="Sidebar and Inbox settings – Zoes docs" description="Choose a sidebar layout, group and sort sessions, find quiet worktrees, customize row details and jump between sessions by number." path="/docs/sidebar">
+	<article>
+		<h1>Customize the sidebar and Inbox</h1>
+		<p class="lede">Open <strong>Settings › Sidebar &amp; Inbox</strong> to choose which sessions stay visible, what each row shows and which requests you see first. Press <kbd>⌘,</kbd> on macOS or <kbd>Ctrl+,</kbd> on Linux and Windows to open Settings.</p>
+
+		<h2 id="sidebar-style">Choose a sidebar style</h2>
+		<p>Under <strong>Sidebar style</strong>, choose <strong>Bottom bar</strong> (the default) to put the page buttons below the session list. Choose <strong>Side rail</strong> to put them in a separate column along the left edge of the window.</p>
+
+		<h2 id="show-sessions">Show all or only active sessions</h2>
+		<p><strong>Show sessions</strong> defaults to <strong>All</strong>. Choose <strong>Active only</strong> to hide sidebar counts and fold quiet rows without closing them. The heading changes to <strong>Active sessions</strong>. Toggle between the two views with <kbd>⌘⇧H</kbd> on macOS or <kbd>Ctrl+Shift+H</kbd> on Linux and Windows.</p>
+		<ul>
+			<li><strong>Choose when rows go quiet.</strong> Open the sort menu beside <strong>Active sessions</strong>. Set <strong>Quiet after</strong> to <strong>4 hours</strong>, <strong>1 day</strong> (the default), <strong>3 days</strong> or <strong>1 week</strong>. An idle row can also go quiet as soon as its pull request merges.</li>
+			<li><strong>Keep a row visible.</strong> Open its menu and choose <strong>Keep active</strong>. Choose <strong>Let it go quiet</strong> to follow the timer again. Open, pinned and working rows stay visible, as do requests, failures and unseen results.</li>
+			<li><strong>Find a missing row.</strong> Search the sidebar or expand <strong>Quiet</strong> or <strong>Quiet projects</strong>.</li>
+		</ul>
+
+		<h2 id="sort-sessions">Group and sort sessions</h2>
+		<p>Open the sort menu beside <strong>Sessions</strong> or <strong>Active sessions</strong>. Under <strong>Group by</strong>, choose <strong>Project</strong> (the default), <strong>Status</strong> or <strong>None</strong>.</p>
+		<p>With <strong>Project</strong> selected, use <strong>Sort projects</strong> in the sidebar menu to arrange projects. In <strong>Settings › Sidebar &amp; Inbox</strong>, use <strong>Sort sessions by</strong> to order the rows within each project.</p>
+		<div class="table-wrap">
+			<table>
+				<thead><tr><th>Sort sessions by</th><th>Row order</th></tr></thead>
+				<tbody>
+					<tr><td>Manual (default)</td><td>Drag rows to arrange them.</td></tr>
+					<tr><td>Newest</td><td>Most recently created session first.</td></tr>
+					<tr><td>Status</td><td><a href="/docs/sessions#statuses">Needs you</a>, then Failed, Done, Working and Idle.</td></tr>
+					<tr><td>Last activity</td><td>Most recently active session first, regardless of when you created it.</td></tr>
+					<tr><td>Name</td><td>Alphabetical by row title.</td></tr>
+				</tbody>
+			</table>
+		</div>
+		<p>With <strong>Status</strong> or <strong>None</strong> selected, use <strong>Sort sessions</strong> in the sidebar menu. It offers <strong>Manual</strong>, <strong>Name</strong> and <strong>Recent activity</strong>.</p>
+		<div class="callout">
+			<p><span class="callout-title">If you can't drag rows</span>With <strong>Bottom bar</strong> and <strong>Recent activity</strong>, Zoes puts working projects first and automatically orders rows set to <strong>Manual</strong>. To arrange worktrees by hand, choose <strong>Group by › Project</strong>, set <strong>Sort projects</strong> to <strong>Manual</strong> and set <strong>Sort sessions by</strong> to <strong>Manual</strong> in Settings.</p>
+		</div>
+
+		<h2 id="row-details">Choose details on each row</h2>
+		<p>Under <strong>Details on each row</strong>, click any combination of the four options. A checkmark means the detail is on.</p>
+		<ul>
+			<li><strong>Model</strong> shows the model of the newest session on the row.</li>
+			<li><strong>Time</strong> shows how long ago the row was last active, such as <code>5m</code>. A working row shows a spinner instead.</li>
+			<li><strong>Branch</strong> adds the Git branch below the title when the two differ.</li>
+			<li><strong>Diff stats</strong> shows added and removed lines on a changed worktree. Click the count to <a href="/docs/review#read-the-diff">review the diff</a>.</li>
+		</ul>
+		<p><strong>Time</strong> and <strong>Diff stats</strong> are on by default. If several worktrees have similar titles, turn on <strong>Branch</strong> to tell them apart.</p>
+
+		<h2 id="jump-hints">Jump to a session by number</h2>
+		<ol>
+			<li>Open the <strong>Sessions</strong> panel with <kbd>⌥⌘1</kbd> on macOS or <kbd>Ctrl+Shift+1</kbd> on Linux and Windows.</li>
+			<li>Hold <kbd>Control</kbd> on macOS or <kbd>Alt</kbd> on Linux and Windows. Numbers appear beside the first nine sessions in the panel, pinned sessions first. Searching the panel updates the numbers.</li>
+			<li>Keep holding the key and press a number from <kbd>1</kbd> to <kbd>9</kbd> to open that session.</li>
+		</ol>
+		<p>Jump hints are on by default. To change the 280 ms delay, leave hints on, enable <strong>Show advanced</strong> and set <strong>Delay before hints appear</strong> from 0 to 1,000 ms in 20 ms steps.</p>
+		<p>Turn off <strong>Show jump hints while holding Control</strong> (or <strong>Show jump hints while holding Alt</strong>) to hide the numbers. The shortcuts still work. To change them, look for <strong>Jump to session</strong> in <strong>Settings › Keyboard</strong>.</p>
+
+		<h2 id="inbox">Sort the Inbox</h2>
+		<p><strong>Sort inbox by</strong> changes the <a href="/docs/sessions#inbox">Inbox</a> independently of the sidebar. <strong>Most urgent first</strong> (the default) puts requests before failures in <strong>Needs you</strong>, oldest first within each status. Finished turns appear in <strong>Updates</strong>. Choose <strong>Newest</strong> or <strong>Oldest</strong> to sort each tab by time.</p>
+	</article>
+</Docs>

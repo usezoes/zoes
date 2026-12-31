@@ -55,13 +55,14 @@ struct AccountPanel: View {
             Text(title).font(ChatFont.caption.weight(.medium))
             UsageBar(pct: usage.pct)
             HStack {
-                Text("\(Int(usage.pct))% used")
+                Text("\(usage.percent)% used")
                 Spacer()
-                Text("\(100 - Int(usage.pct))% remaining")
+                Text("\(100 - usage.percent)% remaining")
             }
             .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.text3.color)
             if let resets = usage.resetsAt {
-                Text("Resets in \(TimeText.elapsed(seconds: max(resets - Int(Date().timeIntervalSince1970), 0)))")
+                let now = Int(Date().timeIntervalSince1970)
+                Text("Resets in \(TimeText.elapsed(seconds: max(resets, now) - now))")
                     .font(.system(size: 12)).foregroundStyle(Palette.text3.color)
             }
         }
@@ -88,7 +89,7 @@ struct AccountPanel: View {
                                 if let plan = a.plan { Chip(plan) }
                                 if !a.signedIn { Text("Signed out").foregroundStyle(Palette.text3.color) }
                             }
-                            Text("5h \(Int(a.fiveHour?.pct ?? 0))% · wk \(Int(a.week?.pct ?? 0))%")
+                            Text("5h \(a.fiveHour?.percent ?? 0)% · wk \(a.week?.percent ?? 0)%")
                                 .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.text3.color)
                             UsageBar(pct: Self.peak(a))
                         }
@@ -120,7 +121,7 @@ struct UsageBar: View {
     }
 
     private var tint: Token {
-        switch ContextMeter.level(Int(pct), 100) {
+        switch ContextMeter.level(Wire.Usage(pct: pct).percent, 100) {
         case .low: Palette.text3
         case .warn: Palette.waiting
         case .danger: Palette.failed

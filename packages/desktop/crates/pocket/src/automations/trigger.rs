@@ -2,7 +2,7 @@ use super::editor::Form;
 use super::form::{EVERY_DAY, Values, WEEKDAYS, WEEKENDS};
 use super::logic::{WEEK, next_fire, stamp, when_label};
 use super::parts::{card, segmented};
-use super::{Automations, Menu};
+use super::{Automations, Menu, this_zone};
 use crate::util::now_ms;
 use chrono::Local;
 use gpui_kit::component::input::Input;
@@ -66,7 +66,9 @@ impl Automations {
             return webhook_trigger();
         }
         let now = now_ms();
-        let next = v.valid_schedule().and_then(|s| next_fire(&s, now, &Local)).map(|at| format!("· next {}", stamp(at, now, &Local)));
+        let next = || v.valid_schedule().and_then(|s| next_fire(&s, now, &Local)).map(|at| format!("next {}", stamp(at, now, &Local)));
+        let machine = self.side.machine.as_ref().map_or("", |c| &c.machine.name);
+        let note = v.other_clock(machine, this_zone).or_else(next);
         let head = div()
             .flex()
             .items_center()
@@ -78,7 +80,7 @@ impl Automations {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(v.valid_schedule().as_ref().map_or_else(|| "Schedule".to_string(), when_label)),
             )
-            .children(next.map(|t| div().text_size(px(12.5)).text_color(TEXT_3).child(t)))
+            .children(note.map(|t| div().text_size(px(12.5)).text_color(TEXT_3).child(format!("· {t}"))))
             .child(div().ml_auto().child(icon_button_sized("trigger-remove", "x", 24., TEXT_3).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.form.v.scheduled = false;
                 this.shut(cx);

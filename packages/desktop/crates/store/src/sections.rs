@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A named box of projects on the sidebar.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -62,6 +62,29 @@ pub enum Lane {
     Idle,
 }
 
+/// How long a row goes without moving before the sidebar's Active list folds it away.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum QuietAfter {
+    FourHours,
+    #[default]
+    Day,
+    ThreeDays,
+    Week,
+}
+
+impl QuietAfter {
+    pub fn ms(self) -> i64 {
+        const HOUR: i64 = 3_600_000;
+        match self {
+            QuietAfter::FourHours => 4 * HOUR,
+            QuietAfter::Day => 24 * HOUR,
+            QuietAfter::ThreeDays => 72 * HOUR,
+            QuietAfter::Week => 168 * HOUR,
+        }
+    }
+}
+
 /// How the sidebar sorts its projects out: pinned rows on top, then groups, then the rest.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
@@ -75,9 +98,15 @@ pub struct Sections {
     pub sort: Sort,
     pub group_by: GroupBy,
     pub lanes_folded: Vec<Lane>,
+    /// Lists only the active rows, folding the quiet ones away.
+    pub active_only: bool,
+    #[serde(deserialize_with = "crate::lenient")]
+    pub quiet_after: QuietAfter,
+    /// The trees kept active however long they go without moving, by key.
+    pub kept: BTreeSet<String>,
     /// Tree row keys in dragged order, by project path.
     pub trees: BTreeMap<String, Vec<String>>,
-    /// The trees a session moved to or from a Boat machine went to, by key, at the row of their project they took.
+    /// The trees a session moved to or from another machine went to, by key, at the row of their project they took.
     pub moved: BTreeMap<String, usize>,
 }
 
@@ -180,8 +209,15 @@ impl Sections {
         }
     }
 
-    /// As when the worktree or Local `tree` is deleted.
+    pub fn toggle_kept(&mut self, tree: &str) {
+        if !self.kept.remove(tree) {
+            self.kept.insert(tree.to_string());
+        }
+    }
+
+    /// Unpins and stops keeping `tree`, as when the worktree or Local is deleted.
     pub fn unpin_tree(&mut self, tree: &str) {
+        self.kept.remove(tree);
         self.pinned.retain(|p| !matches!(p, Pin::Tree { tree: t, .. } if t == tree));
     }
 
@@ -253,7 +289,7 @@ impl Sections {
         }
     }
 
-    /// `own` then `away`, a project's rows here and on Boat machines, each tree a moved session went to in the place
+    /// `own` then `away`, a project's rows here and on other machines, each tree a moved session went to in the place
     /// it took.
     pub fn stand_in<T>(&self, own: Vec<T>, away: Vec<T>, key: impl Fn(&T) -> &str) -> Vec<T> {
         let (mut placed, mut rows): (Vec<(usize, T)>, Vec<T>) = (Vec::new(), Vec::new());
@@ -332,6 +368,26 @@ mod tests {
         assert_eq!(s.group_by, GroupBy::Project);
         let back: Sections = serde_json::from_str(&serde_json::to_string(&Sections { group_by: GroupBy::Status, ..s }).unwrap()).unwrap();
         assert_eq!(back.group_by, GroupBy::Status);
+    }
+
+    #[test]
+    fn sections_saved_before_the_active_list_existed_list_everything() {
+        let s: Sections = serde_json::from_str(r#"{"sort": "name"}"#).unwrap();
+        assert_eq!((s.active_only, s.quiet_after, s.kept.len()), (false, QuietAfter::Day, 0));
+        let newer: Sections = serde_json::from_str(r#"{"sort": "name", "quiet_after": "fortnight"}"#).unwrap();
+        assert_eq!((newer.sort, newer.quiet_after), (Sort::Name, QuietAfter::Day));
+    }
+
+    #[test]
+    fn a_deleted_tree_is_no_longer_pinned_or_kept_active() {
+        let mut s = Sections::default();
+        s.toggle_kept("/wt");
+        s.toggle_kept("/other");
+        s.pin(Pin::Tree { project: "/a".into(), tree: "/wt".into() });
+        s.unpin_tree("/wt");
+        assert_eq!((s.kept.iter().map(String::as_str).collect::<Vec<_>>(), s.pinned.len()), (vec!["/other"], 0));
+        s.toggle_kept("/other");
+        assert!(s.kept.is_empty());
     }
 
     #[test]
@@ -604,11 +660,11 @@ mod tests {
     }
 
     #[test]
-    fn a_session_moved_to_boat_takes_the_place_of_the_tree_it_left() {
+    fn a_session_moved_to_a_machine_takes_the_place_of_the_tree_it_left() {
         let mut s = Sections::default();
-        assert_eq!(shown(&s, &["/p/a", "/p/b"], &["//boat/p/b"]), ["/p/a", "/p/b", "//boat/p/b"]);
-        s.move_session("/p/a", "//boat/p/a", 0);
-        assert_eq!(shown(&s, &["/p/b"], &["//boat/p/a"]), ["//boat/p/a", "/p/b"]);
+        assert_eq!(shown(&s, &["/p/a", "/p/b"], &["//box/p/b"]), ["/p/a", "/p/b", "//box/p/b"]);
+        s.move_session("/p/a", "//box/p/a", 0);
+        assert_eq!(shown(&s, &["/p/b"], &["//box/p/a"]), ["//box/p/a", "/p/b"]);
     }
 
     #[test]
@@ -625,16 +681,16 @@ mod tests {
     #[test]
     fn moving_back_to_this_mac_keeps_the_place() {
         let mut s = Sections::default();
-        s.move_session("/p/a", "//boat/p/a", 1);
-        s.move_session("//boat/p/a", "/p/a-2", 1);
+        s.move_session("/p/a", "//box/p/a", 1);
+        s.move_session("//box/p/a", "/p/a-2", 1);
         assert_eq!(shown(&s, &["/p/b", "/p/c", "/p/a-2"], &[]), ["/p/b", "/p/a-2", "/p/c"]);
     }
 
     #[test]
     fn a_place_past_the_end_puts_the_tree_last() {
         let mut s = Sections::default();
-        s.move_session("/p/a", "//boat/p/a", 5);
-        assert_eq!(shown(&s, &["/p/b"], &["//boat/p/a"]), ["/p/b", "//boat/p/a"]);
+        s.move_session("/p/a", "//box/p/a", 5);
+        assert_eq!(shown(&s, &["/p/b"], &["//box/p/a"]), ["/p/b", "//box/p/a"]);
     }
 
     #[test]
