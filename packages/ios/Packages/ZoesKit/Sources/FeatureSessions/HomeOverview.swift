@@ -12,6 +12,7 @@ public struct HomeOverview: View {
     }
 
     let machines: HomeMachines
+    let links: Int
     let open: (Route) -> Void
     let showDrawer: () -> Void
     @AppStorage("sessions.projectSort") private var projectSort = HomeList.ProjectSort.manual
@@ -24,8 +25,9 @@ public struct HomeOverview: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(host: HostModel, all: [HostModel]? = nil, showsSaved: Bool = false, open: @escaping (Route) -> Void, showDrawer: @escaping () -> Void) {
+    public init(host: HostModel, all: [HostModel]? = nil, showsSaved: Bool = false, links: Int = 0, open: @escaping (Route) -> Void, showDrawer: @escaping () -> Void) {
         machines = HomeMachines(current: host, all: all)
+        self.links = links
         self.open = open
         self.showDrawer = showDrawer
         _showsSaved = State(initialValue: showsSaved)
@@ -33,14 +35,14 @@ public struct HomeOverview: View {
 
     public var body: some View {
         let host = machines.current
-        let overview = Overview(machines.sources(projectSort: projectSort), loaded: machines.hosts.contains(where: \.workspace.loaded))
+        let overview = Overview(machines.sources(projectSort: projectSort), loaded: machines.loaded)
         let saved = overview.stage != .loading
         Group {
             if host.link != .online, !(saved && showsSaved) {
                 FirstLoad(host: host, showSaved: saved ? { showsSaved = true } : nil)
             } else {
                 content(overview)
-                    .modifier(StartDock(shown: overview.stage == .live || overview.stage == .quiet, button: start))
+                    .modifier(StartDock(shown: overview.canStart && (overview.stage == .live || overview.stage == .quiet), button: start))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -59,6 +61,7 @@ public struct HomeOverview: View {
             .presentationDragIndicator(.visible)
         }
         .onDisappear { opened = nil }
+        .onChange(of: links) { opened = nil }
         .toast($toast)
         .rowActions(host, $action, machines: machines.all, notices: opened == nil)
     }

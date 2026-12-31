@@ -85,6 +85,16 @@ struct NavigatorTests {
         #expect(nav.held == nil)
     }
 
+    @Test("a link to the Mac on screen shuts what covers its Home")
+    func uncovers() {
+        let nav = Navigator()
+        nav.select(mac: online.id)
+        nav.showsDrawer = true
+        nav.open(.mac("mbp"), macs: [online])
+        #expect(!nav.showsDrawer)
+        #expect(nav.linksOpened == 1)
+    }
+
     @Test("a held link is dropped once the user goes somewhere else, or dismisses it")
     func heldDropped() {
         let nav = Navigator()

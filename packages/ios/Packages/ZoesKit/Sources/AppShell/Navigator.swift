@@ -65,6 +65,8 @@ public final class Navigator {
     }
     public var pairing: PairingRequest?
     var showsDrawer = false
+    /// How many links came in: Home shuts its sheet for each, as one to the machine it shows changes nothing else.
+    private(set) var linksOpened = 0
     /// A link that arrived before its Mac connected, opened once it does.
     public private(set) var held: DeepLink?
     /// What each place last showed on the iPad, as the desktop's worktrees each keep their own tabs.
@@ -200,6 +202,8 @@ public final class Navigator {
 
     /// Opens a link from the scheme, a notification or the Live Activity. A chat waits for its Mac to connect.
     public func open(_ link: DeepLink, macs: [MacRef]) {
+        showsDrawer = false
+        linksOpened += 1
         switch link {
         case .pair(let url):
             held = nil

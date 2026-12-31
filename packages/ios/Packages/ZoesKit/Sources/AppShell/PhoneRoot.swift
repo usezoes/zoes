@@ -79,7 +79,7 @@ private struct PhoneHome: View {
         let host = navigator.homeHost(in: app)
         if let host, !host.reachability(at: .now).isFinal {
             HomeOverview(
-                host: host, all: navigator.allMachines ? app.sessionHosts : nil, open: { navigator.openFromHome($0, in: app) },
+                host: host, all: navigator.allMachines ? app.sessionHosts : nil, links: navigator.linksOpened, open: { navigator.openFromHome($0, in: app) },
                 showDrawer: { navigator.showsDrawer = true })
         } else {
             Destination.root(

@@ -56,7 +56,7 @@ public struct HomeDrawer: View {
                 .padding(.bottom, Space.l)
             }
             .scrollDismissesKeyboard(.immediately)
-            footer(bare ? nil : machines)
+            footer(sources.contains { !$0.built.sections.isEmpty } ? machines : nil)
         }
         .sheet(item: $newWorktree) { project in NavigationStack { NewWorktreeView(host: project.host, project: project.id) } }
         .modifier(DrawerActions(machines: machines, action: $action))

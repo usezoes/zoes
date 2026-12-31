@@ -46,6 +46,8 @@ struct Overview {
     static let quietLimit = 6
 
     let stage: Stage
+    /// A session needs a project.
+    let canStart: Bool
     let tally: [Tally]
     let urgent: [Tile]
     let calm: [Tile]
@@ -62,6 +64,7 @@ struct Overview {
         calm = sorted.filter { !$0.urgent }
         let resting = projects.map { ($0.key, $0.name) } + sections.filter { $0.id == .threads }.map { ($0.id, $0.title) }
         quiet = resting.filter { !live.contains($0.0) }.map { Quiet(id: $0.0, name: $0.1, updatedAt: updated[$0.0] ?? nil) }
+        canStart = !projects.isEmpty
         tally = Self.tally(tiles.flatMap(\.statuses))
         stage = if !tiles.isEmpty { .live }
             else if !sections.isEmpty { .quiet }

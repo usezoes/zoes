@@ -85,7 +85,7 @@ public enum SessionsGallery {
     }
 
     @MainActor static func sheet(_ host: HostModel, _ only: Scope) -> some View {
-        phone(HomeView(host: host, mac: Sample.mac, only: only, open: { _ in }))
+        framed(HomeView(host: host, mac: Sample.mac, only: only, open: { _ in }, inSheet: true))
     }
 
     /// The design's three Macs (2.4), the first one's.

@@ -1,5 +1,6 @@
 import Domain
 import Fixtures
+import Foundation
 import Stores
 import Testing
 import Wire
@@ -76,7 +77,19 @@ struct OverviewTests {
     @Test("sessions in no project still count when there are no projects")
     func threadsOnly() {
         let thread = HomeSample.agent("t", "Thread", "claude", cwd: "/tmp/t", status: .working, minutesAgo: 1)
-        #expect(Self.overview(Self.host([thread], projects: [])).calm.map(\.id) == [.threads])
+        let overview = Self.overview(Self.host([thread], projects: []))
+        #expect(overview.calm.map(\.id) == [.threads])
+        #expect(!overview.canStart)
+    }
+
+    @Test("Home waits for a machine that may still answer, not for one that's gone")
+    func loaded() {
+        let answered = Self.host([], projects: [])
+        func silent(_ droppedFor: TimeInterval?) -> HostModel { .offline(hello: HomeSample.hello, messages: [], droppedFor: droppedFor) }
+        #expect(!HomeMachines(current: answered, all: [answered, silent(nil)]).loaded)
+        #expect(!HomeMachines(current: answered, all: [answered, silent(10)]).loaded)
+        #expect(HomeMachines(current: answered, all: [answered, silent(600)]).loaded)
+        #expect(!HomeMachines(current: silent(600), all: nil).loaded)
     }
 
     @Test("a repository on two machines is one tile")
