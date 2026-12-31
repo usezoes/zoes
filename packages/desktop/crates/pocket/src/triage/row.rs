@@ -26,9 +26,9 @@ impl Triage {
         });
         let session = self.side.sessions.get(&item.url).and_then(|s| {
             let (mark, said) = match s.status {
-                Status::Working => (spinner(("triage-working", ix), 12., TEXT_3).into_any_element(), "Working"),
-                Status::NeedsYou => (ui::dot(6., WAITING).into_any_element(), "Needs you"),
-                Status::Done => (ui::dot(6., SUCCESS).into_any_element(), "Answered"),
+                Status::Working => (spinner(("triage-working", ix), 12., TEXT_3).into_any_element(), i18n::t("Working")),
+                Status::NeedsYou => (ui::dot(6., WAITING).into_any_element(), i18n::t("Needs you")),
+                Status::Done => (ui::dot(6., SUCCESS).into_any_element(), i18n::t("Answered")),
                 _ => return None,
             };
             Some(div().flex().flex_none().items_center().gap(px(5.)).child(mark).child(said))
@@ -79,10 +79,9 @@ impl Triage {
                 this.open_row(ix, window, cx);
             }));
         let last = (ix + 1 == self.list.rows.len()).then(|| {
-            let more = self
-                .list
-                .capped()
-                .then(|| div().px(px(10.)).py(px(8.)).text_size(px(12.)).text_color(TEXT_3).child("Only the latest are listed. Older ones are on GitHub."));
+            let more = self.list.capped().then(|| {
+                div().px(px(10.)).py(px(8.)).text_size(px(12.)).text_color(TEXT_3).child(i18n::t("Only the latest are listed. Older ones are on GitHub."))
+            });
             div().pb(px(10.)).children(more)
         });
         div().px(px(10.)).pb(px(1.)).child(row).children(last).into_any_element()

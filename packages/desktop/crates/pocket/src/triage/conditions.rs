@@ -1,4 +1,4 @@
-use super::options::{Choice, Kind, QUICK, choices};
+use super::options::{Choice, Kind, QUICK, choices, value};
 use super::{Menu, Triage, TriageEvent};
 use git::triage::{Filter, Term, ticked, toggle};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -29,7 +29,7 @@ impl Triage {
                 .text_color(TEXT_2)
                 .hover(|s| s.bg(FILL_2))
                 .active(|s| s.bg(FILL_3))
-                .child("Reset")
+                .child(i18n::t("Reset"))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.show_view(this.list.view, window, cx)))
         });
         let accounts = (!self.list.off.is_empty()).then(|| {
@@ -46,12 +46,17 @@ impl Triage {
                 .cursor_pointer()
                 .text_color(TEXT)
                 .child(icon("github", 12., TEXT_2))
-                .child(format!("{} of {} accounts", self.accounts.len() - self.list.off.len(), self.accounts.len()))
+                .child(i18n::tf("{} of {} accounts", &[&(self.accounts.len() - self.list.off.len()).to_string(), &self.accounts.len().to_string()]))
                 .child(icon("x", 11., TEXT_2))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.all_accounts(window, cx)))
         });
         let n = self.list.rows.len();
-        let found = div().ml_auto().flex_none().text_size(px(12.)).text_color(TEXT_3).child(crate::git_ui::pull_request::plural(n, "result"));
+        let found = div()
+            .ml_auto()
+            .flex_none()
+            .text_size(px(12.))
+            .text_color(TEXT_3)
+            .child(i18n::tf(if n == 1 { "{} result" } else { "{} results" }, &[&n.to_string()]));
         // One item to the wrapping row, so the count never drops to a line of its own.
         let last = narrowed.then(|| div().flex_grow(1.).flex().items_center().gap(px(6.)).children(reset).child(found));
         Some(
@@ -74,7 +79,8 @@ impl Triage {
         // What only this page knows, which GitHub's own search couldn't answer, is outlined.
         let local = matches!(term.filter, Filter::Only(_));
         let open = self.menu == Some(Menu::Chip(i));
-        let name = if term.not { format!("{} not", term.filter.name()) } else { term.filter.name().to_string() };
+        let name = i18n::t(term.filter.name());
+        let name = if term.not { i18n::tf("{} not", &[name]) } else { name.to_string() };
         let face = ui::popover_trigger(
             div()
                 .id(("triage-chip", i))
@@ -87,7 +93,7 @@ impl Triage {
                 .gap(px(5.))
                 .cursor_pointer()
                 .child(div().flex_none().text_color(TEXT_2).child(name))
-                .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(term.filter.value())),
+                .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(value(&term.filter))),
             open,
             cx.listener(move |_, _: &MouseDownEvent, _, cx| cx.emit(TriageEvent::OpenMenu(Menu::Chip(i)))),
         );
@@ -118,16 +124,16 @@ impl Triage {
     }
 
     fn chip_menu(&self, i: usize, term: &Term, cx: &mut Context<Self>) -> Div {
-        let swap = ui::menu_pick_text("triage-chip-swap", if term.not { "Include instead" } else { "Exclude instead" }, false).on_click(cx.listener(
-            move |this, _: &ClickEvent, window, cx| {
+        let swap = ui::menu_pick_text("triage-chip-swap", if term.not { i18n::t("Include instead") } else { i18n::t("Exclude instead") }, false).on_click(
+            cx.listener(move |this, _: &ClickEvent, window, cx| {
                 if let Some(term) = this.list.terms.get_mut(i) {
                     term.not = !term.not;
                 }
                 this.menu = None;
                 this.narrowed(window, cx);
-            },
-        ));
-        let remove = ui::menu_pick_text("triage-chip-remove", "Remove", false)
+            }),
+        );
+        let remove = ui::menu_pick_text("triage-chip-remove", i18n::t("Remove"), false)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.remove_term(i, window, cx)));
         ui::dropdown(30., ui::menu_in("triage-chip-in", self.popup("triage-chip-menu", 180., cx).child(swap).child(remove)))
     }
@@ -157,7 +163,7 @@ impl Triage {
     fn filter_kinds(&self, popup: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         let quick = QUICK.into_iter().enumerate().map(|(i, (only, label, glyph))| {
             let filter = Filter::Only(only);
-            ui::menu_pick(("triage-quick", i), icon(glyph, 13., TEXT_2), label, ticked(&self.list.terms, &filter))
+            ui::menu_pick(("triage-quick", i), icon(glyph, 13., TEXT_2), i18n::t(label), ticked(&self.list.terms, &filter))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick_filter(Filter::Only(only), window, cx)))
         });
         let quick: Vec<_> = quick.collect();

@@ -28,7 +28,7 @@ impl Triage {
         };
         let tab = self.tab(cx);
         let back = (!beside).then(|| {
-            ui::icon_button("triage-back", "back").tooltip(|window, cx| Tooltip::new("Back to pull requests").build(window, cx)).on_click(cx.listener(
+            ui::icon_button("triage-back", "back").tooltip(|window, cx| Tooltip::new(i18n::t("Back to pull requests")).build(window, cx)).on_click(cx.listener(
                 |this, _: &ClickEvent, _, cx| {
                     this.reading = false;
                     cx.notify();
@@ -40,13 +40,13 @@ impl Triage {
         let files = self.files.count().or(self.list.open.as_ref().map(|i| i.files as usize)).filter(|n| *n > 0).map(|n| n.to_string());
         let tabs = [(Tab::Overview, "Overview", None), (Tab::Conversation, "Conversation", Some(talk)), (Tab::Files, "Files", files)];
         let tabs = tabs.map(|(t, label, count)| self.detail_tab(t, label, count, tab == t, cx));
-        let external = ui::icon_button("triage-open-github", "external").tooltip(|window, cx| Tooltip::new("Open on GitHub").build(window, cx)).on_click(
-            cx.listener(move |this, _: &ClickEvent, _, cx| {
+        let external = ui::icon_button("triage-open-github", "external")
+            .tooltip(|window, cx| Tooltip::new(i18n::t("Open on GitHub")).build(window, cx))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if let Some(url) = this.open_url() {
                     cx.emit(TriageEvent::OpenUrl(url.to_string()));
                 }
-            }),
-        );
+            }));
         let bar = bar
             .border_b_1()
             .border_color(SEPARATOR)
@@ -57,7 +57,7 @@ impl Triage {
         let body = match tab {
             Tab::Files => self.files_view(cx),
             Tab::Conversation if read.is_none() && self.details.get(&url).is_some_and(|d| !d.failed) => {
-                let waiting = div().flex().items_center().gap(px(8.)).child(spinner("triage-talk-loading", 14., TEXT_3)).child("Loading…");
+                let waiting = div().flex().items_center().gap(px(8.)).child(spinner("triage-talk-loading", 14., TEXT_3)).child(i18n::t("Loading…"));
                 div().flex_1().min_h_0().flex().items_center().justify_center().text_size(px(12.5)).text_color(TEXT_3).child(waiting)
             }
             Tab::Overview | Tab::Conversation => div().flex_1().min_h_0().min_w_0().flex().flex_col().child(self.pr.clone()),
@@ -79,7 +79,7 @@ impl Triage {
             .font_weight(FontWeight::MEDIUM)
             .text_color(if on { TEXT } else { TEXT_3 })
             .when(!on, |d| d.hover(|s| s.text_color(TEXT_BODY)))
-            .child(label)
+            .child(i18n::t(label))
             .children(count.map(tab_count))
             .when(on, |d| d.child(div().absolute().left_0().right_0().bottom(px(-1.)).h(px(2.)).rounded(px(1.)).bg(TEXT)))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.show_tab(tab, window, cx)))

@@ -105,14 +105,15 @@ pub(crate) struct Triage {
     ask: Entity<TextareaState>,
     /// What the ask box held for the PRs left since.
     drafts: HashMap<String, String>,
+    placeholder_locale: i18n::Locale,
     side: Side,
     _subs: [Subscription; 3],
 }
 
 impl Triage {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search pull requests"));
-        let ask = cx.new(|cx| TextareaState::new(window, cx).placeholder("Ask about this pull request").auto_grow(1, 6).submit_on_enter(true));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("Search pull requests")));
+        let ask = cx.new(|cx| TextareaState::new(window, cx).placeholder(i18n::t("Ask about this pull request")).auto_grow(1, 6).submit_on_enter(true));
         let pr = cx.new(|cx| PrSide::new(window, cx));
         let subs = [
             cx.subscribe_in(&search, window, |this, s, ev: &InputEvent, window, cx| match ev {
@@ -152,6 +153,7 @@ impl Triage {
             asking: None,
             ask,
             drafts: HashMap::new(),
+            placeholder_locale: i18n::current(),
             side: Side::default(),
             _subs: subs,
         }
@@ -381,8 +383,8 @@ impl Triage {
                         t.search.update(cx, |s, cx| s.set_value("", window, cx));
                         t.narrowed(window, cx);
                     }
-                    Ok(None) => cx.emit(TriageEvent::Fail("No filter fits that question. Try naming a repository, a person or a state.".into())),
-                    Err(e) => cx.emit(TriageEvent::Fail(format!("Couldn't turn that into filters: {e}"))),
+                    Ok(None) => cx.emit(TriageEvent::Fail(i18n::t("No filter fits that question. Try naming a repository, a person or a state.").into())),
+                    Err(e) => cx.emit(TriageEvent::Fail(i18n::tf("Couldn't turn that into filters: {}", &[&e]))),
                 }
                 cx.notify();
             })

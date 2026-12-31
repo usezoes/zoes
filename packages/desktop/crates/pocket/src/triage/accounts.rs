@@ -21,7 +21,7 @@ impl Triage {
         let rows = self.accounts.iter().enumerate().map(|(i, account)| {
             let on = !self.list.off.contains(&account.login);
             let failed = self.failures.contains_key(&account.login);
-            let note = if failed { "Couldn't read it; showing what was last read".to_string() } else { account.machines.join(", ") };
+            let note = if failed { i18n::t("Couldn't read it; showing what was last read").to_string() } else { account.machines.join(", ") };
             let login = account.login.clone();
             div()
                 .id(("triage-account", i))
@@ -52,11 +52,11 @@ impl Triage {
         });
         let rows: Vec<_> = rows.collect();
         let retry = (!self.failures.is_empty()).then(|| {
-            ui::menu_pick("triage-accounts-retry", icon("reload", 13., TEXT_2), "Try again", false)
+            ui::menu_pick("triage-accounts-retry", icon("reload", 13., TEXT_2), i18n::t("Try again"), false)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(TriageEvent::Reload)))
         });
         let absent = self.absent.iter().enumerate().map(|(i, a)| {
-            let said = if a.installed { format!("{} isn't signed in to GitHub", a.machine) } else { format!("{} has no GitHub CLI", a.machine) };
+            let said = i18n::tf(if a.installed { "{} isn't signed in to GitHub" } else { "{} has no GitHub CLI" }, &[&a.machine]);
             div().px(px(10.)).py(px(6.)).flex().flex_col().gap(px(6.)).text_size(px(12.5)).text_color(TEXT_2).child(said).child(self.command(
                 ("triage-command", i),
                 if a.installed { SIGN_IN } else { INSTALL },
@@ -66,7 +66,7 @@ impl Triage {
         let absent: Vec<_> = absent.collect();
         let popup = self.popup("triage-accounts-menu", 280., cx);
         let menu = popup
-            .child(ui::menu_label("GitHub accounts"))
+            .child(ui::menu_label(i18n::t("GitHub accounts")))
             .children(rows)
             .children(retry)
             .when(!absent.is_empty() && !self.accounts.is_empty(), |d| d.child(ui::menu_divider()))
@@ -90,15 +90,18 @@ impl Triage {
             .child(icon("copy", 12., TEXT_3))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.into()));
-                this.pr.update(cx, |p, cx| p.notify_pr("Copied the command".into(), None, cx));
+                this.pr.update(cx, |p, cx| p.notify_pr(i18n::t("Copied the command").into(), None, cx));
             }))
     }
 
     /// The whole list's place, until some machine's `gh` is signed in.
     pub(super) fn signed_out(&self, cx: &mut Context<Self>) -> Div {
         let installed = self.absent.iter().any(|a| a.installed);
-        let (title, command) =
-            if installed { ("Sign in to GitHub to see your pull requests", SIGN_IN) } else { ("Install the GitHub CLI to see your pull requests", INSTALL) };
+        let (title, command) = if installed {
+            (i18n::t("Sign in to GitHub to see your pull requests"), SIGN_IN)
+        } else {
+            (i18n::t("Install the GitHub CLI to see your pull requests"), INSTALL)
+        };
         div()
             .flex_1()
             .min_h_0()
@@ -114,10 +117,10 @@ impl Triage {
             .child(title)
             .child(self.command("triage-sign-in", command, cx))
             .when(!installed, |d| {
-                d.child(ui::link("triage-install-other", "Other ways to install").on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                d.child(ui::link("triage-install-other", i18n::t("Other ways to install")).on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
                     cx.emit(TriageEvent::OpenUrl("https://github.com/cli/cli#installation".into()));
                 })))
             })
-            .child(self.act("triage-signed-in", "Check again").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(TriageEvent::Reload))))
+            .child(self.act("triage-signed-in", i18n::t("Check again")).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(TriageEvent::Reload))))
     }
 }

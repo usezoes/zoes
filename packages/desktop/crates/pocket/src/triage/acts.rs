@@ -17,7 +17,7 @@ impl Fix {
 impl Triage {
     pub(super) fn act_on(&mut self, ev: &PrEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(item) = self.list.open.clone() else { return };
-        let (url, number) = (item.url.clone(), item.number);
+        let (url, number) = (item.url.clone(), item.number.to_string());
         match ev {
             PrEvent::Refresh => {
                 if let Some(d) = self.details.get_mut(&url) {
@@ -40,20 +40,20 @@ impl Triage {
             PrEvent::Conflict => self.hand_over(&item, Fix { conflict: true, ..Fix::default() }, cx),
             PrEvent::Approve => {
                 let change = reviewed_by(item.account.clone());
-                self.run(APPROVING, item, github::approve_argv(&url), format!("Approved PR #{number}"), change, window, cx);
+                self.run(APPROVING, item, github::approve_argv(&url), i18n::tf("Approved PR #{}", &[&number]), change, window, cx);
             }
             PrEvent::Ready => {
-                self.run(READYING, item, github::ready_argv(&url), format!("PR #{number} is ready for review"), |i| i.draft = false, window, cx);
+                self.run(READYING, item, github::ready_argv(&url), i18n::tf("PR #{} is ready for review", &[&number]), |i| i.draft = false, window, cx);
             }
             PrEvent::Merge if self.shown().is_some_and(|pr| pr.gate() == Gate::Ready) => {
                 let argv = github::merge_argv(&url, self.pr.read(cx).track.method);
-                let said = format!("Merged PR #{number} into {}", item.base);
+                let said = i18n::tf("Merged PR #{} into {}", &[&number, &item.base]);
                 self.run(MERGING, item, argv, said, |i| i.state = PrState::Merged, window, cx);
             }
             PrEvent::Rerun(name) => {
                 let run = self.shown().and_then(|pr| github::run_id(&pr.runs.iter().find(|c| c.name == *name)?.url));
                 if let Some(id) = run {
-                    self.run("Re-running…", item.clone(), github::rerun_in_argv(&item.repo, id), format!("Re-running {name}"), |_| {}, window, cx);
+                    self.run("Re-running…", item.clone(), github::rerun_in_argv(&item.repo, id), i18n::tf("Re-running {}", &[name]), |_| {}, window, cx);
                 }
             }
             PrEvent::RequestChanges { tree, body } => self.request_changes(tree.clone(), body.clone(), window, cx),
@@ -94,7 +94,7 @@ impl Triage {
             if *fix != Fix::default() {
                 p.track.send(url, agent, &pr, &threads, &checks, fix.conflict);
             }
-            p.notify_pr(format!("Sent to {name}"), None, cx);
+            p.notify_pr(i18n::tf("Sent to {}", &[name]), None, cx);
         });
     }
 
@@ -113,7 +113,7 @@ impl Triage {
         let Some((gh, dir)) = self.gh(&item) else { return };
         let url = item.url;
         if !self.pr.update(cx, |p, cx| p.begin_gh(&url, busy, cx)) {
-            return self.pr.update(cx, |p, cx| p.notify_pr("Another pull request is still being updated".into(), None, cx));
+            return self.pr.update(cx, |p, cx| p.notify_pr(i18n::t("Another pull request is still being updated").into(), None, cx));
         }
         let task = cx.background_executor().spawn(async move { gh.run(&argv, &dir, "") });
         cx.spawn_in(window, async move |this, cx| {
@@ -180,7 +180,7 @@ impl Triage {
         done: impl FnOnce(&mut Self, Result<String, String>, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let Some((gh, dir)) = self.list.item(&url).and_then(|i| self.gh(i)) else {
-            return done(self, Err("Its GitHub account isn't signed in anymore.".into()), window, cx);
+            return done(self, Err(i18n::t("Its GitHub account isn't signed in anymore.").into()), window, cx);
         };
         let task = cx.background_executor().spawn(async move { gh.run(&argv, &dir, &input) });
         cx.spawn_in(window, async move |this, cx| {
@@ -203,7 +203,7 @@ impl Triage {
         self.pr.update(cx, |p, cx| p.cancel_comment(window, cx));
         self.post(url.clone(), github::request_changes_argv(&url), body.clone(), window, cx, move |t, res, window, cx| match res {
             Ok(_) => {
-                t.pr.update(cx, |p, cx| p.notify_pr("Requested changes".into(), None, cx));
+                t.pr.update(cx, |p, cx| p.notify_pr(i18n::t("Requested changes").into(), None, cx));
                 t.acted(&url, reviewed_by(me), window, cx);
             }
             Err(e) => t.pr.update(cx, |p, cx| p.comment_failed(url, body, true, &e, window, cx)),
@@ -246,7 +246,7 @@ impl Triage {
                     p.start_reply(id, window, cx);
                     p.reply.update(cx, |s, cx| s.set_value(said, window, cx));
                 });
-                cx.emit(TriageEvent::Fail(format!("Couldn't post the reply: {e}")));
+                cx.emit(TriageEvent::Fail(i18n::tf("Couldn't post the reply: {}", &[&e])));
             }
         });
     }
@@ -259,14 +259,14 @@ impl Triage {
         };
         self.edit(&url, |pr| set(pr, &thread, resolved));
         let notice = undo.then(|| {
-            let text = if resolved { "Resolved the conversation" } else { "Reopened the conversation" };
+            let text = if resolved { i18n::t("Resolved the conversation") } else { i18n::t("Reopened the conversation") };
             (text.to_string(), Undo { tree: url.clone(), thread: thread.clone(), resolved: !resolved })
         });
         self.pr.update(cx, |p, cx| p.resolved(&thread, notice, cx));
         self.post(url.clone(), github::resolve_argv(&thread, resolved), String::new(), window, cx, move |t, res, _, cx| {
             if let Err(e) = res {
                 t.edit(&url, |pr| set(pr, &thread, !resolved));
-                cx.emit(TriageEvent::Fail(format!("Couldn't update the conversation: {e}")));
+                cx.emit(TriageEvent::Fail(i18n::tf("Couldn't update the conversation: {}", &[&e])));
             }
         });
     }

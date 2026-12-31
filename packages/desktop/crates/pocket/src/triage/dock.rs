@@ -35,15 +35,15 @@ impl Triage {
                             .rounded(px(6.))
                             .cursor_pointer()
                             .hover(|s| s.bg(FILL_2))
-                            .child("Open session")
+                            .child(i18n::t("Open session"))
                             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(TriageEvent::OpenSession(id.clone())))),
                     )
             }
-            (None, Some(_)) => {
-                div().child(icon("worktree", 12., TEXT_3)).child(div().min_w_0().truncate().child(format!("Starts a session in {}", self.side.project_name)))
-            }
+            (None, Some(_)) => div()
+                .child(icon("worktree", 12., TEXT_3))
+                .child(div().min_w_0().truncate().child(i18n::tf("Starts a session in {}", &[&self.side.project_name]))),
             (None, None) => {
-                let said = format!("Add {} to Zoes to ask an agent about this", item.repo);
+                let said = i18n::tf("Add {} to Zoes to ask an agent about this", &[&item.repo]);
                 let line = div().child(icon("info", 12., TEXT_3)).child(div().min_w_0().truncate().text_ellipsis_middle().child(said));
                 return Some(dock().child(context_line(line)));
             }

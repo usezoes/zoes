@@ -12,6 +12,10 @@ use theme::*;
 
 impl Render for Triage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::util::language_changed(&mut self.placeholder_locale) {
+            self.search.update(cx, |s, cx| s.set_placeholder(i18n::t("Search pull requests"), window, cx));
+            self.ask.update(cx, |s, cx| s.set_placeholder(i18n::t("Ask about this pull request"), window, cx));
+        }
         let page = div().size_full().min_w_0().flex();
         match logic::list_width(self.side.window, self.side.page) {
             Some(width) => page
@@ -56,7 +60,7 @@ impl Triage {
         let tabs: Vec<_> = strip(at, shown).into_iter().map(|i| self.view_tab(i, View::ALL[i], count(i).filter(|_| counted), cx)).collect();
         let open = self.menu == Some(Menu::Views);
         let more = ui::popover_trigger(
-            ui::icon_button("triage-views", "more").when(open, |d| d.bg(FILL_3)).tooltip(|window, cx| Tooltip::new("More lists").build(window, cx)),
+            ui::icon_button("triage-views", "more").when(open, |d| d.bg(FILL_3)).tooltip(|window, cx| Tooltip::new(i18n::t("More lists")).build(window, cx)),
             open,
             cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(TriageEvent::OpenMenu(Menu::Views))),
         );
@@ -65,7 +69,7 @@ impl Triage {
             ui::icon_button("triage-accounts", "github")
                 .when(accounts_open, |d| d.bg(FILL_3))
                 .when(self.accounts_need_a_look(), |d| d.relative().child(ui::dot(6., WAITING).absolute().top(px(3.)).right(px(3.))))
-                .tooltip(|window, cx| Tooltip::new("GitHub accounts").build(window, cx)),
+                .tooltip(|window, cx| Tooltip::new(i18n::t("GitHub accounts")).build(window, cx)),
             accounts_open,
             cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(TriageEvent::OpenMenu(Menu::Accounts))),
         );
@@ -101,14 +105,14 @@ impl Triage {
             .when(on, |d| d.bg(FILL_3))
             .when(!on, |d| d.hover(|s| s.bg(FILL_1).text_color(TEXT_BODY)))
             .active(|s| s.bg(FILL_3))
-            .child(view.name())
+            .child(i18n::t(view.name()))
             .children(count.map(tab_count))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.show_view(view, window, cx)))
     }
 
     fn views_menu(&self, cx: &mut Context<Self>) -> Div {
         let rows = View::ALL.into_iter().enumerate().map(|(i, view)| {
-            ui::menu_pick_text(("triage-view-row", i), view.name(), self.list.view == view)
+            ui::menu_pick_text(("triage-view-row", i), i18n::t(view.name()), self.list.view == view)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.show_view(view, window, cx)))
         });
         let rows: Vec<_> = rows.collect();
@@ -126,7 +130,7 @@ impl Triage {
             ui::icon_button_sized("triage-search-clear", "x", 22., TEXT_3)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_search(window, cx)))
         });
-        let ask = self.side.asks.as_ref().filter(|_| typed).map(|asker| self.ask_button("triage-ask-filters", format!("Ask {}", asker.name), cx));
+        let ask = self.side.asks.as_ref().filter(|_| typed).map(|asker| self.ask_button("triage-ask-filters", i18n::tf("Ask {}", &[asker.name]), cx));
         let search = div()
             .id("triage-search")
             .flex_1()
@@ -150,7 +154,7 @@ impl Triage {
             .when(!typed, |d| d.child(ui::kbd("/")));
         let open = matches!(self.menu, Some(Menu::Filter(_)));
         let filter = ui::popover_trigger(
-            ui::icon_button("triage-filter", "filter").when(open, |d| d.bg(FILL_3)).tooltip(|window, cx| Tooltip::new("Filter").build(window, cx)),
+            ui::icon_button("triage-filter", "filter").when(open, |d| d.bg(FILL_3)).tooltip(|window, cx| Tooltip::new(i18n::t("Filter")).build(window, cx)),
             open,
             cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(TriageEvent::OpenMenu(Menu::Filter(None)))),
         );
@@ -158,7 +162,7 @@ impl Triage {
             div().size(px(28.)).flex().flex_none().items_center().justify_center().child(spinner("triage-reloading", 14., TEXT_2)).into_any_element()
         } else {
             ui::icon_button("triage-reload", "reload")
-                .tooltip(|window, cx| Tooltip::new("Reload").build(window, cx))
+                .tooltip(|window, cx| Tooltip::new(i18n::t("Reload")).build(window, cx))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(TriageEvent::Reload)))
                 .into_any_element()
         };
@@ -213,22 +217,24 @@ impl Triage {
         let (title, act) = match () {
             _ if self.accounts.is_empty() => return self.signed_out(cx),
             _ if all_off => {
-                let on = self.act("triage-accounts-on", "Turn all on").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.all_accounts(window, cx)));
-                ("Every account is off".to_string(), Some(on))
+                let on = self
+                    .act("triage-accounts-on", i18n::t("Turn all on"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.all_accounts(window, cx)));
+                (i18n::t("Every account is off").to_string(), Some(on))
             }
             _ if !query.is_empty() => {
-                let ask = self.side.asks.as_ref().map(|a| self.ask_button("triage-ask-empty", format!("Ask {}", a.name), cx).h(px(28.)).px(px(10.)));
-                (format!("No title has “{query}”"), ask)
+                let ask = self.side.asks.as_ref().map(|a| self.ask_button("triage-ask-empty", i18n::tf("Ask {}", &[a.name]), cx).h(px(28.)).px(px(10.)));
+                (i18n::tf("No title has “{}”", &[query]), ask)
             }
             _ if self.list.filtered() => {
                 let clear = self
-                    .act("triage-clear", "Clear filters")
+                    .act("triage-clear", i18n::t("Clear filters"))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.show_view(this.list.view, window, cx)));
-                ("No pull requests match".to_string(), Some(clear))
+                (i18n::t("No pull requests match").to_string(), Some(clear))
             }
             _ if self.failures.len() == self.accounts.len() => {
-                let retry = self.act("triage-retry", "Try again").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(TriageEvent::Reload)));
-                ("Couldn't read your pull requests".to_string(), Some(retry))
+                let retry = self.act("triage-retry", i18n::t("Try again")).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(TriageEvent::Reload)));
+                (i18n::t("Couldn't read your pull requests").to_string(), Some(retry))
             }
             _ => (logic::none_in(self.list.view).to_string(), None),
         };

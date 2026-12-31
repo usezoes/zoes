@@ -1,4 +1,3 @@
-use crate::git_ui::pull_request::plural;
 use git::github::{Mergeable, Pr, Review, base_branch};
 use git::triage::{Item, Standing, View};
 use theme::{FAILED_TEXT, MERGED_TEXT, SUCCESS_TEXT, TEXT_2, TEXT_3, Token, WAITING_TEXT};
@@ -34,37 +33,37 @@ pub(super) fn strip(view: usize, shown: usize) -> Vec<usize> {
 /// What an empty `view` says.
 pub(super) fn none_in(view: View) -> &'static str {
     match view {
-        View::NeedsYou => "Nothing needs you right now",
-        View::Mine => "You have no open pull requests",
-        View::ToReview => "Nothing to review",
-        View::AllOpen => "No open pull requests",
-        View::Merged => "Nothing merged yet",
+        View::NeedsYou => i18n::t("Nothing needs you right now"),
+        View::Mine => i18n::t("You have no open pull requests"),
+        View::ToReview => i18n::t("Nothing to review"),
+        View::AllOpen => i18n::t("No open pull requests"),
+        View::Merged => i18n::t("Nothing merged yet"),
     }
 }
 
 /// What a row says about where its PR stands, and in what colour.
 pub(super) fn said(item: &Item) -> (String, Token) {
-    let failed = || format!("{} failed", plural(item.checks.failed.into(), "check"));
+    let failed = |n: u16| i18n::tf(if n == 1 { "{} check failed" } else { "{} checks failed" }, &[&n.to_string()]);
     match item.standing() {
-        Standing::ReviewRequested => ("Review requested".into(), TEXT_2),
-        Standing::ChecksFailed { .. } => (failed(), FAILED_TEXT),
-        Standing::ChangesRequested { mine: true } => ("Changes requested".into(), FAILED_TEXT),
-        Standing::ChangesRequested { mine: false } => ("Changes requested".into(), TEXT_3),
-        Standing::Conflicts => (format!("Conflicts with {}", base_branch(&item.base)), FAILED_TEXT),
-        Standing::Ready => ("Ready to merge".into(), SUCCESS_TEXT),
-        Standing::Merged => ("Merged".into(), MERGED_TEXT),
-        Standing::Closed => ("Closed".into(), TEXT_3),
-        Standing::Draft => ("Draft".into(), TEXT_3),
-        Standing::ChecksRunning => ("Checks in progress".into(), WAITING_TEXT),
-        Standing::Approved => ("Approved".into(), TEXT_3),
-        Standing::Waiting => ("Review pending".into(), TEXT_3),
+        Standing::ReviewRequested => (i18n::t("Review requested").into(), TEXT_2),
+        Standing::ChecksFailed { .. } => (failed(item.checks.failed), FAILED_TEXT),
+        Standing::ChangesRequested { mine: true } => (i18n::t("Changes requested").into(), FAILED_TEXT),
+        Standing::ChangesRequested { mine: false } => (i18n::t("Changes requested").into(), TEXT_3),
+        Standing::Conflicts => (i18n::tf("Conflicts with {}", &[base_branch(&item.base)]), FAILED_TEXT),
+        Standing::Ready => (i18n::t("Ready to merge").into(), SUCCESS_TEXT),
+        Standing::Merged => (i18n::t("Merged").into(), MERGED_TEXT),
+        Standing::Closed => (i18n::t("Closed").into(), TEXT_3),
+        Standing::Draft => (i18n::t("Draft").into(), TEXT_3),
+        Standing::ChecksRunning => (i18n::t("Checks in progress").into(), WAITING_TEXT),
+        Standing::Approved => (i18n::t("Approved").into(), TEXT_3),
+        Standing::Waiting => (i18n::t("Review pending").into(), TEXT_3),
     }
 }
 
 /// [`said`] for the PR's own page, whose checks say themselves that they failed.
 pub(super) fn standing(item: &Item) -> Option<(String, Token)> {
     match item.standing() {
-        Standing::ChecksFailed { .. } if item.review == Review::ChangesRequested => Some(("Changes requested".into(), FAILED_TEXT)),
+        Standing::ChecksFailed { .. } if item.review == Review::ChangesRequested => Some((i18n::t("Changes requested").into(), FAILED_TEXT)),
         Standing::ChecksFailed { .. } => None,
         _ => Some(said(item)),
     }
@@ -95,12 +94,12 @@ pub(super) fn provisional(item: &Item) -> Pr {
 pub(super) fn ideas(item: &Item, pr: &Pr) -> Vec<&'static str> {
     let mine = item.mine();
     [
-        (mine && pr.checks.failed > 0, "Fix the failed checks"),
-        (mine && pr.unresolved().next().is_some(), "Answer the review"),
-        (mine && pr.mergeable == Mergeable::Conflicting, "Resolve the conflict"),
-        (item.asked, "Review this PR"),
-        (item.state == git::github::PrState::Open, "What could break?"),
-        (true, "Explain it"),
+        (mine && pr.checks.failed > 0, i18n::t("Fix the failed checks")),
+        (mine && pr.unresolved().next().is_some(), i18n::t("Answer the review")),
+        (mine && pr.mergeable == Mergeable::Conflicting, i18n::t("Resolve the conflict")),
+        (item.asked, i18n::t("Review this PR")),
+        (item.state == git::github::PrState::Open, i18n::t("What could break?")),
+        (true, i18n::t("Explain it")),
     ]
     .into_iter()
     .filter_map(|(offered, idea)| offered.then_some(idea))
@@ -172,6 +171,27 @@ mod tests {
         assert_eq!(escape(false, false, false, true), Escape::Overview);
         assert_eq!(escape(false, false, true, true), Escape::BackToList);
         assert_eq!(escape(false, false, true, false), Escape::LeavePage);
+    }
+
+    #[test]
+    fn the_list_reads_in_the_language_picked() {
+        let failing = Item { account: "me".into(), author: "me".into(), checks: Checks { failed: 2, ..Checks::default() }, ..Item::default() };
+        let conflicting = Item { mergeable: Mergeable::Conflicting, base: "origin/main".into(), checks: Checks::default(), ..failing.clone() };
+        i18n::set(i18n::Locale::ChineseSimplified);
+        let views = View::ALL.map(|v| (i18n::t(v.name()), none_in(v)));
+        let rows = [said(&failing).0, said(&conflicting).0];
+        i18n::set(i18n::Locale::English);
+        assert_eq!(
+            views,
+            [
+                ("需要你", "目前没有需要你处理的事项"),
+                ("我的", "你没有打开的拉取请求"),
+                ("待审查", "没有需要审查的拉取请求"),
+                ("所有打开的", "没有打开的拉取请求"),
+                ("已合并", "还没有已合并的拉取请求"),
+            ]
+        );
+        assert_eq!(rows, ["2 项检查失败", "与 main 冲突"]);
     }
 
     #[test]

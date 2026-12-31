@@ -1,5 +1,5 @@
 use super::hero::{check_glyph, vd};
-use super::{APPROVING, Branch, MERGING, Page, PrEvent, PrSide, READYING, card_busy, counted, fix_action, merge_head, plural};
+use super::{APPROVING, Branch, MERGING, Page, PrEvent, PrSide, READYING, card_busy, fix_action, merge_head, tally};
 use crate::terminal_view::context::thousands;
 use crate::util::{ago, now_ms};
 use git::github::{Checks, Gate, Outcome, Pr, PrState};
@@ -17,13 +17,13 @@ pub(super) fn page_pad<E: Styled>(e: E) -> E {
 /// The worst outcome and every count, from the tally the list has before the runs are read; `None` without checks.
 fn checks_told(c: Checks) -> Option<(Outcome, String)> {
     let counts = [
-        (c.failed, Outcome::Failed, "failed"),
-        (c.pending, Outcome::Pending, "in progress"),
-        (c.passed - c.skipped, Outcome::Passed, "passed"),
-        (c.skipped, Outcome::Skipped, "skipped"),
+        (c.failed, Outcome::Failed, "{} failed"),
+        (c.pending, Outcome::Pending, "{} in progress"),
+        (c.passed - c.skipped, Outcome::Passed, "{} passed"),
+        (c.skipped, Outcome::Skipped, "{} skipped"),
     ];
     let (_, worst, _) = counts.into_iter().find(|(n, ..)| *n > 0)?;
-    Some((worst, counted(counts.map(|(n, _, said)| (n.into(), said))).join(", ")))
+    Some((worst, tally(counts.map(|(n, _, said)| (n.into(), said)))))
 }
 
 /// Whether the PR has buttons, from what the list already knows of it.
@@ -59,8 +59,9 @@ impl PrSide {
             let line = |width: f32| div().w(relative(width)).h(px(10.)).rounded(px(5.)).bg(FILL_3);
             div().mt(px(20.)).flex().flex_col().gap(px(12.)).children([0.92, 1., 0.84, 0.46].map(line))
         } else if page.failed {
-            let retry = row_button("pr-page-retry", "Try again", FILL_2, TEXT).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.refresh_pr(cx)));
-            let said = div().text_size(px(13.)).text_color(TEXT_2).child("Couldn't read this pull request from GitHub.");
+            let retry =
+                row_button("pr-page-retry", i18n::t("Try again"), FILL_2, TEXT).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.refresh_pr(cx)));
+            let said = div().text_size(px(13.)).text_color(TEXT_2).child(i18n::t("Couldn't read this pull request from GitHub."));
             div().mt(px(16.)).flex().flex_wrap().items_center().gap(px(12.)).text_size(px(13.)).child(said).child(retry)
         } else {
             self.description_text(pr, cx).mt(px(16.))
@@ -142,7 +143,7 @@ impl PrSide {
             told.child(check_glyph("pr-page-checks-spin", worst)).child(said)
         });
         let checks = match checks {
-            None => div().child("No checks").into_any_element(),
+            None => div().child(i18n::t("No checks")).into_any_element(),
             Some(told) if page.failed => told.into_any_element(),
             Some(told) => part("pr-page-checks")
                 .child(told)
@@ -157,7 +158,7 @@ impl PrSide {
         let comments = (open > 0).then(|| {
             part("pr-page-comments")
                 .child(icon("comment", 13., TEXT_2))
-                .child(plural(open, "open comment"))
+                .child(i18n::tf(if open == 1 { "{} open comment" } else { "{} open comments" }, &[&open.to_string()]))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PrEvent::ShowConversation)))
         });
         div()
@@ -196,12 +197,14 @@ impl PrSide {
         // Buttons keep their places while `gh` works, under a cover that takes the presses.
         let row = |buttons: Vec<AnyElement>| row.children(buttons).children(busy.map(|_| div().absolute().inset_0().occlude()));
         if pr.draft {
-            let ready = row_button("pr-ready", "Ready for review", TEXT, ON_TEXT).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.mark_ready(cx)));
+            let ready =
+                row_button("pr-ready", i18n::t("Ready for review"), TEXT, ON_TEXT).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.mark_ready(cx)));
             return page.mine.then(|| row(vec![waits(ready, Some(READYING)).into_any_element()]));
         }
         let review = page.asked.then(|| {
-            let approve = row_button("pr-approve", "Approve", TEXT, ON_TEXT).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PrEvent::Approve)));
-            let changes = row_button("pr-request-changes", "Request changes", FILL_2, TEXT)
+            let approve =
+                row_button("pr-approve", i18n::t("Approve"), TEXT, ON_TEXT).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PrEvent::Approve)));
+            let changes = row_button("pr-request-changes", i18n::t("Request changes"), FILL_2, TEXT)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ask_changes(window, cx)));
             [waits(approve, Some(APPROVING)), waits(changes, None)]
         });
@@ -230,7 +233,7 @@ mod tests {
     #[test]
     fn checks_are_told_by_the_worst_outcome_and_those_skipped_arent_told_as_passed() {
         let checks = Checks { passed: 12, failed: 1, pending: 2, skipped: 4 };
-        assert_eq!(checks_told(checks), Some((Outcome::Failed, "1 failed, 2 in progress, 8 passed, 4 skipped".into())));
+        assert_eq!(checks_told(checks), Some((Outcome::Failed, "1 failed · 2 in progress · 8 passed · 4 skipped".into())));
         assert_eq!(checks_told(Checks { passed: 3, ..Checks::default() }), Some((Outcome::Passed, "3 passed".into())));
         assert_eq!(checks_told(Checks { passed: 2, skipped: 2, ..Checks::default() }), Some((Outcome::Skipped, "2 skipped".into())));
         assert_eq!(checks_told(Checks::default()), None);

@@ -133,19 +133,20 @@ impl Triage {
         let middle = |child: Div| div().flex_1().min_h_0().flex().items_center().justify_center().text_size(px(12.5)).text_color(TEXT_3).child(child);
         match &self.files.read {
             Read::Not | Read::Loading(_) => {
-                middle(div().flex().items_center().gap(px(8.)).child(spinner("triage-files-loading", 14., TEXT_3)).child("Loading the changes…"))
+                middle(div().flex().items_center().gap(px(8.)).child(spinner("triage-files-loading", 14., TEXT_3)).child(i18n::t("Loading the changes…")))
             }
             Read::Failed => {
-                let retry = self.act("triage-files-retry", "Try again").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.read_files(window, cx)));
-                let open = self.act("triage-files-open", "Open on GitHub").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                let retry =
+                    self.act("triage-files-retry", i18n::t("Try again")).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.read_files(window, cx)));
+                let open = self.act("triage-files-open", i18n::t("Open on GitHub")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     if let Some(url) = this.open_url() {
                         cx.emit(TriageEvent::OpenUrl(format!("{url}/files")));
                     }
                 }));
-                let said = div().text_size(px(13.)).text_color(TEXT_2).child("Couldn't read the changes. GitHub won't send a very large diff.");
+                let said = div().text_size(px(13.)).text_color(TEXT_2).child(i18n::t("Couldn't read the changes. GitHub won't send a very large diff."));
                 middle(div().px(px(20.)).flex().flex_col().items_center().gap(px(12.)).child(said).child(div().flex().gap(px(8.)).child(retry).child(open)))
             }
-            Read::Done(files) if files.is_empty() => middle(div().child("No files changed")),
+            Read::Done(files) if files.is_empty() => middle(div().child(i18n::t("No files changed"))),
             Read::Done(_) => {
                 let rows = list(self.files.list.clone(), cx.processor(|this, ix, _, cx| this.file_row(ix, cx))).size_full();
                 div().relative().flex_1().min_h_0().child(rows).vertical_scrollbar(&self.files.list)
@@ -160,7 +161,7 @@ impl Triage {
         let body = match row {
             Row::Head(i) => self.file_head(i, &files[i], cx).into_any_element(),
             Row::Line(i, l) => diff_line(&files[i].lines[l]).into_any_element(),
-            Row::Bare(_) => div().px(px(12.)).py(px(9.)).text_size(px(12.5)).text_color(TEXT_3).child("No text changes to show").into_any_element(),
+            Row::Bare(_) => div().px(px(12.)).py(px(9.)).text_size(px(12.5)).text_color(TEXT_3).child(i18n::t("No text changes to show")).into_any_element(),
         };
         let head = matches!(row, Row::Head(_));
         let card = div()
