@@ -1,0 +1,12 @@
+# A settled reply's fold: shut, it leaves the answer, the page and the text the user followed up on.
+fixture chat
+env FIXTURE_CHAT=closed-fold
+chat
+wait 900
+shot closed-fold
+click #fold-*
+wait 600
+shot closed-fold-opened
+click #fold-*
+wait 600
+shot closed-fold-shut-again

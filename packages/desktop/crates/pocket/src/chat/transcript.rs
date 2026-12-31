@@ -666,6 +666,13 @@ fn in_fold(t: &Transcript, live_tail: Option<usize>, row: &Row, fold_open: bool)
     headed && (matches!(row, Row::Phase { .. }) || (fold_open && (narration(t, row) || compacts_amid_work(t, row))))
 }
 
+/// The rows of the reply whose fold is row `ix`, on `turn`: follow-ups sent into it and all.
+fn under_fold(t: &Transcript, rows: &[Row], ix: usize, turn: usize) -> Range<usize> {
+    let over = chat::folded(t, turn).end;
+    let len = rows[ix + 1..].iter().take_while(|row| row.turn().is_some_and(|turn| turn < over)).count();
+    ix + 1..ix + 1 + len
+}
+
 fn narration(t: &Transcript, row: &Row) -> bool {
     matches!(row, Row::Text { turn, block, .. } if chat::narrates(&t.turns[*turn], *block))
 }
@@ -680,18 +687,26 @@ fn same_message(a: &Row, b: &Row) -> bool {
     matches!((a, b), (Row::Text { turn: x, block: i, .. }, Row::Text { turn: y, block: j, .. }) if (x, i) == (y, j))
 }
 
-/// Whether a row under a fold shows: the work does while the fold is open; a phase holding a failed sub-agent always does.
-fn shown(t: &Transcript, row: &Row, fold_open: bool) -> bool {
+/// Whether a row under a fold shows. Shut, it hides tasks, text along the way, phases with no failed sub-agent, and
+/// pages that aren't `local`.
+fn shown(t: &Transcript, row: &Row, fold_open: bool, local: bool) -> bool {
     match row {
         Row::Phase { turn, blocks } => fold_open || t.turns[*turn].blocks[blocks.clone()].iter().any(failed_agent),
         Row::Tasks { .. } => fold_open,
+        Row::Text { turn, block, .. } => fold_open || chat::outlasts_fold(t, *turn, *block),
+        Row::Page { .. } => fold_open || local,
         _ => true,
     }
 }
 
-/// Whether the live line, shut, stands for `row`: a phase, unless a sub-agent in it runs on or failed.
-fn hides_under_live(t: &Transcript, row: &Row) -> bool {
-    matches!(row, Row::Phase { turn, blocks } if !t.turns[*turn].blocks[blocks.clone()].iter().any(|b| failed_agent(b) || chat::running_agent(b)))
+/// Whether the live line, shut, stands for `row`: a phase with no running or failed sub-agent, or a page that isn't
+/// `local`.
+fn hides_under_live(t: &Transcript, row: &Row, local: bool) -> bool {
+    match row {
+        Row::Phase { turn, blocks } => !t.turns[*turn].blocks[blocks.clone()].iter().any(|b| failed_agent(b) || chat::running_agent(b)),
+        Row::Page { .. } => !local,
+        _ => false,
+    }
 }
 
 fn failed_agent(b: &Block) -> bool {
@@ -880,11 +895,7 @@ impl View {
         s.toggle(id, default);
         if let Some(ix) = s.ids.iter().position(|i| i == id) {
             let end = match s.rows[ix] {
-                Row::Fold { .. } => (ix + 1..s.rows.len())
-                    .find(|&i| {
-                        matches!(s.rows[i], Row::Prompt { .. } | Row::Notice { .. } | Row::Fold { .. } | Row::Live { .. } | Row::Pending(_) | Row::Working)
-                    })
-                    .unwrap_or(s.rows.len()),
+                Row::Fold { turn } => under_fold(&s.transcript, &s.rows, ix, turn).end,
                 _ => ix + 1,
             };
             self.list.remeasure_items(ix..end);
@@ -1075,7 +1086,8 @@ impl View {
         let fold_live = fold.is_some_and(|f| chat::at_work_on(t, chat::folded(t, f)));
         let fold_open = fold_id.as_ref().is_none_or(|f| fold_live || s.open(f, false));
         let live_shut = fold.is_some() && fold == s.live_tail() && fold_id.as_ref().is_some_and(|f| !s.open(f, false));
-        if !shown(t, &row, fold_open) || (live_shut && hides_under_live(t, &row)) {
+        let files = view.files();
+        if !shown(t, &row, fold_open, files.local()) || (live_shut && hides_under_live(t, &row, files.local())) {
             return div().id(SharedString::from(id)).into_any_element();
         }
         let agent = view.agent.clone();
@@ -1099,7 +1111,6 @@ impl View {
         let creates = view.creates.clone();
         let this = cx.weak_entity();
         let diagrams = view.diagrams.clone();
-        let files = view.files();
         let pictures = Opener::new(cx, view.images.drawn.clone(), view.embeds.clone(), files.clone());
         let who = fold::who(&provider);
         let rail = in_fold(t, s.live_tail(), &row, fold_open);
@@ -1344,6 +1355,7 @@ impl View {
                 div().flex().flex_col().gap(px(8.)).children(plan.then(todos::plan_header)).child(body)
             }
             Row::Page { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
+                Some(Block::Tool(call)) if !fold_open || live_shut => super::tool_row::page(call, &pictures).unwrap_or_else(div),
                 Some(Block::Tool(call)) => super::tool_row::row(call, true, Some(&pictures), &view.tools, cx),
                 _ => div(),
             },
@@ -1572,7 +1584,7 @@ impl View {
 mod tests {
     use super::{
         Live, answer, code_span, content_width, easing, hides_under_live, in_fold, live_state, moved_at, notice_label, phase_live, reaches_top, shown,
-        stream_in, tells_scroll, took,
+        stream_in, tells_scroll, took, under_fold,
     };
     use chat::{Block, End, Message, Row, SubAgent, ToolCall, ToolKind, ToolStatus, Transcript, Turn};
     use std::collections::HashMap;
@@ -1725,9 +1737,9 @@ mod tests {
         let agent = |status| tool(ToolKind::Agent(SubAgent::default()), status, 1);
         let t = turn(vec![shell(1), agent(ToolStatus::Ok), agent(ToolStatus::Failed)], None);
         let phase = |blocks| Row::Phase { turn: 0, blocks };
-        assert!(!shown(&t, &phase(0..2), false));
-        assert!(shown(&t, &phase(2..3), false));
-        assert!(shown(&t, &phase(0..2), true));
+        assert!(!shown(&t, &phase(0..2), false, true));
+        assert!(shown(&t, &phase(2..3), false, true));
+        assert!(shown(&t, &phase(0..2), true, true));
     }
 
     #[test]
@@ -1735,19 +1747,40 @@ mod tests {
         let agent = |status| tool(ToolKind::Agent(SubAgent::default()), status, 1);
         let t = turn(vec![shell(1), agent(ToolStatus::Running), agent(ToolStatus::Failed)], None);
         let phase = |blocks| Row::Phase { turn: 0, blocks };
-        assert!(hides_under_live(&t, &phase(0..1)));
-        assert!(!hides_under_live(&t, &phase(1..2)), "a running sub-agent stays in reach");
-        assert!(!hides_under_live(&t, &phase(2..3)));
-        assert!(!hides_under_live(&t, &Row::Text { turn: 0, block: 0, range: 0..1 }));
+        assert!(hides_under_live(&t, &phase(0..1), true));
+        assert!(!hides_under_live(&t, &phase(1..2), true), "a running sub-agent stays in reach");
+        assert!(!hides_under_live(&t, &phase(2..3), true));
+        assert!(!hides_under_live(&t, &Row::Text { turn: 0, block: 0, range: 0..1 }, true));
     }
 
     #[test]
-    fn a_closed_fold_still_shows_the_text_between_its_work() {
+    fn a_closed_fold_hides_the_text_between_its_work_but_not_the_answer() {
         let t = turn(vec![Block::Text(msg("Let me look.", 1)), shell(2), Block::Text(msg("All good.", 3))], Some(End::Done { duration_ms: 1, usage: None }));
         let text = |block| Row::Text { turn: 0, block, range: 0..1 };
-        assert!(shown(&t, &text(0), false) && shown(&t, &text(2), false));
-        assert!(in_fold(&t, None, &text(0), true) && !in_fold(&t, None, &text(0), false), "it hangs off the rail only while the work shows");
-        assert!(!in_fold(&t, None, &text(2), true));
+        assert!(!shown(&t, &text(0), false, true) && shown(&t, &text(2), false, true));
+        assert!(shown(&t, &text(0), true, true));
+        assert!(in_fold(&t, None, &text(0), true) && !in_fold(&t, None, &text(2), true));
+    }
+
+    #[test]
+    fn a_fold_holds_the_rows_after_a_follow_up_but_not_the_next_reply() {
+        let turn = |id: &str, end| Turn { handoff: None, id: id.into(), prompt: Some(msg("go", 1)), blocks: vec![shell(1), Block::Text(msg("Ok.", 2))], end };
+        let done = || Some(End::Done { duration_ms: 1, usage: None });
+        let t = Transcript { turns: vec![turn("a", None), turn("steer", done()), turn("b", done())] };
+        let rows = chat::rows(&t, 0, false);
+        let next = rows.iter().position(|r| *r == Row::Prompt { turn: 2 }).unwrap();
+        assert_eq!(under_fold(&t, &rows, 1, 0), 2..next);
+        assert_eq!(under_fold(&t, &rows, next + 1, 2), next + 2..rows.len());
+    }
+
+    #[test]
+    fn a_closed_fold_shows_a_page_only_where_its_card_can_open_it() {
+        let write = ToolKind::Write { path: "/r/a.html".into(), diff: None };
+        let t = turn(vec![tool(write, ToolStatus::Ok, 1), shell(2)], None);
+        let page = Row::Page { turn: 0, block: 0 };
+        assert!(shown(&t, &page, false, true) && !shown(&t, &page, false, false));
+        assert!(shown(&t, &page, true, false), "open, the step that wrote it shows wherever it ran");
+        assert!(!hides_under_live(&t, &page, true) && hides_under_live(&t, &page, false));
     }
 
     #[test]
