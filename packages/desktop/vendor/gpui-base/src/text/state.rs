@@ -14,13 +14,14 @@ use std::{
 use web_time::Instant;
 
 use gpui::{
-    App, AppContext as _, Bounds, Context, CursorStyle, EntityId, FocusHandle, IntoElement,
-    KeyBinding, ListOffset, ListState, ParentElement as _, Pixels, Point, Render, SharedString,
-    Styled as _, Task, Window, prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Bounds, Context, CursorStyle, Element, ElementId, Entity,
+    EntityId, FocusHandle, GlobalElementId, InspectorElementId, IntoElement, KeyBinding, LayoutId,
+    ListOffset, ListState, ParentElement as _, Pixels, Point, Render, SharedString, Styled as _,
+    Task, Window, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
-    AutoScroll, ElementExt, TextSelection,
+    AutoScroll, ElementExt, GlobalState, TextSelection,
     async_util::{Receiver, Sender, unbounded},
     input::{self, SelectAll, a11y_text::A11yTextRuns},
     text::{
@@ -1582,7 +1583,84 @@ impl Render for TextViewState {
         {
             self.list_state.scroll_to(top);
         }
-        content
+        TextViewContent {
+            state: cx.entity(),
+            content: content.into_any_element(),
+        }
+    }
+}
+
+/// What a [`TextViewState`] renders. GPUI Fast may redraw it without the
+/// [`super::TextView`] around it, as when the pointer moves over its text, so
+/// it tells the text which view it is in itself.
+struct TextViewContent {
+    state: Entity<TextViewState>,
+    content: AnyElement,
+}
+
+impl TextViewContent {
+    fn is_drawn_alone(&self, cx: &App) -> bool {
+        GlobalState::global(cx).text_view_state().as_ref() != Some(&self.state)
+    }
+}
+
+impl Element for TextViewContent {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.content.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if self.is_drawn_alone(cx)
+            && let Ok(mut line_spans) = self.state.read(cx).line_spans.lock()
+        {
+            line_spans.clear();
+        }
+        GlobalState::global(cx).push_text_view_state(self.state.clone());
+        self.content.prepaint(window, cx);
+        GlobalState::global(cx).pop_text_view_state();
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if self.is_drawn_alone(cx) {
+            self.state.read(cx).selection_adapter.restart_frame();
+        }
+        GlobalState::global(cx).push_text_view_state(self.state.clone());
+        self.content.paint(window, cx);
+        GlobalState::global(cx).pop_text_view_state();
     }
 }
 

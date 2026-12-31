@@ -24,6 +24,8 @@ enum HTML {
         "details", "summary", "picture",
     ]
 
+    static let maxColumns = 100
+
     // MARK: Tokens
 
     /// The tokens of `html`; nil when a tag never closes its `>`.
@@ -203,6 +205,8 @@ enum HTML {
         let root = Node(tag: nil)
         var stack = [root]
         var skipping: String?
+        /// The element too deep to open, and how many of its name are open in it: until it closes, only its text is kept.
+        var flat: (name: String, open: Int)?
         for token in tokens {
             switch token {
             case .text(let text):
@@ -210,6 +214,12 @@ enum HTML {
             case .tag(let tag):
                 if let skip = skipping {
                     if tag.closing, tag.name == skip { skipping = nil }
+                    continue
+                }
+                if let deep = flat, !dropped.contains(tag.name), !void.contains(tag.name) {
+                    if tag.name == deep.name, !tag.selfClosing { flat!.open += tag.closing ? -1 : 1 }
+                    if flat!.open == 0 { flat = nil }
+                    stack.last!.children.append(Node(tag: nil, text: " "))
                     continue
                 }
                 if tag.closing {
@@ -220,14 +230,23 @@ enum HTML {
                     if !tag.selfClosing { skipping = tag.name }
                     continue
                 }
-                // A new paragraph or item closes the open one, as HTML does.
-                if ["p", "li", "dt", "dd", "tr", "td", "th"].contains(tag.name), let at = stack.lastIndex(where: { $0.name == tag.name }), at > 0,
+                // A new paragraph, item or table section closes the open one, as HTML does.
+                let sections = ["thead", "tbody", "tfoot"]
+                let closes = sections.contains(tag.name) ? sections : ["p", "li", "dt", "dd", "tr", "td", "th"].contains(tag.name) ? [tag.name] : []
+                if let at = stack.lastIndex(where: { closes.contains($0.name) }), at > 0,
                     !stack[at...].contains(where: { ["ul", "ol", "table", "dl"].contains($0.name) && $0 !== stack[at] }) {
                     stack.removeSubrange(at...)
                 }
+                let opens = !tag.selfClosing && !void.contains(tag.name)
+                // A list or table opens only with room for its rows and cells: its own text outside them isn't drawn.
+                let room = ["ul", "ol", "table"].contains(tag.name) ? 3 : 0
+                if opens, stack.count + room > Reader.maxDepth {
+                    flat = (tag.name, 1)
+                    continue
+                }
                 let node = Node(tag: tag)
                 stack.last!.children.append(node)
-                if !tag.selfClosing, !void.contains(tag.name) { stack.append(node) }
+                if opens { stack.append(node) }
             }
         }
         return root
@@ -261,7 +280,8 @@ enum HTML {
             case "ul", "ol":
                 let items = node.children.filter { $0.name == "li" }.map { MDListItem(blocks: blocks(of: $0.children)) }
                 if !items.isEmpty {
-                    out.append(.list(MDList(ordered: tag.name == "ol", start: node.attribute("start").flatMap { Int($0) } ?? 1, items: items)))
+                    let start = node.attribute("start").flatMap { Int($0) } ?? 1
+                    out.append(.list(MDList(ordered: tag.name == "ol", start: min(start, 999_999_999), items: items)))
                 }
             case "li":
                 out.append(.list(MDList(ordered: false, items: [MDListItem(blocks: blocks(of: node.children))])))
@@ -298,8 +318,8 @@ enum HTML {
         }
         collect(node)
         guard let first = rows.first else { return nil }
-        let cells = { (row: Node) in row.children.filter { $0.name == "td" || $0.name == "th" } }
-        let columns = rows.map { cells($0).count }.max() ?? 0
+        let cells = { (row: Node) in row.children.filter { $0.name == "td" || $0.name == "th" }.prefix(maxColumns) }
+        let columns = min(rows.map { cells($0).count }.max() ?? 0, maxColumns)
         guard columns > 0 else { return nil }
         let pad = { (row: [[MDInline]]) in row + Array(repeating: [], count: columns - row.count) }
         let alignments: [MDAlignment] = pad(cells(first).map { _ in [] }).indices.map { i in
@@ -357,7 +377,9 @@ enum HTML {
 
     static func image(_ tag: Tag) -> MDImage? {
         guard let src = tag.attributes["src"] else { return nil }
-        let size = { (key: String) in tag.attributes[key].flatMap { Double($0.replacingOccurrences(of: "px", with: "")) } }
+        let size = { (key: String) in
+            tag.attributes[key].flatMap { Double($0.replacingOccurrences(of: "px", with: "")) }.flatMap { (0...100_000).contains($0) ? $0 : nil }
+        }
         return MDImage(source: src, alt: tag.attributes["alt"] ?? "", title: tag.attributes["title"], width: size("width"), height: size("height"))
     }
 

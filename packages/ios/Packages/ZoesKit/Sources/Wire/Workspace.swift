@@ -144,6 +144,9 @@ public struct Usage: Codable, Hashable, Sendable {
         self.pct = pct
         self.resetsAt = resetsAt
     }
+
+    /// `pct` as shown: whole, and within 0 to 100.
+    public var percent: Int { Int(min(max(pct, 0), 100)) }
 }
 
 public struct Account: Codable, Hashable, Sendable, Identifiable {

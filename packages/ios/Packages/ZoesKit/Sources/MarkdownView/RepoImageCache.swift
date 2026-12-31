@@ -10,7 +10,7 @@ enum RepoImageCache {
     }
 
     static func load(_ repo: RepoImages, _ source: String) async -> PlatformImage? {
-        guard let data = await repo.load(source), let image = PlatformImage(data: data) else { return nil }
+        guard let data = await repo.load(source), let image = await PlatformImage.decoded(data) else { return nil }
         cache.setObject(image, forKey: key(repo, source))
         return image
     }

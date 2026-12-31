@@ -58,7 +58,7 @@ struct InlineText {
 
     private mutating func finish() -> Text {
         flush()
-        return pieces.dropFirst().reduce(pieces.first ?? Text("")) { $0 + $1 }
+        return Text.joined(pieces)
     }
 
     private mutating func flush() {

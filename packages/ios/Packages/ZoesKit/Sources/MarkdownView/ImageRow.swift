@@ -24,7 +24,8 @@ enum DataImages {
     static func image(_ source: String) -> PlatformImage? {
         guard source.hasPrefix("data:") else { return nil }
         if let hit = cache.object(forKey: source as NSString) { return hit }
-        guard let data = dataURLBytes(source), let image = PlatformImage(data: data) else { return nil }
+        guard let data = dataURLBytes(source), let decoded = ZoomableImage.decode(data, maxPixels: ZoomableImage.maxPixels) else { return nil }
+        let image = PlatformImage(cgImage: decoded)
         cache.setObject(image, forKey: source as NSString)
         return image
     }
@@ -73,7 +74,7 @@ struct MarkdownImage: View {
             }
     }
 
-    /// The image as drawn, once it is: a web image has none, as `AsyncImage` keeps it.
+    /// The image as drawn, once it is: a web image has none, as `WebImage` keeps it.
     private var shown: PlatformImage? {
         DataImages.image(image.source) ?? fetched ?? repo.flatMap { RepoImageCache.image($0, image.source) }
     }
@@ -83,7 +84,7 @@ struct MarkdownImage: View {
         if let platform = DataImages.image(image.source) {
             sized(Image(platformImage: platform).resizable(), aspect: platform.size.width / max(platform.size.height, 1))
         } else if let url = URL(string: image.source), url.scheme == "http" || url.scheme == "https" {
-            AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
+            WebImage(url: url) { phase in
                 switch phase {
                 case .success(let loaded): sized(loaded.resizable(), aspect: nil)
                 case .failure: placeholder("photo.badge.exclamationmark")
@@ -147,6 +148,8 @@ struct MarkdownImage: View {
         init(platformImage: NSImage) { self.init(nsImage: platformImage) }
     }
     extension NSImage {
+        convenience init(cgImage: CGImage) { self.init(cgImage: cgImage, size: .zero) }
+
         var cgImage: CGImage? { cgImage(forProposedRect: nil, context: nil, hints: nil) }
     }
 #endif
@@ -188,5 +191,12 @@ struct FlowLayout: Layout {
         }
         if !current.items.isEmpty { rows.append(current) }
         return rows
+    }
+}
+
+extension PlatformImage {
+    /// `data` as an image, decoded off the main actor to `ZoomableImage.maxPixels` at most.
+    @MainActor static func decoded(_ data: Data) async -> PlatformImage? {
+        await Task.detached { ZoomableImage.decode(data, maxPixels: ZoomableImage.maxPixels) }.value.map { PlatformImage(cgImage: $0) }
     }
 }

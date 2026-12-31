@@ -28,7 +28,6 @@ mod inbox;
 mod lightbox;
 mod machine_notice;
 mod machines;
-mod mascot;
 mod modals;
 mod models;
 mod notch;

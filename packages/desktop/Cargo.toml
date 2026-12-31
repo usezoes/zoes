@@ -186,6 +186,7 @@ gpui-fast-d3d11 = { path = "vendor/gpui-fast-d3d11" }
 # It also lets gpui-fast retain Markdown text per layout node, so closing a split restores the original line breaks; drop once upstream does.
 # It also shows the text cursor over a whole line with inline code, whose padding and extra height flipped it to an arrow; drop once upstream does.
 # It also opens a link when the pointer slips up to 4px during the click, where any movement counted as a selection and dropped the click; drop once upstream does.
+# It also keeps a Markdown selection painted when gpui-fast redraws the text alone, as on a pointer move; drop once upstream does.
 # It also scrolls a `TextViewState` back to where its text was left once that text is parsed, where `list_state` clamps to the blocks parsed so far; upstream has no equivalent.
 gpui-base = { path = "vendor/gpui-base" }
 # gpui-fast-wgpu 0.1.24 drawing a texture the app hands over (`Window::paint_texture`, a surface on Linux), inside rounded

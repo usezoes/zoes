@@ -2553,6 +2553,82 @@ mod tests {
         }
     }
 
+    /// A pointer move over the text redraws it without its `TextView`.
+    #[gpui::test]
+    fn a_selection_stays_painted_as_the_pointer_moves_over_the_text(cx: &mut TestAppContext) {
+        const SELECTION: u32 = 0xf020b0;
+
+        struct SelectionRoot {
+            text_view: Entity<TextViewState>,
+        }
+
+        impl Render for SelectionRoot {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size(px(520.)).child(crate::TextSelectionLayer).child(
+                    TextView::new(&self.text_view).scrollable(true).style(
+                        TextViewStyle::default().with_selection(gpui::rgb(SELECTION).into()),
+                    ),
+                )
+            }
+        }
+
+        cx.update(crate::init);
+        let (root, cx) = cx.add_window_view(|_, cx| SelectionRoot {
+            text_view: cx.new(|cx| {
+                TextViewState::markdown(
+                    "A paragraph of text.\n\n| Name | Notes |\n| --- | --- |\n| one | two three |",
+                    cx,
+                )
+            }),
+        });
+        let cx: &mut VisualTestContext = cx;
+        cx.run_until_parked();
+        // Not refreshed, so each frame draws only what changed.
+        let draw = |cx: &mut VisualTestContext| {
+            cx.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                let selection: gpui::Background = gpui::rgb(SELECTION).into();
+                window
+                    .painted_quads()
+                    .into_iter()
+                    .filter(|quad| quad.background == selection)
+                    .map(|quad| quad.bounds)
+                    .collect::<Vec<_>>()
+            })
+        };
+        draw(cx);
+        let text_bounds = root.read_with(cx, |root, cx| {
+            root.text_view.read(cx).selection_adapter.text_bounds()
+        });
+        assert_eq!(text_bounds.len(), 5, "{text_bounds:?}");
+
+        for text in [text_bounds[0], text_bounds[4]] {
+            let at = |x: f32| point(text.left() + px(x), text.center().y);
+            cx.simulate_mouse_down(at(2.), MouseButton::Left, Modifiers::default());
+            draw(cx);
+            cx.simulate_mouse_move(at(40.), MouseButton::Left, Modifiers::default());
+            draw(cx);
+            cx.simulate_mouse_up(at(40.), MouseButton::Left, Modifiers::default());
+            let selected = draw(cx);
+            assert_eq!(selected.len(), 1, "{selected:?}");
+            let copied = cx.update(|window, cx| crate::TextSelection::selected_text(window, cx));
+            assert!(!copied.trim().is_empty());
+
+            for over in text_bounds.iter().map(|bounds| bounds.center()) {
+                cx.simulate_mouse_move(over, None, Modifiers::default());
+                assert_eq!(draw(cx), selected, "the pointer at {over:?}");
+            }
+            assert_eq!(
+                cx.update(|window, cx| crate::TextSelection::selected_text(window, cx)),
+                copied
+            );
+        }
+        root.read_with(cx, |root, cx| {
+            let recorded = root.text_view.read(cx).selection_adapter.text_bounds();
+            assert_eq!(recorded, text_bounds, "a frame records its text once");
+        });
+    }
+
     /// Text in a right-aligned or centered column is selected where it is
     /// painted: a drag over it selects it, and the highlight covers it.
     #[gpui::test]
