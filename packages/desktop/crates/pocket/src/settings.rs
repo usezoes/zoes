@@ -475,7 +475,7 @@ pub struct Settings {
     pub(crate) saves: Saves,
     /// The store changed since the fields last followed it.
     resync: bool,
-    /// The last change asked for by key.
+    /// The last change asked for by key to a row pocketd keeps too.
     changing: Task<()>,
     /// Each nav item's focus, per `Section::ALL`, so arrows can move it.
     nav_focus: Vec<FocusHandle>,

@@ -101,7 +101,7 @@ const fn rows<const P: usize>() -> [Setting; 9] {
             .scripted(Scripted {
                 get: |s| or_default(&s.agents.provider(LaunchPick::PROVIDERS[P]).effort),
                 takes: Takes::OneOf(|known| {
-                    let levels = known.live.provider_info(LaunchPick::PROVIDERS[P]).efforts.clone();
+                    let levels = (known.efforts)(LaunchPick::PROVIDERS[P]);
                     if levels.is_empty() { levels } else { [DEFAULT.to_string()].into_iter().chain(levels).collect() }
                 }),
                 set: |s, v, _| {

@@ -14,6 +14,8 @@ pub(crate) struct Known<'a> {
     pub live: &'a agents::Agents,
     pub themes: &'a [Custom],
     pub fonts: &'a [String],
+    /// The efforts of the model an agent starts with.
+    pub efforts: &'a dyn Fn(&str) -> Vec<String>,
 }
 
 /// The values a row its section draws takes; `Scripted::set` may refuse more.
@@ -221,8 +223,9 @@ impl Desktop {
             Err(why) => return self.outbox.local.setting_result(&req.id, Err(why)),
         };
         let config = config.filter(|_| !self.capturing);
-        // One at a time, so the row ends on the value pocketd saved last.
-        let before = self.settings.update(cx, |s, _| std::mem::replace(&mut s.changing, Task::ready(())));
+        // What pocketd keeps too changes one at a time, so the row ends on the value it saved last.
+        let kept = config.is_some();
+        let before = if kept { self.settings.update(cx, |s, _| std::mem::replace(&mut s.changing, Task::ready(()))) } else { Task::ready(()) };
         let task = cx.spawn_in(window, async move |this, cx| {
             before.await;
             let asked = req.clone();
@@ -240,7 +243,11 @@ impl Desktop {
             })
             .ok();
         });
-        self.settings.update(cx, |s, _| s.changing = task);
+        if kept {
+            self.settings.update(cx, |s, _| s.changing = task);
+        } else {
+            task.detach();
+        }
     }
 
     /// Moves the row once pocketd has the value, so only the row's effect is left to run.
@@ -258,7 +265,9 @@ impl Desktop {
     }
 
     fn with_known<T>(&self, cx: &App, with: impl FnOnce(&Self, &Known) -> T) -> T {
-        with(self, &Known { live: &self.agents, themes: &self.themes.custom, fonts: &self.settings.read(cx).fonts })
+        let settings = self.settings.read(cx);
+        let efforts = |provider: &str| settings.launch_efforts(provider, "");
+        with(self, &Known { live: &self.agents, themes: &self.themes.custom, fonts: &settings.fonts, efforts: &efforts })
     }
 }
 
@@ -269,7 +278,12 @@ mod tests {
 
     fn with_known<T>(with: impl FnOnce(&Known) -> T) -> T {
         let fonts = ["Inter", "Geist Mono", "JetBrains Mono"].map(String::from);
-        with(&Known { live: &agents::Agents::default(), themes: &[], fonts: &fonts })
+        with(&Known {
+            live: &agents::Agents::default(),
+            themes: &[],
+            fonts: &fonts,
+            efforts: &|p| if p == "claude" { vec!["low".into(), "max".into()] } else { Vec::new() },
+        })
     }
 
     fn request(op: Op, key: &str, value: &str) -> Request {
@@ -329,6 +343,7 @@ mod tests {
             ("chat-sleep", "1441", "chat-sleep is a number from 0 to 1440"),
             ("phone-port", "80", "phone-port is a number from 1024 to 65535"),
             ("claude-enabled", "maybe", "claude-enabled is on or off"),
+            ("claude-effort", "high", "claude-effort is one of default, low, max"),
             ("clone-folder", "code", "clone-folder is the full path of a folder, and \"code\" isn't one"),
             ("shortcuts", "x", "No setting has the key \"shortcuts\""),
             ("scrolback", "2000", "No setting has the key \"scrolback\""),
