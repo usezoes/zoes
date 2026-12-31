@@ -135,6 +135,26 @@ extension EnvironmentValues {
     @Entry public var showInDetail: ShowInDetail?
 }
 
+/// Opens the iPhone's drawer from a screen that gives it the swipe. Equal while its owner is, as `ShowInDetail`.
+public struct ShowDrawer: Equatable {
+    let owner: ObjectIdentifier
+    let show: @MainActor () -> Void
+
+    public init(owner: AnyObject, show: @escaping @MainActor () -> Void) {
+        self.owner = ObjectIdentifier(owner)
+        self.show = show
+    }
+
+    @MainActor public func callAsFunction() { show() }
+
+    public static func == (a: Self, b: Self) -> Bool { a.owner == b.owner }
+}
+
+extension EnvironmentValues {
+    /// Nil on the iPad, where a chat keeps swipe Back.
+    @Entry public var showDrawer: ShowDrawer?
+}
+
 /// Leaves the bar's middle empty over a screen that leads with its own large title; `navigationTitle` still names it for
 /// the back button.
 @MainActor

@@ -64,6 +64,16 @@ public final class Navigator {
         didSet { if tree != oldValue { held = nil } }
     }
     public var pairing: PairingRequest?
+    var showsDrawer = false
+    /// Home and a chat give a swipe right to the drawer; what a chat opens keeps it for Back.
+    var swipeShowsDrawer: Bool {
+        switch sessionsPath.last {
+        case nil, .chat: true
+        default: false
+        }
+    }
+    /// Counts links, as one to the machine already shown changes nothing else that Home could shut its sheet on.
+    private(set) var linksOpened = 0
     /// A link that arrived before its Mac connected, opened once it does.
     public private(set) var held: DeepLink?
     /// What each place last showed on the iPad, as the desktop's worktrees each keep their own tabs.
@@ -199,6 +209,8 @@ public final class Navigator {
 
     /// Opens a link from the scheme, a notification or the Live Activity. A chat waits for its Mac to connect.
     public func open(_ link: DeepLink, macs: [MacRef]) {
+        showsDrawer = false
+        linksOpened += 1
         switch link {
         case .pair(let url):
             held = nil

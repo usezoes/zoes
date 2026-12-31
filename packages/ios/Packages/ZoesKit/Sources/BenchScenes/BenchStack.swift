@@ -44,7 +44,7 @@ struct BenchStack: View {
 
     @ViewBuilder
     private var root: some View {
-        if home { SessionsView(host: host, route: .sessions(mac: Sample.mac), open: push) } else { Text("Sessions") }
+        if home { HomeOverview(host: host, open: push, showDrawer: {}) } else { Text("Sessions") }
     }
 
     /// As the app's navigator: a chat already on the stack is gone back to.

@@ -90,7 +90,21 @@ enum HomeSample {
         ])
     }
 
-    static func host(empty: Bool = false, droppedFor: TimeInterval? = nil) -> HostModel {
+    /// The most a Mac could plausibly send: one project with 14 asks, long names, and more quiet projects than fit.
+    static func worst() -> HostModel {
+        let long = project("northwind-industries-holdings-customer-portal-frontend")
+        let quiet = ["Harbor", "Orbit", "Kite", "Đường sắt đô thị", "東京メトロ運行管理", "j", "payments-reconciliation-service-v2", "Dune", "Mesa", "Fjord"]
+        let asks = (0..<14).map { i in
+            agent("ask-\(i)", "Regenerate the reconciliation fixtures for every currency and check the rounding of \(i) decimals", "claude", cwd: ferry, status: .needsYou, minutesAgo: i)
+        }
+        return host(agents: asks + [
+            agent("long", "Ship it", "codex", cwd: long.path, status: .done, failed: true, minutesAgo: 1500),
+            agent("untitled", "", "someagent", cwd: long.path, status: .working, minutesAgo: 0),
+            agent("arcs", "Flight map arc rendering", "codex", cwd: "/Users/mingo/code/atlas", status: .done, minutesAgo: 576_000),
+        ], projects: [projects[0], long, projects[1]] + quiet.map { project($0) })
+    }
+
+    static func host(agents: [AgentSummary] = agents, projects: [Project] = projects, empty: Bool = false, droppedFor: TimeInterval? = nil) -> HostModel {
         let messages: [ServerMessage] = empty
             ? [.agentList(AgentList(agents: [])), .projectList(ProjectList(projects: []))]
             : [

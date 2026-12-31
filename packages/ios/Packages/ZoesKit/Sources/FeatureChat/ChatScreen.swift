@@ -29,7 +29,9 @@ struct ChatScreen: View {
     @State private var refocuses = false
     /// Taps on the transcript, which close the suggest list.
     @State private var outsideTaps = 0
+    @State private var links = TranscriptLinks()
     @FocusState private var focus: Bool
+    @Environment(\.showDrawer) private var showDrawer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
@@ -51,6 +53,7 @@ struct ChatScreen: View {
 
     var body: some View {
         let _ = BodyCount.hit("ChatScreen")
+        let _ = links.update(openLink: openLink, openAgent: openAgent)
         GeometryReader { screen in
             VStack(spacing: 0) {
                 ChatHeader(
@@ -58,7 +61,8 @@ struct ChatScreen: View {
                     branch: store.summary?.branch, git: git, context: store.summary.flatMap(ContextMeter.context), more: more,
                     overlay: $overlay)
                 .onHeight { headerHeight = $0 }
-                TranscriptView(store: store, openLink: openLink, openAgent: openAgent, showDetails: { present(TurnDetails(id: $0)) }, showCall: reveal(call:), startAt: startAt)
+                TranscriptView(store: store, links: links, showDetails: { present(TurnDetails(id: $0)) }, showCall: reveal(call:), startAt: startAt)
+                    .equatable()
                     .overlay(alignment: .top) { Fade(down: true).frame(height: 20) }
                     .overlay(alignment: .bottom) { Fade(down: false).frame(height: 24) }
                     .simultaneousGesture(
@@ -67,11 +71,7 @@ struct ChatScreen: View {
                             focus = false
                         }
                     )
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 6).onChanged { drag in
-                            if focus && Composer.hidesKeyboard(dragged: drag.translation.height) { focus = false }
-                        }
-                    )
+                    .watchesDrag { if focus && Composer.hidesKeyboard(dragged: $0) { focus = false } }
                     .dismissesOverlay($overlay)
                 ComposerView(
                     store: store, machine: machine, height: screen.size.height, headerHeight: headerHeight, outsideTaps: outsideTaps, show: show, mapOpen: $mapOpen,
@@ -82,7 +82,7 @@ struct ChatScreen: View {
         }
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.25, bounce: 0.15), value: overlay)
         .screenBackground()
-        .hidesNavigationBar()
+        .hidesNavigationBar(swipesBack: showDrawer == nil)
         .viewed(store, live: live)
         .onAppear {
             if store.opensTyping { focus = true }
