@@ -1,0 +1,64 @@
+{
+  "type": "bots.tools",
+  "id": "t1",
+  "botId": "b1",
+  "skills": [
+    {
+      "name": "release-notes",
+      "when": "When the user wants release notes",
+      "text": "Group them under Added and Fixed.",
+      "by": "user",
+      "at": 5
+    }
+  ],
+  "proposals": [
+    {
+      "id": "sp1",
+      "name": "triage",
+      "when": "When a bug report comes in",
+      "text": "Ask for the version first.",
+      "source": "The wiki page on bugs",
+      "at": 6
+    }
+  ],
+  "servers": [
+    {
+      "name": "linear",
+      "url": "https://mcp.linear.app/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "secret": true
+        },
+        {
+          "name": "X-Team",
+          "value": "core"
+        }
+      ],
+      "allowed": [
+        "list_issues"
+      ]
+    },
+    {
+      "name": "github",
+      "command": "npx",
+      "args": [
+        "-y",
+        "github-mcp"
+      ],
+      "env": [
+        {
+          "name": "GITHUB_TOKEN",
+          "secret": true
+        }
+      ]
+    }
+  ],
+  "behind": [
+    "a1",
+    "a4"
+  ],
+  "restarting": [
+    "a4"
+  ]
+}

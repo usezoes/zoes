@@ -823,3 +823,6 @@ func shellOf(env []string) string {
 	}
 	return shellenv.LoginShell()
 }
+
+// LoginEnv is the environment the agents start with.
+func (l *Launcher) LoginEnv() []string { return l.d.LoginEnv() }

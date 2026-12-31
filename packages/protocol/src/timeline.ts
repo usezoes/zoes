@@ -197,12 +197,29 @@ export type RestoreOutcome = (typeof RESTORE)[number];
 export const PermissionOption = Schema.Struct({ id: Schema.String, label: Schema.String });
 export type PermissionOption = typeof PermissionOption.Type;
 
+/** A skill a bot wants, new or in the place of the one of that name. */
+export const BotSkillProposal = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  /** When to use it, in one line. */
+  when: Schema.String,
+  text: Schema.String,
+  /** The text it takes the place of. */
+  was: Schema.optional(Schema.String),
+  /** Where the bot has it from, in its words, when that isn't the user or its own work. */
+  source: Schema.optional(Schema.String),
+  at: Schema.Number,
+});
+export type BotSkillProposal = typeof BotSkillProposal.Type;
+
 export const PermissionRequest = Schema.Struct({
  machine: Schema.optional(MachineRequest),
   requestId: Schema.String,
   agentId: Schema.String,
   toolName: Schema.String,
   detail: ToolDetail,
+  /** The skill a bot asks to have, whole: its text is what the user agrees to. */
+  skill: Schema.optional(BotSkillProposal),
   options: Schema.optional(Schema.Array(PermissionOption)),
   feedback: Schema.optional(Schema.Boolean),
 });

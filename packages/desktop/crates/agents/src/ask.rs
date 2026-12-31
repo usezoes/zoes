@@ -1,4 +1,5 @@
 use crate::Detail;
+use crate::bot_tools::SkillProposal;
 use serde::{Deserialize, Serialize};
 
 /// One of AskUserQuestion's questions.
@@ -30,6 +31,7 @@ pub struct Permission {
     pub feedback: bool,
     /// The allow variants offered beside plain allow and deny, by id.
     pub options: Vec<PermissionOption>,
+    pub skill: Option<Box<SkillProposal>>,
 }
 
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
@@ -47,6 +49,10 @@ impl Permission {
 
     /// The ask split as ("Wants to run", "ls /tmp").
     pub fn parts(&self) -> (String, String) {
+        if let Some(skill) = &self.skill {
+            let verb = if skill.was.is_empty() { "add" } else { "change" };
+            return (format!("Wants to {verb} the skill"), skill.name.clone());
+        }
         let d = &self.detail;
         let (verb, what) = match d.kind.as_str() {
             "shell" => ("run".into(), &d.command),
@@ -104,6 +110,17 @@ mod tests {
     fn only_ask_user_question_has_questions() {
         let p = Permission { tool_name: "Bash".into(), detail: Detail { input: json!({"questions": [{}]}), ..Default::default() }, ..Default::default() };
         assert!(p.questions().is_empty());
+    }
+
+    #[test]
+    fn an_ask_for_a_skill_says_whether_it_is_new_or_changed() {
+        let f: Frame = serde_json::from_str(include_str!("../../../../pocketd/internal/proto/testdata/golden/server/permission_request_skill.json")).unwrap();
+        let mut p = f.request.unwrap();
+        assert_eq!(p.ask(), "Wants to change the skill triage");
+        let skill = p.skill.as_mut().unwrap();
+        assert_eq!((skill.id.as_str(), skill.source.as_str()), ("sp1", "The wiki page on bugs"));
+        skill.was.clear();
+        assert_eq!(p.ask(), "Wants to add the skill triage");
     }
 
     #[test]

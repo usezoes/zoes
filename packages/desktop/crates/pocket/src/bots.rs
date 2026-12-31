@@ -25,6 +25,7 @@ mod prs;
 mod settings;
 mod threads;
 mod tidied;
+mod tools;
 mod work;
 
 use crate::composer::Composer;
@@ -57,6 +58,7 @@ enum Page {
     Threads,
     Memory,
     Automations,
+    Tools,
     Settings,
 }
 
@@ -89,6 +91,7 @@ pub(crate) struct Bots {
     /// What `fields.title` holds the name of.
     named: Option<settings::Named>,
     memory: HashMap<String, Memory>,
+    tools: tools::ToolsState,
     editing_soul: bool,
     folded: HashSet<Section>,
     /// The long texts shown whole.
@@ -143,6 +146,7 @@ impl Bots {
         let models = model::picker(window, cx);
         let (groups, group_subs) = group::Groups::new(window, cx);
         let (find, find_sub) = find::Find::new(window, cx);
+        let (tools, tool_subs) = tools::ToolsState::new(window, cx);
         let copies = store.home().join("host-images");
         let pictures = cx.new(|_| pictures::Pictures::new(copies));
         let mut subs = vec![
@@ -172,6 +176,7 @@ impl Bots {
             }),
         ];
         subs.extend(group_subs);
+        subs.extend(tool_subs);
         let bots = Self {
             all: false,
             tabs: HashMap::new(),
@@ -190,6 +195,7 @@ impl Bots {
             fields,
             named: None,
             memory: HashMap::new(),
+            tools,
             editing_soul: false,
             folded: HashSet::from([Section::Done]),
             unfolded: HashSet::new(),
@@ -228,6 +234,11 @@ impl Bots {
     pub(crate) fn close_menus(&mut self, cx: &mut App) {
         self.menu = None;
         self.models.update(cx, |c, cx| c.shut_menu(cx));
+    }
+
+    pub(crate) fn shut_dialog(&mut self) {
+        self.dialog = None;
+        self.tools.shut_form();
     }
 
     /// Whether the panel holds the caption buttons, at the window's top-right, as `SidePanel::holds_caption`.
@@ -397,8 +408,15 @@ impl Desktop {
         if self.bot_panel_open() != panel {
             self.snap_panel();
         }
-        if self.bots.page == Page::Memory {
-            self.ask_memory();
+        self.ask_panel();
+    }
+
+    /// Asks for what the panel's page shows, when that isn't sent on its own.
+    fn ask_panel(&self) {
+        match self.bots.page {
+            Page::Memory => self.ask_memory(),
+            Page::Tools => self.ask_tools(),
+            Page::Threads | Page::Automations | Page::Settings => {}
         }
     }
 
@@ -472,9 +490,7 @@ impl Desktop {
 
     fn open_bot_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.bots.page = page;
-        if page == Page::Memory {
-            self.ask_memory();
-        }
+        self.ask_panel();
         self.show_bot_panel(true, cx);
     }
 
@@ -542,6 +558,7 @@ impl Desktop {
             self.store.bots.forget(bot);
             self.bots.tabs.remove(bot);
             self.bots.memory.remove(bot);
+            self.bots.tools.forget(bot);
             self.bots.talks.remove(bot);
             self.bots.beside.retain(|chat| chat != bot);
             self.store.save();
@@ -570,6 +587,14 @@ impl Desktop {
                     self.ask_memory();
                 }
             }
+            BotEvent::Tools { bot, tools } => self.bots.tools.hold(bot, *tools),
+            BotEvent::ToolsChanged(bot) => {
+                if self.bots.page == Page::Tools && self.bot_shown().is_some_and(|b| b.id == bot) {
+                    self.ask_tools();
+                }
+            }
+            BotEvent::ToolSaved { bot, name, failed } => self.tool_saved(&bot, &name, failed, window, cx),
+            BotEvent::ServerTested { bot, server, tools } => self.bots.tools.tested(&bot, &server, tools),
             BotEvent::Tidied { bot, failed } => match failed {
                 Some(reason) => self.fail(reason, cx),
                 None => {
@@ -578,14 +603,13 @@ impl Desktop {
                 }
             },
             // A new link lists them again, and what changed while there was none is in no other event.
-            BotEvent::List { .. } if self.bots.page == Page::Memory => self.ask_memory(),
+            BotEvent::List { .. } => self.ask_panel(),
             BotEvent::Groups(_) => self.group_made(window, cx),
             BotEvent::GroupNotCreated { group, reason } => self.group_not_made(&group, reason, cx),
             BotEvent::Sent(message) => self.settle_held(&message, None, cx),
             BotEvent::Unsent { message, reason } => self.settle_held(&message, Some(&reason), cx),
             BotEvent::Found { search, messages, older } => self.found(search, messages, older, cx),
-            BotEvent::List { .. }
-            | BotEvent::Waiting(_)
+            BotEvent::Waiting(_)
             | BotEvent::Chat { .. }
             | BotEvent::Said { .. }
             | BotEvent::Doing { .. }

@@ -3,10 +3,12 @@ use super::create::{Draft, clipped};
 use super::group::Making;
 use super::logic::{PULL_EVENTS, WHENS, When};
 use super::menu::{Field, Menu};
+use super::tools::Form;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
 use crate::spaces::Space;
 use agents::automations::Automation;
+use agents::bot_tools::{Server, Skill};
 use agents::bots::Verb;
 use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -14,7 +16,7 @@ use gpui_kit::*;
 use store::bots::COLORS;
 use theme::*;
 
-const WIDE: f32 = 500.;
+pub(super) const WIDE: f32 = 500.;
 const NARROW: f32 = 420.;
 pub(super) const NAME_MAX: usize = 40;
 
@@ -27,6 +29,18 @@ pub(crate) enum Dialog {
         was: Option<Box<Automation>>,
         when: When,
         error: Option<String>,
+    },
+    Skill {
+        bot: String,
+        was: Option<Box<Skill>>,
+        form: Form,
+    },
+    Server {
+        bot: String,
+        was: Option<Box<Server>>,
+        /// It is at a web address, rather than a command.
+        web: bool,
+        form: Form,
     },
     Folder {
         /// The one it edits.
@@ -51,6 +65,11 @@ impl Desktop {
                 let (name, text) = was.as_ref().map(|a| (a.name.clone(), a.prompt.clone())).unwrap_or_default();
                 (name, text, ["Morning bug digest", "Read the new bug reports and tell me which ones matter"])
             }
+            Dialog::Skill { was, .. } => {
+                let (name, text) = was.as_ref().map(|s| (s.name.clone(), s.text.clone())).unwrap_or_default();
+                (name, text, ["release-notes", "Group the merged pull requests under Added and Fixed"])
+            }
+            Dialog::Server { was, .. } => (was.as_ref().map(|s| s.name.clone()).unwrap_or_default(), String::new(), ["linear", ""]),
             Dialog::Folder { id, .. } => {
                 let name = id.and_then(|id| self.store.bots.folders.iter().find(|f| f.id == id)).map(|f| f.name.clone());
                 (name.unwrap_or_default(), String::new(), ["Product", ""])
@@ -92,6 +111,8 @@ impl Desktop {
         match &self.bots.dialog {
             Some(Dialog::Automation { .. }) => filled(&text),
             Some(Dialog::New(_) | Dialog::Folder { .. } | Dialog::Rename(_)) => filled(&name),
+            Some(Dialog::Skill { was, form, .. }) => form.saving.is_none() && self.skill_ready(was.as_deref(), cx),
+            Some(Dialog::Server { was, web, form, .. }) => form.saving.is_none() && self.server_ready(was.as_deref(), *web, cx),
             Some(Dialog::Group(g)) => g.ready(),
             Some(Dialog::Delete(_) | Dialog::DeleteThread(_) | Dialog::DeleteGroup(_)) => true,
             None => false,
@@ -111,6 +132,8 @@ impl Desktop {
                     return cx.notify();
                 }
             }
+            Dialog::Skill { bot, was, .. } => return self.save_skill(&bot, was.as_deref(), cx),
+            Dialog::Server { bot, was, web, .. } => return self.save_server(&bot, was.as_deref(), web, cx),
             Dialog::Folder { id, color, bot } => {
                 let bots = &mut self.store.bots;
                 bots.save_folder(id, &name, color);
@@ -183,11 +206,11 @@ impl Desktop {
         self.hang_bot_menu(Menu::Pick(field), pick_box(field, lead, shown), 42., false, cx).w_full()
     }
 
-    fn name_box(&self) -> Div {
+    pub(super) fn name_box(&self) -> Div {
         ui::field_box().child(div().flex_1().min_w_0().child(Input::new(&self.bots.fields.name).appearance(false).p_0().text_size(px(13.5))))
     }
 
-    fn text_box(&self) -> Div {
+    pub(super) fn text_box(&self) -> Div {
         let field = Textarea::new(&self.bots.fields.text).appearance(false).text_size(px(13.5)).line_height(px(20.));
         ui::field_box().h_auto().min_h(px(76.)).px(px(2.)).py(px(2.)).items_start().child(div().flex_1().min_w_0().child(field))
     }
@@ -197,12 +220,12 @@ impl Desktop {
         ui::field_box().h_auto().px(px(2.)).py(px(1.)).items_start().child(div().flex_1().min_w_0().child(field))
     }
 
-    fn dialog_close(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn dialog_close(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         ui::icon_button("bot-dialog-close", "x").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)))
     }
 
     /// Cancel, and the button that does what the dialog is for.
-    fn dialog_buttons(&self, label: &str, variant: ui::Variant, cx: &mut Context<Self>) -> [Stateful<Div>; 2] {
+    pub(super) fn dialog_buttons(&self, label: &str, variant: ui::Variant, cx: &mut Context<Self>) -> [Stateful<Div>; 2] {
         let cancel = ui::button("bot-dialog-cancel", ui::Variant::Ghost, None, i18n::t("Cancel"))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)));
         let go = ui::button("bot-dialog-go", variant, None, i18n::t(label).to_string())
@@ -251,6 +274,8 @@ impl Desktop {
                 body.push(footer(extra, self.dialog_buttons(if was.is_some() { "Save" } else { "Turn on" }, ui::Variant::Primary, cx)));
                 ui::modal(if was.is_some() { "Edit automation" } else { "New automation" }, WIDE, 90., self.dialog_close(cx), body)
             }
+            Dialog::Skill { bot, was, form } => self.skill_dialog(&bot, was.as_deref(), &form, cx),
+            Dialog::Server { bot, was, web, form } => self.server_dialog(&bot, was.as_deref(), web, &form, cx),
             Dialog::Folder { id, color, .. } => {
                 let swatches = COLORS.into_iter().enumerate().map(|(i, c)| {
                     div()
@@ -380,11 +405,11 @@ pub(super) fn pick_box(field: Field, lead: impl IntoElement, shown: String) -> S
         .child(icon("chevron-down", 13., TEXT_3))
 }
 
-fn field(label: &str, body: impl IntoElement) -> Div {
+pub(super) fn field(label: &str, body: impl IntoElement) -> Div {
     div().flex().flex_col().gap(px(7.)).child(ui::field_label(i18n::t(label).to_string())).child(body)
 }
 
-fn footer(extra: Option<Div>, buttons: [Stateful<Div>; 2]) -> AnyElement {
+pub(super) fn footer(extra: Option<Div>, buttons: [Stateful<Div>; 2]) -> AnyElement {
     div().pt(px(4.)).flex().items_center().children(extra).child(div().flex_1()).child(div().flex().gap(px(8.)).children(buttons)).into_any_element()
 }
 

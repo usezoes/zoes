@@ -25,3 +25,16 @@ func anEditCarriesItsChanges() {
     let edit = text("Edit", .edit(path: "src/wallet/retry.ts", diff: diff))
     #expect(edit.title == "Edit retry.ts" && edit.subject == "src/wallet/retry.ts" && edit.diff == diff)
 }
+
+@Test("a skill is asked for by its name, with its changes only when it takes the place of one")
+func aSkillIsAskedForByItsName() {
+    let diff = FileDiff(lines: [DiffLine(kind: .add, text: "a")], additions: 1, deletions: 0)
+    func ask(was: String?) -> RequestText {
+        RequestText(
+            PermissionRequest(
+                requestId: "r", agentId: "a", toolName: "skill", detail: .edit(path: "triage", diff: diff),
+                skill: BotSkillProposal(id: "p", name: "triage", when: "A crash comes in", text: "a", was: was)))
+    }
+    #expect(ask(was: nil).title == "Add the skill triage?" && ask(was: nil).diff == nil)
+    #expect(ask(was: "b").title == "Change the skill triage?" && ask(was: "b").wants == "change this skill" && ask(was: "b").diff == diff)
+}

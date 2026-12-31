@@ -77,6 +77,14 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case botPause(ClientMessage.BotPause)
     case botDelete(BotRef)
     case botMemoryGet(BotRef)
+    case botToolsGet(BotRef)
+    case botToolsRestart(BotRef)
+    case botSkillSet(ClientMessage.BotSkillSet)
+    case botSkillDelete(ClientMessage.BotToolRef)
+    case botSkillAnswer(ClientMessage.BotSkillAnswer)
+    case botServerSet(ClientMessage.BotServerSet)
+    case botServerDelete(ClientMessage.BotToolRef)
+    case botServerTest(ClientMessage.BotToolRef)
     case botSoulSet(ClientMessage.BotSoulSet)
     case botMemorySet(ClientMessage.BotMemorySet)
     case botMemoryUndo(ClientMessage.BotMemoryUndo)
@@ -274,6 +282,14 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "bots.pause": self = .botPause(try ClientMessage.BotPause(from: decoder))
         case "bots.delete": self = .botDelete(try BotRef(from: decoder))
         case "bots.memory.get": self = .botMemoryGet(try BotRef(from: decoder))
+        case "bots.tools.get": self = .botToolsGet(try BotRef(from: decoder))
+        case "bots.tools.restart": self = .botToolsRestart(try BotRef(from: decoder))
+        case "bots.skill.set": self = .botSkillSet(try ClientMessage.BotSkillSet(from: decoder))
+        case "bots.skill.delete": self = .botSkillDelete(try ClientMessage.BotToolRef(from: decoder))
+        case "bots.skill.answer": self = .botSkillAnswer(try ClientMessage.BotSkillAnswer(from: decoder))
+        case "bots.server.set": self = .botServerSet(try ClientMessage.BotServerSet(from: decoder))
+        case "bots.server.delete": self = .botServerDelete(try ClientMessage.BotToolRef(from: decoder))
+        case "bots.server.test": self = .botServerTest(try ClientMessage.BotToolRef(from: decoder))
         case "bots.soul.set": self = .botSoulSet(try ClientMessage.BotSoulSet(from: decoder))
         case "bots.memory.set": self = .botMemorySet(try ClientMessage.BotMemorySet(from: decoder))
         case "bots.memory.undo": self = .botMemoryUndo(try ClientMessage.BotMemoryUndo(from: decoder))
@@ -469,6 +485,14 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botPause(let m): try m.encode(to: encoder)
         case .botDelete(let m): try m.encode(to: encoder)
         case .botMemoryGet(let m): try m.encode(to: encoder)
+        case .botToolsGet(let m): try m.encode(to: encoder)
+        case .botToolsRestart(let m): try m.encode(to: encoder)
+        case .botSkillSet(let m): try m.encode(to: encoder)
+        case .botSkillDelete(let m): try m.encode(to: encoder)
+        case .botSkillAnswer(let m): try m.encode(to: encoder)
+        case .botServerSet(let m): try m.encode(to: encoder)
+        case .botServerDelete(let m): try m.encode(to: encoder)
+        case .botServerTest(let m): try m.encode(to: encoder)
         case .botSoulSet(let m): try m.encode(to: encoder)
         case .botMemorySet(let m): try m.encode(to: encoder)
         case .botMemoryUndo(let m): try m.encode(to: encoder)
@@ -660,6 +684,14 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botPause: "bots.pause"
         case .botDelete: "bots.delete"
         case .botMemoryGet: "bots.memory.get"
+        case .botToolsGet: "bots.tools.get"
+        case .botToolsRestart: "bots.tools.restart"
+        case .botSkillSet: "bots.skill.set"
+        case .botSkillDelete: "bots.skill.delete"
+        case .botSkillAnswer: "bots.skill.answer"
+        case .botServerSet: "bots.server.set"
+        case .botServerDelete: "bots.server.delete"
+        case .botServerTest: "bots.server.test"
         case .botSoulSet: "bots.soul.set"
         case .botMemorySet: "bots.memory.set"
         case .botMemoryUndo: "bots.memory.undo"

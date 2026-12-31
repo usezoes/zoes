@@ -63,7 +63,23 @@ func New(h *hub.Hub) *Broker { return &Broker{hub: h, open: map[string]*pending{
 // key identifies the same request as seen by the provider, so Dismiss can
 // find it. Ask assigns req.RequestID. It is denied after Timeout.
 func (b *Broker) Ask(ctx context.Context, req proto.PermissionRequest, key string) Answer {
+	return b.ask(ctx, req, key, nil)
+}
+
+// AskOnce is Ask for what is asked once at a time, and is no longer open once it is settled elsewhere, which drops the
+// request: of two with key, the newer takes the place of the older.
+func (b *Broker) AskOnce(ctx context.Context, req proto.PermissionRequest, key string, open func() bool) Answer {
+	return b.ask(ctx, req, key, open)
+}
+
+func (b *Broker) ask(ctx context.Context, req proto.PermissionRequest, key string, open func() bool) Answer {
 	b.mu.Lock()
+	var older []string
+	for id, p := range b.open {
+		if open != nil && p.key == key {
+			older = append(older, id)
+		}
+	}
 	b.seq++
 	req.RequestID = newRequestID()
 	p := &pending{seq: b.seq, req: req, key: key, answer: make(chan Answer, 1)}
@@ -75,6 +91,12 @@ func (b *Broker) Ask(ctx context.Context, req proto.PermissionRequest, key strin
 	if b.OnAsk != nil {
 		b.OnAsk(p.req)
 	}
+
+	// Settled just before the request was there to drop.
+	if open != nil && !open() {
+		older = append(older, p.req.RequestID)
+	}
+	b.drop(older)
 
 	timer := time.NewTimer(Timeout)
 	defer timer.Stop()
@@ -126,6 +148,17 @@ func (b *Broker) Dismiss(key, decision string) {
 		if p, ok := b.finish(id, Answer{Decision: decision}); ok {
 			p.answer <- Answer{}
 			return
+		}
+	}
+}
+
+// Drop closes the requests with key, which nobody answered and no longer need an answer; their Ask returns "".
+func (b *Broker) Drop(key string) { b.drop(b.match(func(p *pending) bool { return p.key == key })) }
+
+func (b *Broker) drop(ids []string) {
+	for _, id := range ids {
+		if p, ok := b.finish(id, Answer{Decision: "deny", Gone: true}); ok {
+			p.answer <- Answer{}
 		}
 	}
 }

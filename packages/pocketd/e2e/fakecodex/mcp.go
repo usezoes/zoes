@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"pocketd/e2e/fakemcp"
+	"pocketd/internal/proto"
 )
 
 // useMCP keeps the servers a thread/start or thread/resume config gave, as
@@ -29,7 +30,7 @@ func (a *appServer) useMCP(config map[string]any) {
 	sort.Strings(keys)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.mcp, a.mcpNames, a.mcpApproved = nil, nil, nil
+	a.mcp, a.mcpNames, a.mcpApproved, a.botServers = nil, nil, nil, map[string]fakemcp.Server{}
 	for _, k := range keys {
 		var s struct {
 			URL      string            `json:"url"`
@@ -40,6 +41,10 @@ func (a *appServer) useMCP(config map[string]any) {
 		}
 		raw, _ := json.Marshal(config[k])
 		json.Unmarshal(raw, &s)
+		if name, ok := strings.CutPrefix(k, "mcp_servers."+proto.CodexBotServer); ok {
+			a.botServers[name] = fakemcp.Server{URL: s.URL, Headers: s.Headers}
+			continue
+		}
 		a.mcp = append(a.mcp, fakemcp.Server{URL: s.URL, Headers: s.Headers, Enabled: s.Enabled, Disabled: s.Disabled})
 		a.mcpNames = append(a.mcpNames, strings.TrimPrefix(k, "mcp_servers."))
 		a.mcpApproved = append(a.mcpApproved, s.Approval == "approve")
@@ -81,4 +86,20 @@ func (a *appServer) elicit(t *liveTurn, server, tool, args string) string {
 	a.status("active")
 	action, _ := r["action"].(string)
 	return action
+}
+
+// at runs "at <server> <tool> <json args>" against a bot's own server, whose tools ask first.
+func (a *appServer) at(t *liveTurn, line string) string {
+	name, line, _ := strings.Cut(line, " ")
+	tool, args, _ := strings.Cut(line, " ")
+	a.mu.Lock()
+	server, ok := a.botServers[name]
+	a.mu.Unlock()
+	if !ok {
+		return "no server " + name
+	}
+	if tool != "tools/list" && a.elicit(t, proto.CodexBotServer+name, tool, args) != "accept" {
+		return "not allowed"
+	}
+	return fakemcp.Run([]fakemcp.Server{server}, tool+" "+args)
 }

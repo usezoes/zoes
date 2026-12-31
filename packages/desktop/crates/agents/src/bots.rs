@@ -2,8 +2,9 @@
 
 use crate::automations::{Automation, Automations, Run};
 use crate::bot_chat::{Chat, From, Message, Said, Waiting};
+use crate::bot_tools::{self, ServerTool, Tools};
 use crate::groups::{self, Group, GroupWork};
-use crate::ids::{BOT, BOT_CREATE, BOT_FIND, BOT_OLDER, BOT_REMEMBER, BOT_SEND, BOT_THREAD, BOT_TIDY, GROUP_CREATE, NEXT};
+use crate::ids::{BOT, BOT_CREATE, BOT_FIND, BOT_OLDER, BOT_REMEMBER, BOT_SEND, BOT_TEST, BOT_THREAD, BOT_TIDY, BOT_TOOL, GROUP_CREATE, NEXT};
 use crate::outbox::Outbox;
 use crate::{Event, Item};
 use serde::{Deserialize, Serialize};
@@ -282,7 +283,11 @@ impl Bots {
             | BotEvent::Refused { .. }
             | BotEvent::Remembered(_)
             | BotEvent::Memory { .. }
-            | BotEvent::MemoryChanged(_) => {}
+            | BotEvent::MemoryChanged(_)
+            | BotEvent::Tools { .. }
+            | BotEvent::ToolsChanged(_)
+            | BotEvent::ToolSaved { .. }
+            | BotEvent::ServerTested { .. } => {}
         }
     }
 
@@ -560,6 +565,21 @@ pub enum BotEvent {
         memory: Memory,
     },
     MemoryChanged(String),
+    Tools {
+        bot: String,
+        tools: Box<Tools>,
+    },
+    ToolsChanged(String),
+    ToolSaved {
+        bot: String,
+        name: String,
+        failed: Option<String>,
+    },
+    ServerTested {
+        bot: String,
+        server: String,
+        tools: Result<Vec<ServerTool>, String>,
+    },
     /// The bot tidied its memory as the user asked, or couldn't for the reason `failed`.
     Tidied {
         bot: String,
@@ -725,6 +745,23 @@ pub enum Verb {
     Tidy {},
     #[serde(rename = "bots.tidy.undo")]
     UndoTidy { tidy_id: String },
+    #[serde(rename = "bots.tools.get")]
+    Tools {},
+    /// Starts the bot's sessions that run with its servers as they were before again, each once it is between turns.
+    #[serde(rename = "bots.tools.restart")]
+    RestartBehind {},
+    #[serde(rename = "bots.skill.set")]
+    Skill { name: String, when: String, text: String },
+    #[serde(rename = "bots.skill.delete")]
+    DeleteSkill { name: String },
+    #[serde(rename = "bots.skill.answer")]
+    AnswerSkill { proposal_id: String, add: bool },
+    #[serde(rename = "bots.server.set")]
+    Server { server: bot_tools::Server },
+    #[serde(rename = "bots.server.delete")]
+    DeleteServer { name: String },
+    #[serde(rename = "bots.server.test")]
+    TestServer { name: String },
     /// An open one with `until`, in unix ms, comes back then.
     #[serde(rename = "bots.followup.set")]
     FollowUp {
@@ -812,6 +849,22 @@ struct FollowUpsFrame {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ToolsFrame {
+    bot_id: String,
+    #[serde(flatten)]
+    tools: Tools,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TestedFrame {
+    bot_id: String,
+    name: String,
+    tools: Vec<ServerTool>,
+}
+
+#[derive(Deserialize)]
 struct WaitingFrame {
     messages: Vec<Waiting>,
 }
@@ -829,6 +882,11 @@ fn remembering(id: &str) -> Option<&str> {
     id.strip_prefix(BOT_REMEMBER)?.rsplit_once(':').map(|(bot, _)| bot)
 }
 
+/// The bot the request `id` keeps a skill or a server for, and the name of that.
+fn keeping(id: &str) -> Option<(&str, &str)> {
+    id.strip_prefix(BOT_TOOL)?.rsplit_once(':')?.0.split_once(':')
+}
+
 pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
     if kind.starts_with("groups.") {
         return groups::decode(kind, raw).map(Event::Bot);
@@ -839,6 +897,14 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
     if kind == "bots.followups" {
         let f: FollowUpsFrame = serde_json::from_str(raw).ok()?;
         return Some(Event::Bot(BotEvent::FollowUps { bot: f.bot_id, items: f.items }));
+    }
+    if kind == "bots.tools" {
+        let f: ToolsFrame = serde_json::from_str(raw).ok()?;
+        return Some(Event::Bot(BotEvent::Tools { bot: f.bot_id, tools: Box::new(f.tools) }));
+    }
+    if kind == "bots.server.tested" {
+        let f: TestedFrame = serde_json::from_str(raw).ok()?;
+        return Some(Event::Bot(BotEvent::ServerTested { bot: f.bot_id, server: f.name, tools: Ok(f.tools) }));
     }
     if kind == "bots.waiting" {
         let f: WaitingFrame = serde_json::from_str(raw).ok()?;
@@ -856,11 +922,14 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
         "bots.created" => BotEvent::Created { bot: f.bot_id, agent: f.agent_id },
         "bots.memory" => BotEvent::Memory { bot: f.bot_id, memory: Memory { soul: f.soul, lines: f.lines, tidies: f.tidies } },
         "bots.memory.changed" => BotEvent::MemoryChanged(f.bot_id),
+        "bots.tools.changed" => BotEvent::ToolsChanged(f.bot_id),
         "ack" => {
             if let Some(message) = f.id.strip_prefix(BOT_SEND) {
                 BotEvent::Sent(message.into())
             } else if let Some(bot) = remembering(&f.id) {
                 BotEvent::Remembered(bot.into())
+            } else if let Some((bot, name)) = keeping(&f.id) {
+                BotEvent::ToolSaved { bot: bot.into(), name: name.into(), failed: None }
             } else {
                 BotEvent::Tidied { bot: f.id.strip_prefix(BOT_TIDY)?.into(), failed: None }
             }
@@ -868,6 +937,10 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
         "error" => {
             if let Some(bot) = f.id.strip_prefix(BOT_TIDY) {
                 BotEvent::Tidied { bot: bot.into(), failed: Some(reason()) }
+            } else if let Some((bot, name)) = keeping(&f.id) {
+                BotEvent::ToolSaved { bot: bot.into(), name: name.into(), failed: Some(reason()) }
+            } else if let Some((bot, server)) = f.id.strip_prefix(BOT_TEST).and_then(|of| of.rsplit_once(':')) {
+                BotEvent::ServerTested { bot: bot.into(), server: server.into(), tools: Err(reason()) }
             } else if let Some(bot) = f.id.strip_prefix(BOT_CREATE) {
                 BotEvent::CreateFailed { bot: bot.into(), reason: reason() }
             } else if let Some(of) = f.id.strip_prefix(BOT_THREAD).or(remembering(&f.id)) {
@@ -899,6 +972,10 @@ impl Outbox {
             Verb::Create(_) | Verb::Duplicate(_) => format!("{BOT_CREATE}{bot}"),
             Verb::ThreadStart { thread_id, .. } => format!("{BOT_THREAD}{thread_id}"),
             Verb::Remember { line_id, .. } if line_id.is_empty() => format!("{BOT_REMEMBER}{bot}:{}", NEXT.fetch_add(1, Ordering::Relaxed)),
+            Verb::Skill { name, .. } | Verb::Server { server: bot_tools::Server { name, .. } } => {
+                format!("{BOT_TOOL}{bot}:{name}:{}", NEXT.fetch_add(1, Ordering::Relaxed))
+            }
+            Verb::TestServer { name } => format!("{BOT_TEST}{bot}:{name}"),
             Verb::Tidy {} => format!("{BOT_TIDY}{bot}"),
             Verb::Send { message_id, .. } => format!("{BOT_SEND}{message_id}"),
             Verb::Chat { page, .. } => page.request(),
@@ -915,6 +992,7 @@ mod tests {
     use super::*;
     use crate::Agents;
     use crate::bot_chat::Quote;
+    use crate::bot_tools::{Server, ServerValue};
     use std::path::Path;
 
     fn wrote(text: &str) -> Said {
@@ -1009,6 +1087,21 @@ mod tests {
         let copy = Duplicate { from: "b1".into(), name: "Scout 2".into(), shape: "cloud".into(), color: "blue".into(), memory: true, greet_in: "en".into() };
         let reply = Some(Quote { id: "a2/7".into(), ..Quote::default() });
         let with_image = Said { images: vec!["/Users/me/.anywhere/attachments/a.png".into()], reply, ..Said::default() };
+        let value = |name: &str, value: &str, secret: bool| ServerValue { name: name.into(), value: value.into(), secret };
+        let linear = Server {
+            name: "linear".into(),
+            url: "https://mcp.linear.app/mcp".into(),
+            headers: vec![value("Authorization", "Bearer lin_example", true), value("X-Team", "core", false)],
+            allowed: vec!["list_issues".into()],
+            ..Server::default()
+        };
+        let github = Server {
+            name: "github".into(),
+            command: "npx".into(),
+            args: vec!["-y".into(), "github-mcp".into()],
+            env: vec![value("GITHUB_TOKEN", "", true)],
+            ..Server::default()
+        };
         let verbs = [
             ("bots_create.json", Verb::Create(new)),
             ("bots_thread_start.json", Verb::ThreadStart { thread_id: "bt1".into(), title: "Fix the login redirect".into() }),
@@ -1021,6 +1114,22 @@ mod tests {
             ("bots_memory_undo.json", Verb::Undo { line_id: "4f1c".into() }),
             ("bots_memory_tidy.json", Verb::Tidy {}),
             ("bots_tidy_undo.json", Verb::UndoTidy { tidy_id: "tidy_1".into() }),
+            ("bots_tools_get.json", Verb::Tools {}),
+            ("bots_tools_restart.json", Verb::RestartBehind {}),
+            (
+                "bots_skill_set.json",
+                Verb::Skill {
+                    name: "release-notes".into(),
+                    when: "When the user wants release notes".into(),
+                    text: "Group them under Added and Fixed.".into(),
+                },
+            ),
+            ("bots_skill_delete.json", Verb::DeleteSkill { name: "release-notes".into() }),
+            ("bots_skill_answer.json", Verb::AnswerSkill { proposal_id: "sp1".into(), add: false }),
+            ("bots_server_set.json", Verb::Server { server: linear }),
+            ("bots_server_set_command.json", Verb::Server { server: github }),
+            ("bots_server_delete.json", Verb::DeleteServer { name: "linear".into() }),
+            ("bots_server_test.json", Verb::TestServer { name: "linear".into() }),
             ("bots_followup_set.json", Verb::FollowUp { follow_up_id: "fu_1".into(), state: FollowUpState::Open, until: Some(1_790_000_000_000) }),
             ("bots_chat_get.json", Verb::Chat { thread_id: String::new(), page: Page::default() }),
             ("bots_chat_get_words.json", Verb::Chat { thread_id: String::new(), page: Page { words: "crash".into(), limit: Some(50), ..Page::default() } }),
@@ -1048,6 +1157,26 @@ mod tests {
         let sent = rx.try_recv().unwrap();
         want["id"] = sent["id"].clone();
         assert_eq!(sent, want);
+    }
+
+    #[test]
+    fn a_bots_tools_are_read_and_a_refusal_goes_to_what_asked() {
+        let BotEvent::Tools { bot, tools } = event("bots_tools.json") else { panic!("no tools") };
+        assert_eq!((bot.as_str(), tools.skills[0].by.as_str(), tools.proposals[0].id.as_str()), ("b1", "user", "sp1"));
+        assert_eq!(tools.servers.iter().map(Server::place).collect::<Vec<_>>(), ["https://mcp.linear.app/mcp", "npx -y github-mcp"]);
+        assert!(tools.servers[0].headers[0].secret && tools.servers[0].headers[0].value.is_empty());
+        assert_eq!((tools.behind.len(), &tools.restarting[..]), (2, &["a4".to_string()][..]));
+        assert_eq!(event("bots_tools_changed.json"), BotEvent::ToolsChanged("b1".into()));
+        let BotEvent::ServerTested { server, tools: Ok(tools), .. } = event("bots_server_tested.json") else { panic!("not tested") };
+        assert_eq!((server.as_str(), tools.len(), tools[0].name.as_str()), ("linear", 2, "list_issues"));
+
+        let answered = |kind: &str, id: &str| match decode(kind, &json!({"type": kind, "id": id, "message": "No"}).to_string()) {
+            Some(Event::Bot(ev)) => ev,
+            _ => panic!("{id} didn't decode"),
+        };
+        assert_eq!(answered("error", "bottool-b1:triage:4"), BotEvent::ToolSaved { bot: "b1".into(), name: "triage".into(), failed: Some("No".into()) });
+        assert_eq!(answered("error", "bottest-b1:linear"), BotEvent::ServerTested { bot: "b1".into(), server: "linear".into(), tools: Err("No".into()) });
+        assert_eq!(answered("ack", "bottool-b1:triage:4"), BotEvent::ToolSaved { bot: "b1".into(), name: "triage".into(), failed: None });
     }
 
     #[test]

@@ -38,6 +38,7 @@ type hint struct {
 	saved     state.Terminal
 	started   time.Time
 	pr        *presence
+	from      *presence    // the one it takes the place of in its Terminal
 	live      agent.Driver // pr's driver, which takes over once the restore settles
 	over      bool
 	late      bool // failed for want of its agent in time, which may still come
@@ -458,8 +459,9 @@ func (d *Daemon) finish(h *hint, reason string) {
 	}
 	d.mu.Unlock()
 	if reason == "" && h.pr != nil {
+		h.pr.asked(h.from)
 		// A switch picked while the agent was settling waits for it.
-		go d.switchPending(h.pr)
+		go d.betweenTurns(h.pr)
 	}
 	if h.saved.Sleeping || h.handoff && reason == "" {
 		return

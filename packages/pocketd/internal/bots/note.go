@@ -56,11 +56,21 @@ type known struct {
 	Soul    string            `json:"soul"`
 	Lines   []string          `json:"lines"`
 	Notes   map[string]string `json:"notes"` // by file name, a hash
+	Skills  []knownSkill      `json:"skills,omitempty"`
 	Threads []string          `json:"threads"`
 	// Group is how a seat was told of its group, and Read the last message there it was told of.
 	Group string `json:"group,omitempty"`
 	Read  int64  `json:"read,omitempty"`
 }
+
+type knownSkill struct {
+	Name string `json:"name"`
+	When string `json:"when"`
+	File string `json:"file"`
+	Hash string `json:"hash"`
+}
+
+func (s knownSkill) String() string { return s.Name + ": " + s.When + " Read " + s.File }
 
 func (b *Bots) known(bot string) (known, error) {
 	x, ok := b.Get(bot)
@@ -74,6 +84,13 @@ func (b *Bots) known(bot string) (known, error) {
 	}
 	if k.Lines, err = b.lines(bot); err != nil {
 		return k, err
+	}
+	skills, err := b.Skills(bot)
+	if err != nil {
+		return k, err
+	}
+	for _, s := range skills {
+		k.Skills = append(k.Skills, knownSkill{s.Name, s.When, b.SkillFile(bot, s.Name), lineID(s.Text)})
 	}
 	k.Notes = map[string]string{}
 	files, err := filepath.Glob(filepath.Join(b.Dir(bot), notesDir, "*.md"))
@@ -195,7 +212,36 @@ func (b *Bots) all(bot string, now known) ([]string, error) {
 	if len(now.Notes) > 0 {
 		out = append(out, "Your notes with more, by topic: "+strings.Join(slices.Sorted(maps.Keys(now.Notes)), ", ")+".")
 	}
+	if len(now.Skills) > 0 {
+		out = append(out, "Your skills:\n"+quote(listed(now.Skills)))
+	}
 	return out, nil
+}
+
+func listed(skills []knownSkill) string {
+	lines := make([]string, len(skills))
+	for i, s := range skills {
+		lines[i] = s.String()
+	}
+	return strings.Join(lines, "\n")
+}
+
+func skillsNow(was, now []knownSkill) []string {
+	var out []string
+	changed := slices.DeleteFunc(slices.Clone(now), func(s knownSkill) bool { return slices.Contains(was, s) })
+	if len(changed) > 0 {
+		out = append(out, "New in your skills, or changed:\n"+quote(listed(changed)))
+	}
+	var gone []string
+	for _, s := range was {
+		if !slices.ContainsFunc(now, func(n knownSkill) bool { return n.Name == s.Name }) {
+			gone = append(gone, s.Name)
+		}
+	}
+	if len(gone) > 0 {
+		out = append(out, "No longer your skills: "+strings.Join(gone, ", ")+".")
+	}
+	return out
 }
 
 func (b *Bots) changes(bot string, was, now known) []string {
@@ -231,7 +277,7 @@ func (b *Bots) changes(bot string, was, now known) []string {
 	}
 	slices.Sort(notes)
 	quoted("Topic notes that changed:", notes)
-	return out
+	return append(out, skillsNow(was.Skills, now.Skills)...)
 }
 
 func threadsNow(was, now []string) []string {

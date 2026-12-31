@@ -352,12 +352,14 @@ type Goal struct {
 }
 
 type PermissionRequest struct {
-	Machine   *MachineRequest    `json:"machine,omitempty"`
-	RequestID string             `json:"requestId"`
-	AgentID   string             `json:"agentId"`
-	ToolName  string             `json:"toolName"`
-	Detail    ToolDetail         `json:"detail"`
-	Options   []PermissionOption `json:"options,omitempty"`
+	Machine   *MachineRequest `json:"machine,omitempty"`
+	RequestID string          `json:"requestId"`
+	AgentID   string          `json:"agentId"`
+	ToolName  string          `json:"toolName"`
+	Detail    ToolDetail      `json:"detail"`
+	// Skill is the one a bot asks to have. Its text is what the user agrees to, so it is whole.
+	Skill   *BotSkillProposal  `json:"skill,omitempty"`
+	Options []PermissionOption `json:"options,omitempty"`
 	// Feedback is set when a deny can carry a message back to the agent.
 	Feedback bool `json:"feedback,omitempty"`
 }

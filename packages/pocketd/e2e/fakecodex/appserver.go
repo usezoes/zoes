@@ -53,6 +53,7 @@ type appServer struct {
 	mcp          []fakemcp.Server
 	mcpNames     []string
 	mcpApproved  []bool
+	botServers   map[string]fakemcp.Server
 	soul         string
 }
 
@@ -355,6 +356,10 @@ func (a *appServer) run(t *liveTurn, text string) {
 	note("prompt: %s", text)
 	a.user(t, text)
 	told, text := cutNote(text)
+	if strings.HasPrefix(text, "@") {
+		// In a group a message starts with the bot it is for.
+		_, text, _ = strings.Cut(text, " ")
+	}
 	switch {
 	case atLimit():
 		a.notify("error", map[string]any{"threadId": a.thread.ID, "turnId": t.id, "error": map[string]any{"message": limitWords, "codexErrorInfo": "usageLimitExceeded"}})
@@ -371,6 +376,8 @@ func (a *appServer) run(t *liveTurn, text string) {
 		a.askUser(t, strings.TrimPrefix(text, "ask "))
 	case strings.HasPrefix(text, "mcp "):
 		a.say(t, a.callMCP(t, strings.TrimPrefix(text, "mcp ")))
+	case strings.HasPrefix(text, "at "):
+		a.say(t, a.at(t, strings.TrimPrefix(text, "at ")))
 	case strings.HasPrefix(text, "elicit "):
 		server, tool, _ := strings.Cut(strings.TrimPrefix(text, "elicit "), " ")
 		a.say(t, "elicitation "+a.elicit(t, server, tool, `{"title":"x"}`))

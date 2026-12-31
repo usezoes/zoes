@@ -81,6 +81,10 @@ type Daemon struct {
 	Note func(agentID string) (note string, told func())
 	// Refusal is what a session goes on with once tool wasn't allowed; "" stops its turn. Set it before the first Hook.
 	Refusal func(agentID, tool string, a broker.Answer) string
+	// Tools are those of the bots' own servers; nil where no bots run.
+	Tools broker.ServerTools
+	// Restarted hears that RestartIdle is over for an agent.
+	Restarted func(agentID string)
 
 	mu       sync.Mutex
 	revivals map[string]revival // by agent id; under mu
@@ -431,7 +435,22 @@ func (d *Daemon) decide(ctx context.Context, pr *presence, in hookInput) *hookDe
 	defer cancel()
 	defer context.AfterFunc(pr.ctx, cancel)()
 	ag := pr.a
+	server, tool := in.server()
+	own, allowed := false, false
+	if d.Tools != nil && server != "" {
+		own, allowed = d.Tools.ServerTool(ag.ID(), server, tool)
+	}
+	if allowed {
+		return &hookDecision{Behavior: "allow"}
+	}
+	if own {
+		// Claude's own "don't ask again" would hold in the bot's folder, where the user can't see it or take it back.
+		in.PermissionSuggestions = nil
+	}
 	req := proto.PermissionRequest{AgentID: ag.ID(), ToolName: in.ToolName, Detail: timeline.Detail(in.ToolName, in.ToolInput), Options: in.options(), Feedback: true}
+	if own {
+		req.Options = slices.Insert(req.Options, 0, broker.AlwaysTool(server, tool))
+	}
 	key := permissionKey(ag.ID(), in.ToolName, in.ToolInput)
 	pr.mu.Lock()
 	pr.asks[key]++
@@ -456,6 +475,11 @@ func (d *Daemon) decide(ctx context.Context, pr *presence, in hookInput) *hookDe
 		}
 		return nil
 	case "allow":
+		if own && a.Option == broker.OptionAlways {
+			if err := d.Tools.AllowTool(ag.ID(), server, tool); err != nil {
+				log.Printf("agent %s: allowing %s: %v", ag.ID(), in.ToolName, err)
+			}
+		}
 		decision = hookDecision{Behavior: "allow", UpdatedInput: in.withAnswers(a.Answers), UpdatedPermissions: in.updates(a.Option)}
 		pr.working("")
 	case "deny":

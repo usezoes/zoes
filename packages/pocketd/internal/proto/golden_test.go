@@ -131,6 +131,8 @@ var serverGolden = map[string]any{
 	}, false, 2),
 	"permission_request": NewPermissionRequest(PermissionRequest{RequestID: "r1", AgentID: "a1", ToolName: "Bash", Detail: ToolDetail{Kind: "shell", Command: "rm x", Description: "remove"},
 		Options: []PermissionOption{{ID: "always", Label: "Yes, and always allow access to /w"}}, Feedback: true}),
+	"permission_request_skill": NewPermissionRequest(PermissionRequest{RequestID: "r1", AgentID: "a1", ToolName: "skill", Detail: ToolDetail{Kind: "edit", Path: "triage"},
+		Skill: &BotSkillProposal{ID: "sp1", Name: "triage", When: "When a bug report comes in", Text: "Ask for the version first.", Was: "Ask for the logs.", Source: "The wiki page on bugs", At: 6}}),
 	"agent_update_delegated": NewAgentUpdate(with(func(s *AgentSummary) {
 		s.ID, s.Parent, s.Relationship, s.CreatedBy = "a2", "a1", "subagent", "agent:a1"
 		s.Delegation = &DelegationRef{TaskID: "task1", Status: "working", WorkState: "working"}
@@ -300,7 +302,17 @@ var serverGolden = map[string]any{
 		{ID: "fu_3", Kind: FollowWaiting, Title: "Kai's review", State: FollowUpDone, At: 4, ClosedAt: 7},
 	}),
 	"bots_memory_changed": NewBotMemoryChanged("b1"),
-	"agent_update_bot":    NewAgentUpdate(with(func(s *AgentSummary) { s.BotID = "b1" })),
+	"bots_tools": NewBotTools("t1", "b1",
+		[]BotSkill{{Name: "release-notes", When: "When the user wants release notes", Text: "Group them under Added and Fixed.", By: "user", At: 5}},
+		[]BotSkillProposal{{ID: "sp1", Name: "triage", When: "When a bug report comes in", Text: "Ask for the version first.", Source: "The wiki page on bugs", At: 6}},
+		[]BotServer{
+			{Name: "linear", URL: "https://mcp.linear.app/mcp", Headers: []BotServerValue{{Name: "Authorization", Secret: true}, {Name: "X-Team", Value: "core"}}, Allowed: []string{"list_issues"}},
+			{Name: "github", Command: "npx", Args: []string{"-y", "github-mcp"}, Env: []BotServerValue{{Name: "GITHUB_TOKEN", Secret: true}}},
+		}, []string{"a1", "a4"}, []string{"a4"}),
+	"bots_tools_empty":   NewBotTools("t2", "b1", nil, nil, nil, nil, nil),
+	"bots_tools_changed": NewBotToolsChanged("b1"),
+	"bots_server_tested": NewBotServerTested("st1", "b1", "linear", []BotServerTool{{Name: "list_issues", Description: "Lists issues"}, {Name: "whoami"}}),
+	"agent_update_bot":   NewAgentUpdate(with(func(s *AgentSummary) { s.BotID = "b1" })),
 	"automations_bot": NewAutomations([]Automation{
 		{ID: "au4", Name: "Morning digest", Prompt: "read the new reports", Provider: "claude", BotID: "b1", Schedule: Schedule{Kind: "days", Days: []int{1}, Time: "09:00"}, Enabled: true, NextRunAt: 1791450000000},
 	}, nil),

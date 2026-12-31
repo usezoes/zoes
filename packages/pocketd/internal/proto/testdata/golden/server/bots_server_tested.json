@@ -1,0 +1,15 @@
+{
+  "type": "bots.server.tested",
+  "id": "st1",
+  "botId": "b1",
+  "name": "linear",
+  "tools": [
+    {
+      "name": "list_issues",
+      "description": "Lists issues"
+    },
+    {
+      "name": "whoami"
+    }
+  ]
+}

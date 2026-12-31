@@ -854,7 +854,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.terminalVerb(m)
 	case "ports.list", "port.stop":
 		return c.portVerb(m)
-	case "bots.create", "bots.duplicate", "bots.thread.start", "bots.update", "bots.pause", "bots.delete", "bots.memory.get", "bots.soul.set", "bots.memory.set", "bots.memory.undo", "bots.memory.tidy", "bots.tidy.undo", "bots.followup.set", "bots.thread.done", "bots.thread.rename", "bots.chat.get", "bots.send", "bots.stop", "bots.goOn", "bots.steps.get", "bots.react", "bots.unsend", "bots.pin", "bots.thread.delete":
+	case "bots.create", "bots.duplicate", "bots.thread.start", "bots.update", "bots.pause", "bots.delete", "bots.memory.get", "bots.soul.set", "bots.memory.set", "bots.memory.undo", "bots.memory.tidy", "bots.tidy.undo", "bots.followup.set", "bots.thread.done", "bots.thread.rename", "bots.chat.get", "bots.send", "bots.stop", "bots.goOn", "bots.steps.get", "bots.react", "bots.unsend", "bots.pin", "bots.thread.delete",
+		"bots.tools.get", "bots.tools.restart", "bots.skill.set", "bots.skill.delete", "bots.skill.answer", "bots.server.set", "bots.server.delete", "bots.server.test":
 		return c.botVerb(m)
 	case "groups.create", "groups.update", "groups.delete", "groups.chat.get", "groups.send", "groups.stop", "groups.goOn", "groups.steps.get", "groups.react", "groups.unsend", "groups.pin":
 		return c.groupVerb(m)
@@ -931,8 +932,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 				c.send(errorReply(m.ID, err))
 				return
 			}
-			if s := a.Summary(); c.s.Launch != nil {
-				list = skills.Merge(s.Provider, list, c.skillPlace(s.Provider, c.s.Launch.SessionConfigDir(s.Provider, s.Account, s.Cwd), s.Cwd))
+			if c.s.botOf(a.ID()) != "" {
+				list = c.s.Bots.Commands(a.ID(), list)
 			}
 			c.send(proto.NewAgentCommands(m.ID, a.ID(), list))
 		}()

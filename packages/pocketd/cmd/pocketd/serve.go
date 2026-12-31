@@ -70,6 +70,7 @@ import (
 	"pocketd/internal/reach"
 	"pocketd/internal/registry"
 	"pocketd/internal/sandbox"
+	"pocketd/internal/secrets"
 	"pocketd/internal/service"
 	"pocketd/internal/sharework"
 	"pocketd/internal/shellenv"
@@ -362,6 +363,9 @@ func serve(sock, handed string) error {
 	if err != nil {
 		return err
 	}
+	botStore.DropCard = func(proposal string) { d.Broker.Drop(bots.ProposalKey(proposal)) }
+	botStore.Secrets, botStore.Restarts = secrets.Open(filepath.Join(home, "state", "bot-secrets.json")), d
+	d.Tools, d.Restarted = botStore, botStore.Restarted
 	botSessions := orchhost.BotSessions{Host: o.host}
 	botStore.Peers, botStore.Sessions, botStore.Aside = o.host.Peers, botSessions, botSessions.Aside
 	o.sink.OnItem = botStore.Heard

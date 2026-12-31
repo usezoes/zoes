@@ -13,6 +13,7 @@ import (
 	"pocketd/internal/bots"
 	"pocketd/internal/hub"
 	"pocketd/internal/launch"
+	"pocketd/internal/mcpclient"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
@@ -113,6 +114,27 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 		return later(func() error { return bots.Tidy(context.Background(), v.ID, now()) })
 	case "bots.tidy.undo":
 		err = bots.UndoTidy(v.ID, v.TidyID)
+	case "bots.tools.get":
+		tools, err := bots.Tools(m.ID, v.ID)
+		if err == nil {
+			c.send(tools)
+		}
+		return err
+	case "bots.skill.set":
+		err = bots.SetSkill(v.ID, v.Name, v.When, v.Text)
+	case "bots.skill.delete":
+		err = bots.DeleteSkill(v.ID, v.Name)
+	case "bots.skill.answer":
+		return c.answerSkill(m.ID, v)
+	case "bots.server.set":
+		err = bots.SetServer(v.ID, v.Server)
+	case "bots.server.delete":
+		err = bots.DeleteServer(v.ID, v.Name)
+	case "bots.server.test":
+		c.testServer(m.ID, v.ID, v.Name)
+		return nil
+	case "bots.tools.restart":
+		err = bots.RestartBehind(v.ID)
 	case "bots.followup.set":
 		err = bots.SetFollowUp(v.ID, v.FollowUpID, v.State, v.Until, now())
 	case "bots.react":
@@ -159,6 +181,38 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 		c.send(proto.NewAck(m.ID))
 	}
 	return err
+}
+
+// answerSkill answers a bot's proposal from its tab, and shuts the card that asks the same in its chat.
+func (c *conn) answerSkill(request string, v proto.BotVerb) error {
+	if err := c.s.Bots.Answer(v.ID, v.ProposalID, v.Add); err != nil {
+		return err
+	}
+	decision := "deny"
+	if v.Add {
+		decision = "allow"
+	}
+	c.s.Broker.Dismiss(bots.ProposalKey(v.ProposalID), decision)
+	c.send(proto.NewAck(request))
+	return nil
+}
+
+func (c *conn) testServer(request, bot, name string) {
+	go func() {
+		var tools []proto.BotServerTool
+		s, err := c.s.Bots.Server(bot, name)
+		if err == nil {
+			tools, err = mcpclient.Tools(context.Background(), s, c.s.Launch.LoginEnv(), c.s.Bots.Dir(bot))
+			if err != nil {
+				err = &orch.Failure{Code: proto.CodeBotTools, Message: err.Error()}
+			}
+		}
+		if err != nil {
+			c.send(errorReply(request, err))
+			return
+		}
+		c.send(proto.NewBotServerTested(request, bot, name, tools))
+	}()
 }
 
 // later answers the message id once do is done.

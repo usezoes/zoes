@@ -436,8 +436,27 @@ An ask is answered with `permission.resolve` (approve), as a session's.
    // botId is the new one's; its automations are switched off, and it remembers what from does only with memory
 → {type:"bots.steps.get", id, botId, messageId}
 ← {type:"bots.steps", id, botId, messageId, items}              // the tool calls before the message
+   // an ask with skill {id, name, when, text, was?, source?, at} is a bot's proposal: show its whole text; allow adds it, deny is "not now"
 ← {type:"bots.message", botId, message}                         // added, or changed when its id is held
 ← {type:"bots.doing", botId, threadId?, item?}                  // what it does now; no item is nothing with a name
+```
+
+A bot's skills and MCP servers are set on the desktop. A secret's value goes to pocketd only: `value` is missing in every answer, and one sent without it keeps the one there.
+
+```
+→ {type:"bots.tools.get", id, botId}
+← {type:"bots.tools", id, botId, skills:[{name, when, text, by, at}], proposals:[…], servers:[Server], behind:[agentId], restarting:[agentId]}
+   // Server is {name, url?, headers?, command?, args?, env?, allowed?}, headers and env [{name, value?, secret?}]; allowed are the tools that run unasked
+   // behind started before the servers last changed; restarting are those of them that start again once their turn ends
+← {type:"bots.tools.changed", botId}                            // fetch them again
+→ {type:"bots.tools.restart", id, botId}  ← ack
+→ {type:"bots.skill.set", id, botId, name, when, text}  ← ack
+→ {type:"bots.skill.delete", id, botId, name}  ← ack
+→ {type:"bots.skill.answer", id, botId, proposalId, add:bool}  ← ack   // the same as answering its card
+→ {type:"bots.server.set", id, botId, server}  ← ack            // allowed can only lose tools: the user allows one on its card
+→ {type:"bots.server.delete", id, botId, name}  ← ack
+→ {type:"bots.server.test", id, botId, name}
+← {type:"bots.server.tested", id, botId, name, tools:[{name, description?}]}   // or an error that says why
 ```
 
 `groups.*` has the same messages with `groupId` for `botId` and no `threadId`. `groups.doing {groupId, choosing?, bots:[{botId, waits?, item?}]}` is all that goes on in a group.

@@ -265,10 +265,7 @@ func (d *Daemon) restartSaved(pr *presence, e state.Terminal, ok func(proto.Agen
 	if !ok(pr.a.Summary()) {
 		return false
 	}
-	pr.mu.Lock()
-	woken := pr.woken
-	pr.mu.Unlock()
-	h := &hint{a: pr.a, saved: e, started: time.Now(), moved: true, resend: resend, woken: woken}
+	h := &hint{a: pr.a, from: pr, saved: e, started: time.Now(), moved: true, resend: resend}
 	d.mu.Lock()
 	current, old := d.present[info.ID], d.restoring[info.ID]
 	failed := recovering && old != nil && old.over && old.a == pr.a && (current == nil || current.a == pr.a)

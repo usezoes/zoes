@@ -23,6 +23,7 @@ import (
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
+	"pocketd/internal/secrets"
 )
 
 var (
@@ -52,6 +53,12 @@ type Bots struct {
 	// OnWait hears that session, a bot's, waits for its account's usage limit to reset, which is until then. Set it
 	// before Run; nil for nobody.
 	OnWait func(session string, until time.Time)
+	// Secrets keep what the user marked secret in the bots' MCP servers. Set it before a session starts.
+	Secrets secrets.Store
+	// Restarts start the bots' sessions again with their servers as they are now. Set it before a session starts.
+	Restarts Restarts
+	// DropCard shuts the card of a skill proposal that is no longer open.
+	DropCard func(proposal string)
 
 	mu       sync.Mutex
 	bots     []proto.Bot
@@ -74,6 +81,8 @@ type Bots struct {
 
 	// writing serialises what changes a bot's folder.
 	writing sync.Mutex
+	// tooling serialises what changes a bot's skills and servers, and the files its sessions read them from.
+	tooling sync.Mutex
 	// opening serialises the threads the user starts, so that a request sent twice at once starts one.
 	opening sync.Mutex
 
@@ -335,6 +344,11 @@ func (b *Bots) insert(x proto.Bot, project any, m memory, like string) error {
 			(SELECT notify_needs, notify_done, queue, tidy, follow_ups, check_in FROM zoes_bots WHERE id = ?) WHERE id = ?`, like, x.ID); err != nil {
 			return err
 		}
+		// Its servers aren't copied: their secrets are the first's.
+		if _, err := tx.Exec(`INSERT INTO zoes_bot_skills (bot_id, name, use_when, body, author, changed_at)
+			SELECT ?, name, use_when, body, author, changed_at FROM zoes_bot_skills WHERE bot_id = ?`, x.ID, like); err != nil {
+			return err
+		}
 	}
 	// Its first night is the next one, not the one it was made in.
 	if _, err := tx.Exec(`INSERT INTO zoes_bot_upkeep (bot_id, tidied_at) VALUES (?, ?)`, x.ID, now); err != nil {
@@ -351,7 +365,7 @@ func (b *Bots) insert(x proto.Bot, project any, m memory, like string) error {
 	return tx.Commit()
 }
 
-// Duplicate makes bot id as c.From is: its soul, project, agent, access and settings. Its chats and groups, what it
+// Duplicate makes bot id as c.From is: its soul, skills, project, agent, access and settings. Its chats and groups, what it
 // follows and what it is to bring up stay with the first.
 func (b *Bots) Duplicate(id string, c proto.BotCopy) (proto.Bot, error) {
 	x, ok := b.Get(c.From)
@@ -647,10 +661,18 @@ func (b *Bots) Delete(id string) error {
 	// A group it was the last bot of has nobody left to wait for.
 	defer b.sendAllWaiting()
 	defer b.waitingChanged()
+	b.tooling.Lock()
+	defer b.tooling.Unlock()
 	b.writing.Lock()
 	defer b.writing.Unlock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	// First, so that the bot is still there to delete again when the Keychain is locked.
+	if b.Secrets != nil {
+		if err := b.Secrets.DeleteAll(id); err != nil {
+			return err
+		}
+	}
 	r, err := b.db.Exec(`DELETE FROM zoes_bots WHERE id = ?`, id)
 	if err != nil {
 		return err
@@ -666,7 +688,7 @@ func (b *Bots) Delete(id string) error {
 	}
 	b.dropExchanges(id)
 	maps.DeleteFunc(b.stalls, func(_ string, s *stall) bool { return s.at.bot == id })
-	return errors.Join(b.reload(), os.RemoveAll(b.Dir(id)), remove(b.instructions(id, RoleMain)), remove(b.instructions(id, RoleThread)), remove(b.instructions(id, RoleSeat)))
+	return errors.Join(b.reload(), b.dropTools(id), os.RemoveAll(b.Dir(id)), remove(b.instructions(id, RoleMain)), remove(b.instructions(id, RoleThread)), remove(b.instructions(id, RoleSeat)))
 }
 
 func remove(path string) error {

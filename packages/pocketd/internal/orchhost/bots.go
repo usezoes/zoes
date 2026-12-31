@@ -15,6 +15,7 @@ import (
 	"pocketd/internal/launch"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
+	"pocketd/internal/timeline"
 	"pocketd/internal/worktree"
 )
 
@@ -172,11 +173,27 @@ func (h *Host) AskUser(ctx context.Context, session string, question proto.ToolD
 
 // AskMay is mcp's.
 func (h *Host) AskMay(ctx context.Context, session, tool string, what proto.ToolDetail) broker.Answer {
-	if a, err := h.Registry.Get(session); err == nil {
-		a.NeedsYou()
-		defer a.Unblocked()
-	}
+	defer h.needsYou(session)()
 	return h.Broker.Ask(ctx, proto.PermissionRequest{AgentID: session, ToolName: tool, Detail: what}, session+"\x00"+tool)
+}
+
+// AskSkill is mcp's.
+func (h *Host) AskSkill(ctx context.Context, session string, p proto.BotSkillProposal) broker.Answer {
+	// The clients that don't know of skills show it as an edit.
+	what := proto.ToolDetail{Kind: "edit", Path: p.Name, Diff: timeline.FileDiff(p.Was, p.Text)}
+	defer h.needsYou(session)()
+	return h.Broker.AskOnce(ctx, proto.PermissionRequest{AgentID: session, ToolName: "skill", Detail: what, Skill: &p}, bots.ProposalKey(p.ID),
+		func() bool { return h.Bots.Proposed(p.ID) == bots.ProposalOpen })
+}
+
+// needsYou shows session waiting for the user until what it gives is called.
+func (h *Host) needsYou(session string) func() {
+	a, err := h.Registry.Get(session)
+	if err != nil {
+		return func() {}
+	}
+	a.NeedsYou()
+	return a.Unblocked
 }
 
 // BotChats is mcp's: the bots, whose tools work on their threads.

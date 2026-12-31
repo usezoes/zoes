@@ -35,23 +35,33 @@ impl Desktop {
         let questions = ask.questions();
         match (questions.is_empty(), m.closed) {
             (true, true) => allowed(ask, m.answer.as_ref()).into_any_element(),
+            (true, false) if ask.skill.is_some() => self.skill_ask(card, chat, ask, cx).into_any_element(),
             (true, false) => self.permission(card, chat, ask, cx).into_any_element(),
             (false, true) => card.children(questions.iter().map(|q| answered(q, m.answer.as_ref()))).into_any_element(),
             (false, false) => card.child(self.questions(chat, thread, m, ask, cx)).into_any_element(),
         }
     }
 
+    fn skill_ask(&self, card: Div, chat: &str, ask: &Permission, cx: &mut Context<Self>) -> Div {
+        let Some(skill) = &ask.skill else { return card };
+        let title = i18n::tf(if skill.was.is_empty() { "Add the skill {}?" } else { "Change the skill {}?" }, &[&skill.name]);
+        let button = |key: &str, variant, label: &str, decision: Decision| {
+            let id = ask.request_id.clone();
+            small(SharedString::from(format!("ask-{key}-{}", ask.request_id)), variant, i18n::t(label).to_string()).on_click(cx.listener(
+                move |this, _: &ClickEvent, _, cx| {
+                    this.outbox.resolve(&id, decision);
+                    cx.notify();
+                },
+            ))
+        };
+        let buttons = [button("allow", ui::Variant::Primary, "Add", Decision::Allow), button("deny", ui::Variant::Ghost, "Not now", Decision::Deny)];
+        card.child(ask_head("book", title))
+            .child(self.proposed_skill(chat, skill, cx))
+            .when(!self.agents.observe_only(), |d| d.child(div().flex().gap(px(6.)).children(buttons)))
+    }
+
     fn permission(&self, card: Div, chat: &str, ask: &Permission, cx: &mut Context<Self>) -> Div {
         let (verb, what) = what_of(ask);
-        let head = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .text_size(px(14.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(TEXT)
-            .child(icon("shield", 15., WAITING_TEXT))
-            .child(verb);
         // The main chat and the thread each fold their own.
         let fold = Fold { id: format!("ask-{chat}-{}", ask.request_id), text: &what, cols: 52, line: 18., ink: TEXT_2 };
         let body = div()
@@ -95,7 +105,7 @@ impl Desktop {
             .child(button("allow", ui::Variant::Primary, i18n::t("Allow")).on_click(allow))
             .children(always)
             .child(button("deny", ui::Variant::Ghost, i18n::t("Deny")).on_click(deny));
-        card.child(head).child(body).when(!self.agents.observe_only(), |d| d.child(buttons))
+        card.child(ask_head("shield", verb)).child(body).when(!self.agents.observe_only(), |d| d.child(buttons))
     }
 
     fn questions(&self, chat: &str, thread: &str, m: &Message, ask: &Permission, cx: &mut Context<Self>) -> AnyElement {
@@ -288,9 +298,23 @@ fn answered(q: &Question, answer: Option<&Answer>) -> Div {
         .child(div().flex().items_center().gap(px(10.)).text_size(px(14.)).text_color(ink).child(lead).child(div().min_w_0().child(text)))
 }
 
+fn ask_head(glyph: &str, title: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .text_size(px(14.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(TEXT)
+        .child(icon(glyph, 15., WAITING_TEXT))
+        .child(div().min_w_0().child(title.into()))
+}
+
 /// "You allowed `pnpm test`".
 fn allowed(ask: &Permission, answer: Option<&Answer>) -> Div {
     let (glyph, said) = match answer.map(|a| a.decision.as_str()) {
+        Some("allow") if ask.skill.is_some() => ("circle-check", i18n::t("You approved the skill")),
+        Some(_) if ask.skill.is_some() => ("circle-x", i18n::t("You didn't add the skill")),
         Some("allow") => ("circle-check", i18n::t("You allowed")),
         Some(_) => ("circle-x", i18n::t("You refused")),
         None => ("clock", i18n::t("No longer needed:")),

@@ -18,6 +18,8 @@ const (
 	// CodeBotChat is a main chat asked to close or move; it stays until bots.delete.
 	CodeBotChat   = "bot_chat"
 	CodeBotMemory = "bot_memory"
+	// CodeBotTools is a skill or an MCP server no bot can have.
+	CodeBotTools = "bot_tools"
 	// CodeBotUnsent is a message its session didn't take.
 	CodeBotUnsent    = "bot_unsent"
 	CodeUnknownGroup = "unknown_group"
@@ -25,7 +27,7 @@ const (
 )
 
 func AboutBots(code string) bool {
-	return slices.Contains([]string{CodeUnknownBot, CodeUnknownBotThread, CodeBotInvalid, CodeBotPaused, CodeBotChat, CodeBotMemory, CodeBotUnsent, CodeUnknownGroup, CodeGroupInvalid}, code)
+	return slices.Contains([]string{CodeUnknownBot, CodeUnknownBotThread, CodeBotInvalid, CodeBotPaused, CodeBotChat, CodeBotMemory, CodeBotUnsent, CodeBotTools, CodeUnknownGroup, CodeGroupInvalid}, code)
 }
 
 const (
@@ -122,6 +124,12 @@ type BotVerb struct {
 	// FollowUpID is the follow-up that State is for, until Until, unix ms, for an open one.
 	FollowUpID, State string
 	Until             int64
+	// Name is the skill or the server a message is about, and When the skill's line on when to use it.
+	Name, When string
+	// ProposalID is the skill the bot proposed that Add is for.
+	ProposalID string
+	Add        bool
+	Server     BotServer
 }
 
 var botVerbs = map[string]verbDecoder{
@@ -188,6 +196,20 @@ var botVerbs = map[string]verbDecoder{
 	"bots.stop":      botVerb(func(f fields, b *BotVerb) bool { return f.optionalString("threadId", &b.ThreadID) }),
 	"bots.goOn":      botVerb(func(f fields, b *BotVerb) bool { return f.optionalString("threadId", &b.ThreadID) }),
 	"bots.steps.get": botVerb(func(f fields, b *BotVerb) bool { return f.text("messageId", &b.MessageID) }),
+	"bots.tools.get": botVerb(func(fields, *BotVerb) bool { return true }),
+	"bots.skill.set": botVerb(func(f fields, b *BotVerb) bool {
+		return f.text("name", &b.Name) && f.text("when", &b.When) && f.text("text", &b.Text)
+	}),
+	"bots.skill.delete": botVerb(func(f fields, b *BotVerb) bool { return f.text("name", &b.Name) }),
+	"bots.skill.answer": botVerb(func(f fields, b *BotVerb) bool {
+		return f.text("proposalId", &b.ProposalID) && f.get("add", &b.Add)
+	}),
+	"bots.server.set": botVerb(func(f fields, b *BotVerb) bool {
+		return f.get("server", &b.Server) && b.Server.decodes()
+	}),
+	"bots.server.delete": botVerb(func(f fields, b *BotVerb) bool { return f.text("name", &b.Name) }),
+	"bots.server.test":   botVerb(func(f fields, b *BotVerb) bool { return f.text("name", &b.Name) }),
+	"bots.tools.restart": botVerb(func(fields, *BotVerb) bool { return true }),
 	"bots.react": botVerb(func(f fields, b *BotVerb) bool {
 		return f.text("messageId", &b.MessageID) && f.get("emoji", &b.Emoji) && validReaction(b.Emoji)
 	}),

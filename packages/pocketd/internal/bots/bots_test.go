@@ -187,10 +187,10 @@ func TestNothingAboutABotThatCanChangeIsInItsInstructions(t *testing.T) {
 	if told(t, b, x.ID) != main || b.InstructionsOf("a2") != thread {
 		t.Error("a change to the bot changed its instructions")
 	}
-	if argv, _ := b.Flags(x.ID, "claude", RoleMain); !slices.Equal(argv[2:], []string{"--add-dir", w.project}) {
+	if argv, _ := b.Flags(x.ID, "claude", RoleMain); !slices.Equal(argv[2:], []string{"--add-dir", w.project, "--add-dir", b.skillsDir(x.ID)}) {
 		t.Errorf("%q", argv)
 	}
-	if argv, _ := b.Flags(x.ID, "claude", RoleThread); !slices.Equal(argv[2:], []string{"--add-dir", b.Dir(x.ID)}) {
+	if argv, _ := b.Flags(x.ID, "claude", RoleThread); !slices.Equal(argv[2:], []string{"--add-dir", b.Dir(x.ID), "--add-dir", b.skillsDir(x.ID)}) {
 		t.Errorf("a thread can't read the bot's folder: %q", argv)
 	}
 	if argv, err := b.Flags(x.ID, "codex", RoleMain); err != nil || argv != nil {

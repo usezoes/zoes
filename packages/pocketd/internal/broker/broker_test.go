@@ -76,6 +76,40 @@ func TestDesktopAnswersFirst(t *testing.T) {
 	waitOpen(t, b, 0)
 }
 
+func TestOfTwoRequestsForWhatIsAskedOnceTheNewerStays(t *testing.T) {
+	b := New(hub.New())
+	closed := make(chan Answer, 2)
+	b.OnClose = func(_ proto.PermissionRequest, a Answer) { closed <- a }
+	once := func(agentID string) <-chan string {
+		out := make(chan string, 1)
+		go func() {
+			req := proto.PermissionRequest{AgentID: agentID, Detail: proto.ToolDetail{Kind: "shell"}}
+			out <- b.AskOnce(t.Context(), req, "k", func() bool { return true }).Decision
+		}()
+		return out
+	}
+	first := once("a1")
+	waitOpen(t, b, 1)
+	second := once("a2")
+	if d := <-first; d != "" || !(<-closed).Gone {
+		t.Fatalf("the older one was answered %q", d)
+	}
+	if open := waitOpen(t, b, 1); open[0].AgentID != "a2" {
+		t.Fatalf("%+v", open)
+	}
+	b.Drop("k")
+	if d := <-second; d != "" || !(<-closed).Gone {
+		t.Fatalf("dropped as %q", d)
+	}
+}
+
+func TestARequestSettledBeforeItWasThereIsNoLongerAsked(t *testing.T) {
+	b := New(hub.New())
+	if a := b.AskOnce(t.Context(), proto.PermissionRequest{AgentID: "a1", Detail: proto.ToolDetail{Kind: "shell"}}, "k", func() bool { return false }); a.Decision != "" || len(b.Open()) != 0 {
+		t.Fatalf("%+v, %d open", a, len(b.Open()))
+	}
+}
+
 func TestHookGoneClosesRequest(t *testing.T) {
 	b := New(hub.New())
 	ctx, cancel := context.WithCancel(context.Background())

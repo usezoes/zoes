@@ -36,6 +36,7 @@ import (
 //	/compact     compact
 //	/goal <text>  set a goal, reply, then find it unmet
 //	mcp <tool> <json>  call a Zoes tool through --mcp-config, then reply its result
+//	at <server> <tool> <json>  ask to call the tool of another server there, then reply its result
 //	mcp-hang <tool> <json>  call a Zoes tool, then stay in the turn until interrupted
 //	put-file <path> <text>  write text to path under its cwd, as an Edit would, then reply "wrote <path>"
 //	cd <dir>     change folder, as a cd in its Bash tool does: later turns report it, the transcript stays where it was
@@ -330,6 +331,8 @@ func (c *chatter) turn(p sentPrompt) {
 		c.reply(model, strings.Join(history, " | "))
 	case strings.HasPrefix(text, "mcp "):
 		c.reply(model, callMCP(strings.TrimPrefix(text, "mcp ")))
+	case strings.HasPrefix(text, "at "):
+		c.reply(model, c.at(id, strings.TrimPrefix(text, "at ")))
 	case strings.HasPrefix(text, "env "):
 		c.reply(model, os.Getenv(strings.TrimPrefix(text, "env ")))
 	case strings.HasPrefix(text, "narrate "):

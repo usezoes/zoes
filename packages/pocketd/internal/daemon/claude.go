@@ -333,6 +333,8 @@ func (d *Daemon) sessionStart(pr *presence, in hookInput) {
 			pr.stopTail = d.tail(pr, in.TranscriptPath, in.Model, in.Source == "resume", shown)
 		}
 	}
+	// One asked to start again before it had a conversation waited for it.
+	go d.restartPending(pr)
 }
 
 // forkedFrom is the transcript holding the history of the fork that in

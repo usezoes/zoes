@@ -4,11 +4,12 @@ import (
 	"encoding/json"
 	"strings"
 
+	"pocketd/internal/broker"
 	"pocketd/internal/proto"
 )
 
 const (
-	optionAlways = "always"
+	optionAlways = broker.OptionAlways
 	optionAuto   = "auto"
 )
 
@@ -24,6 +25,16 @@ func (in hookInput) options() []proto.PermissionOption {
 		opts = append(opts, proto.PermissionOption{ID: optionAuto, Label: "Yes, and switch to auto mode"})
 	}
 	return opts
+}
+
+// server is the MCP server and its tool that in asks about, both "" for another tool.
+func (in hookInput) server() (server, tool string) {
+	name, isMCP := strings.CutPrefix(in.ToolName, "mcp__")
+	server, tool, named := strings.Cut(name, "__")
+	if !isMCP || !named {
+		return "", ""
+	}
+	return server, tool
 }
 
 func (in hookInput) updates(option string) []json.RawMessage {

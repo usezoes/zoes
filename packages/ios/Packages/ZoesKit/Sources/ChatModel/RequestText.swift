@@ -11,6 +11,12 @@ public struct RequestText: Hashable, Sendable {
     public var diff: FileDiff?
 
     public init(_ request: PermissionRequest) {
+        if let skill = request.skill {
+            let verb = skill.was == nil ? "Add" : "Change"
+            (title, wants, subject) = ("\(verb) the skill \(skill.name)?", "\(verb.lowercased()) this skill", skill.name)
+            if skill.was != nil, case .edit(_, let changes) = request.detail { diff = changes }
+            return
+        }
         let name = request.toolName
         var said = ""
         switch request.detail {

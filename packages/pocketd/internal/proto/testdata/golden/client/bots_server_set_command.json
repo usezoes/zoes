@@ -1,0 +1,1 @@
+{"type":"bots.server.set","id":"v2","botId":"b1","server":{"name":"github","command":"npx","args":["-y","github-mcp"],"env":[{"name":"GITHUB_TOKEN","secret":true}]}}

@@ -4,6 +4,7 @@ import * as groups from "./bots-groups.ts";
 import * as mates from "./bots-mates.ts";
 import * as rich from "./bots-rich.ts";
 import * as ship from "./bots-ship.ts";
+import { PROPOSAL, toolVerbs } from "./bots-tools.ts";
 import * as worst from "./bots-worst.ts";
 
 const WORST = process.env.FIXTURE_BOTS === "worst";
@@ -14,6 +15,7 @@ const GROUPS = process.env.FIXTURE_BOTS === "groups";
 const BOX = process.env.FIXTURE_BOTS === "box";
 const LATE = process.env.FIXTURE_LATE === "1";
 const LIMIT = process.env.FIXTURE_LIMIT === "1";
+const SKILL = process.env.FIXTURE_SKILL === "1";
 
 const said = (id: string, kind: string, text: string) => ({ id, kind, text });
 const done = (id: string) => ({ id, kind: "result", ok: true, durationMs: 42_000, usage: { inputTokens: 9000, outputTokens: 900 } });
@@ -227,6 +229,14 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
   const list = () => ({ type: "bots.list", bots, threads });
   /** What agents do as a client connects. */
   const doing = () => (!seeded || BOX || RICH || WORST || SHIP || MATES || GROUPS ? [] : [{ type: "bots.doing", botId: "b1", threadId: "bt-crash", item: ISSUE }]);
+  if (SKILL) {
+    const { was, source, ...fresh } = PROPOSAL(now);
+    const ask = (id: string, skill: object, m: object) => messages.push({ kind: "ask", from: "bot", botId: "b1", id: `bm${++seq}`, seq, at: now, ...m, ask: { ...asks(id, "skill", { kind: "edit", path: "triage" }), skill } });
+    ask("skill-old", { ...fresh, name: "standup" }, { closed: true, answer: { decision: "allow" } });
+    ask("skill-no", { ...fresh, name: "weekly-report" }, { closed: true, answer: { decision: "deny" } });
+    ask("skill-new", { ...fresh, id: "sp0", name: "crash-report", when: "When a crash comes in from the store" }, {});
+    ask("skill-changed", PROPOSAL(now), {});
+  }
   const kept = () => Object.entries(followUps).map(([botId, items]) => ({ type: "bots.followups", botId, items }));
   const told = () => ({ type: "automations", automations, runs });
   const wire = ({ botId, ...m }: any) => m;
@@ -251,6 +261,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
     }, 3000);
   };
   const grouped = groups.groupVerbs(GROUPS || BOX, BOX ? box.TALK : groups.TALK, now, () => bots, demo, quote);
+  const tools = toolVerbs(WORST, now, () => bots.map((b) => b.id));
   if (LIMIT && GROUPS) grouped.list().groups[0].members[0].limitedUntil = day(0, 18);
   /** Answers `f` when it is a bots.* or groups.* message, or one about a bot's automation. */
   const verb = (f: any, send: (msg: object) => void, create: (id: string, botId: string, title: string) => object, status: (agentId: string, status: string) => void) => {
@@ -278,6 +289,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
       return false;
     }
     if (!f.type.startsWith("bots.")) return false;
+    if (tools(f, send)) return true;
     const bot = bots.find((b) => b.id === f.botId);
     const mind = (memory[f.botId] ??= { soul: "", lines: [] });
     const changed = () => (send({ type: "ack", id: f.id }), send(list()), true);
