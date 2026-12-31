@@ -35,11 +35,34 @@ extension NewSessionView {
         } trailing: {
             startButton
         }
+        .overlay(alignment: .top) {
+            if focused, !composerExpanded, let skillMenu, let rows = skillRows {
+                skillMenu.list(rows, headroom) { ix in
+                    if let put = launchPick(rows, ix, draft.prompt, draft.prompt.utf8.count) { draft.prompt = put.text }
+                }
+            }
+        }
         .attachPickers($attachSource, attach: attach, unreadable: { images.unreadable() })
         .confirmsFullAccess($confirmingFull, who: AgentName.label(draft.provider.rawValue)) {
             form.accessPicked = true
             pick { $0.access = .full }
         }
+    }
+
+    private var skillsKey: ClientMessage.SkillsList {
+        .init(provider: draft.provider.rawValue, account: draft.account, project: draft.project)
+    }
+
+    /// Takes the cursor to be at the end: the field doesn't say where it is.
+    var skillsAsked: ClientMessage.SkillsList? {
+        guard !starting, !draft.project.isEmpty, word(draft.prompt, draft.prompt.utf8.count, "/") != nil else { return nil }
+        return skillsKey
+    }
+
+    private var skillRows: SuggestRows? {
+        guard !starting else { return nil }
+        return launchRows(
+            draft.prompt, draft.prompt.utf8.count, adapter: Adapter.for(draft.provider.rawValue, info?.chat), listed: workspace.skills[skillsKey] ?? [])
     }
 
     private var startButton: some View {

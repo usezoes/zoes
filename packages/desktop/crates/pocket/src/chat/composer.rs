@@ -28,7 +28,7 @@ use crate::status::Status;
 use crate::util::now_ms;
 use agents::{Decision, Summary};
 use chat::{Action, Ask, Command, Kind, Local, Session};
-use gpui_kit::component::input::{InputEditsEvent, InputEvent, InputState, RopeExt as _, TextareaState};
+use gpui_kit::component::input::{InputEditsEvent, InputEvent, InputState, Paste, RopeExt as _, TextareaState};
 use gpui_kit::*;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -123,6 +123,11 @@ pub(crate) fn typed_text(key: &Keystroke) -> Option<String> {
         return None;
     }
     key.key_char.clone().filter(|c| !c.is_empty() && !c.chars().any(char::is_control))
+}
+
+/// Whether `key` pastes in a text input.
+fn pastes(key: &Keystroke, keymap: &Keymap) -> bool {
+    keymap.bindings_for_action(&Paste).any(|b| b.match_keystrokes(std::slice::from_ref(key)) == Some(false))
 }
 
 /// Whether a `TextView` holds focus, as after a click on a reply's markdown.
@@ -908,14 +913,38 @@ impl Desktop {
     /// Text typed while nothing holds the keys goes to the focused pane's chat, as in Discord. Returns whether it did.
     pub(crate) fn type_into_chat(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(text) = typed_text(key) else { return false };
-        if !self.keys_free(window, cx) || !self.panes_on_screen(cx) {
-            return false;
-        }
-        let Some(t) = self.focused_chat().filter(|t| self.chat_mode(t, cx) == Mode::Prompt) else { return false };
-        let Some(agent) = self.summary(&t).map(|a| a.id.clone()) else { return false };
+        let Some(agent) = self.chat_for_free_keys(window, cx) else { return false };
         self.chat_focus_input(&agent, window, cx);
         self.chats.input.update(cx, |s, cx| s.replace_text_in_range(None, &text, window, cx));
         true
+    }
+
+    /// A paste goes where typing does. Returns whether it did.
+    pub(crate) fn paste_into_chat(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !pastes(key, &cx.key_bindings().borrow()) {
+            return false;
+        }
+        let Some(agent) = self.chat_for_free_keys(window, cx) else { return false };
+        let Some(item) = cx.read_from_clipboard() else { return false };
+        self.chat_focus_input(&agent, window, cx);
+        let (composer, input, dir) = (self.chats.composer.downgrade(), self.chats.input.clone(), self.store.home().join("attachments"));
+        // Copied files reach the input's drop handler, which updates `Desktop`, as this handler is already doing.
+        window.defer(cx, move |window, cx| {
+            let taken = crate::composer::paste_in(&composer, &input, &dir, &item, window, cx);
+            if let Some(text) = item.text().filter(|_| !taken) {
+                input.update(cx, |s, cx| s.replace(text, window, cx));
+            }
+        });
+        true
+    }
+
+    /// The agent whose chat takes keys nothing else holds.
+    fn chat_for_free_keys(&self, window: &Window, cx: &App) -> Option<String> {
+        if !self.keys_free(window, cx) || !self.panes_on_screen(cx) {
+            return None;
+        }
+        let t = self.focused_chat().filter(|t| self.chat_mode(t, cx) == Mode::Prompt)?;
+        self.summary(&t).map(|a| a.id.clone())
     }
 
     /// Whether nothing that takes typing holds the keys.
@@ -1015,7 +1044,10 @@ impl Desktop {
         }
         // From what was typed: the prompt adds the attached images, which no command's argument holds.
         let words = crate::composer::quotes::stripped(&typed);
-        let slash = chat::slash(&words).map(|(name, arg)| (caps.runs(chat::for_provider(&provider).command(name, arg)), name, arg.to_string()));
+        let slash = chat::slash(&words).map(|(name, arg)| {
+            let kind = chat::kind(chat::for_provider(&provider), self.chats.composer.read(cx).suggest.commands(&agent), name, arg);
+            (caps.runs(kind), name, arg.to_string())
+        });
         if let Some((Kind::Unsupported, name, _)) = slash {
             return self.show_notice(Notice::InChat { agent, icon: "terminal", text: terminal_only_said(&format!("/{name}"), &provider, chat_only) }, cx);
         }
@@ -1316,14 +1348,15 @@ fn added(draft: &str, text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Mode, added, busy, composer_mode, guards_stop, hint, menu_shown, placeholder, pointer_left, remote_control_on, remote_control_said, said_in_chat,
-        shows_button, terminal_only_said, text_view_focused, typed_text, working,
+        Mode, added, busy, composer_mode, guards_stop, hint, menu_shown, pastes, placeholder, pointer_left, remote_control_on, remote_control_said,
+        said_in_chat, shows_button, terminal_only_said, text_view_focused, typed_text, working,
     };
     use crate::composer::Menu;
     use crate::explorer::toast::Notice;
     use agents::Summary;
     use chat::{Action, Ask, Block, End, Message, Question, Session, SubAgent, ToolCall, ToolKind, ToolStatus, Transcript, Turn};
-    use gpui_kit::{KeyContext, Keystroke, Modifiers};
+    use gpui_kit::component::input::{Copy, Paste};
+    use gpui_kit::{KeyBinding, KeyContext, Keymap, Keystroke, Modifiers};
 
     #[test]
     fn added_text_follows_the_draft_after_a_space() {
@@ -1505,6 +1538,19 @@ mod tests {
         assert_eq!(key("enter", Some("\n"), Modifiers::default()), None);
         assert_eq!(key("tab", Some("\t"), Modifiers::default()), None);
         assert_eq!(key("escape", None, Modifiers::default()), None);
+    }
+
+    #[test]
+    fn every_key_that_pastes_in_an_input_pastes_and_no_other_does() {
+        let mut keymap = Keymap::default();
+        keymap.add_bindings([
+            KeyBinding::new("ctrl-v", Paste, Some("Input")),
+            KeyBinding::new("shift-insert", Paste, Some("Input")),
+            KeyBinding::new("ctrl-c", Copy, Some("Input")),
+        ]);
+        let key = |keys: &str| pastes(&Keystroke::parse_with_os(keys, keys::OS).unwrap(), &keymap);
+        assert!(["ctrl-v", "shift-insert"].into_iter().all(key));
+        assert!(!["v", "insert", "ctrl-shift-v", "ctrl-c"].into_iter().any(key));
     }
 
     #[test]

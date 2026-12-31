@@ -36,6 +36,8 @@
 // FIXTURE_HOST_BROWSER=1 (with FIXTURE_HOST_AGENTS and FIXTURE_ONE_SIDEBAR) has devbox's agent "search" use the desktop's browser once its chat is on
 // screen, its localhost:5173 being a page only devbox serves, behind a SOCKS port as pocketd's; each answer goes to stdout.
 // FIXTURE_HOST_LOCALS=1 (with FIXTURE_HOST_AGENTS) has devbox's pocketd keep Locals (locals.v1): it lists them and makes, renames and deletes them.
+// FIXTURE_HOST_AUTOMATIONS=1 (with FIXTURE_HOST_AGENTS) has devbox's pocketd run automations (automations.v1): it lists its own and saves, enables, runs and deletes them.
+// =offline drops the link to devbox once it has listed them.
 // FIXTURE_CHAT=host-images (with FIXTURE_ONE_SIDEBAR and FIXTURE_MOVE=moved) gives the session on devbox a chat whose images are only there.
 // FIXTURE_CHAT=host-files (with the same) gives it a chat whose reply links a PDF that is only there.
 // FIXTURE_CHAT=worst-pdfs (with the same) links every PDF of pdfs.ts there instead, in /srv/pdfs, kept as files in <dir>/pdfs so a run can change
@@ -203,6 +205,7 @@ const RESTORED: Record<string, string> = { fix: "resumed", crash: "interrupted",
 const ACTIVITY_DIFF: [string, number, number][] = [["components/terminal-view.tsx", 25, 9], ["hooks/index.ts", 17, 6], ["hooks/use-restore-preview.ts", 8, 3]];
 const DOING: Record<string, string> = { split: "Editing src/hooks/use-restore.ts", migrate: "Reading src/hooks/legacy.ts", hook: "Running pnpm test --filter webhooks", mkt: "Drafting the launch post" };
 SCENARIOS.activity = { ...SCENARIOS.sessions, agents: SCENARIOS.sessions.agents.map((a) => ({ ...a, ...(a.id === "fix" && { diff: ACTIVITY_DIFF }), ...(DOING[a.id] && { activity: DOING[a.id] }) })) };
+SCENARIOS.empty = { ...SCENARIOS.sessions, agents: [] };
 SCENARIOS.restored = { ...SCENARIOS.sessions, agents: SCENARIOS.sessions.agents.map((a) => ({ ...a, restore: RESTORED[a.id] })) };
 
 Object.assign(SCENARIOS, QUIET);
@@ -250,10 +253,12 @@ for (const r of [...scenario.repos, ...(process.env.FIXTURE_REGISTRY ? ["app-ext
   git(p, "config", "user.email", "dev@example.com");
   for (const a of scenario.agents.filter((a) => a.repo === r)) for (const [f, , removed] of a.diff ?? []) write(join(p, f), lines("base", removed + 10));
   write(join(p, "README.md"), `# ${r}\n`);
-  // FIXTURE_PREVIEWS=1 adds a markdown file with a mermaid diagram, a PNG and an HTML page to the first repo, for previewing.
+  // FIXTURE_PREVIEWS=1 adds a markdown file with a mermaid diagram, one long enough to scroll, a PNG and an HTML page to the first repo, for previewing.
   if (process.env.FIXTURE_PREVIEWS && r === scenario.repos[0]) {
     write(join(p, "docs/page.html"), '<body style="margin:0;height:100vh;background:linear-gradient(135deg,#3b82f6,#a855f7)"></body>\n');
     write(join(p, "docs/diagram.md"), "# Flow\n\n```mermaid\nflowchart LR\n  A[Start] --> B[Build]\n  B --> C[Ship]\n```\n\nAfter the diagram.\n");
+    const section = (n: number) => `## Section ${n}\n\nWhat section ${n} says.\n\n| Step | Result |\n|---|---|\n| ${n}.1 | Done |\n| ${n}.2 | Waiting |\n`;
+    write(join(p, "docs/guide.md"), `# Guide\n\n${Array.from({ length: 60 }, (_, i) => section(i + 1)).join("\n")}`);
     writeFileSync(join(p, "docs/logo.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR4nGP4z8DwH4YZRgUBAEZbCf8w0yX9AAAAAElFTkSuQmCC", "base64"));
   }
   if (CHANGED && r === scenario.repos[0]) for (let i = 0; i < CHANGED; i++) write(join(p, changedFile(i)), lines("base", 6));
@@ -707,7 +712,7 @@ const SANDBOX_HOME = "/home/instabox";
 const sandboxHost = (m: SandboxMachine, link: Host["link"]) => {
   const conns = new Set<any>(), clients = new Set<any>();
   let paused = false;
-  // The sent Claude login's usage is known only once a reply reports it.
+  let access = !process.env.FIXTURE_CLAUDE_USAGE_OFF;
   let reported: ReturnType<typeof usage> | undefined;
   const id = (s: Sandbox) => s.agentId!.split("/")[1];
   const here = () => sandboxOn(m).filter((s) => s.agentId);
@@ -757,7 +762,7 @@ const sandboxHost = (m: SandboxMachine, link: Host["link"]) => {
             item(ws, f.agentId, { id: `a-${Date.now()}`, kind: "assistant", text: "Done. I pushed the branch." } as Item);
             item(ws, f.agentId, { id: `r-${Date.now()}`, kind: "result", ok: true, durationMs: 1200 });
             if (/push/i.test(f.text)) s.work = process.env.FIXTURE_SANDBOX_UNPUSHED ? { files: 1, commits: 0 } : { files: 0, commits: 0 };
-            reported = usage(41, 16);
+            if (access) reported = usage(41, 16);
             m.tell(s, "idle");
           }, Number(process.env.FIXTURE_SANDBOX_TURN_MS) || 1200);
         } else if (f.id) send({ type: "ack", id: f.id });
@@ -790,8 +795,13 @@ const sandboxHost = (m: SandboxMachine, link: Host["link"]) => {
         else if (op.op === "exec" && op.argv[3] === "worktree") {
           const listed = folders().flatMap(trees).map((t) => `worktree ${t.path}\nHEAD ${"0".repeat(40)}\nbranch refs/heads/${t.branch}\n\n`).join("");
           answer({ ev: "exec", stdout: Buffer.from(listed).toString("base64") });
-        } else if (op.op === "accounts" || op.op === "accounts.usage") answer({ ev: "accounts", accounts: [{ id: "builtin", provider: "claude", signedIn: sandboxLogins.claude, default: true, usage: reported }], autoSwitch: true });
-        else answer({ ev: "error", error: `${op.op} isn't in the fixture` });
+        } else if (["accounts", "accounts.usage", "accounts.claudeusage"].includes(op.op)) {
+          if (op.op === "accounts.claudeusage") {
+            access = op.text === "on";
+            if (!access) reported = undefined;
+          }
+          answer({ ev: "accounts", accounts: [{ id: "builtin", provider: "claude", signedIn: sandboxLogins.claude, default: true, usage: reported }], autoSwitch: true, claudeUsage: access });
+        } else answer({ ev: "error", error: `${op.op} isn't in the fixture` });
       }
     });
   }).listen(join(pocket, "hosts", `${m.hostId}.sock`));
@@ -1017,7 +1027,7 @@ const AUTOMATIONS = [
   { id: "au4", name: "Weekly changelog", prompt: "Draft the changelog from merged pull requests.", provider: "claude", folder: repoPath("marketing"), schedule: { kind: "days", days: [1], time: "10:00" }, enabled: false, nextRunAt: 0 },
   // Made by a session's agent; the session "gone" is not in any scenario, so it reads as closed.
   { id: "au5", name: "Re-run tests on push", prompt: "Run the test suite and report what broke.", provider: "codex", folder: repoPath("app-android"), schedule: { kind: "webhook" }, enabled: true, createdBy: "fix", bound: "fix", webhook: true, webhookUrl: "http://127.0.0.1:47213/hooks/au5" },
-  { id: "au6", name: "Nightly lint sweep", prompt: "Lint the repo and fix what is safe.", provider: "claude", folder: repoPath("app-ios"), schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "23:00" }, enabled: true, nextRunAt: now + 9 * 60 * MIN, createdBy: "gone", bound: "gone" },
+  { id: "au6", name: "Nightly lint sweep", prompt: "Lint the repo and fix what is safe, then report what is left for a person to decide.\n\nSkip:\n- generated files\n- vendored code\n\nSteps:\n1. Run the linter with its autofix on.\n2. Run the tests; undo any fix that breaks one.\n3. List what is left, by rule.", provider: "claude", folder: repoPath("app-ios"), schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "23:00" }, enabled: true, nextRunAt: now + 9 * 60 * MIN, createdBy: "gone", bound: "gone" },
 ];
 const ticket = (id: string, title: string, state: string, status: string, ago: number, extra: Record<string, unknown> = {}) =>
   ({ id, number: +id.slice(1), title, prompt: `${title}.`, provider: "claude", folder: repoPath("app-android"), state, order: ago, status, createdAt: now - ago * 2 * MIN, changedAt: now - ago * MIN, ...extra });
@@ -1128,7 +1138,7 @@ const run = (id: string, automationId: string, status: string, ago: number, why:
 const RUNS = [
   run("r1", "au1", "waiting", 8, "Asked to run tests", "Wants to run pnpm test --filter app-android before commenting.", 0, "fix"),
   run("r2", "au3", "running", 3, "Every 2 hours", "Comparing 14 failures against the last 40 runs.", 0, "hook"),
-  run("r3", "au3", "succeeded", 125, "Every 2 hours", "Found 2 flaky tests and filed notes.", 6),
+  run("r3", "au3", "succeeded", 125, "Every 2 hours", "Found 2 flaky tests and filed notes: sync_retries_after_timeout fails 1 run in 9 and hook_survives_restart fails 1 run in 30. Both wait on a fixed sleep, so each now has a note that says which event to wait for instead of the clock.", 6),
   run("r4", "au2", "skipped", 150, "Mac asleep", ""),
   { ...run("r5", "au1", "succeeded", 26 * 60, "Weekdays 09:00", "Reviewed 3 pull requests; 1 needs a second look.", 12), access: "edits", worktree: repoPath("app-android") + "-wt/review-prs" },
   run("r6", "au3", "failed", 26 * 60 + 120, "Every 2 hours", "The test runner exited with status 1.", 2),
@@ -1275,6 +1285,10 @@ function statsReading(host: string, procs: boolean) {
 // The sockets of the desktop's line-JSON channel, to tell of terminals that appear while it runs.
 const conns = new Set<Socket>();
 let spawned = 0;
+let claudeUsage = !process.env.FIXTURE_CLAUDE_USAGE_OFF;
+const reports = new Map<string, object | undefined>(claudeUsage ? ACCOUNTS.filter(a => a.provider === "claude").map(a => [a.id, "usage" in a ? a.usage : undefined] as const) : []);
+const limits = (session: number, week: number) => ({ ...usage(session, week), models: [{ name: "Sonnet", percent: 32, resetsAt: now + 4 * 1440 * MIN }], extraAvailable: true });
+const backups: Record<string, { provider: string; model: string; effort?: string }[]> = {};
 let accountsFails = Number(process.env.FIXTURE_ACCOUNTS_FAILS ?? 0);
 const ops = (c: Socket, first: Buffer) => {
   conns.add(c);
@@ -1292,7 +1306,16 @@ const ops = (c: Socket, first: Buffer) => {
       if (op.op === "status") reply({ ev: "status", status: { hostId: CLOUD_SESSIONS ? "fixture" : undefined, os: "darwin", caps: ["stats.v1"] } });
       if (op.op === "stats") reply({ ev: "stats", id: op.id, stats: statsReading("here", !!op.procs) });
       if (op.op === "accounts" && accountsFails-- > 0) reply({ ev: "error", error: "pocketd is starting" });
-      else if (op.op === "accounts" || op.op === "accounts.usage") reply({ ev: "accounts", accounts: ACCOUNTS, autoSwitch: true });
+      else if (["accounts", "accounts.usage", "accounts.claudeusage", "accounts.backups"].includes(op.op)) {
+        if (op.op === "accounts.backups") Object.assign(backups, op.backups);
+        if (op.op === "accounts.claudeusage") {
+          claudeUsage = op.text === "on";
+          if (!claudeUsage) reports.clear();
+          else reports.set(op.id || "builtin", limits(23, 51));
+        }
+        const accounts = ACCOUNTS.map(a => a.provider !== "claude" ? a : { ...a, usage: reports.get(a.id) });
+        reply({ ev: "accounts", accounts, autoSwitch: true, claudeUsage, backups });
+      }
       if (op.op === "attach") reply({ ev: "snapshot", id: op.id, cols: 140, rows: ROWS, data: Buffer.from(screen(op.id)).toString("base64") });
       if (op.op === "accounts.signin") {
         const id = `signin-${op.key}`;
@@ -1310,7 +1333,7 @@ const ops = (c: Socket, first: Buffer) => {
         else if (op.op === "voice.stop") reply({ ev: "ok", text: process.env.FIXTURE_VOICE_TEXT ?? "Refactor the login handler to use OAuth" });
         else reply({ ev: "ok" });
       }
-      if (process.env.FIXTURE_LOG && ["input", "resize", "spawn", "close", "accounts.signin"].includes(op.op))
+      if (process.env.FIXTURE_LOG && ["input", "resize", "spawn", "close", "accounts.signin", "accounts", "accounts.usage", "accounts.claudeusage", "accounts.backups"].includes(op.op))
         appendFileSync(process.env.FIXTURE_LOG.replace(/\.jsonl$/, "-terminals.jsonl"), JSON.stringify({ ...op, ...(op.data && { data: Buffer.from(op.data, "base64").toString("latin1") }) }) + "\n");
       // A new terminal (a split, a new tab) is a shell with a prompt; input is echoed back as output.
       if (op.op === "spawn") {
@@ -1698,6 +1721,13 @@ if (process.env.FIXTURE_HOST_AGENTS) {
   const log = process.env.FIXTURE_LOG?.replace(/\.jsonl$/, "-devbox-ws.jsonl");
   const agents: typeof summaries = ONE_SIDEBAR ? [{ ...summaries[0], id: "search", terminalId: "search", cwd: "/home/dev/code/app-android-search", title: process.env.FIXTURE_MOVE === "moved" ? summaries[0].title : "Search sessions on every machine", status: "idle", chatOnly: true }] : [];
   let locals: { id: string; project: string; name: string }[] = [];
+  const HOST_AUTOMATIONS = !!process.env.FIXTURE_HOST_AUTOMATIONS;
+  let hostAutomations: Record<string, unknown>[] = [
+    { id: "au1", name: "Nightly index rebuild", prompt: "Rebuild the search index and report what changed.", provider: "claude", folder: "/home/dev/code/app-ios", schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "02:00" }, enabled: true, nextRunAt: now + 12 * 60 * MIN },
+  ];
+  let lastHostAutomation = 1;
+  const hostRuns = [run("r1", "au1", "succeeded", 60, "Weekdays 02:00", "Rebuilt 3 shards.", 4)];
+  const automationSnapshot = () => JSON.stringify({ type: "automations", automations: hostAutomations, runs: hostRuns.filter((r) => hostAutomations.some((a) => a.id === r.automationId)) });
   let backThreads = process.env.FIXTURE_BACK_HOST ? [BACK_THREAD] : [];
   movedTo = (path) => {
     agents.push({ ...summaries[0], id: "moved", terminalId: "moved", cwd: path, status: "idle", chatOnly: true });
@@ -1716,10 +1746,12 @@ if (process.env.FIXTURE_HOST_AGENTS) {
         if (f.type === "hello") {
           if (process.env.FIXTURE_HOST_BROWSER && f.caps?.includes("browser.v1")) setTimeout(() => driveFromHost(ws as unknown as Ws), 500);
           devboxSockets.add(ws as unknown as Ws);
-          ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "devbox", hostname: "devbox", protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "access.v1", "workspace.v1", ...(ONE_SIDEBAR ? ["project-setup.v1"] : []), ...(process.env.FIXTURE_HOST_BROWSER && f.caps?.includes("browser.v1") ? ["browser.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_HOST_LOCALS ? ["locals.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+          ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "devbox", hostname: "devbox", protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "access.v1", "workspace.v1", ...(ONE_SIDEBAR ? ["project-setup.v1"] : []), ...(process.env.FIXTURE_HOST_BROWSER && f.caps?.includes("browser.v1") ? ["browser.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_HOST_LOCALS ? ["locals.v1"] : []), ...(HOST_AUTOMATIONS ? ["automations.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
           ws.send(JSON.stringify({ type: "agent.list", agents }));
           if (ONE_SIDEBAR) ws.send(JSON.stringify({ type: "agent.providers", providers: ["claude", "codex", "pi"].map(id => ({ id, available: true })) }));
           if (process.env.FIXTURE_HOST_LOCALS) ws.send(JSON.stringify({ type: "local.list", locals }));
+          if (HOST_AUTOMATIONS) ws.send(automationSnapshot());
+          if (process.env.FIXTURE_HOST_AUTOMATIONS === "offline") setTimeout(() => hostsWs && setLink(hostsWs, "devbox", { state: "retrying", failure: "not_running" }), 500);
           if (process.env.FIXTURE_REGISTRY) ws.send(JSON.stringify({ type: "registry.list", projects: backThreads.map((path) => ({ id: path, path, repo: {} })), tracked: [], settings: registrySettings }));
           // Without worktrees.v1: devbox lists its worktrees but can't delete them.
           const listed = [...hostProjects.filter((p) => p.startsWith("//devbox/")).map((p) => p.slice("//devbox".length)), ...backThreads];
@@ -1761,6 +1793,16 @@ if (process.env.FIXTURE_HOST_AGENTS) {
           if (f.type === "local.delete") locals = locals.filter((l) => l.id !== f.localId);
           ws.send(JSON.stringify({ type: "ack", id: f.id }));
           ws.send(JSON.stringify({ type: "local.list", locals }));
+        }
+        if (HOST_AUTOMATIONS && f.type.startsWith("automation.")) {
+          const { id = `au${++lastHostAutomation}`, ...draft } = f.automation ?? {};
+          if (f.type === "automation.save" && !hostProjects.includes(`//devbox${draft.folder}`)) return ws.send(JSON.stringify({ type: "error", id: f.id, code: "unknown_project", message: "Unknown project" }));
+          if (f.type === "automation.save") hostAutomations = [...hostAutomations.filter((a) => a.id !== id), { ...draft, id, nextRunAt: now + 60 * MIN }];
+          if (f.type === "automation.enable") hostAutomations = hostAutomations.map((a) => (a.id === f.automationId ? { ...a, enabled: f.enabled } : a));
+          if (f.type === "automation.delete") hostAutomations = hostAutomations.filter((a) => a.id !== f.automationId);
+          if (f.type === "automation.run") hostRuns.unshift(run(`r${hostRuns.length + 1}`, f.automationId, "running", 0, "Run now", ""));
+          ws.send(JSON.stringify({ type: "ack", id: f.id }));
+          ws.send(automationSnapshot());
         }
         if (f.type === "agent.create") {
           const { project, provider, prompt, checkout, fork } = f.spec;
@@ -1897,6 +1939,7 @@ git diff --numstat "$start" "$end"`;
 };
 const update = (ws: Ws, agentId: string, status: string) => {
   const s = summaries.find((s) => s.id === agentId);
+  if (s?.provider === "claude" && claudeUsage && status === "idle") reports.set("builtin", limits(42, 72));
   if (s) ws.send(JSON.stringify({ type: "agent.update", agent: { ...withRemote(s), status, updatedAt: Date.now() } }));
 };
 // As pocketd's Registry.Remove: one update to closed, then the agent is gone from every list.
@@ -2653,8 +2696,9 @@ Bun.serve({
       if (f.type === "agent.commands") {
         const commands = [
           { name: "review", description: "Review a pull request", argumentHint: "<pr>" },
-          { name: "release-notes", description: "Draft release notes from the merged pull requests" },
+          { name: "release-notes", description: "Draft release notes from the merged pull requests", scope: "project", path: ".claude/skills/release-notes/SKILL.md" },
           { name: "goal", description: "Set a goal — keep working until the condition is met" },
+          { name: "imagegen", description: "Generate or edit images", scope: "machine", path: "~/.codex/skills/imagegen/SKILL.md" },
           {
             name: "auto-mode-setup",
             description: "Set up auto mode",
@@ -2664,7 +2708,12 @@ Bun.serve({
         ws.send(JSON.stringify({ type: "agent.commands", id: f.id, agentId: f.agentId, commands }));
       }
       if (f.type === "skills.list") {
-        const commands = [{ name: "ship", description: "Commit the changes and open a PR" }];
+        const commands = [
+          { name: "ship", description: "Commit the changes and open a PR", scope: "project", path: ".claude/skills/ship/SKILL.md" },
+          { name: "review", description: "Review a pull request", scope: "machine", path: "~/.claude/skills/review/SKILL.md" },
+          { name: "imagegen", description: "Generate or edit images", scope: "machine", path: "~/.codex/skills/imagegen/SKILL.md" },
+          { name: "figma:use", description: "Read a Figma file", scope: "plugin", path: "~/.claude/plugins/figma/skills/use/SKILL.md" },
+        ];
         ws.send(JSON.stringify({ type: "skills.list", id: f.id, provider: f.provider, account: f.account, project: f.project, commands }));
       }
       if (f.type === "agent.mcp") {

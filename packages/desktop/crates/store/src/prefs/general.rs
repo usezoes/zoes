@@ -28,6 +28,7 @@ pub struct General {
     pub keep_awake: bool,
     /// 0 sleeps as soon as agents stop.
     pub linger_minutes: u32,
+    pub chat_sleep_minutes: u32,
     /// The app the top bar's open button opens a worktree in, by `project::open_in` id; empty is Finder.
     pub open_in: String,
 }
@@ -50,6 +51,7 @@ impl Default for General {
             resume_agents: true,
             keep_awake: true,
             linger_minutes: 2,
+            chat_sleep_minutes: 0,
             open_in: String::new(),
         }
     }

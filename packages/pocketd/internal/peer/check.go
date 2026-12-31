@@ -241,6 +241,8 @@ var Needs = map[string]Scope{
 	"ops:accounts.remove":         Own,
 	"ops:accounts.switch":         Own,
 	"ops:accounts.autoswitch":     Own,
+	"ops:accounts.backups":        Own,
+	"ops:accounts.claudeusage":    Own,
 	"ops:voice.check":             Own,
 	"ops:voice.start":             Own,
 	"ops:voice.heard":             Own,

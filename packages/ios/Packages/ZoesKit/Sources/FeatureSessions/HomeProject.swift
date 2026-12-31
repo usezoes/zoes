@@ -19,7 +19,9 @@ struct HomeProject {
     static func merge(_ sources: [HomeSource]) -> [Self] {
         var projects: [Self] = []
         for source in sources {
-            for section in source.built.sections {
+            // Paths that spell an accent two ways are equal strings, and a repeated key traps in `Dictionary`.
+            var seen = Set<String>()
+            for section in source.built.sections where seen.insert(section.id).inserted {
                 let checkout = Checkout(source: source, section: section)
                 let home = projects.firstIndex { project in
                     section.repo != nil && project.checkouts[0].section.repo == section.repo

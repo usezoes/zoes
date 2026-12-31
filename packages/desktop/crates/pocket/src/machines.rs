@@ -212,6 +212,15 @@ impl Desktop {
         self.space_reach(&Space::on(host))
     }
 
+    /// Whether `host`, or this machine, runs Windows, for the install command it is shown.
+    pub(crate) fn machine_windows(&self, host: Option<&str>) -> bool {
+        let Some(id) = host else { return cfg!(windows) };
+        match self.fleet.cloud.plan.direct(id) {
+            Some((machine, _)) => machine.os.as_deref().is_some_and(|os| os.starts_with("Windows")),
+            None => hosts::remote::connected(id).is_some_and(|client| client.windows()),
+        }
+    }
+
     pub(crate) fn composer_machine(&self, host: Option<&str>, repo: Option<&str>) -> Machine {
         let space = Space::on(host);
         let has = repo.is_none_or(|p| hosts::split(p).0 == host || project::start::checkout(self.aside.merges.checkouts(p), host).is_some());

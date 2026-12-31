@@ -104,11 +104,11 @@ private struct HostedChat: View {
     /// A reply's images: of files in the session's folder, or anywhere else pocketd lets the reply show.
     private func replyImages(_ cwd: String) -> RepoImages {
         let (files, agentId) = (host.files, self.agentId)
-        // Two hosts may hold the same path.
-        return RepoImages(scope: mac + "\u{0}" + cwd) { source in
+        // Two machines may hold the same path; a session on another one is named `machine/id`.
+        let machine = agentId.split(separator: "/").dropLast().joined(separator: "/")
+        return RepoImages(scope: [mac, machine, cwd].joined(separator: "\u{0}"), online: host.link == .online) { source in
             let source = source.removingPercentEncoding ?? source
-            guard let path = FileText.linked(source, from: "", tree: cwd) else { return await files.image(tree: cwd, path: source, agentId: agentId) }
-            return await files.image(tree: cwd, path: path)
+            return await files.image(tree: cwd, path: FileText.linked(source, from: "", tree: cwd) ?? source, agentId: agentId)
         }
     }
 

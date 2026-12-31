@@ -17,6 +17,7 @@ object Caps {
     const val ACCESS = "access.v1"
     const val MODELS = "models.v1"
     const val COMMANDS = "commands.v1"
+    const val SKILLS = "skills.v1"
     const val FILES = "fs.v1"
     const val GIT = "git.v1"
     const val COMPARE = "compare.v1"
@@ -25,7 +26,7 @@ object Caps {
     const val GH_STATE = "ghstate.v1"
 
     /** Everything this app speaks, sent in every hello. A cap it can't read the replies of stays out. */
-    val phone = listOf(PAIR, SCOPES, HOST, SUMMARY_V2, LAUNCH, WORKSPACE, FRONT, LOCALS, SETTINGS, ACCESS, MODELS, COMMANDS, FILES, GIT, COMPARE, GH, GH_STATE)
+    val phone = listOf(PAIR, SCOPES, HOST, SUMMARY_V2, LAUNCH, WORKSPACE, FRONT, LOCALS, SETTINGS, ACCESS, MODELS, COMMANDS, SKILLS, FILES, GIT, COMPARE, GH, GH_STATE)
 }
 
 object Limits {

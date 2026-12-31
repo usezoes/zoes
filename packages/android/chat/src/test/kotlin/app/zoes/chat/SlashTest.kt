@@ -65,6 +65,14 @@ class SlashTest {
     }
 
     @Test
+    fun `a skill named as a terminal command is sent`() {
+        val skill = Command("review", scope = "machine")
+        assertEquals(listOf("review"), menu(codex, listOf(skill), "rev").map { it.name })
+        assertEquals(CommandKind.Send, commandKind(codex, listOf(skill), "review", "42"))
+        assertEquals(CommandKind.Unsupported, commandKind(codex, listOf(Command("review")), "review", ""))
+    }
+
+    @Test
     fun `pi sets its thinking and compacts itself, and leaves its TUI's commands out`() {
         assertEquals(effort, Adapter("pi").command("thinking", "high"))
         assertEquals(compact, Adapter("pi").command("compact", "keep the plan"))

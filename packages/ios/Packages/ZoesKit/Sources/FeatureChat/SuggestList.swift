@@ -114,6 +114,7 @@ struct SuggestList: View {
             }
             .lineLimit(1)
             Spacer(minLength: 0)
+            if let label = c.scopeLabel { Text(label).font(.system(size: 12)).foregroundStyle(Palette.text3.color).fixedSize() }
         }
         .accessibilityLabel("/\(c.name)")
         .accessibilityHint(c.description)
@@ -180,6 +181,27 @@ struct SuggestList: View {
 
     private func note(_ text: String, _ color: Token) -> some View {
         Text(text).font(ChatFont.caption).foregroundStyle(color.color).padding(.horizontal, 14).frame(minHeight: Self.rowHeight)
+    }
+}
+
+/// The `/` menu over a new session's composer, opening upward from its top.
+@MainActor
+public struct SkillSuggestList: View {
+    let rows: SuggestRows
+    let room: CGFloat
+    let pick: (Int) -> Void
+
+    public init(rows: SuggestRows, room: CGFloat, pick: @escaping (Int) -> Void) {
+        self.rows = rows
+        self.room = room
+        self.pick = pick
+    }
+
+    public var body: some View {
+        let height = max(min(room, SuggestList.maxHeight), SuggestList.rowHeight)
+        SuggestList(rows: rows, selected: rows.lead, provider: "", signsIn: { _ in false }, acting: { _ in nil }, pick: pick, height: height)
+            .frame(height: height, alignment: .bottom)
+            .offset(y: -height - Space.s)
     }
 }
 

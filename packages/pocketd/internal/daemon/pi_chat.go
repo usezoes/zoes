@@ -25,6 +25,11 @@ func newPiChat(d *Daemon, pr *presence) pipeChat {
 	return &piChat{pipeWire: newPipeWire(pr), d: d, pr: pr}
 }
 
+func (x *piChat) canSleep(state.Terminal) bool {
+	saved, err := x.s.Saved()
+	return err == nil && saved
+}
+
 // driver makes the session too: it is the first to know the agent.
 func (x *piChat) driver(c termDriver) agent.Driver {
 	x.s = pi.NewSession(c.a.ID(), x.pr.provider, chatSink{x.d, x.pr, c.a}, x.d.Broker)
@@ -38,6 +43,9 @@ func (x *piChat) attach() {
 	h := x.d.hintOf(pr)
 	// Only pi's history tells which calls a turn cut short left open, so that one is read again.
 	x.s.Shown = x.d.shows(pr) && !midTurn(h.saved.Status)
+	if h != nil && h.saved.Sleeping {
+		x.s.Wake = h.saved.ConversationID
+	}
 	if h != nil && !x.s.Shown {
 		// The session reads pi's history, so the timeline starts over.
 		pr.a.ClearTimeline()

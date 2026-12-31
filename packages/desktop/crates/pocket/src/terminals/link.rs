@@ -39,18 +39,26 @@ pub(crate) enum Update {
 /// Whether the connection to pocketd is up, and since when it isn't.
 #[derive(Default)]
 pub(crate) struct Link {
+    /// A newly installed app waits for the local service's first hello, even if it is already up to date.
+    awaiting_hello: Option<Instant>,
     down_since: Option<Instant>,
     /// pocketd's build when it isn't this app's, and since when.
     stale_since: Option<(String, Instant)>,
     /// pocketd went away since it last answered as another build: it is likely exec'ing the new one.
     dropped: bool,
-    /// When pocketd last answered as this build after being another.
+    /// When the service confirmed this build after an install or a version mismatch.
     back: Option<Instant>,
+    /// Keep the completed update visible until the account gate has a screen to show.
+    pub(crate) hold_hand_back: bool,
     /// The bundled service's state; only release builds read it.
     pub(crate) service: Option<Service>,
 }
 
 impl Link {
+    pub(crate) fn after_install(&mut self, now: Instant) {
+        self.awaiting_hello = Some(now);
+    }
+
     pub(crate) fn down(&mut self, now: Instant) {
         self.down_since.get_or_insert(now);
         self.back = None;
@@ -64,10 +72,11 @@ impl Link {
     /// hello.ok arrived: a release app expects the pocketd it ships, which upgrades itself in place within seconds.
     pub(crate) fn connected(&mut self, ours: &str, theirs: &str, release: bool, now: Instant) {
         self.dropped = false;
+        let installed = self.awaiting_hello.take().is_some();
         let was = self.stale_since.take();
         let since = was.as_ref().map_or(now, |(_, t)| *t);
         self.stale_since = (release && ours != theirs).then(|| (theirs.to_string(), since));
-        if was.is_some() && self.stale_since.is_none() {
+        if (installed || was.is_some()) && self.stale_since.is_none() {
             self.back = Some(now);
         }
     }
@@ -82,15 +91,22 @@ impl Link {
         self.stale_since.as_ref().map(|(v, _)| v.as_str())
     }
 
-    /// The update's stage at `now`; none when pocketd is just down, or answers as this build and the hand-back is over.
+    /// An ordinary disconnect outside an update has no update stage.
     pub(crate) fn update(&self, now: Instant) -> Option<Update> {
+        if let Some(since) = self.awaiting_hello {
+            return Some(Update::Waiting(now.duration_since(since)));
+        }
         if let Some((_, since)) = &self.stale_since {
             return Some(if self.hint(now) == Some(Hint::Stale) { Update::Stuck } else { Update::Waiting(now.duration_since(*since)) });
         }
         if self.down_since.is_some() {
             return None;
         }
-        let t = now.duration_since(self.back?).as_secs_f32() / HAND_BACK.as_secs_f32();
+        let back = self.back?;
+        if self.hold_hand_back {
+            return Some(Update::Back(0.));
+        }
+        let t = now.duration_since(back).as_secs_f32() / HAND_BACK.as_secs_f32();
         (t < 1.).then_some(Update::Back(t))
     }
 
@@ -100,7 +116,7 @@ impl Link {
         {
             return (now.duration_since(*since) >= STALE_AFTER).then_some(Hint::Stale);
         }
-        self.down_since.filter(|t| now.duration_since(*t) >= HINT_AFTER)?;
+        self.awaiting_hello.or(self.down_since).filter(|t| now.duration_since(*t) >= HINT_AFTER)?;
         Some(match self.service {
             None => Hint::Install,
             Some(Service::RequiresApproval) => Hint::LoginItems,
@@ -112,6 +128,18 @@ impl Link {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slow_account_lookup_keeps_the_completed_update_visible() {
+        let t = Instant::now();
+        let mut link = Link { hold_hand_back: true, ..Link::default() };
+        assert_eq!(link.update(t), None);
+        link.after_install(t);
+        link.connected("new", "new", true, t);
+        assert_eq!(link.update(t + HAND_BACK), Some(Update::Back(0.)));
+        link.hold_hand_back = false;
+        assert_eq!(link.update(t + HAND_BACK), None);
+    }
 
     #[test]
     fn an_app_swapped_on_disk_for_another_build_is_replaced() {
@@ -178,6 +206,35 @@ mod tests {
         assert_eq!((l.is_down(), l.hint(t + Duration::from_secs(60))), (true, None));
         l.connected("0.2.0", "0.1.0", true, t + Duration::from_secs(61));
         assert_eq!(l.hint(t + Duration::from_secs(61)), Some(Hint::Stale));
+    }
+
+    #[test]
+    fn a_newly_installed_app_shows_progress_until_the_first_matching_hello_even_when_the_service_is_already_current() {
+        let t = Instant::now();
+        let mut link = Link::default();
+        link.after_install(t);
+        link.up();
+        assert_eq!(link.update(t), Some(Update::Waiting(Duration::ZERO)));
+        link.connected("0.2.0", "0.2.0", true, t);
+        assert_eq!(link.update(t), Some(Update::Back(0.)));
+        link.connected("0.2.0", "0.2.0", true, t + HAND_BACK);
+        assert_eq!(link.update(t + HAND_BACK), None);
+    }
+
+    #[test]
+    fn a_relaunch_keeps_recovery_hints_and_starts_the_stale_timeout_only_on_an_old_hello() {
+        let t = Instant::now();
+        let mut link = Link { service: Some(Service::RequiresApproval), ..Link::default() };
+        link.after_install(t);
+        link.down(t);
+        assert_eq!(link.hint(t + HINT_AFTER), Some(Hint::LoginItems));
+        link.up();
+        let hello = t + HINT_AFTER;
+        link.connected("0.2.0", "0.1.0", true, hello);
+        assert!(matches!(link.update(t + STALE_AFTER), Some(Update::Waiting(_))));
+        assert_eq!(link.update(hello + STALE_AFTER), Some(Update::Stuck));
+        link.connected("0.2.0", "0.2.0", true, hello + STALE_AFTER);
+        assert_eq!(link.update(hello + STALE_AFTER), Some(Update::Back(0.)));
     }
 
     #[test]

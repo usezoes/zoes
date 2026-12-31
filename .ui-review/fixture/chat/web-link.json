@@ -1,0 +1,22 @@
+[
+ {
+  "id": "u1",
+  "kind": "user",
+  "text": "Why does the session move to another folder?"
+ },
+ {
+  "id": "a1",
+  "kind": "assistant",
+  "text": "You're right: changing folders is normal, and the bug is on our side. I found the root cause and filed an issue: https://example.com/acme/app/issues/1150"
+ },
+ {
+  "id": "r1",
+  "kind": "result",
+  "ok": true,
+  "durationMs": 64000,
+  "usage": {
+   "inputTokens": 12000,
+   "outputTokens": 900
+  }
+ }
+]

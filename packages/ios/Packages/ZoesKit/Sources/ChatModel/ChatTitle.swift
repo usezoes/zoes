@@ -7,6 +7,7 @@ public enum ChatTitle {
     /// else the Mac it runs on.
     public static func subtitle(_ agent: AgentSummary?, busy: Bool, mac: String) -> String {
         guard let agent else { return mac }
+        if agent.waking == true { return "Starting…" }
         let status = Status(status: agent.status.rawValue, failed: agent.failed ?? false, attached: agent.attached)
         switch status {
         case .needsYou, .failed, .working: return status.label ?? mac

@@ -208,7 +208,7 @@ impl Desktop {
         let pane = FILES_PREVIEW;
         if self.preview.read(cx).file(pane) != Some(path.as_str()) {
             let source = self.store.files.markdown_source;
-            self.preview.update(cx, |p, _| p.state.open(pane, path, source));
+            self.preview.update(cx, |p, cx| p.open(pane, path, source, cx));
             self.load_file(pane, cx);
         }
         let (files, code_size) = (&self.store.files, self.store.appearance.code_size());

@@ -1,4 +1,5 @@
 import ActiveSessions from "../components/ActiveSessions.astro";
+import BoardChat from "../components/BoardChat.astro";
 import CloudMachines from "../components/CloudMachines.astro";
 import ExpandComposer from "../components/ExpandComposer.astro";
 import SessionGroups from "../components/SessionGroups.astro";
@@ -6,6 +7,12 @@ import SidebarStyle from "../components/SidebarStyle.astro";
 import TurnDetails from "../components/TurnDetails.astro";
 
 export const releases = [
+	{
+		version: "0.1.110", date: "2026-12-30",
+		title: "Manage your Board from a chat",
+		summary: "Ask a chat to add a ticket, set its labels and priority, start it or complete every ticket in the project, and the Board updates to match. Idle chats can now sleep to free memory until your next message: pick a delay under Settings › General › Quitting & sleep. The desktop app also speaks Korean.",
+		Demo: BoardChat,
+	},
 	{
 		version: "0.1.109", date: "2026-12-29",
 		title: "See only your active sessions",

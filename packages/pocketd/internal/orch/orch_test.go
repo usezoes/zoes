@@ -2631,3 +2631,37 @@ func TestAClosedChildWhoseWorkCantComeBackSaysSo(t *testing.T) {
 		t.Fatalf("task = %+v", task)
 	}
 }
+
+func TestSleepRequiresAnIdleSessionWithNoOutstandingWork(t *testing.T) {
+	s := openTest(t)
+	e := NewEngine(s, nil)
+	putSession(t, s, Session{ID: "a", Status: "idle", Agent: "claude"})
+	sleep := func(id string) bool {
+		ran := false
+		e.IfIdle(id, func() { ran = true })
+		return ran
+	}
+	if sleep("missing") || !sleep("a") {
+		t.Fatal("only a known idle session can sleep")
+	}
+	for _, q := range []struct{ insert, clear string }{
+		{`INSERT INTO queue(id, session_id, text, ord, state, created_at) VALUES ('q', 'a', 'later', 1, 'held', 1)`, "DELETE FROM queue"},
+		{`INSERT INTO requests(id, session_id, kind, payload, created_at) VALUES ('r', 'a', 'question', '{}', 1)`, "DELETE FROM requests"},
+		{`INSERT INTO outbox(session_id, kind, payload, state, created_at) VALUES ('a', 'turn.start', '{}', 'running', 1)`, "DELETE FROM outbox"},
+		{`INSERT INTO delegations(task_id, parent_id, child_id, status, created_at) VALUES ('t', 'parent', 'a', 'working', 1)`, "DELETE FROM delegations"},
+	} {
+		if _, err := s.db.Exec(q.insert); err != nil {
+			t.Fatal(err)
+		}
+		if sleep("a") {
+			t.Errorf("slept after %s", q.insert)
+		}
+		if _, err := s.db.Exec(q.clear); err != nil || !sleep("a") {
+			t.Fatalf("idle after %s: %v", q.clear, err)
+		}
+	}
+	s.Close()
+	if sleep("a") {
+		t.Fatal("slept with unknown queue state")
+	}
+}

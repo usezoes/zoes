@@ -57,7 +57,7 @@ pub enum Row {
         turn: usize,
         block: usize,
     },
-    /// A page the agent rendered for the user, which stays in sight when its reply's work folds.
+    /// A page the agent rendered for the user, whose card stays in sight when its reply's work folds.
     Page {
         turn: usize,
         block: usize,
@@ -304,6 +304,32 @@ fn work_end(turn: &Turn) -> usize {
 /// Whether block `block` of `turn` is text the agent wrote between its steps rather than its answer.
 pub fn narrates(turn: &Turn, block: usize) -> bool {
     block < work_end(turn) && matches!(turn.blocks.get(block), Some(Block::Text(_)))
+}
+
+/// Shorter text before a follow-up is a progress note, not what the user followed up on.
+const FOLLOWED_UP_CHARS: usize = 160;
+
+/// Whether a reply's shut fold leaves block `block` of `turn` in sight. Text along the way stays only if the reply says
+/// nothing after it, or it is part of a long text the user followed up on.
+pub fn outlasts_fold(t: &Transcript, turn: usize, block: usize) -> bool {
+    let own = &t.turns[turn];
+    if !matches!(own.blocks.get(block), Some(Block::Text(_))) {
+        return true;
+    }
+    let Some(fold) = fold_of(t, turn) else { return true };
+    let end = folded(t, fold).end;
+    // Reports lay out as one row, so a reply a follow-up came into while it took one in has no fold to open.
+    if end > fold + 1 && reports(&t.turns[fold]) {
+        return true;
+    }
+    let step = |b: &Block| matches!(b, Block::Tool(c) if !matches!(c.kind, ToolKind::Question(_)));
+    let tail = own.blocks.iter().rposition(step).map_or(0, |b| b + 1);
+    let length = |b: &Block| if let Block::Text(m) | Block::Plan(m) = b { m.text.trim().chars().count() } else { 0 };
+    if block >= tail && (turn + 1 == end || own.blocks[tail..].iter().map(length).sum::<usize>() >= FOLLOWED_UP_CHARS) {
+        return true;
+    }
+    let later = t.turns[turn + 1..end].iter().flat_map(|turn| &turn.blocks);
+    own.blocks[block + 1..].iter().chain(later).all(|b| length(b) == 0)
 }
 
 /// A block that says something happened without the agent being at work: a compaction, or news of a delegated session.
@@ -701,6 +727,51 @@ mod tests {
         assert_eq!(ids_of(&t), ["u1", "u1#fold", "u1#p0", "u1#1.0", "u1#1.16", "u1#p2", "u1#4.0", "u1#end"]);
         assert_eq!(rows(&t, 0, false)[5], Row::Phase { turn: 0, blocks: 2..4 });
         assert!(narrates(&t.turns[0], 1) && !narrates(&t.turns[0], 4), "the answer after the last step isn't between steps");
+    }
+
+    #[test]
+    fn a_shut_fold_leaves_the_answer_but_not_the_text_between_steps() {
+        let plan = Block::Plan(msg("1. Split it"));
+        let t = one(vec![text("Let me look."), shell(), plan, text("Now the tests."), shell(), text("All green."), text("Ship it?")]);
+        let kept: Vec<usize> = (0..7).filter(|&b| outlasts_fold(&t, 0, b)).collect();
+        assert_eq!(kept, [1, 2, 4, 5, 6], "a plan is for the user to read, wherever it comes");
+    }
+
+    #[test]
+    fn a_written_page_is_a_step_to_the_text_around_it_but_a_question_is_not() {
+        let around = |step| one(vec![text("I'll build the page."), step, text("Done.")]);
+        let page = around(call(ToolKind::Write { path: "/r/a.html".into(), diff: None }, ToolStatus::Ok));
+        assert!(!outlasts_fold(&page, 0, 0) && outlasts_fold(&page, 0, 1) && outlasts_fold(&page, 0, 2));
+        let question = around(call(ToolKind::Question(vec![]), ToolStatus::Ok));
+        assert!(outlasts_fold(&question, 0, 0), "what leads up to a question stays with it");
+    }
+
+    #[test]
+    fn a_shut_fold_never_hides_all_a_reply_said() {
+        let t = one(vec![text("Let me look."), shell(), text("Now the tests."), shell(), text(" ")]);
+        assert!(!outlasts_fold(&t, 0, 0) && outlasts_fold(&t, 0, 2), "the last text stands in for an answer that never came");
+        let t = Transcript { turns: vec![turn("u1", vec![text("Let me look."), shell()], None), turn("u2", vec![shell()], done())] };
+        assert!(outlasts_fold(&t, 0, 0), "a follow-up that got no text back leaves the text before it");
+    }
+
+    #[test]
+    fn a_shut_fold_leaves_the_long_text_a_follow_up_came_right_after() {
+        let long = "ế".repeat(FOLLOWED_UP_CHARS);
+        let steered = |blocks: Vec<Block>| Transcript { turns: vec![turn("u1", blocks, None), turn("u2", vec![shell(), text("Done.")], done())] };
+        assert!(outlasts_fold(&steered(vec![shell(), text(&long)]), 0, 1));
+        assert!(outlasts_fold(&steered(vec![shell(), text(&long), think()]), 0, 1), "a thought after it isn't a step the user saw");
+        let asked = steered(vec![shell(), text(&long), think(), text("Shall I?")]);
+        assert!(outlasts_fold(&asked, 0, 1) && outlasts_fold(&asked, 0, 3), "what it ends on stays whole");
+        assert!(!outlasts_fold(&steered(vec![shell(), text(&"ế".repeat(FOLLOWED_UP_CHARS - 1))]), 0, 1), "a short one is a progress note");
+        assert!(!outlasts_fold(&steered(vec![text(&long), shell()]), 0, 0), "the user followed up on the step, not the text");
+        assert!(outlasts_fold(&steered(vec![]), 1, 1));
+    }
+
+    #[test]
+    fn each_reply_keeps_its_own_last_text() {
+        let t =
+            Transcript { turns: vec![turn("u1", vec![text("Looking."), shell()], done()), turn("u2", vec![text("Again."), shell(), text("Done.")], done())] };
+        assert!(outlasts_fold(&t, 0, 0) && !outlasts_fold(&t, 1, 0) && outlasts_fold(&t, 1, 2));
     }
 
     #[test]
@@ -1103,6 +1174,14 @@ mod tests {
         assert_eq!(laid_out(&t, &[span(10, 100)]), ids_of(&t));
         let waiting = Transcript { turns: vec![turn("u1", vec![text("Split.")], done()), report("r1", vec![said(150, "One is back.")], done())] };
         assert_eq!(laid_out(&waiting, &[]), ids_of(&waiting), "nothing to tell a summing up by");
+    }
+
+    #[test]
+    fn a_report_a_follow_up_came_into_keeps_its_text_as_no_fold_opens_it() {
+        let mut t = Transcript { turns: vec![report("r1", vec![text("The first is in."), shell()], None), turn("u2", vec![shell(), text("Done.")], done())] };
+        assert!(outlasts_fold(&t, 0, 1));
+        t.turns.push(turn("u3", vec![text("Again."), shell(), text("Done.")], done()));
+        assert!(!outlasts_fold(&t, 2, 0), "the next reply has a fold of its own");
     }
 
     #[test]

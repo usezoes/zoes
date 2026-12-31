@@ -145,7 +145,7 @@ public enum ContextMeter {
 
     /// The whole percent of `window` that `used` fills, capped at 100; an empty window reads as 0.
     public static func percent(_ used: Int, _ window: Int) -> Int {
-        window > 0 ? min(used * 100 / window, 100) : 0
+        window <= 0 ? 0 : used >= window ? 100 : window.dividingFullWidth(max(used, 0).multipliedFullWidth(by: 100)).quotient
     }
 
     /// Judged on the whole percent, so 74.99% is still low at 75.

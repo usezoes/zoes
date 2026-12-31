@@ -10,6 +10,14 @@ struct RowFrame: Equatable {
     let ix: Int
     let minY: CGFloat
     let maxY: CGFloat
+
+    /// How far down the rows went between two layouts, which a row growing under them doesn't change.
+    static func moved(from old: [RowFrame], to new: [RowFrame]) -> CGFloat {
+        for row in new where row.ix != end {
+            if let was = old.first(where: { $0.ix == row.ix }) { return row.minY - was.minY }
+        }
+        return 0
+    }
 }
 
 struct RowFrames: PreferenceKey {
@@ -17,20 +25,22 @@ struct RowFrames: PreferenceKey {
     static func reduce(value: inout [RowFrame], nextValue: () -> [RowFrame]) { value.append(contentsOf: nextValue()) }
 }
 
-/// Caps the scrolls to the end that layout makes at one per frame of the fastest display. Each lays the list out again
-/// inside the same pass, so a list that can't settle would otherwise never hand the main thread back.
+/// Caps the scrolls that layout makes at four per frame of the fastest display; a row easing taller takes one or more.
+/// Each lays the list out again inside the same pass, so a list that can't settle would otherwise never hand the main
+/// thread back.
 struct SnapLimit {
-    private static let perSecond = 120
+    private static let window = 0.1
+    private static let most = 48
     private var started = Date.distantPast
     private var count = 0
 
     mutating func allows(at now: Date) -> Bool {
-        if now.timeIntervalSince(started) >= 1 {
+        if now.timeIntervalSince(started) >= Self.window {
             started = now
             count = 0
         }
         count += 1
-        return count <= Self.perSecond
+        return count <= Self.most
     }
 }
 
@@ -44,6 +54,8 @@ final class ScrollState {
     var following = true
     /// The user's finger or a flick's momentum moves the list.
     var dragging = false
+    /// How far the user pulled the list back up since bringing it to its end; nil until they do.
+    private var pulled: CGFloat?
     /// A scroll to the end is animating: snapping to the end meanwhile would cut it short.
     var glide: Task<Void, Never>?
     /// When the last prompt went out, and the store's counts of sends and steers then; nil until first read.
@@ -51,6 +63,8 @@ final class ScrollState {
     var seen: (sends: Int, steers: Int)?
     /// The store's steers when the held prompt went out; nil once its reply fills the chat.
     var heldSteers: Int?
+    /// The held prompt's own row was seen: until then the last prompt found is the turn before's.
+    var landed = false
     /// A prompt went out, to come in once its row lands.
     var arriving = false
     /// The reply filled the chat under a held prompt: the list stays put as it streams on, even at its end and through
@@ -66,9 +80,17 @@ final class ScrollState {
     /// The spinner above the rows is built: the lazy stack builds it a little before it scrolls into view.
     var olderBuilt = false
 
-    func laidOut(distance: CGFloat) {
+    func laidOut(distance: CGFloat, moved: CGFloat = 0) {
+        if dragging, pulled != nil || distance <= 2 && self.distance > 2 {
+            pulled = distance <= 2 ? 0 : (pulled ?? 0) + moved
+        }
         self.distance = distance
-        followAtEnd()
+        followAtEnd(within: 2)
+    }
+
+    /// Whether the list scrolls back to its place, `off` points away.
+    func strays(_ off: CGFloat) -> Bool {
+        following && !dragging && glide == nil && abs(off) > 0.5
     }
 
     func stopGlide() {
@@ -82,14 +104,16 @@ final class ScrollState {
         if moving {
             stopGlide()
             following = false
+            pulled = nil
         } else {
-            // A flick's last frame is laid out before it rests, and none may follow.
-            followAtEnd()
+            // A flick's last frame is laid out before it rests, and none may follow. A row easing taller may have moved
+            // the end on a line or two since the list got there.
+            followAtEnd(within: (pulled ?? .infinity) < 10 ? 60 : 2)
         }
     }
 
-    private func followAtEnd() {
-        if !dragging && !parked && distance <= 2 { following = true }
+    private func followAtEnd(within slack: CGFloat) {
+        if !dragging && !parked && distance <= slack { following = true }
     }
 }
 
@@ -285,22 +309,25 @@ struct TranscriptView: View {
             return
         }
         noteSend()
+        let moved = scroll.dragging ? RowFrame.moved(from: scroll.frames, to: frames) : 0
         scroll.frames = frames
-        hold(frames)
+        let held = hold(frames)
         let viewport = scroll.viewport
         let end = frames.first { $0.ix == RowFrame.end }
         let distance = end.map { $0.minY - viewport } ?? .infinity
         if distance <= 2 && !scroll.settled { settle() }
         if scroll.parked && !store.busy { scroll.parked = false }
-        scroll.laidOut(distance: distance)
+        scroll.laidOut(distance: distance, moved: moved)
         // Rows grew under a list that keeps to its end: it's back there below, so the pill stays as it was.
         // The end above the viewport's bottom: the viewport grew as the keyboard went down.
-        let snaps = scroll.following && abs(distance) > 2 && !scroll.dragging && scroll.glide == nil
+        // A held prompt keeps by its own row: the room under it lags its reply by an update, so going to the end would
+        // push it up.
+        let snaps = scroll.strays(held?.top ?? distance)
         let showJump = snaps || scroll.following && scroll.glide != nil ? floating.jump : jumpVisibility(wasShown: floating.jump, distance: distance)
         if showJump != floating.jump { floating.jump = showJump }
         if snaps {
             if scroll.snapLimit.allows(at: .now) {
-                scroll.proxy?.scrollTo(endId, anchor: .bottom)
+                keepPlace(held?.id)
             } else {
                 // Given up on a list that can't settle: the pill is the way back to its end.
                 scroll.following = false
@@ -326,11 +353,22 @@ struct TranscriptView: View {
         Task { @MainActor in store.loadOlder() }
     }
 
+    /// Scrolls to the held prompt, or to the end when none is held.
+    private func keepPlace(_ held: String?) {
+        if let held { scroll.proxy?.scrollTo(held, anchor: .top) } else { scroll.proxy?.scrollTo(endId, anchor: .bottom) }
+    }
+
     private func userScrolls(_ moving: Bool) {
         guard moving != scroll.dragging else { return }
         scroll.userMoves(moving)
         // Drawn on the screen rather than from its row, the prompt would stay put as the list moves under it.
         if moving { entrance.from = nil }
+        guard !moving else { return }
+        // The end moved on as the list came to rest, and no layout may follow to go there.
+        let held = hold(scroll.frames)
+        if scroll.strays(held?.top ?? scroll.distance) {
+            withAnimation(reduceMotion ? nil : EasedHeight.spring) { keepPlace(held?.id) }
+        }
     }
 
     /// A prompt went out: the chat goes back to its end, and the prompt comes in once its row is held. Read off the store
@@ -348,6 +386,7 @@ struct TranscriptView: View {
         scroll.parked = false
         guard sent else { return }
         scroll.heldSteers = now.steers
+        scroll.landed = false
         // Marked here, as this can run in the list's body; `hold` starts the entrance once layout has run.
         scroll.arriving = !reduceMotion
         let at = scroll.sentAt
@@ -358,29 +397,41 @@ struct TranscriptView: View {
     }
 
     /// Pads the list's end so the sent prompt sits at the top with its reply growing under it, and lets go once the
-    /// reply fills the chat, parking the list there. A prompt scrolled out of the built rows keeps the room it had.
-    /// Not let go right after the send: until the prompt's row lands, the last one found is the turn before's.
-    private func hold(_ frames: [RowFrame]) {
-        guard let steers = scroll.heldSteers else { return }
+    /// reply fills the chat, parking the list there. A prompt scrolled out of the built rows keeps the room it had until
+    /// the list is back at an end the reply has pushed it out of.
+    /// Not let go right after the send: until the prompt's row lands, the last one found is the turn before's. Returns the
+    /// row to keep at the top and where it is, infinitely far when it isn't built; nil when none is held.
+    @discardableResult
+    private func hold(_ frames: [RowFrame]) -> (id: String, top: CGFloat)? {
+        guard let steers = scroll.heldSteers else { return nil }
         let rows = store.session.rows
-        guard let ix = PromptHold.row(rows, steers: store.steers - steers),
-            let top = frames.first(where: { $0.ix == ix }),
-            let last = frames.first(where: { $0.ix == rows.count - 1 })
-        else { return }
-        let height = PromptHold.room(viewport: scroll.viewport, below: last.maxY - top.minY)
-        if height == 0 && Date.timeIntervalSinceReferenceDate - scroll.sentAt >= Self.landing {
-            scroll.heldSteers = nil
-            scroll.parked = true
-            scroll.following = false
-        }
-        if abs(height - room.height) > 0.5 { room.height = height }
+        guard let ix = PromptHold.row(rows, steers: store.steers - steers) else { return nil }
+        let waited = Date.timeIntervalSinceReferenceDate - scroll.sentAt >= Self.landing
         // The store counts the send before its row lands, and layout can run between (the composer shrinking as its
         // draft clears): the last prompt found then is the turn before's. The sent one shows as pending until echoed.
-        // Only onto a list that jumps to hold it: the prompt slides to the screen's top, where its row then is.
-        if scroll.arriving, case .pending = rows[ix], scroll.following, !scroll.dragging {
-            scroll.arriving = false
-            enter(ix)
+        if case .pending = rows[ix] { scroll.landed = true }
+        let top = frames.first { $0.ix == ix }
+        let last = frames.first { $0.ix == rows.count - 1 }
+        if top == nil, last != nil, waited {
+            scroll.heldSteers = nil
+            room.height = 0
         }
+        if let top, let last {
+            let height = PromptHold.room(viewport: scroll.viewport, below: last.maxY - top.minY)
+            if height == 0 && waited {
+                scroll.heldSteers = nil
+                scroll.parked = true
+                scroll.following = false
+            }
+            if abs(height - room.height) > 0.5 { room.height = height }
+            // Only onto a list that jumps to hold it: the prompt slides to the screen's top, where its row then is.
+            if scroll.arriving, case .pending = rows[ix], scroll.following, !scroll.dragging {
+                scroll.arriving = false
+                enter(ix)
+            }
+        }
+        guard scroll.heldSteers != nil, scroll.landed || waited else { return nil }
+        return (store.session.ids[ix], top?.minY ?? .infinity)
     }
 
     /// Starts the prompt's entrance from the update its row lands in, as Monocode's `riseIntoAnchor` does.
@@ -407,6 +458,8 @@ struct TranscriptView: View {
             guard !Task.isCancelled else { return }
             scroll.parked = false
             scroll.following = true
+            // The reply already fills the chat, so its prompt no longer holds the list from the end.
+            if room.height == 0 { scroll.heldSteers = nil }
             if reduceMotion { scroll.glide = nil }
             withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: Glide.duration)) {
                 scroll.proxy?.scrollTo(endId, anchor: .bottom)
@@ -461,7 +514,12 @@ private struct RowSlot: View {
     let actions: RowActions
 
     var body: some View {
-        RowView(item: box.item, provider: provider, actions: actions).equatable()
+        let row = RowView(item: box.item, provider: provider, actions: actions).equatable()
+        if case .text(let text) = box.item.content {
+            row.modifier(EasedHeight(opening: text.revealing && !box.everShown))
+        } else {
+            row
+        }
     }
 }
 

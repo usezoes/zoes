@@ -131,6 +131,11 @@ export const Goal = Schema.Struct({
   status: Schema.String,
   tokensUsed: Schema.optional(Schema.Number),
   tokenBudget: Schema.optional(Schema.Number),
+  /** Unix ms, leaving out the time it was paused. Absent while it isn't active. */
+  startedAt: Schema.optional(Schema.Number),
+  /** Why Claude last found it unmet, at `checkedAt`. */
+  unmet: Schema.optional(Schema.String),
+  checkedAt: Schema.optional(Schema.Number),
 });
 export type Goal = typeof Goal.Type;
 
@@ -149,6 +154,7 @@ export const AgentSummary = Schema.Struct({
   error: Schema.optional(Schema.String),
   attached: Schema.Boolean,
   restore: Schema.optional(Schema.String),
+  waking: Schema.optional(Schema.Boolean),
   compacting: Schema.optional(Schema.Boolean),
   pinned: Schema.optional(Schema.Boolean),
   remoteUrl: Schema.optional(Schema.String),

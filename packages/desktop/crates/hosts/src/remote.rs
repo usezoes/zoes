@@ -217,6 +217,11 @@ impl Client {
         &self.id
     }
 
+    /// Whether the host runs Windows, as its `status` said.
+    pub fn windows(&self) -> bool {
+        self.root.get().is_some()
+    }
+
     /// The host's path for `p`: a key under this host loses its `//<id>` prefix, anything else is already the host's.
     pub fn host_path<'a>(&self, p: &'a str) -> &'a str {
         match split(p) {

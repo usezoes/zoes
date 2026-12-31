@@ -223,7 +223,7 @@ impl Activity {
                     .flex()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(FAILED_TEXT).child("Turn failed"))
+                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(FAILED_TEXT).child(i18n::t("Turn failed")))
                     .children(code),
             );
         }
@@ -266,11 +266,11 @@ impl Activity {
             }
         };
         if item.failed() {
-            let dismiss =
-                sm_button(format!("activity-dismiss-{id}").into(), None, "Dismiss", false).on_click(cx.listener(emit(ActivityEvent::Seen(id.clone()))));
-            let retry = extra
-                .retry
-                .then(|| sm_button(format!("activity-retry-{id}").into(), None, "Retry", true).on_click(cx.listener(emit(ActivityEvent::Retry(id.clone())))));
+            let dismiss = sm_button(format!("activity-dismiss-{id}").into(), None, i18n::t("Dismiss"), false)
+                .on_click(cx.listener(emit(ActivityEvent::Seen(id.clone()))));
+            let retry = extra.retry.then(|| {
+                sm_button(format!("activity-retry-{id}").into(), None, i18n::t("Retry"), true).on_click(cx.listener(emit(ActivityEvent::Retry(id.clone()))))
+            });
             return std::iter::once(dismiss).chain(retry).collect();
         }
         if item.col() == Col::NeedsYou {
@@ -281,11 +281,14 @@ impl Activity {
         }
         match quick(item.col(), &item.branch, extra.diff.is_some(), extra.pr.is_some()) {
             Some(Quick::Seen) => {
-                vec![sm_button(format!("activity-seen-{id}").into(), Some("check"), "Seen", false).on_click(cx.listener(emit(ActivityEvent::Seen(id.clone()))))]
+                vec![
+                    sm_button(format!("activity-seen-{id}").into(), Some("check"), i18n::t("Seen"), false)
+                        .on_click(cx.listener(emit(ActivityEvent::Seen(id.clone())))),
+                ]
             }
             Some(Quick::CreatePr) => {
                 vec![
-                    sm_button(format!("activity-pr-{id}").into(), Some("pull-request"), "Create PR", false)
+                    sm_button(format!("activity-pr-{id}").into(), Some("pull-request"), i18n::t("Create PR"), false)
                         .on_click(cx.listener(emit(ActivityEvent::CreatePr(id.clone())))),
                 ]
             }
@@ -294,7 +297,7 @@ impl Activity {
     }
 
     pub(super) fn activity_answers(&self, id: &str, request: &str, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
-        [("deny", "Deny", Decision::Deny, false), ("allow", "Allow once", Decision::Allow, true)]
+        [("deny", i18n::t("Deny"), Decision::Deny, false), ("allow", i18n::t("Allow once"), Decision::Allow, true)]
             .into_iter()
             .map(|(name, label, decision, primary)| {
                 let request = request.to_string();

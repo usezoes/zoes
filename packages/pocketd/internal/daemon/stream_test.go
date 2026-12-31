@@ -2,9 +2,13 @@ package daemon
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
+	"pocketd/internal/accounts"
 	"pocketd/internal/proto"
 	"pocketd/internal/timeline"
 )
@@ -99,5 +103,57 @@ func TestABrowserSignInIsForgottenOnceItsServerNeedsNone(t *testing.T) {
 	s.signedIn([]proto.McpServer{{Name: "linear", Status: "connected"}, {Name: "asana", Status: "needsAuth"}})
 	if got := s.signingIn(); !reflect.DeepEqual(got, []string{"asana"}) {
 		t.Fatalf("%v", got)
+	}
+}
+
+func TestALimitClaudeReachedIsKnownUntilATurnGoesThrough(t *testing.T) {
+	d := newDaemon(t)
+	_, pr := claudeIn(t, d)
+	pr.stream = newStream()
+	d.streamLine(pr, `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day_opus","resetsAt":1924992000}}`)
+	d.streamLine(pr, `{"type":"result","subtype":"success","is_error":true}`)
+	d.streamLine(pr, `{"type":"system","subtype":"init"}`)
+	if got := pr.limit(); got.Model != "opus" || got.ResetsAt != 1924992000000 {
+		t.Fatalf("the queued turn's start left %+v", got)
+	}
+	d.streamLine(pr, `{"type":"result","subtype":"success"}`)
+	if got := pr.limit(); got != (accounts.Limit{}) {
+		t.Fatalf("a turn that went through left %+v", got)
+	}
+}
+
+func TestClaudeUsageReadsSingleAndUnifiedWindows(t *testing.T) {
+	d, pr := &Daemon{}, &presence{stream: newStream()}
+	var got []accounts.Usage
+	pr.stream.reportUsage = func(u accounts.Usage) { got = append(got, u) }
+	for _, info := range []string{
+		`{"rateLimitType":"seven_day","utilization":0.23,"resetsAt":1924992000000}`,
+		`{"unifiedWindows":{"five_hour":{"utilization":0,"resetsAt":1924992000},"seven_day":{}}}`,
+		`{"rateLimitType":"five_hour","utilization":-1}`,
+		`{"rateLimitType":"overage","utilization":0.85}`,
+	} {
+		d.streamLine(pr, `{"type":"rate_limit_event","rate_limit_info":`+info+`}`)
+	}
+	if len(got) != 2 || got[0].Week == nil || got[0].Week.Percent != 23 || got[0].Week.ResetsAt != 1924992000000 || got[1].Week != nil || got[1].Session == nil || got[1].Session.Percent != 0 || got[1].Session.ResetsAt != 1924992000000 {
+		t.Fatalf("usage reports: %+v", got)
+	}
+}
+
+func TestAChatClaudeNoHookBoundIsFollowedWhicheverFolderItIsIn(t *testing.T) {
+	d := newDaemon(t)
+	_, pr := claudeIn(t, d)
+	config := t.TempDir()
+	pr.stream, pr.env = newStream(), append(pr.env, "CLAUDE_CONFIG_DIR="+config)
+	for path, prompt := range map[string]string{"-w/s1.jsonl": "one", "-a/s1.jsonl": "an old copy", "-w-sub/s2.jsonl": "two", "-w/s3.jsonl": "three"} {
+		path = filepath.Join(config, "projects", path)
+		os.MkdirAll(filepath.Dir(path), 0o700)
+		os.WriteFile(path, []byte(userLine(prompt)+"\n"), 0o600)
+	}
+	for _, turn := range []struct{ session, cwd, prompt string }{{"s1", "/w", "one"}, {"s1", "/w/sub", "one"}, {"s2", "/w/sub", "two"}, {"s3", "/w/sub", "three"}} {
+		d.streamLine(pr, fmt.Sprintf(`{"type":"system","subtype":"init","session_id":%q,"cwd":%q}`, turn.session, turn.cwd))
+		eventually(t, fmt.Sprintf("%+v", turn), func() bool {
+			items, _ := pr.a.Timeline.Page(0, 10)
+			return len(items) == 1 && items[0].Text == turn.prompt
+		})
 	}
 }

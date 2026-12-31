@@ -24,7 +24,7 @@ const changes = (version: string) => {
 		description="New features, improvements, and fixes in each release of Zoes.">
 		<link rel="stylesheet" href="/site.css">
 		<link rel="stylesheet" href="/orbit/pages.css">
-		{["base", "status", "window", "sidebar"].map(name => <link rel="stylesheet" href={`/ui/${name}.css`} />)}
+		{["base", "status", "window", "sidebar", "chat", "composer", "board"].map(name => <link rel="stylesheet" href={`/ui/${name}.css`} />)}
 	</Head>
 </head>
 <body>
@@ -141,6 +141,7 @@ const changes = (version: string) => {
 	.entry :global(.turn-details) { --scene: left top; }
 	.entry :global(.sidebar-style) { --scene: right top; }
 	.entry :global(.session-groups) { --scene: left bottom; }
+	.entry :global(.board-chat) { --scene: left bottom; }
 	.entry :global(.active-sessions) { --scene: right top; }
 	summary, .older { display: flex; align-items: center; gap: 7px; width: fit-content; min-height: 44px; color: var(--link); cursor: pointer; font-size: 15px; font-weight: 600; }
 	summary { margin-top: 16px; }

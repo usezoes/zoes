@@ -28,14 +28,31 @@ struct TableView: View {
     let table: MDTable
     let metrics: Metrics
     @State private var available: CGFloat = 0
+    /// Every cell is laid out at once and takes over 100 KB: thousands of rows run a phone out of memory.
+    private nonisolated static let mostCells = 1200
+
+    nonisolated static func drawnRows(_ rows: Int, columns: Int) -> Int {
+        min(rows, max(mostCells / max(columns, 1) - 1, 1))
+    }
 
     var body: some View {
         let columns = max(table.alignments.count, table.header.count)
+        let drawn = Self.drawnRows(table.rows.count, columns: columns)
+        VStack(alignment: .leading, spacing: Space.s) {
+            grid(columns: columns, rows: table.rows.prefix(drawn))
+            let hidden = table.rows.count - drawn
+            if hidden > 0 {
+                Text("\(hidden) more row\(hidden == 1 ? "" : "s")").font(.system(size: metrics.body)).foregroundStyle(Palette.text2.color)
+            }
+        }
+    }
+
+    private func grid(columns: Int, rows: ArraySlice<[[MDInline]]>) -> some View {
         ScrollView(.horizontal, showsIndicators: true) {
             TableLayout(columns: columns, available: available) {
-                ForEach(Array(([table.header] + table.rows).enumerated()), id: \.offset) { r, row in
+                ForEach(Array(([table.header] + rows).enumerated()), id: \.offset) { r, row in
                     ForEach(0..<columns, id: \.self) { c in
-                        cell(c < row.count ? row[c] : [], header: r == 0, column: c, lastColumn: c == columns - 1, lastRow: r == table.rows.count)
+                        cell(c < row.count ? row[c] : [], header: r == 0, column: c, lastColumn: c == columns - 1, lastRow: r == rows.count)
                     }
                 }
             }

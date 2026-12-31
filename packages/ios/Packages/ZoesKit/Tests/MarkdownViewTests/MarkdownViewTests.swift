@@ -233,3 +233,15 @@ import Testing
         #expect(MarkdownImage.bounds(width: nil, height: 100, natural: nil).maxWidth == nil)
     }
 }
+
+@Test("an image load cancelled on its way leaves the cache as it was")
+@MainActor func cancelledImageLoadIsNotCached() async throws {
+    let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
+    let repo = RepoImages(scope: "cancelled") { _ in png }
+    let load = Task { await RepoImageCache.load(repo, "a.png") }
+    load.cancel()
+    #expect(await load.value == nil)
+    #expect(RepoImageCache.image(repo, "a.png") == nil)
+    #expect(await RepoImageCache.load(repo, "a.png") != nil)
+    #expect(RepoImageCache.image(repo, "a.png") != nil)
+}

@@ -29,6 +29,7 @@ import (
 	"pocketd/internal/awake"
 	"pocketd/internal/board"
 	"pocketd/internal/broker"
+	"pocketd/internal/catalog"
 	"pocketd/internal/cliskill"
 	"pocketd/internal/cloud"
 	"pocketd/internal/config"
@@ -284,9 +285,6 @@ func serve(sock, handed string) error {
 	}
 	userHome, _ := os.UserHomeDir()
 	d.Accounts = &accounts.Store{Root: config.AccountsDir(), Home: userHome, ClaudeTokenFile: d.ClaudeTokenFile()}
-	if runtime.GOOS == "darwin" {
-		d.Accounts.Secret = accounts.Keychain
-	}
 	cloudStore := cloud.NewStore(db)
 	cloudName := func() string { return computerName(hostname) }
 	var live atomic.Pointer[reach.Listener]
@@ -320,13 +318,21 @@ func serve(sock, handed string) error {
 		return err
 	}
 	l := launch.New(d, reg, settings, evs)
+	d.Accounts.ReadClaudeUsage = func(ctx context.Context, id string) (json.RawMessage, error) {
+		env := d.Accounts.ClaudeUsageEnv(d.ShellLoginEnv(), id)
+		exe, ok := l.Find(providers.Claude.ID, env)
+		if !ok || !filepath.IsAbs(exe) {
+			return nil, accounts.ErrUnknown
+		}
+		return catalog.ClaudeUsage(ctx, exe, env)
+	}
 	d.Accounts.Agy = func() (string, []string, bool) {
 		env := d.LoginEnv()
 		exe, ok := l.Find(providers.Antigravity.ID, env)
 		return exe, env, ok && filepath.IsAbs(exe)
 	}
 	l.Names = worktreeNames
-	o.host.Broker, o.host.Launcher, o.host.LoginEnv, o.host.Projects, o.host.Planning = d.Broker, l, d.LoginEnv, reg, d.Planning
+	o.host.Broker, o.host.Launcher, o.host.LoginEnv, o.host.Projects, o.host.Planning, o.host.Route = d.Broker, l, d.LoginEnv, reg, d.Planning, d.Route
 	l.MCPFlags = o.host.ClaudeFlags
 	l.Checkpoint = o.checkpoints.Start
 	o.host.CloseTerminal = func(id string) {
@@ -644,6 +650,14 @@ func serve(sock, handed string) error {
 		}
 	}()
 	go writer.Run(ctx)
+	go d.SleepIdle(ctx, settings.ChatSleep, func(e state.Terminal, sleep func()) {
+		if _, fail := launch.Resume(e, settings.AgentArgs(e.Provider)); fail != nil {
+			return
+		}
+		if _, ok := l.Find(e.Provider, d.LoginEnv()); ok {
+			o.engine.IfIdle(e.AgentID, sleep)
+		}
+	}, writer.Checkpoint)
 	fmt.Println("pocketd listening on", sock)
 	if ownerLn != nil {
 		fmt.Println("owner: tcp://" + ownerLn.Addr().String())

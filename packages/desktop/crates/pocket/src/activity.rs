@@ -79,6 +79,7 @@ pub struct Activity {
     /// Shared with the rows' prepaint, which says where each was drawn.
     motion: Rc<RefCell<Motion>>,
     search: Entity<InputState>,
+    placeholder_locale: i18n::Locale,
     reply: Entity<InputState>,
     side: Side,
     _subs: Vec<Subscription>,
@@ -88,7 +89,7 @@ impl EventEmitter<ActivityEvent> for Activity {}
 
 impl Activity {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search sessions"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("Search sessions")));
         let reply = cx.new(|cx| InputState::new(window, cx));
         let subs = vec![
             cx.subscribe(&search, |this, s, _: &InputEvent, cx| {
@@ -114,6 +115,7 @@ impl Activity {
             docked: false,
             motion: Rc::default(),
             search,
+            placeholder_locale: i18n::current(),
             reply,
             side: Side::default(),
             _subs: subs,
@@ -195,10 +197,18 @@ impl Activity {
         esc
     }
 
-    pub(crate) fn preview(&mut self, id: &str, to: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn translate_placeholders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |s, cx| s.set_placeholder(i18n::t("Search sessions"), window, cx));
+        if let Some(item) = self.previewed.as_deref().and_then(|id| self.item(id)) {
+            let hint = reply_hint(&item.provider);
+            self.reply.update(cx, |s, cx| s.set_placeholder(hint, window, cx));
+        }
+    }
+
+    pub(crate) fn preview(&mut self, id: &str, provider: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.reply.update(cx, |s, cx| {
             s.set_value("", window, cx);
-            s.set_placeholder(format!("Reply to {to}…"), window, cx);
+            s.set_placeholder(reply_hint(provider), window, cx);
         });
         self.previewed = Some(id.to_string());
         cx.notify();
@@ -301,8 +311,8 @@ impl Desktop {
         if marks_seen(self.agents.get(id).and_then(Status::of)) {
             self.outbox.seen(&[id.to_string()]);
         }
-        let to = self.agents.get(id).map(|a| row::agent_short(&a.provider)).unwrap_or_default();
-        self.activity.update(cx, |a, cx| a.preview(id, &to, window, cx));
+        let provider = self.agents.get(id).map(|a| a.provider.clone()).unwrap_or_default();
+        self.activity.update(cx, |a, cx| a.preview(id, &provider, window, cx));
         cx.notify();
     }
 
@@ -401,7 +411,7 @@ impl Desktop {
                 let name = match menu {
                     Menu::Project => self.repo_name(&value),
                     Menu::Agent => self.agent_name(&value),
-                    Menu::Host if value == THIS_MAC => channel::this_machine!().to_string(),
+                    Menu::Host if value == THIS_MAC => i18n::t(channel::this_machine!()).to_string(),
                     Menu::Host => self.host_name(&value),
                 };
                 (value, name)
@@ -455,12 +465,17 @@ impl Desktop {
     }
 }
 
+fn reply_hint(provider: &str) -> String {
+    i18n::tf("Reply to {}…", &[&row::agent_short(provider)])
+}
+
 /// The word a row's PR pill reads.
 fn pr_word(pr: &git::github::Pr) -> &'static str {
     match pr.state {
-        PrState::Merged => "Merged",
-        PrState::Closed => "Closed",
-        PrState::Open if pr.draft => "Draft",
-        PrState::Open => "Open",
+        PrState::Merged => i18n::t("Merged"),
+        PrState::Closed => i18n::t("Closed"),
+        PrState::Open if pr.draft => i18n::t("Draft"),
+        // "Open" alone is translated as the verb.
+        PrState::Open => i18n::t("Open #{}").trim_end_matches(" #{}"),
     }
 }

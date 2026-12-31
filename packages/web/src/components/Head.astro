@@ -100,7 +100,7 @@ const imageAlt = cover?.alt ?? t("Zoes. Your agents. One workspace. Five paper c
 	});
 })();
 </script>}
-<link rel="preload" href="/fonts/geist-basic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href={`/fonts/${Astro.props.paper ? "allo" : "geist"}-basic.woff2`} as="font" type="font/woff2" crossorigin>
 <style is:inline>
 /* Geist and Geist Mono 1.10 (OFL, /fonts/OFL.txt), variable 100–900, Latin subset with every OpenType feature kept */
 /* Each -basic file: pyftsubset of the full one (its unicode-range, default features; ss08 and tnum too for Geist). The later rule wins on overlap. */
@@ -108,5 +108,7 @@ const imageAlt = cover?.alt ?? t("Zoes. Your agents. One workspace. Five paper c
 @font-face { font-family: "Geist"; src: url("/fonts/geist-basic.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; unicode-range: U+20-7E, U+A0, U+A9, U+B7, U+D7, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2039-203A, U+2190-2193, U+21A9, U+21B5, U+21E7, U+2212; }
 @font-face { font-family: "Geist Mono"; src: url("/fonts/geist-mono.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; unicode-range: U+A1-2265, U+2326-232B, U+23CE, U+2500-25FF; }
 @font-face { font-family: "Geist Mono"; src: url("/fonts/geist-mono-basic.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; unicode-range: U+20-7E, U+A0, U+B7, U+D7, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2190-2193, U+21A9, U+21B5, U+21E7, U+2212; }
+/* Allo 1.2.5 (OFL, /fonts/allo-OFL.txt): AlloVariableFriendly pinned at opsz 20 (half the size) with wght 400–740, subset to the same characters as geist-basic. Geist covers the rest. */
+@font-face { font-family: "Allo"; src: url("/fonts/allo-basic.woff2") format("woff2"); font-weight: 400 740; font-style: normal; font-display: swap; unicode-range: U+20-7E, U+A0, U+A9, U+B7, U+D7, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2039-203A, U+2190-2193, U+21A9, U+21B5, U+21E7, U+2212; }
 </style>
 <slot />

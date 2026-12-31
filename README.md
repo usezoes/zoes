@@ -72,6 +72,23 @@ Open a pull request against `main`. It needs exactly one of these labels: `type:
 
 Before your first pull request is merged, follow the signing link on the pull request to accept the [Contributor License Agreement](CLA.md).
 
+## Contributors
+
+Thank you to everyone who has contributed to Zoes.
+
+<a href="https://github.com/usezoes/zoes/graphs/contributors"><img src="https://contrib.rocks/image?repo=usezoes/zoes" alt="Avatars of the people who have contributed to Zoes"></a>
+
+## Stargazers
+
+Thank you to everyone who has starred Zoes.
+
+<a href="https://www.star-history.com/?repos=usezoes%2Fzoes&amp;type=date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=usezoes/zoes&amp;type=date&amp;theme=dark&amp;legend=top-left">
+    <img src="https://api.star-history.com/chart?repos=usezoes/zoes&amp;type=date&amp;legend=top-left" alt="Chart of GitHub stars for Zoes over time" width="600">
+  </picture>
+</a>
+
 ## License
 
 Zoes is source-available under the [Sustainable Use License 1.0](LICENSE). You can use and modify it for personal, noncommercial, or internal business purposes. You can distribute Zoes or a modified version only free of charge for noncommercial purposes. Include the license and clearly mark any changes.
@@ -80,4 +97,4 @@ For commercial distribution or paid hosting, [contact the maintainers](https://g
 
 Earlier versions released under MIT remain under MIT. See [NOTICE](NOTICE) for the original terms and [third-party notices](packages/desktop/THIRD_PARTY.md) for bundled components.
 
-The Zoes name and icon are [trademarks](TRADEMARKS.md).
+The Zoes name and icon are [trademarks](TRADEMARKS.md). Zoes is not affiliated with, endorsed by, or connected to Zoes Security.

@@ -413,8 +413,8 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	s.mu.Unlock()
 	err := s.leave(ctx, gone)
 	s.mu.Lock()
-	// Another's close may have taken the whole machine meanwhile.
-	if err != nil && s.find(id) != nil {
+	// Another's close may have taken the whole machine meanwhile, or be taking it.
+	if err != nil && s.find(id) != nil && !s.going[gone.Machine] {
 		return err
 	}
 	return s.forget(id)

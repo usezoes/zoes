@@ -319,6 +319,16 @@ impl TextViewSelectionAdapter {
         frame.hit_test = hit_test;
     }
 
+    /// [`Self::begin_frame`] for text redrawn without its `TextView`, whose
+    /// hit-test data stays.
+    pub(super) fn restart_frame(&self) {
+        let hit_test = self.frame.borrow_mut().hit_test.take();
+        self.begin_frame(hit_test.map(|hit_test| PaintedHitTest {
+            images: Vec::new(),
+            ..hit_test
+        }));
+    }
+
     /// Whether this frame records what hit testing reads.
     pub(super) fn records_hit_test(&self) -> bool {
         self.frame.borrow().hit_test.is_some()

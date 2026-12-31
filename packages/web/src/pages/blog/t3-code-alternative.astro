@@ -28,7 +28,7 @@ import Blog from "../../layouts/Blog.astro";
 				{ "@type": "Question", "name": "Is T3 Code open source?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. T3 Code is MIT licensed, its source is in the pingdotgg/t3code repository, and its FAQ says there is no way to pay to use it. Zoes publishes its source under the Sustainable Use License 1.0." } },
 				{ "@type": "Question", "name": "Do agents keep running when I close the window?", "acceptedAnswer": { "@type": "Answer", "text": "In Zoes, yes, by default. pocketd starts at login and owns the terminals and sessions, so closing the window doesn't stop an agent. T3 Code's remote-access docs say closing the desktop app's last window stops its local server. To keep a T3 Code host available without the window, you run t3 up or t3 service, which keep a background service running." } },
 				{ "@type": "Question", "name": "Which agents do T3 Code and Zoes support?", "acceptedAnswer": { "@type": "Answer", "text": "T3 Code names Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code and fx, and says it runs any ACP agent. Zoes runs a fixed list of ten CLIs: Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent and Antigravity." } },
-				{ "@type": "Question", "name": "Do T3 Code and Zoes have phone apps?", "acceptedAnswer": { "@type": "Answer", "text": "T3 Code has an iOS app on the App Store, an Android app on Google Play, and a web client at app.t3.codes. Zoes's native iPhone and iPad app pairs with the Mac over Tailscale and is built and documented, but the site still lists it as coming soon. Zoes has no Android or web client." } },
+				{ "@type": "Question", "name": "Do T3 Code and Zoes have phone apps?", "acceptedAnswer": { "@type": "Answer", "text": "T3 Code has an iOS app on the App Store, an Android app on Google Play, and a web client at app.t3.codes. Zoes's native iPhone and iPad app is on the App Store for iOS 18 and later, and pairs with the Mac over Tailscale. Zoes has no Android or web client." } },
 				{ "@type": "Question", "name": "Is T3 Connect free?", "acceptedAnswer": { "@type": "Answer", "text": "T3 Code's FAQ says T3 Connect is free too, for now. Each T3 Connect account can link up to 3 machines, and a linked paid T3 Chat account raises that limit. LAN pairing and Tailscale work without T3 Connect. Zoes has no hosted remote service: its phone app pairs over your own Tailscale network." } }
 			]
 		},
@@ -69,7 +69,7 @@ import Blog from "../../layouts/Blog.astro";
 			<tr><td>Agents</td><td>Ten CLIs you install: Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent, Antigravity</td><td>Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, "and any ACP agent". Models can change mid-thread</td></tr>
 			<tr><td>Git</td><td>A worktree per session. Diffs, commits, and a pull request card</td><td>A worktree per thread. Inline diffs, then one button to commit, push, and open a PR. Draft, stack, and amend PRs</td></tr>
 			<tr><td>Closing the desktop window</td><td>Agents keep running. pocketd starts at login and owns the terminals</td><td>"Closing the desktop app's last window stops its local server." <code>t3 up</code> or <code>t3 service</code> keep a background service running</td></tr>
-			<tr><td>Phone and web</td><td>Native iPhone and iPad app that pairs over Tailscale, documented. The site still lists it as coming soon. No Android or web client</td><td>iOS on the App Store, Android on Google Play, and a web client at <code>app.t3.codes</code>. The phone is a remote; the computer stays on</td></tr>
+			<tr><td>Phone and web</td><td>Native iPhone and iPad app on the App Store, iOS 18+, pairs over Tailscale. No Android or web client</td><td>iOS on the App Store, Android on Google Play, and a web client at <code>app.t3.codes</code>. The phone is a remote; the computer stays on</td></tr>
 			<tr><td>Other machines</td><td>Mac, Linux, or Windows hosts over SSH</td><td>Any machine running T3 Code, over the local network, Tailscale, or T3 Connect</td></tr>
 			<tr><td>Scripting</td><td><code>zoes</code> command and an agent skill</td><td><code>t3</code> command: <code>t3</code>, <code>t3 up</code>, <code>t3 service</code>, <code>t3 connect</code></td></tr>
 		</tbody>
@@ -108,7 +108,7 @@ import Blog from "../../layouts/Blog.astro";
 	<div class="callout">
 		<p><span class="callout-title">T3 Code is the better pick if you want</span></p>
 		<ul>
-			<li>Phone and browser clients you can use today: iOS on the App Store, Android on Google Play, and the web client at <code>app.t3.codes</code>. Zoes's iPhone app is documented but not yet public, and it has no Android or web client.</li>
+			<li>An Android app on Google Play, or the web client at <code>app.t3.codes</code>. Zoes has an iPhone and iPad app, but no Android or web client.</li>
 			<li>Windows and Linux as first-class targets, with package managers (winget, Scoop, Arch, Nix, <code>.deb</code>) and an updater. Zoes's Linux and Windows builds are unsigned archives with no updater.</li>
 			<li>A wider agent policy: a longer named list that includes Kiro and Muse Code, plus any ACP agent, with model switching mid-thread and handing a task from one agent to another, such as Claude to Codex. Zoes supports a fixed list of ten CLIs.</li>
 			<li>A built-in remote, T3 Connect, that doesn't need Tailscale, with LAN and Tailscale also supported. Zoes's phone path needs Tailscale.</li>
@@ -137,7 +137,7 @@ import Blog from "../../layouts/Blog.astro";
 		<h3>Which agents do T3 Code and Zoes support?</h3>
 		<p>T3 Code names Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code and fx, and says it runs any ACP agent. Zoes runs a fixed list of ten CLIs: Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent and Antigravity.</p>
 		<h3>Do T3 Code and Zoes have phone apps?</h3>
-		<p>T3 Code has an iOS app on the App Store, an Android app on Google Play, and a web client at app.t3.codes. Zoes's native iPhone and iPad app pairs with the Mac over Tailscale and is built and documented, but the site still lists it as coming soon. Zoes has no Android or web client.</p>
+		<p>T3 Code has an iOS app on the App Store, an Android app on Google Play, and a web client at app.t3.codes. Zoes's native iPhone and iPad app is on the App Store for iOS 18 and later, and pairs with the Mac over Tailscale. Zoes has no Android or web client.</p>
 		<h3>Is T3 Connect free?</h3>
 		<p>T3 Code's FAQ says T3 Connect is free too, for now. Each T3 Connect account can link up to 3 machines, and a linked paid T3 Chat account raises that limit. LAN pairing and Tailscale work without T3 Connect. Zoes has no hosted remote service: its phone app pairs over your own Tailscale network.</p>
 	</section>

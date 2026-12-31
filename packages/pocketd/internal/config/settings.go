@@ -115,6 +115,11 @@ func (s *Settings) AwakeLinger() time.Duration {
 	return time.Duration(s.number("awake", "lingerMinutes", 2, 0, 60)) * time.Minute
 }
 
+// ChatSleep is how long an idle chat stays awake. Zero disables sleep.
+func (s *Settings) ChatSleep() time.Duration {
+	return time.Duration(s.number("chat", "sleepMinutes", 0, 0, 1440)) * time.Minute
+}
+
 // AutomationGrace is how late a due run may still start, 12 hours when unset.
 // 0 hours means never late; the scheduler ticks every 10 s, so a run on time is up to a tick late.
 func (s *Settings) AutomationGrace() time.Duration {
@@ -170,6 +175,7 @@ func (s *Settings) Values() map[string]any {
 		"awake.enabled":           s.KeepAwake(),
 		"telemetry.crashes":       s.CrashReports(),
 		"awake.lingerMinutes":     s.number("awake", "lingerMinutes", 2, 0, 60),
+		"chat.sleepMinutes":       int(s.ChatSleep() / time.Minute),
 		"automations.graceHours":  s.number("automations", "graceHours", 12, 0, 24),
 		"automations.history":     s.AutomationHistory(),
 		"orchestrator.depth":      s.number("orchestrator", "depth", 3, 1, 5),
@@ -274,6 +280,8 @@ func (s *Settings) parseAndSet(key, value string) error {
 		return s.setNumber(key, value, 1024, 65535)
 	case "awake.lingerMinutes":
 		return s.setNumber(key, value, 0, 60)
+	case "chat.sleepMinutes":
+		return s.setNumber(key, value, 0, 1440)
 	case "automations.graceHours":
 		return s.setNumber(key, value, 0, 24)
 	case "automations.history":

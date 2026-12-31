@@ -26,6 +26,8 @@ func newACPChat(d *Daemon, pr *presence) pipeChat {
 	return &acpChat{pipeWire: newPipeWire(pr), d: d, pr: pr}
 }
 
+func (x *acpChat) canSleep(state.Terminal) bool { return x.s.CanSleep() }
+
 // driver makes the session too: it is the first to know the agent.
 func (x *acpChat) driver(c termDriver) agent.Driver {
 	x.s = acp.NewSession(c.a.ID(), x.pr.provider, chatSink{x.d, x.pr, c.a}, x.d.Broker)
@@ -48,8 +50,8 @@ func (x *acpChat) attach() {
 		if !h.saved.Fresh {
 			saved = h.saved.ConversationID
 		}
-		x.s.Shown = h.saved.SwitchingProvider || (!h.moved && h.a.Stored())
-		x.s.Handoff = h.saved.SwitchingProvider
+		x.s.Shown = h.waitForOpen() || (!h.moved && h.a.Stored())
+		x.s.Handoff = h.waitForOpen()
 		if h.handoff {
 			x.s.Carried()
 		}

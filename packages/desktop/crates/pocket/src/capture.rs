@@ -391,22 +391,55 @@ const STEPS: &[(&str, Step)] = &[
         }
     }),
     ("chat-goal", |d, _, cx| {
+        let now = crate::util::now_ms();
         let goal = agents::Goal {
             objective: "Every parser test passes and the CI lint job is green".into(),
-            status: agents::GoalStatus::Active,
+            started_at: now - 145 * 60_000,
+            unmet: "Condition not met. The last test run shows 212 passed and 2 failed: folds_nested_calls and keeps_row_ids still expect the flat order that the new grouping replaces. The Linux run has not started, and the only CI run listed is for the previous commit. The lint job is green on the latest push, so that part of the goal holds.".into(),
+            checked_at: now - 4 * 60_000,
+            ..Default::default()
+        };
+        set_goal(d, "claude", goal, cx);
+    }),
+    // Only Codex pauses a goal.
+    ("chat-goal-paused", |d, _, cx| {
+        let goal = agents::Goal {
+            objective: "ANDROID_SNAPSHOT_SUITE_GREEN IOS_SNAPSHOT_SUITE_GREEN DESKTOP_SUITE_GREEN".into(),
+            status: agents::GoalStatus::Paused,
             tokens_used: 16510,
             token_budget: 50000,
+            ..Default::default()
         };
-        if let Some(a) = d.session().map(str::to_string).and_then(|id| d.agents.list.iter_mut().find(|a| a.id == id)) {
-            a.goal = Some(goal);
-        }
-        cx.notify();
+        set_goal(d, "codex", goal, cx);
     }),
-    ("chat-goal-paused", |d, _, cx| {
-        if let Some(goal) = d.session().map(str::to_string).and_then(|id| d.agents.list.iter_mut().find(|a| a.id == id)).and_then(|a| a.goal.as_mut()) {
-            goal.status = agents::GoalStatus::Paused;
-        }
-        cx.notify();
+    ("chat-goal-worst", |d, _, cx| {
+        let now = crate::util::now_ms();
+        let path = "packages/desktop/crates/pocket/src/chat/composer/CollapsingToolCallGroupPresenterIntegrationTest.kt";
+        let url = "https://example.com/workspaces/acme/projects/q3-launch/runs/9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f?tab=comments&filter=unresolved";
+        let goal = agents::Goal {
+            objective: format!(
+                "{path} passes on every platform\n\n- `cargo test --workspace` is **green**\n- 모든 테스트가 통과하고 접근성 검사도 끝났습니다\n- the run at {url} has no unresolved comment\n\n# Attached files\n\n- /Users/dev/notes.md"
+            ),
+            started_at: now - 12 * 86_400_000,
+            unmet: format!(
+                "Condition not met. {url} still lists 1,284 unresolved comments.\n\n1. `{path}` fails: expected <b>3</b> &amp; got 2.\n2. 王秀英 và Đặng Thị Ngọc Hân chưa duyệt.\n3. 🦊 The Linux run was cancelled. {}",
+                "The transcript shows no run after the last push, so nothing proves the fix. ".repeat(9)
+            ),
+            checked_at: now - 26 * 3_600_000,
+            ..Default::default()
+        };
+        set_goal(d, "claude", goal, cx);
+    }),
+    ("chat-goal-over-budget", |d, _, cx| {
+        let goal = agents::Goal {
+            objective: "x".into(),
+            tokens_used: 128_412_345,
+            token_budget: 100_000_000,
+            // Another machine's clock can run ahead of this one's.
+            started_at: crate::util::now_ms() + 90_000,
+            ..Default::default()
+        };
+        set_goal(d, "codex", goal, cx);
     }),
     ("chat-goal-open", |d, _, cx| {
         d.chats.composer.update(cx, |c, _| c.draft.toggle(Menu::Goal));
@@ -1152,6 +1185,31 @@ const STEPS: &[(&str, Step)] = &[
     }),
     ("form-space-devbox", |d, window, cx| d.pick_machine("devbox".into(), window, cx)),
     ("form-mac", |d, window, cx| d.pick_machine(String::new(), window, cx)),
+    ("form-no-agent", |d, _, cx| {
+        d.agents.providers = ["claude", "codex"].map(|id| agents::providers::ProviderInfo { id: id.into(), ..Default::default() }).to_vec();
+        cx.notify();
+    }),
+    ("form-devbox-no-agent", |d, window, cx| {
+        if let Some(p) = d.projects(cx).into_iter().find(|p| p.starts_with("//devbox/")) {
+            d.new_place(p, window, cx);
+        }
+        d.pick_machine("devbox".into(), window, cx);
+        d.agents.host_providers.insert("devbox".into(), vec![agents::providers::ProviderInfo { id: "claude".into(), ..Default::default() }]);
+        cx.notify();
+    }),
+    ("form-installing", |d, _, cx| {
+        d.sidebar.read(cx).agent_cli.clone().update(cx, |a, cx| {
+            crate::agent_cli::set(&mut a.installs, "claude", crate::agent_cli::Job::Running);
+            cx.notify();
+        });
+    }),
+    ("form-install-failed", |d, _, cx| {
+        d.sidebar.read(cx).agent_cli.clone().update(cx, |a, cx| {
+            let failed = "$ curl -fsSL https://claude.ai/install.sh | bash\ncurl: (6) Could not resolve host: claude.ai";
+            crate::agent_cli::set(&mut a.installs, "claude", crate::agent_cli::Job::Failed(failed.into()));
+            cx.notify();
+        });
+    }),
     // 10.0.4.12 is retrying, so the page holds its project and says why nothing starts.
     ("form-offline", |d, window, cx| {
         d.set_machine_filter(MachineFilter::Only(Space::Host("10-0-4-12".into())), cx);
@@ -1603,6 +1661,15 @@ const STEPS: &[(&str, Step)] = &[
         let undo = crate::settings::toasts::Undo::new(|_, _, _| {});
         d.settings_toast(crate::settings::toasts::Toast::undo("Moved Midnight Ink to the Trash", undo), cx);
     }),
+    ("creating-local", |d, _, cx| {
+        let Some(project) = d.project.clone() else { return };
+        let id = "local-review";
+        d.agents.add_local(agents::locals::Local { id: id.into(), project: project.clone(), name: "Review".into() });
+        let spec = serde_json::json!({"project": project, "checkout": {"local": id}, "provider": "claude", "prompt": "Review this change"});
+        let c = Create::in_place("capture-local".into(), id.into(), "Review".into(), spec, Instant::now() - Duration::from_secs(2));
+        d.worktree = Some(id.into());
+        d.creates.update(cx, |cs, _| cs.list.push(c));
+    }),
     ("creating", |d, _, cx| {
         let Some(p) = d.project.clone() else { return };
         let now = Instant::now();
@@ -2000,6 +2067,12 @@ const STEPS: &[(&str, Step)] = &[
     }),
     ("daemon-down", |d, _, cx| d.terminals.update(cx, |t, _| t.disconnected(Instant::now() - crate::terminals::link::HINT_AFTER))),
     ("service-off", |d, _, cx| d.terminals.update(cx, |t, _| t.link.service = Some(daemon::service::Service::RequiresApproval))),
+    ("service-relaunch", |d, _, cx| {
+        d.terminals.update(cx, |t, cx| {
+            t.link.after_install(Instant::now() - Duration::from_secs(2));
+            cx.notify();
+        })
+    }),
     ("service-updating", |d, _, cx| d.terminals.update(cx, |t, _| t.link.connected("0.2.0", "0.1.0", true, Instant::now()))),
     ("service-stale", |d, _, cx| d.terminals.update(cx, |t, _| t.link.connected("0.2.0", "0.1.0", true, Instant::now() - crate::terminals::link::STALE_AFTER))),
     ("service-back", |d, _, cx| {
@@ -2068,7 +2141,7 @@ const INPUT_STEPS: &[(&str, Step)] = &[
     }),
 ];
 
-/// Does `command`, other than the runner's own `wait`, `shot` and `quit`.
+/// Does `command`, other than the runner's own `bench-type`, `wait`, `shot` and `quit`.
 fn perform(command: &Action, d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) -> Result<(), String> {
     let modifiers = Modifiers::default();
     match command {
@@ -2081,14 +2154,11 @@ fn perform(command: &Action, d: &mut Desktop, window: &mut Window, cx: &mut Cont
                 window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: k }), cx);
             });
         }
-        Action::Type(text) => {
+        Action::Type { text, bench: false } => {
             let text = text.clone();
             window.defer(cx, move |window, cx| {
-                for c in text.chars() {
-                    let key = if c == ' ' { "space".to_string() } else { c.to_string() };
-                    if let Ok(k) = Keystroke::parse_with_os(&key, keys::OS) {
-                        window.dispatch_keystroke(k, cx);
-                    }
+                for k in typed_keys(&text) {
+                    window.dispatch_keystroke(k, cx);
                 }
             });
         }
@@ -2200,8 +2270,34 @@ fn perform(command: &Action, d: &mut Desktop, window: &mut Window, cx: &mut Cont
                 window.dispatch_event(PlatformInput::Pinch(PinchEvent { position: at, delta, modifiers, phase: TouchPhase::Moved }), cx);
             });
         }
-        Action::Wait(_) | Action::Shot(_) | Action::Quit => {}
+        Action::Type { bench: true, .. } | Action::Wait(_) | Action::Shot(_) | Action::Quit => {}
     }
+    Ok(())
+}
+
+fn typed_keys(text: &str) -> impl Iterator<Item = Keystroke> {
+    text.chars().filter_map(|c| Keystroke::parse_with_os(&if c == ' ' { "space".to_string() } else { c.to_string() }, keys::OS).ok())
+}
+
+/// Types `text` and prints the keys' spread, each timed from its press through what it sets off to its frame drawn,
+/// without `draw`'s refresh. A frame's wait after each lets what the key started land, as a typist's does.
+async fn bench_type(cx: &mut AsyncApp, window: AnyWindowHandle, text: &str) -> Result<(), String> {
+    let mut took: Vec<Duration> = Vec::new();
+    for k in typed_keys(text) {
+        // A press draws a window that is still dirty first, which would count what changed since the last key.
+        cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx)).map_err(|e| e.to_string())?;
+        let t = Instant::now();
+        let taken = cx.update_window(window, |_, window, cx| window.dispatch_keystroke(k, cx)).map_err(|e| e.to_string())?;
+        cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx)).map_err(|e| e.to_string())?;
+        took.push(t.elapsed());
+        if !taken {
+            return Err("bench-type: nothing focused takes typing".into());
+        }
+        cx.background_executor().timer(Duration::from_millis(16)).await;
+    }
+    took.sort();
+    let (keys, ms) = (took.len(), |d: Duration| d.as_secs_f64() * 1e3);
+    eprintln!("[bench-type] keys={keys} p50={:.2}ms p90={:.2}ms max={:.2}ms", ms(took[keys / 2]), ms(took[keys * 9 / 10]), ms(took[keys - 1]));
     Ok(())
 }
 
@@ -2292,6 +2388,15 @@ fn step(name: &str) -> Option<Step> {
 }
 
 /// Lists `entry`'s models in whichever model panel is open, its tab in the rail's view.
+fn set_goal(d: &mut Desktop, provider: &str, goal: agents::Goal, cx: &mut Context<Desktop>) {
+    let Some(id) = d.session().map(str::to_string) else { return };
+    if let Some(a) = d.agents.list.iter_mut().find(|a| a.id == id) {
+        a.provider = provider.into();
+        a.goal = Some(goal);
+    }
+    cx.notify();
+}
+
 fn view_models(d: &mut Desktop, entry: &'static str, cx: &mut Context<Desktop>) {
     let tab = d.offered().iter().position(|p| *p == entry).map_or(0, |at| at + 1);
     let homes = [Held::Composer(d.new_form.read(cx).composer.clone()), Held::Chat, Held::Composer(d.automations.read(cx).form.composer.clone())];
@@ -2561,7 +2666,7 @@ fn accounts_sample() -> Vec<daemon::Account> {
             session: Some(Window { percent: session, resets_at: now + 2 * 3_600_000 }),
             week: Some(Window { percent: week, resets_at: now + 4 * 86_400_000 }),
             at: now,
-            stale: false,
+            ..Default::default()
         })
     };
     let claude = |id: &str| Account { id: id.into(), provider: "claude".into(), signed_in: true, ..Default::default() };
@@ -2579,7 +2684,7 @@ fn accounts_design() -> (Vec<daemon::Account>, Vec<daemon::Account>) {
     let hour = 3_600_000;
     let usage = |session: Option<(f64, i64)>, week: (f64, i64)| {
         let window = |(percent, hours): (f64, i64)| Window { percent, resets_at: now + hours * hour };
-        Some(Usage { session: session.map(window), week: Some(window(week)), at: now, stale: false })
+        Some(Usage { session: session.map(window), week: Some(window(week)), at: now, ..Default::default() })
     };
     let login = |provider: &str, id: &str, email: &str, plan: &str| Account {
         id: id.into(),
@@ -2644,7 +2749,13 @@ impl Capture {
 
     /// Never ordered on screen; parked far away too, so the real cursor can't trigger hover styles.
     /// With `CAPTURE_HOLD` set it is shown instead, still unfocused, so it can be measured and driven from outside.
+    /// `CAPTURE_WINDOW=<w>x<h>` sizes it, in points.
     pub fn hide(opts: &mut WindowOptions) {
+        let asked =
+            std::env::var("CAPTURE_WINDOW").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some(size(px(w.parse().ok()?), px(h.parse().ok()?)))));
+        if let (Some(asked), Some(WindowBounds::Windowed(bounds))) = (asked, &mut opts.window_bounds) {
+            bounds.size = asked;
+        }
         if holding() {
             opts.focus = false;
             return;
@@ -2732,6 +2843,11 @@ async fn exec(cx: &mut AsyncApp, window: AnyWindowHandle, desktop: &Entity<Deskt
                 })
                 .map_err(|e| e.to_string())??;
             Ok(Done::Shot(Shot { name: name.clone(), png, layout }))
+        }
+        Action::Type { text, bench: true } => {
+            bench_type(cx, window, text).await?;
+            settle(cx, window, desktop, 300).await;
+            Ok(Done::Ran)
         }
         command => {
             cx.update_window(window, |_, window, cx| desktop.update(cx, |d, cx| perform(command, d, window, cx))).map_err(|e| e.to_string())??;
@@ -2831,8 +2947,7 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.sidebar.read(cx).machine_menu.clone().update(cx, |m, cx| m.shut(cx));
     d.updates.update = Update::Idle;
     d.terminals.update(cx, |t, _| {
-        t.link.up();
-        t.link.service = None;
+        t.link = Default::default();
     });
     let a = &mut d.store.appearance;
     (a.mode, a.theme, a.day, a.night) = (store::Mode::System, None, None, None);
@@ -3118,6 +3233,7 @@ mod tests {
         let commands = [
             "key",
             "type",
+            "bench-type",
             "click",
             "right-click",
             "hand-click",

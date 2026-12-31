@@ -14,6 +14,7 @@ class ChatTitleTest {
     fun `the chat's bar says the agent needs you or failed, else working, else names the machine`() {
         fun says(agent: AgentSummary?, busy: Boolean = false) = ChatTitle.subtitle(agent, busy, "Studio")
         assertEquals("Needs you", says(agent("needsYou"), busy = true))
+        assertEquals("Starting…", says(agent("idle").copy(waking = true), busy = true))
         assertEquals("Failed", says(agent("done", failed = true)))
         assertEquals(listOf("Working", "Working"), listOf(says(agent("working")), says(agent("idle"), busy = true)))
         assertEquals(listOf("Studio", "Studio"), listOf(says(agent("idle")), says(null)))

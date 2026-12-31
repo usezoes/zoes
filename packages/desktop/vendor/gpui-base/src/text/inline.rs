@@ -37,7 +37,7 @@ use crate::{
     text::range_highlight::{RangePaint, RevealAt},
     text::selection::word_range_at,
     text::state::LineSpan,
-    text::text_view::{LinkClickHandlerFn, handle_link_click},
+    text::text_view::{LinkClickHandlerFn, end_link_press, handle_link_click},
     text_selection::{SelectionLayout, project_selection_lines, rows_extent_for_lines},
 };
 
@@ -1970,19 +1970,24 @@ impl Element for Inline {
                     if !phase.bubble() || !hitbox.is_hovered(window) {
                         return;
                     }
-                    if event.button != MouseButton::Right
-                        && (is_selection
-                            || text_view_state
-                                .as_ref()
-                                .is_some_and(|state| state.read(cx).has_selection(cx)))
-                    {
-                        return;
-                    }
 
                     if let Some(link) =
                         Self::link_for_position(&text_layout, &links, event.position)
                     {
-                        TextSelection::end(window, cx);
+                        if event.button == MouseButton::Right {
+                            TextSelection::end(window, cx);
+                        } else if !end_link_press(
+                            text_view_state.as_ref(),
+                            event,
+                            |at| {
+                                Self::link_for_position(&text_layout, &links, at)
+                                    .is_some_and(|pressed| pressed.url == link.url)
+                            },
+                            window,
+                            cx,
+                        ) {
+                            return;
+                        }
                         cx.stop_propagation();
                         // A footnote link goes to its target in the view.
                         if event.button == MouseButton::Left
@@ -4261,6 +4266,28 @@ mod text_cursor_tests {
                 assert!(near(above.bottom(), pair[1][0].top()), "down: {pair:?}");
             }
         }
+    }
+
+    /// A pointer move over the text redraws it without its `TextView`.
+    #[gpui::test]
+    fn the_text_cursor_stays_as_the_pointer_moves_over_the_text(cx: &mut TestAppContext) {
+        use gpui::{Modifiers, point};
+        cx.update(crate::init);
+        let (_, cx) = cx.add_window_view(|_, cx| {
+            Root(cx.new(|cx| TextViewState::markdown("short words here", cx)))
+        });
+        let cx: &mut VisualTestContext = cx;
+        cx.run_until_parked();
+        let draw = |cx: &mut VisualTestContext| {
+            ROWS.with_borrow_mut(Vec::clear);
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            ROWS.with_borrow(Clone::clone)
+        };
+        let text = draw(cx)[0].center();
+        cx.simulate_mouse_move(text, None, Modifiers::default());
+        draw(cx);
+        cx.simulate_mouse_move(text + point(px(4.), px(0.)), None, Modifiers::default());
+        assert_eq!(draw(cx).len(), 1);
     }
 
     /// During a drag that selects, the text cursor stays over the blank

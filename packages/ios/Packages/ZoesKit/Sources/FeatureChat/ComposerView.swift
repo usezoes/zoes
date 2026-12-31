@@ -453,7 +453,7 @@ struct ComposerView: View {
                 }
                 if let (_, current) = account {
                     Button { accountOpen = true } label: {
-                        Text("Account · \(Int(AccountPanel.peak(current)))% used")
+                        Text("Account · \(Usage(pct: AccountPanel.peak(current)).percent)% used")
                         Icon.gauge.image(size: 17)
                     }
                 }

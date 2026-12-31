@@ -24,6 +24,7 @@ private val payloads: Map<String, DeserializationStrategy<ServerMessage>> = mapO
     "agent.created" to AgentCreated.serializer(),
     "agent.providers" to AgentProviders.serializer(),
     "agent.commands" to AgentCommands.serializer(),
+    "skills.list" to SkillsList.serializer(),
     "agent.models" to AgentModels.serializer(),
     "fs.search" to FilesFound.serializer(),
     "fs.list" to FsList.serializer(),

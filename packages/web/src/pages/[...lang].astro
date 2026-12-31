@@ -139,7 +139,11 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4";
 		scroll-padding-top: 0;
 		scrollbar-width: thin;
 	}
+	body { --site-font: "Allo", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 	main { color: var(--ink); }
+	main :global(::selection) { background: light-dark(#ff9f3a66, #ffb35c4d); color: currentcolor; text-shadow: none; }
+	main h1 span::selection { background: light-dark(#2e21274d, #ff8f3a80); }
+	main :global(:is(img, button, .pill, .desktop, [aria-hidden="true"])) { -webkit-user-select: none; user-select: none; }
 	main > :global(section + section) {
 		position: relative;
 		margin-top: calc(-1 * var(--edge));
@@ -307,7 +311,7 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-e5f658f1.mp4";
 		height: 55px;
 		padding-inline: 25px;
 		border-radius: 100px;
-		font: 560 17px/1 Geist, sans-serif;
+		font: 560 17px/1 var(--site-font);
 		letter-spacing: -.018em;
 		text-decoration: none;
 		color: inherit;

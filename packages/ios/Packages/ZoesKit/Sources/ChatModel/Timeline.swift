@@ -122,13 +122,16 @@ func parent(_ item: TimelineItem) -> String? {
     return p
 }
 
-func foldLevel(_ items: [TimelineItem], _ children: inout [String: [TimelineItem]]) -> Transcript {
+func foldLevel(_ items: [TimelineItem], _ children: inout [String: [TimelineItem]], depth: Int = 0) -> Transcript {
     var t = Transcript()
     var tools: [String: (Int, Int)] = [:]
     for item in items { step(&t, &tools, item) }
-    claim(&t.turns, from: 0, &children)
+    claim(&t.turns, from: 0, &children, depth: depth)
     return t
 }
+
+/// A count, time or duration off the wire, small enough that adding up a chat's worth can't overflow.
+private func summable(_ n: Int) -> Int { min(max(n, 0), 1 << 48) }
 
 /// Folds one item into `t`; `tools` finds each call (turn, block) by use id, so a later item refreshes it in place.
 /// Returns the use id it added to `tools`, if any.
@@ -136,12 +139,12 @@ func foldLevel(_ items: [TimelineItem], _ children: inout [String: [TimelineItem
 func step(_ t: inout Transcript, _ tools: inout [String: (Int, Int)], _ item: TimelineItem) -> String? {
     switch item.body {
     case .user(let text):
-        t.turns.append(Turn(id: item.id, prompt: Message(id: item.id, at: item.ts, text: text)))
+        t.turns.append(Turn(id: item.id, prompt: Message(id: item.id, at: summable(item.ts), text: text)))
     case .result(let ok, let durationMs, let error, let usage):
         open(&t, item)
         t.turns[t.turns.count - 1].end = ok
-            ? .done(durationMs: max(durationMs, 0), usage: usage.map { Usage(input: $0.inputTokens, output: $0.outputTokens, cacheRead: $0.cacheReadTokens ?? 0) })
-            : .failed(error: error ?? "", durationMs: max(durationMs, 0))
+            ? .done(durationMs: summable(durationMs), usage: usage.map { Usage(input: summable($0.inputTokens), output: summable($0.outputTokens), cacheRead: summable($0.cacheReadTokens ?? 0)) })
+            : .failed(error: error ?? "", durationMs: summable(durationMs))
     case .tool(let wire):
         let id = toolId(item, wire)
         let block = Block.tool(call(id, item, wire))
@@ -166,15 +169,17 @@ func toolId(_ item: TimelineItem, _ call: Wire.ToolCall) -> String {
     call.toolUseId.isEmpty ? item.id : call.toolUseId
 }
 
-/// Each sub-agent call takes its items out of `children` as it folds them, so a parent cycle can't recurse forever.
-func claim(_ turns: inout [Turn], from: Int, _ children: inout [String: [TimelineItem]]) {
-    if children.isEmpty { return }
+/// Each sub-agent call takes its items out of `children` as it folds them, so a parent cycle can't recurse forever. A
+/// sub-agent nested past `deepest` stays empty: a long chain overflows the stack.
+func claim(_ turns: inout [Turn], from: Int, _ children: inout [String: [TimelineItem]], depth: Int = 0) {
+    let deepest = 64
+    if children.isEmpty || depth >= deepest { return }
     for t in from..<turns.count {
         for b in turns[t].blocks.indices {
             guard case .tool(var call) = turns[t].blocks[b], case .agent(var sub) = call.kind,
                 let kids = children.removeValue(forKey: call.id)
             else { continue }
-            sub.transcript = foldLevel(kids, &children)
+            sub.transcript = foldLevel(kids, &children, depth: depth + 1)
             call.kind = .agent(sub)
             turns[t].blocks[b] = .tool(call)
         }
@@ -202,7 +207,7 @@ func open(_ t: inout Transcript, _ item: TimelineItem) {
 
 /// Nil for an item the chat doesn't show, a blank message among them.
 func block(_ item: TimelineItem) -> Block? {
-    func message(_ text: String) -> Message { Message(id: item.id, at: item.ts, text: text) }
+    func message(_ text: String) -> Message { Message(id: item.id, at: summable(item.ts), text: text) }
     switch item.body {
     case .assistant(let text) where !blank(text): return .text(message(text))
     case .thinking(let text) where !blank(text): return .thinking(message(text))
@@ -237,7 +242,7 @@ func call(_ id: String, _ item: TimelineItem, _ c: Wire.ToolCall) -> Call {
         }
     var kind = kind(name, c.detail)
     if case .page(let title, let html, _) = kind { kind = .page(title: title, html: html, path: pagePath(c.output)) }
-    return Call(id: id, name: name, kind: kind, status: status, output: c.output, durationMs: c.durationMs, at: item.ts)
+    return Call(id: id, name: name, kind: kind, status: status, output: c.output, durationMs: c.durationMs.map(summable), at: summable(item.ts))
 }
 
 /// Whether `name` is Zoes's `html_render`, as Claude and Codex name a tool of its MCP server. Transcripts from before the rename call the server `anywhere`.

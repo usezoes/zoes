@@ -131,7 +131,7 @@ pub fn alert_status(a: &Summary, quiet: &HashSet<String>) -> Option<Status> {
 
 /// The title a session shows: its own, else "New session".
 pub fn title(a: &Summary) -> String {
-    if a.title.is_empty() { "New session".into() } else { a.title.clone() }
+    if a.title.is_empty() { i18n::t("New session").into() } else { a.title.clone() }
 }
 
 /// The model a session runs as a short name, else its agent's: "Opus 5.5", "OpenCode".

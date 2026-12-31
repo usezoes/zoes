@@ -779,6 +779,7 @@ mod tests {
         Entry, FAVORITES, Line, RAIL_HEIGHT, RAIL_PAD, TAB, TAB_GAP, empty_note, entries, favorite_lines, launching_line, lines, matching, pill_label,
         rail_offset, rail_tab, saved_entries, settings_shown,
     };
+    use crate::models::not_found;
     use agents::ListedModel;
     use store::LaunchPick;
     use store::prefs::agents::Provider;
@@ -1046,10 +1047,7 @@ mod tests {
         assert_eq!(note("hermes", true, true, true), "No matching models");
         assert_eq!(note("hermes", true, true, false), "No matching models");
         assert_eq!(note("hermes", false, true, false), "Couldn't list Hermes Agent's models", "nothing was typed, so nothing failed to match");
-        assert_eq!(
-            note("omp", false, false, true),
-            "omp not found (curl -fsSL https://omp.sh/install | sh). Install it, or restart Zoes if it is already installed."
-        );
+        assert_eq!(note("omp", false, false, true), not_found("omp"));
     }
 
     #[test]

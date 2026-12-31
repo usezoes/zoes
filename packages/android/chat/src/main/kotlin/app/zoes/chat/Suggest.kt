@@ -26,12 +26,17 @@ sealed interface Pick {
     data class Run(val local: LocalCommand, val arg: String) : Pick
 }
 
-/** The list for `text` with the cursor at `cursor`, null when no word there asks for one or nothing matches it. */
-fun suggestions(text: String, cursor: Int, adapter: Adapter, listed: List<Command>, files: List<String>, touched: List<String>): Suggestions? {
+/**
+ * The list for `text` with the cursor at `cursor`, null when no word there asks for one or nothing matches it. A session
+ * `launching` lists only the commands sent as prompts, as nothing runs yet.
+ */
+fun suggestions(
+    text: String, cursor: Int, adapter: Adapter, listed: List<Command>, files: List<String>, touched: List<String>, launching: Boolean = false,
+): Suggestions? {
     val commands = word(text, cursor, '/')
     if (commands != null) {
         val (at, query) = commands
-        val rows = menu(adapter, listed, query).filter { startsDraft(text, at) || it.kind == CommandKind.Send }
+        val rows = menu(adapter, listed, query).filter { it.kind == CommandKind.Send || !launching && startsDraft(text, at) }
         return Suggestions.Commands(at, query, rows).takeIf { rows.isNotEmpty() }
     }
     val (at, query) = word(text, cursor, '@') ?: return null

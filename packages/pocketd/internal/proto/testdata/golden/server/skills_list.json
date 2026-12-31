@@ -7,7 +7,9 @@
   "commands": [
     {
       "name": "fix-root-cause",
-      "description": "Trace each symptom to its root cause"
+      "description": "Trace each symptom to its root cause",
+      "scope": "project",
+      "path": ".agents/skills/fix-root-cause/SKILL.md"
     },
     {
       "name": "skill-creator:skill-creator",

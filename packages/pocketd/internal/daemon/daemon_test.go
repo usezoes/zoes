@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"pocketd/internal/accounts"
 	"pocketd/internal/agent"
 	"pocketd/internal/broker"
 	"pocketd/internal/envdir"
@@ -362,5 +363,67 @@ func TestASandboxsClaudeLoginReachesItsAgentsUnlessTheyHaveOne(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "mine")
 	if got := envdir.Value(d.LoginEnv(), "CLAUDE_CODE_OAUTH_TOKEN"); got != "" {
 		t.Fatal("replaced the login the user set")
+	}
+}
+
+func TestClaudeUsageFollowsOnlyProfileAndInjectedLogins(t *testing.T) {
+	d := newDaemon(t)
+	if err := os.WriteFile(d.ClaudeTokenFile(), []byte("sent"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	injected := d.withClaudeToken(nil)
+	if d.canReportClaudeUsage(nil) || !d.canReportClaudeUsage(injected) {
+		t.Fatal("lost track of the injected sandbox login")
+	}
+	if d.canReportClaudeUsage(append(injected, "CLAUDE_CODE_OAUTH_TOKEN=project")) {
+		t.Error("credited a project override to the sandbox login")
+	}
+	for _, key := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"} {
+		env := d.withClaudeToken([]string{key + "=external"})
+		if d.canReportClaudeUsage(env) {
+			t.Errorf("accepted usage from %s", key)
+		}
+	}
+}
+
+func TestClaudeUsageAfterSandboxReplacementAndRestart(t *testing.T) {
+	d := newDaemon(t)
+	file := d.ClaudeTokenFile()
+	if err := os.WriteFile(file, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := d.withClaudeToken(nil)
+	if err := os.WriteFile(file+".new", []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(file+".new", file); err != nil {
+		t.Fatal(err)
+	}
+	if d.canReportClaudeUsage(old) {
+		t.Fatal("kept the old token after replacement")
+	}
+	restarted := &Daemon{Home: d.Home}
+	if restarted.canReportClaudeUsage(old) {
+		t.Fatal("trusted an inherited process before checking its login")
+	}
+	current := restarted.withClaudeToken(nil)
+	if restarted.canReportClaudeUsage(old) || !restarted.canReportClaudeUsage(current) {
+		t.Fatal("did not distinguish the two sandbox logins after restart")
+	}
+}
+
+func TestClaudeUsageRejectsUnmanagedProfiles(t *testing.T) {
+	d := newDaemon(t)
+	d.Accounts = &accounts.Store{Root: t.TempDir(), Home: t.TempDir()}
+	if !d.canReportClaudeUsage(nil) {
+		t.Fatal("ignored the default profile")
+	}
+	for _, id := range []string{accounts.BuiltIn, "work"} {
+		if !d.canReportClaudeUsage([]string{"CLAUDE_CONFIG_DIR=" + d.Accounts.Dir("claude", id)}) {
+			t.Errorf("ignored %s profile", id)
+		}
+	}
+	if d.canReportClaudeUsage([]string{"CLAUDE_CONFIG_DIR=" + t.TempDir()}) {
+		t.Fatal("assigned a custom profile to the built-in login")
 	}
 }

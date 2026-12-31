@@ -58,9 +58,9 @@ type antigravity struct{ noLogin }
 
 func (antigravity) envKey() string { return agyDirKey }
 
-func (antigravity) identity(s *Store, id string) (email, plan string) {
+func (antigravity) identity(s *Store, id string) person {
 	t := s.agyToken(id)
-	return cmp.Or(jwtClaims(t.IDToken).Email, t.Email), ""
+	return person{email: cmp.Or(jwtClaims(t.IDToken).Email, t.Email)}
 }
 
 func (antigravity) status(s *Store, id string) (bool, bool) {

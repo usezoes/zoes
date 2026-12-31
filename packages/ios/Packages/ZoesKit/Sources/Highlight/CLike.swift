@@ -111,7 +111,7 @@ extension Lexer {
                 s.regexOK = true
                 continue
             case UInt8(ascii: "<") where spec.jsx && s.regexOK && opensJSX():
-                jsxElement(spec)
+                nested { $0.jsxElement(spec) }
                 s.regexOK = false
                 s.prev = UInt8(ascii: ">")
                 continue
@@ -378,7 +378,7 @@ extension Lexer {
                 emit(.string, from, i)
                 i += skip
                 var state = CState()
-                code(spec, &state, until: close)
+                nested { $0.code(spec, &state, until: close) }
                 if i < end { i += 1 }
                 from = i
                 continue
@@ -488,7 +488,7 @@ extension Lexer {
             } else if c == UInt8(ascii: "{") {
                 i += 1
                 var state = CState()
-                code(spec, &state, until: UInt8(ascii: "}"))
+                nested { $0.code(spec, &state, until: UInt8(ascii: "}")) }
                 if i < end { i += 1 }
             } else if isIdentStart(c) {
                 let start = i
@@ -533,11 +533,11 @@ extension Lexer {
                 if i < end { i += 1 }
                 return
             } else if c == UInt8(ascii: "<"), isIdentStart(at(i + 1)) || at(i + 1) == UInt8(ascii: ">") {
-                jsxElement(spec)
+                nested { $0.jsxElement(spec) }
             } else if c == UInt8(ascii: "{") {
                 i += 1
                 var state = CState()
-                code(spec, &state, until: UInt8(ascii: "}"))
+                nested { $0.code(spec, &state, until: UInt8(ascii: "}")) }
                 if i < end { i += 1 }
             } else {
                 i += 1

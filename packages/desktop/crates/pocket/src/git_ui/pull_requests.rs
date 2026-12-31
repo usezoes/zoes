@@ -180,13 +180,13 @@ pub(crate) fn tone(pr: &Pr) -> Token {
 
 pub(crate) fn detail(pr: &Pr) -> String {
     let state = match pr.state {
-        PrState::Merged => Some("Merged"),
-        PrState::Closed => Some("Closed"),
-        PrState::Open => pr.draft.then_some("Draft"),
+        PrState::Merged => Some(i18n::t("Merged")),
+        PrState::Closed => Some(i18n::t("Closed")),
+        PrState::Open => pr.draft.then(|| i18n::t("Draft")),
     };
     let c = pr.checks;
-    let counts = tally([(c.failed.into(), "failed"), (c.pending.into(), "pending"), (c.passed.into(), "passed")]);
-    let checks = if counts.is_empty() { "No checks".to_string() } else { counts };
+    let counts = tally([(c.failed.into(), "{} failed"), (c.pending.into(), "{} pending"), (c.passed.into(), "{} passed")]);
+    let checks = if counts.is_empty() { i18n::t("No checks").to_string() } else { counts };
     match state {
         Some(s) => format!("{s} · {checks}"),
         None => checks,

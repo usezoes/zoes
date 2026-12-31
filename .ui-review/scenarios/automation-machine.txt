@@ -1,0 +1,18 @@
+# A new automation on another machine: the project once, the machine it runs on, then saved there.
+fixture sessions
+env FIXTURE_ONE_SIDEBAR=1 FIXTURE_HOST_AUTOMATIONS=1
+key cmd-shift-a
+click #automations-new
+click #editor-project
+shot projects
+key escape
+click #editor-machine
+shot machines
+click #editor-machine-row-2
+shot offline-not-picked
+click #editor-machine-row-1
+click #editor-template-0
+shot picked
+click #editor-save
+wait 600
+shot saved

@@ -1,0 +1,100 @@
+---
+import { agentText, boardColumn, icon, userBubble } from "../lib/ui.js";
+
+const signup = { key: "CHE-11", title: "Update the signup copy", agent: "claude", priority: 3, labels: ["Docs"] };
+const login = { key: "CHE-12", title: "Fix the flaky login test", agent: "claude" };
+const triaged = { ...login, priority: 2, labels: ["Bug"] };
+const steps = [
+	{ todo: [signup], done: [], next: "Add a ticket to fix the flaky login test." },
+	{ todo: [signup, login], done: [], reply: "Added **CHE-12** to To do.", next: "Give the login tickets the Bug label and high priority." },
+	{ todo: [signup, triaged], done: [], reply: "**CHE-12** now has the Bug label and high priority.", next: "Complete all tickets." },
+	{ todo: [], done: [signup, triaged], reply: "Moved **CHE-11** and **CHE-12** to Done." },
+];
+---
+<div class="board-chat z-ui" role="group" aria-label="Try managing Board tickets from a chat">
+	<div class="z-window chat">
+		<div class="log" aria-live="polite">
+			{steps.map(({ reply }, i) => (
+				<div class="step" hidden={i > 0}>
+					{reply
+						? <><Fragment set:html={userBubble(steps[i - 1].next)} /><Fragment set:html={agentText(reply)} /></>
+						: <p class="hint">Send a message to update the Board.</p>}
+				</div>
+			))}
+		</div>
+		{steps.map(({ next }, i) => (
+			<button type="button" class="step send" hidden={i > 0}>
+				<span class="z-grow">{next ?? "Start over"}</span>
+				<span class="z-send z-ready" set:html={icon(next ? "arrow-up" : "reload", 16)} />
+			</button>
+		))}
+	</div>
+	<div class="z-window tickets">
+		{steps.map(({ todo, done }, i) => (
+			<div class="step cols" hidden={i > 0} set:html={boardColumn({ col: "todo", cards: todo }) + boardColumn({ col: "done", cards: done })} />
+		))}
+	</div>
+</div>
+
+<script>
+	const demo = document.querySelector(".board-chat")!;
+	const groups = [".log .step", ".send", ".cols"].map(selector => demo.querySelectorAll<HTMLElement>(selector));
+	const sends = groups[1];
+	sends.forEach((send, index) => send.addEventListener("click", () => {
+		const shown = (index + 1) % sends.length;
+		groups.forEach(group => group.forEach((step, i) => { step.hidden = i !== shown; }));
+		sends[shown].focus({ preventScroll: true });
+	}));
+</script>
+
+<style>
+	.board-chat {
+		margin-top: 24px;
+		overflow: hidden;
+		display: flex;
+		justify-content: center;
+		align-items: center;
+		height: 420px;
+	}
+	.step[hidden] { display: none; }
+	.z-window { border-radius: 16px; background: #19171ff5; }
+	.chat { z-index: 1; flex-direction: column; width: min(46%, 330px); height: 300px; padding: 14px; }
+	.tickets { width: min(44%, 300px); height: 372px; margin-left: -14px; padding: 12px 12px 12px 26px; }
+	.log { flex: 1; min-height: 0; }
+	.log :global(.z-bubble) { max-width: 92%; }
+	.log :global(.z-prompt-meta) { display: none; }
+	.log :global(.z-md) { margin-top: 14px; }
+	.log :global(.z-md p), .hint { margin: 0; font-size: 14px; line-height: 22px; letter-spacing: 0; }
+	.hint { color: var(--z-text-3); }
+	.send {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		width: 100%;
+		min-height: 58px;
+		padding: 10px 10px 10px 14px;
+		border: 1px solid var(--z-separator-strong);
+		border-radius: 16px;
+		background: var(--z-composer);
+		color: var(--z-text);
+		font: inherit;
+		font-size: 14px;
+		line-height: 20px;
+		text-align: left;
+		cursor: pointer;
+	}
+	.send:hover { border-color: var(--z-text-4); }
+	.send:focus-visible { outline: 2px solid var(--z-accent); outline-offset: 2px; }
+	.cols { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+	.cols :global(.z-col) { width: 100%; }
+	/* scripts/ui-icons.mjs strips the bars' own sizes */
+	.cols :global(.z-prio rect) { width: 3px; height: 3px; }
+	.cols :global(.z-prio rect:nth-child(2)) { height: 6px; }
+	.cols :global(.z-prio rect:nth-child(3)) { height: 9px; }
+	.cols :global(.z-prio rect:not([fill-opacity])) { height: 1.6px; }
+	@media (max-width: 640px) {
+		.board-chat { flex-direction: column; height: auto; padding: 20px 16px; }
+		.chat { width: 100%; height: 236px; }
+		.tickets { width: calc(100% - 20px); height: 330px; margin: -14px 0 0; padding: 26px 12px 12px; }
+	}
+</style>

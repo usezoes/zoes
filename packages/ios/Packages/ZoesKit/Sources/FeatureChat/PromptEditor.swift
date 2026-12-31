@@ -37,8 +37,9 @@ struct PromptEditor: View {
                 // Restyled in place: replacing the whole string loses track of the caret, which then jumps to the end.
                 shown.transform(updating: &selection) { Self.style(&$0, text: plain) }
             }
-            .onChange(of: text) { _, new in
-                if String(shown.characters) != new { load(new) }
+            .onChange(of: text) {
+                // Not our own writes: loading a stale one over a newer edit makes the two undo each other forever.
+                if text != before.text { load(text) }
             }
             .onChange(of: selection) { _, new in
                 let at = Self.offset(new, in: shown)
@@ -46,9 +47,9 @@ struct PromptEditor: View {
                 // An edit moves the selection too; only a move alone is where the next edit starts.
                 if String(shown.characters) == before.text { before.point = Self.point(new, in: shown) }
             }
-            .onChange(of: caret) { _, new in
-                guard let new, new != Self.offset(selection, in: shown) else { return }
-                selection = AttributedTextSelection(insertionPoint: Self.index(new, in: shown))
+            .onChange(of: caret) {
+                guard let caret, caret != Self.offset(selection, in: shown) else { return }
+                selection = AttributedTextSelection(insertionPoint: Self.index(caret, in: shown))
             }
     }
 

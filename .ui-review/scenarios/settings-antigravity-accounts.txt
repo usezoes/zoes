@@ -2,7 +2,7 @@
 fixture sessions
 env FIXTURE_ANTIGRAVITY=two
 key cmd-,
-click #settings-section-7
+click #settings-section-6
 wait 600
 shot antigravity-accounts
 click #accounts-add

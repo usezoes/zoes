@@ -1609,13 +1609,13 @@ impl Desktop {
         self.fleet.sandboxes.state.just_ready = false;
         match section {
             // Agents counts every installed agent's models.
-            Section::Agents => self.load_models(cx),
+            Section::Agents | Section::Accounts => self.load_models(cx),
             Section::Git => self.load_models_of(&self.store.git.agent.clone(), cx),
             Section::Provider(i) => self.load_models_of(providers::IDS[i], cx),
             _ => {}
         }
         if section == Section::Accounts {
-            self.refresh_accounts(cx);
+            self.refresh_accounts(false, cx);
         }
         if matches!(section, Section::Cloud | Section::Phone | Section::Hosts) {
             self.refresh_cloud_on_open(cx);
@@ -1624,6 +1624,7 @@ impl Desktop {
 
     pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
         self.screen = self.settings.read(cx).back_to();
+        self.activity_changed(cx);
         cx.notify();
     }
 
@@ -1777,7 +1778,7 @@ impl Desktop {
 
     fn on_accounts_act(&mut self, act: &AccountsAct, window: &mut Window, cx: &mut Context<Self>) {
         match act {
-            AccountsAct::Reload => self.refresh_accounts(cx),
+            AccountsAct::Reload => self.refresh_accounts(true, cx),
             AccountsAct::SignIn(key) => self.sign_in_account(key.clone(), window, cx),
             AccountsAct::SetAuto { host, on } => self.set_auto_switch(host.clone(), *on, cx),
             AccountsAct::Menu(key) => {

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -53,12 +54,16 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.zoes.android.R
 import app.zoes.android.chat.SentPrompt
 import app.zoes.android.chat.composer.AttachPickers
 import app.zoes.android.chat.composer.AttachmentStrip
 import app.zoes.android.chat.composer.ConfirmFullAccess
+import app.zoes.android.chat.composer.SuggestList
+import app.zoes.android.chat.composer.above
 import app.zoes.android.chat.composer.accessIcon
 import app.zoes.android.chat.composer.rememberAttachPickers
 import app.zoes.android.design.Banner
@@ -83,7 +88,12 @@ import app.zoes.android.design.rememberBackdrop
 import app.zoes.android.design.rememberHaptics
 import app.zoes.android.pairing.EndedStrip
 import app.zoes.android.shell.Route
+import app.zoes.chat.Adapter
+import app.zoes.chat.Pick
+import app.zoes.chat.pick
 import app.zoes.chat.splitImages
+import app.zoes.chat.suggestions
+import app.zoes.chat.word
 import app.zoes.domain.AccessPill
 import app.zoes.domain.AgentName
 import app.zoes.domain.Dither
@@ -213,7 +223,8 @@ fun NewSessionScreen(first: HostModel, hosts: List<HostModel>, route: Route.NewS
                     if (launch == null) Note(setup, refused, host.credentials.machineName)
                     val density = LocalDensity.current
                     Composer(
-                        if (launch == null) prompt else followUp, setup, starting = launch != null, onStart = ::start,
+                        if (launch == null) prompt else followUp, setup, host, starting = launch != null, onStart = ::start,
+                        roomAbove = composerTop - with(density) { WindowInsets.statusBars.getTop(density).toDp() },
                         ready = launch == null && setup.ready && !images.uploading && !images.failed,
                         images = if (launch == null) images else emptyList(), picked = host.picked, onRefused = { refused = it },
                         modifier = Modifier.onFocusChanged { typing = it.hasFocus }.onGloballyPositioned { composerTop = with(density) { it.positionInRoot().y.toDp() } },
@@ -276,7 +287,9 @@ private fun Note(setup: Setup, refused: String?, machine: String) {
 private fun Composer(
     text: TextFieldState,
     setup: Setup,
+    host: HostModel,
     starting: Boolean,
+    roomAbove: Dp,
     ready: Boolean,
     images: List<Attachment>,
     picked: Attachments,
@@ -294,42 +307,71 @@ private fun Composer(
         onRefused(null)
         picked.attach(name, onRefused, read)
     }
-    ComposerBox(
-        text, hint, label = hint, modifier = modifier,
-        plus = {
-            PlusMenu(setup, pickers, enabled = !starting, onPick = {
-                if (AccessPill.confirms(it, setup.draft.access)) {
-                    haptics.warning()
-                    confirmingFull = true
-                } else {
-                    setup.pickAccess(it)
-                }
-            })
-        },
-        attached = {
-            if (images.isNotEmpty()) AttachmentStrip(images, locked = false, onDetach = picked::detach, onRetry = picked::retry)
-        },
-        trailing = {
-            Box(
-                Modifier.size(HitTarget).pressable(ready) {
-                    if (setup.draft.confirmsStart(setup.neverAsks)) {
+    Box {
+        ComposerBox(
+            text, hint, label = hint, modifier = modifier,
+            plus = {
+                PlusMenu(setup, pickers, enabled = !starting, onPick = {
+                    if (AccessPill.confirms(it, setup.draft.access)) {
                         haptics.warning()
-                        confirmingStart = true
+                        confirmingFull = true
                     } else {
-                        haptics.tap()
-                        onStart()
+                        setup.pickAccess(it)
                     }
-                },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(32.dp).background(if (ready) colors.text else colors.fill, CircleShape), Alignment.Center) {
-                    ZIcon(R.drawable.ic_arrow_up, tint = if (ready) colors.textInverse else colors.text3, size = 17.dp, label = "Start")
+                })
+            },
+            attached = {
+                if (images.isNotEmpty()) AttachmentStrip(images, locked = false, onDetach = picked::detach, onRetry = picked::retry)
+            },
+            trailing = {
+                Box(
+                    Modifier.size(HitTarget).pressable(ready) {
+                        if (setup.draft.confirmsStart(setup.neverAsks)) {
+                            haptics.warning()
+                            confirmingStart = true
+                        } else {
+                            haptics.tap()
+                            onStart()
+                        }
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(32.dp).background(if (ready) colors.text else colors.fill, CircleShape), Alignment.Center) {
+                        ZIcon(R.drawable.ic_arrow_up, tint = if (ready) colors.textInverse else colors.text3, size = 17.dp, label = "Start")
+                    }
                 }
-            }
-        },
-    )
+            },
+        )
+        if (!starting) SkillSuggestions(text, setup, host, roomAbove)
+    }
     if (confirmingFull) ConfirmFullAccess(setup.draft.provider, onDone = { confirmingFull = false }) { setup.pickAccess(Access.FULL) }
     if (confirmingStart) ConfirmFullAccess(setup.draft.provider, onDone = { confirmingStart = false }, action = "Start with Full", onConfirm = onStart)
+}
+
+@Composable
+private fun SkillSuggestions(draft: TextFieldState, setup: Setup, host: HostModel, roomAbove: Dp) {
+    val provider = setup.draft.provider
+    val project = setup.draft.project
+    val lists by host.skills.lists.collectAsState()
+    val adapter = remember(provider, setup.info) { Adapter(provider, setup.info?.chat) }
+    val text = draft.text.toString()
+    val cursor = draft.selection.max
+    var closedOn by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(text) { if (closedOn != text) closedOn = null }
+    val asks = setup.state.online && word(text, cursor, '/') != null && project.isNotEmpty() && setup.state.hello?.has(Caps.SKILLS) == true
+    LaunchedEffect(host, asks, provider, project) { if (asks) host.skills.list(provider, project) }
+    val listed = lists[provider to project].orEmpty()
+    val list = remember(text, cursor, adapter, listed, closedOn) {
+        if (closedOn == text) null else suggestions(text, cursor, adapter, listed, emptyList(), emptyList(), launching = true)
+    } ?: return
+    SuggestList(list, onPick = { row ->
+        val picked = pick(list, row, text, cursor, adapter)
+        if (picked is Pick.Draft) draft.edit {
+            replace(0, length, picked.text)
+            selection = TextRange(picked.cursor)
+        }
+    }, Modifier.above(roomAbove))
+    BackHandler { closedOn = text }
 }
 
 @Composable

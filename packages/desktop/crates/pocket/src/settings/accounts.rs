@@ -18,6 +18,7 @@ use store::LaunchPick;
 use theme::*;
 use ui::{StatusMark, Variant, status_pill};
 
+mod backups;
 mod list;
 mod sheet;
 
@@ -31,6 +32,8 @@ pub(crate) const MACHINE_MENU: &str = "accounts-machine";
 pub(crate) struct View {
     pub(crate) filter: Entity<InputState>,
     pub(crate) scope: Scope,
+    /// What the open backup menu edits.
+    pub(crate) backup: Option<backups::Slot>,
     hint: String,
 }
 
@@ -42,7 +45,7 @@ impl View {
                 cx.notify();
             }
         });
-        (Self { filter, scope: Scope::default(), hint: String::new() }, sub)
+        (Self { filter, scope: Scope::default(), backup: None, hint: String::new() }, sub)
     }
 }
 
@@ -301,14 +304,16 @@ impl Settings {
             .children((machines.len() > 1).then(|| self.machine_picker(&machines, &scope, cx)));
         let found =
             list::match_line(&rows, &machines, &scope, &query).map(|line| div().ml(px(2.)).mb(px(-7.)).text_size(px(12.)).text_color(TEXT_3).child(line));
-        let policies: Vec<Div> = self
-            .side
-            .accounts
-            .machines
-            .iter()
-            .filter(|m| scope.includes(&m.host) && m.auto_switch.is_some())
-            .map(|m| self.auto_switch_row(m, all, cx))
-            .collect();
+        let mut policies = Vec::new();
+        for m in self.side.accounts.machines.iter().filter(|m| scope.includes(&m.host)) {
+            if m.auto_switch.is_some() {
+                policies.push(self.auto_switch_row(m, all, cx));
+                policies.extend(self.backup_rows(m, all, cx));
+            }
+            if let Some(on) = m.claude_usage {
+                policies.push(self.claude_usage_row(m, all, on, cx));
+            }
+        }
         let policy = (!policies.is_empty()).then(|| card(policies));
         let mut lines = Vec::new();
         for r in &rows {
@@ -330,7 +335,7 @@ impl Settings {
             .text_size(px(12.))
             .line_height(px(16.))
             .text_color(TEXT_3)
-            .child(t("New sessions start on the selected account, unless their project picks one in Settings \u{203a} Projects. Usage is checked every 5 minutes while Zoes is open."));
+            .child(t("New sessions start on the selected account, unless their project picks one in Settings \u{203a} Projects. Zoes checks Codex and Antigravity usage every 5 minutes while open."));
         div().flex().flex_col().gap(px(12.)).child(toolbar).children(found).children(policy).children(list).child(caption)
     }
 
@@ -363,24 +368,46 @@ impl Settings {
             .child(clear)
     }
 
-    /// Whether the machine moves a session at its account's limit to another; off while no agent has a second account there.
+    /// Whether the machine moves a session at its account's limit to another or to a backup model; off while neither could help there.
     fn auto_switch_row(&self, m: &MachineSide, named: bool, cx: &mut Context<Self>) -> Div {
         let (host, list) = (&m.host, m.list.as_slice());
         let many = LaunchPick::PROVIDERS.into_iter().any(|p| accounts::shared(list, p));
-        let on = many && m.auto_switch == Some(true);
+        // One account still has its backup models.
+        let usable = many || m.backups.is_some();
+        let on = usable && m.auto_switch == Some(true);
         let hint = if many {
-            t("A session that hits its limit resumes on the account with the most left")
+            t("A session near its limit continues on the account with the most left. If you picked its account, it moves only at the limit.")
+        } else if usable {
+            t("At a limit, a session continues on a backup model. Add a second account of the same agent to switch between them too.")
         } else {
             t("Add a second account of the same agent to switch between them")
         };
         let id = SharedString::from(format!("accounts-auto-{}", host.as_deref().unwrap_or_default()));
         let host = host.clone();
         let switch = switch(SharedString::from(format!("{id}-switch")), on);
-        let toggle = div().id(id).flex_none().child(switch).when(!many, |d| d.opacity(0.45)).when(many, |d| {
+        let toggle = div().id(id).flex_none().child(switch).when(!usable, |d| d.opacity(0.45)).when(usable, |d| {
             d.cursor_pointer()
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Accounts(AccountsAct::SetAuto { host: host.clone(), on: !on }))))
         });
-        let title = if named {
+        let title = self.policy_title(m, named, t("Switch accounts near a limit"));
+        row(title, Some(hint), toggle).min_h(px(57.5))
+    }
+
+    fn claude_usage_row(&self, m: &MachineSide, named: bool, on: bool, cx: &mut Context<Self>) -> Div {
+        let host = m.host.clone();
+        let id = SharedString::from(format!("accounts-claude-usage-{}", host.as_deref().unwrap_or_default()));
+        let toggle = div().id(id.clone()).flex_none().cursor_pointer().child(switch(SharedString::from(format!("{id}-switch")), on)).on_click(cx.listener(
+            move |_, _: &ClickEvent, _, cx| {
+                let msg = accounts::claude_usage_op(!on);
+                cx.emit(SettingsEvent::Accounts(AccountsAct::Op { host: host.clone(), msg }))
+            },
+        ));
+        let title = self.policy_title(m, named, t("Claude Code usage access"));
+        row(title, Some(t("Ask Claude Code for limits without sending a prompt. Turning this off clears the meters.")), toggle).min_h(px(57.5))
+    }
+
+    fn policy_title(&self, m: &MachineSide, named: bool, title: impl IntoElement) -> AnyElement {
+        if named {
             div()
                 .flex()
                 .items_center()
@@ -389,12 +416,11 @@ impl Settings {
                     div().flex().items_center().gap(px(6.)).text_size(px(12.)).text_color(TEXT_2).child(self.machine_tile(&m.host, 18.)).child(m.title.clone()),
                 )
                 .child(div().text_color(TEXT_4).child("\u{b7}"))
-                .child(t("Switch accounts at a limit"))
+                .child(title)
                 .into_any_element()
         } else {
-            t("Switch accounts at a limit").into_any_element()
-        };
-        row(title, Some(hint), toggle).min_h(px(57.5))
+            title.into_any_element()
+        }
     }
 
     fn account_row(&self, m: &MachineSide, a: &Account, shared: bool, named: bool, now: i64, cx: &mut Context<Self>) -> Div {

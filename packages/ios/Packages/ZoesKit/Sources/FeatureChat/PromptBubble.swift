@@ -112,15 +112,15 @@ struct BubbleText: View {
     }
 
     static func styled(_ segments: [Bubble.Segment]) -> Text {
-        segments.reduce(Text(verbatim: "")) { acc, s in
+        Text.joined(segments.map { s in
             switch s.kind {
-            case .plain: Text("\(acc)\(Text(verbatim: s.text))")
-            case .command: Text("\(acc)\(chip(s.text, .chip))")
-            case .mention: Text("\(acc)\(chip("@" + s.text, .chip))")
-            case .code: Text("\(acc)\(chip(s.text, .code))")
-            case .link(let url): Text("\(acc)\(link(s.text, url))")
+            case .plain: Text(verbatim: s.text)
+            case .command: chip(s.text, .chip)
+            case .mention: chip("@" + s.text, .chip)
+            case .code: chip(s.text, .code)
+            case .link(let url): link(s.text, url)
             }
-        }
+        })
     }
 
     private static func chip(_ text: String, _ kind: PromptStyle.Chip) -> Text {

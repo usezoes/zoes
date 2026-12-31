@@ -24,9 +24,9 @@ func (codex) unset() []string {
 	return []string{"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}
 }
 
-func (codex) identity(s *Store, id string) (email, plan string) {
+func (codex) identity(s *Store, id string) person {
 	claims := jwtClaims(s.codexAuth(id).Tokens.IDToken)
-	return claims.Email, title(claims.Auth.Plan)
+	return person{claims.Email, claims.Auth.AccountID, title(claims.Auth.Plan)}
 }
 
 func (codex) status(s *Store, id string) (bool, bool) {
