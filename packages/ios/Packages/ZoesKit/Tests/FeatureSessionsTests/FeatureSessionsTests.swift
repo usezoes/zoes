@@ -181,6 +181,7 @@ struct WorkspacesTests {
     func rollUp() {
         #expect(Workspaces.label(.working, count: 2) == "2 working")
         #expect(Workspaces.label(.needsYou, count: 1) == "1 needs you")
+        #expect(Workspaces.label(.needsYou, count: 2) == "2 need you")
         #expect(Workspaces.label(.failed, count: 1) == "1 failed")
         #expect(Workspaces.label(.done, count: 2) == "2 done")
         #expect(Workspaces.label(.idle, count: 3) == nil)
@@ -289,7 +290,7 @@ struct HomeTests {
         #expect(detail([], ["run"]) == "1 session")
         #expect(detail(["done"], ["run"]) == "1 up next · 2 sessions")
         let host = HomeSample.host()
-        let view = HomeView(host: host, mac: "m")
+        let view = HomeView(host: host, mac: "m", machines: [host])
         let choices = view.scopeChoices(view.sources)
         #expect(choices.map(\.name) == ["All projects"] + host.homeList().sections.map(\.name) + ["Threads"])
         #expect(choices.last?.detail != "No sessions" && choices[0].groups[0].recent.count >= choices[1].groups[0].recent.count)

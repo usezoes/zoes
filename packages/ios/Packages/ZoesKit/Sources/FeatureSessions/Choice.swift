@@ -1,4 +1,5 @@
 import DesignSystem
+import Domain
 import SwiftUI
 
 /// Data, so the app's system menu and the gallery's drawing of it list the same rows.
@@ -14,6 +15,26 @@ struct Choice: Identifiable {
 
     var item: MenuItem {
         MenuItem(title, icon: icon, checked: checked, destructive: destructive, action: action)
+    }
+}
+
+extension Choice {
+    static func sorts(_ sort: Binding<Sidebar.SessionSort>) -> [Choice] {
+        [("Newest", .newest), ("Status", .status), ("Recent activity", .activity), ("Name", .name)].map { title, value in
+            Choice(title: title, checked: sort.wrappedValue == value) { sort.wrappedValue = value }
+        }
+    }
+}
+
+@MainActor
+struct GroupingMenu: View {
+    @Binding var grouping: HomeGrouping
+
+    var body: some View {
+        Submenu("Group by", value: grouping == .project ? "Project" : "Status", icon: Icon.layers.image(size: 17)) {
+            MenuChoice("Project", picked: grouping == .project) { grouping = .project }
+            MenuChoice("Status", picked: grouping == .status) { grouping = .status }
+        }
     }
 }
 

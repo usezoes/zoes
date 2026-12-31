@@ -21,16 +21,52 @@ struct PhoneRoot: View {
 @MainActor
 private struct PhoneSection: View {
     let app: AppModel
-    let navigator: Navigator
+    @Bindable var navigator: Navigator
+    @State private var folds = DrawerFolds()
 
     var body: some View {
         let _ = BodyCount.hit("PhoneSection")
+        Drawer(isOpen: $navigator.showsDrawer, enabled: navigator.sessionsPath.isEmpty) {
+            PhoneDrawer(app: app, navigator: navigator, folds: $folds)
+                .macSwitcher(app: app, navigator: navigator)
+        } content: {
+            PhoneStack(app: app, navigator: navigator)
+        }
+        .onChange(of: navigator.sessionsPath) { _, path in if !path.isEmpty { navigator.showsDrawer = false } }
+        .safeAreaInset(edge: .top, spacing: 0) { PhoneHeldLink(app: app, navigator: navigator) }
+    }
+}
+
+@MainActor
+private struct PhoneStack: View {
+    let app: AppModel
+    let navigator: Navigator
+
+    var body: some View {
         NavigationStack(path: Binding(get: { navigator.sessionsPath }, set: { navigator.setPath($0, for: .sessions) })) {
             PhoneHome(app: app, navigator: navigator)
                 .macSwitcher(app: app, navigator: navigator)
                 .routeDestinations(app: app, navigator: navigator, banner: true)
         }
-        .safeAreaInset(edge: .top, spacing: 0) { PhoneHeldLink(app: app, navigator: navigator) }
+    }
+}
+
+@MainActor
+private struct PhoneDrawer: View {
+    let app: AppModel
+    let navigator: Navigator
+    @Binding var folds: DrawerFolds
+
+    var body: some View {
+        HomeDrawer(
+            host: navigator.homeHost(in: app), all: navigator.allMachines ? app.sessionHosts : nil, folds: $folds,
+            open: { route in
+                // The screen is already there as the drawer slides shut, instead of pushing on a moving stack.
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { navigator.openFromHome(route, in: app) }
+            },
+            close: { navigator.showsDrawer = false })
     }
 }
 
@@ -41,13 +77,16 @@ private struct PhoneHome: View {
 
     var body: some View {
         let host = navigator.homeHost(in: app)
-        Destination.root(
-            .sessions, host: host, app: app, allMachines: navigator.allMachines, pair: { navigator.pairing = PairingRequest() },
-            open: { navigator.openFromHome($0, in: app) },
-            leave: navigator.leave)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if host?.reachability(at: .now).isFinal != false { HomeBar(host: host) { navigator.push(.settings) } }
-            }
+        if let host, !host.reachability(at: .now).isFinal {
+            HomeOverview(
+                host: host, all: navigator.allMachines ? app.sessionHosts : nil, open: { navigator.openFromHome($0, in: app) },
+                showDrawer: { navigator.showsDrawer = true })
+        } else {
+            Destination.root(
+                .sessions, host: host, app: app, pair: { navigator.pairing = PairingRequest() }, open: { navigator.openFromHome($0, in: app) },
+                leave: navigator.leave)
+                .safeAreaInset(edge: .top, spacing: 0) { HomeBar(host: host) { navigator.push(.settings) } }
+        }
     }
 }
 

@@ -15,6 +15,6 @@ public struct UpNextList: View {
     }
 
     public var body: some View {
-        HomeView(host: host, mac: host.mac, open: open, sidebar: true)
+        HomeView(host: host, mac: host.mac, open: open)
     }
 }

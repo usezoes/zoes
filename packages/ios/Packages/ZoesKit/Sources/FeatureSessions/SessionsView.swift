@@ -19,15 +19,15 @@ public struct SessionsView: View {
         self.leave = leave
     }
 
-    package static func allMachines(_ hosts: [HostModel], host: HostModel, sidebar: Bool, open: @escaping (Route) -> Void) -> some View {
-        HomeView(host: host, mac: host.mac, open: open, sidebar: sidebar, machines: hosts)
+    package static func allMachines(_ hosts: [HostModel], host: HostModel, open: @escaping (Route) -> Void) -> some View {
+        HomeView(host: host, mac: host.mac, open: open, machines: hosts)
     }
 
     public var body: some View {
         let mac = route.mac ?? host.hello?.serverId ?? host.id
         switch route {
         case .project(_, let path):
-            HomeView(host: host, mac: mac, only: path, open: open)
+            HomeView(host: host, mac: mac, only: .project(path), open: open)
         case .trees(_, let project):
             TreesView(host: host, mac: mac, project: project, open: open)
         case .worktree(_, let path):

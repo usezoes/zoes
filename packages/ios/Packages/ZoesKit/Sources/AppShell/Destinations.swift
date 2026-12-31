@@ -94,7 +94,7 @@ struct Destination: View {
                 if host.reachability(at: .now).isFinal {
                     EndedView(app: app, host: host)
                 } else if allMachines {
-                    SessionsView.allMachines(app.sessionHosts, host: host, sidebar: upNext, open: open)
+                    SessionsView.allMachines(app.sessionHosts, host: host, open: open)
                 } else if upNext && tree == nil {
                     UpNextList(host: host, open: open)
                 } else {

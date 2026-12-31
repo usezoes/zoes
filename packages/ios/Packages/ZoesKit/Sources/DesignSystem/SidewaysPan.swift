@@ -6,13 +6,15 @@
     /// ends, how fast, in points a second). A SwiftUI drag on a row of a scroll view holds up the scroll and leaves the
     /// row's link pressed, so a vertical drag that starts on a row opens it instead of scrolling.
     public struct SidewaysPan: UIGestureRecognizerRepresentable {
+        let enabled: Bool
         let began: () -> Void
         let moved: (CGFloat) -> Void
         let ended: (_ x: CGFloat, _ velocity: CGFloat) -> Void
         /// The system took the touch (a multitasking gesture, a call); nothing is run.
         let cancelled: () -> Void
 
-        public init(began: @escaping () -> Void = {}, moved: @escaping (CGFloat) -> Void, ended: @escaping (_ x: CGFloat, _ velocity: CGFloat) -> Void, cancelled: @escaping () -> Void) {
+        public init(enabled: Bool = true, began: @escaping () -> Void = {}, moved: @escaping (CGFloat) -> Void, ended: @escaping (_ x: CGFloat, _ velocity: CGFloat) -> Void, cancelled: @escaping () -> Void) {
+            self.enabled = enabled
             self.began = began
             self.moved = moved
             self.ended = ended
@@ -24,7 +26,12 @@
         public func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
             let pan = UIPanGestureRecognizer()
             pan.delegate = context.coordinator
+            pan.isEnabled = enabled
             return pan
+        }
+
+        public func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+            if recognizer.isEnabled != enabled { recognizer.isEnabled = enabled }
         }
 
         public func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {

@@ -40,6 +40,7 @@ struct RowActions: ViewModifier {
     let host: HostModel
     @Binding var action: RowAction?
     var machines: [HostModel]?
+    var notices = true
     var deleting: (() -> Void)?
     @State private var name = ""
     @State private var failure: String?
@@ -96,6 +97,7 @@ struct RowActions: ViewModifier {
                 notice()
             }
             .onDisappear { visible = false }
+            .onChange(of: notices) { notice() }
             .onChange(of: hosts.map(\.workspace.removals)) { notice() }
             .onChange(of: hosts.map(\.workspace.creations)) { notice() }
             .onChange(of: toast?.id) { _, id in if id == nil { notice() } }
@@ -153,7 +155,7 @@ struct RowActions: ViewModifier {
 
     /// Says what happened while this list was out of sight, or since: one list says it, the one on screen.
     private func notice() {
-        guard visible, action == nil, toast?.lasts == nil else { return }
+        guard visible, notices, action == nil, toast?.lasts == nil else { return }
         for machine in hosts {
             guard let failed = machine.workspace.takeFailedRemoval() else { continue }
             Haptics.warning()
@@ -242,8 +244,8 @@ struct RowActions: ViewModifier {
 
 extension View {
     @MainActor
-    func rowActions(_ host: HostModel, _ action: Binding<RowAction?>, machines: [HostModel]? = nil, deleting: (() -> Void)? = nil) -> some View {
-        modifier(RowActions(host: host, action: action, machines: machines, deleting: deleting))
+    func rowActions(_ host: HostModel, _ action: Binding<RowAction?>, machines: [HostModel]? = nil, notices: Bool = true, deleting: (() -> Void)? = nil) -> some View {
+        modifier(RowActions(host: host, action: action, machines: machines, notices: notices, deleting: deleting))
     }
 }
 

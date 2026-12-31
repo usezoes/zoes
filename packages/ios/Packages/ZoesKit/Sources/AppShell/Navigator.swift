@@ -64,6 +64,7 @@ public final class Navigator {
         didSet { if tree != oldValue { held = nil } }
     }
     public var pairing: PairingRequest?
+    var showsDrawer = false
     /// A link that arrived before its Mac connected, opened once it does.
     public private(set) var held: DeepLink?
     /// What each place last showed on the iPad, as the desktop's worktrees each keep their own tabs.
