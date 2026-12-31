@@ -80,4 +80,4 @@ For commercial distribution or paid hosting, [contact the maintainers](https://g
 
 Earlier versions released under MIT remain under MIT. See [NOTICE](NOTICE) for the original terms and [third-party notices](packages/desktop/THIRD_PARTY.md) for bundled components.
 
-The Zoes name and icon are [trademarks](TRADEMARKS.md).
+The Zoes name and icon are [trademarks](TRADEMARKS.md). Zoes is not affiliated with, endorsed by, or connected to Zoes Security.

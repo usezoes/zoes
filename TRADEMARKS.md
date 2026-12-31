@@ -5,3 +5,5 @@
 The [Sustainable Use License 1.0](LICENSE) covers the Zoes code in this repository. Use of these trademarks is subject to applicable law.
 
 Other product names and icons in this repository, such as the agent icons listed in [THIRD_PARTY.md](packages/desktop/THIRD_PARTY.md), are trademarks of their owners and are used only to identify those products.
+
+Zoes is not affiliated with, endorsed by, or connected to Zoes Security.
