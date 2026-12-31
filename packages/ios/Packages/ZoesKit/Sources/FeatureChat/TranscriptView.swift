@@ -17,20 +17,22 @@ struct RowFrames: PreferenceKey {
     static func reduce(value: inout [RowFrame], nextValue: () -> [RowFrame]) { value.append(contentsOf: nextValue()) }
 }
 
-/// Caps the scrolls to the end that layout makes at one per frame of the fastest display. Each lays the list out again
-/// inside the same pass, so a list that can't settle would otherwise never hand the main thread back.
+/// Caps the scrolls that layout makes at four per frame of the fastest display; a row easing taller takes one or more.
+/// Each lays the list out again inside the same pass, so a list that can't settle would otherwise never hand the main
+/// thread back.
 struct SnapLimit {
-    private static let perSecond = 120
+    private static let window = 0.1
+    private static let most = 48
     private var started = Date.distantPast
     private var count = 0
 
     mutating func allows(at now: Date) -> Bool {
-        if now.timeIntervalSince(started) >= 1 {
+        if now.timeIntervalSince(started) >= Self.window {
             started = now
             count = 0
         }
         count += 1
-        return count <= Self.perSecond
+        return count <= Self.most
     }
 }
 
@@ -44,6 +46,8 @@ final class ScrollState {
     var following = true
     /// The user's finger or a flick's momentum moves the list.
     var dragging = false
+    /// The user brought the list back to its end since taking it.
+    private var arrived = false
     /// A scroll to the end is animating: snapping to the end meanwhile would cut it short.
     var glide: Task<Void, Never>?
     /// When the last prompt went out, and the store's counts of sends and steers then; nil until first read.
@@ -51,6 +55,8 @@ final class ScrollState {
     var seen: (sends: Int, steers: Int)?
     /// The store's steers when the held prompt went out; nil once its reply fills the chat.
     var heldSteers: Int?
+    /// The held prompt's own row was seen: until then the last prompt found is the turn before's.
+    var landed = false
     /// A prompt went out, to come in once its row lands.
     var arriving = false
     /// The reply filled the chat under a held prompt: the list stays put as it streams on, even at its end and through
@@ -67,8 +73,14 @@ final class ScrollState {
     var olderBuilt = false
 
     func laidOut(distance: CGFloat) {
+        if dragging && distance <= 2 && self.distance > 2 { arrived = true }
         self.distance = distance
-        followAtEnd()
+        followAtEnd(within: 2)
+    }
+
+    /// Whether the list scrolls back to its place, `off` points away.
+    func strays(_ off: CGFloat) -> Bool {
+        following && !dragging && glide == nil && abs(off) > 0.5
     }
 
     func stopGlide() {
@@ -82,14 +94,16 @@ final class ScrollState {
         if moving {
             stopGlide()
             following = false
+            arrived = false
         } else {
-            // A flick's last frame is laid out before it rests, and none may follow.
-            followAtEnd()
+            // A flick's last frame is laid out before it rests, and none may follow. A row easing taller may have moved
+            // the end on a line or two since the list got there.
+            followAtEnd(within: arrived ? 60 : 2)
         }
     }
 
-    private func followAtEnd() {
-        if !dragging && !parked && distance <= 2 { following = true }
+    private func followAtEnd(within slack: CGFloat) {
+        if !dragging && !parked && distance <= slack { following = true }
     }
 }
 
@@ -286,7 +300,7 @@ struct TranscriptView: View {
         }
         noteSend()
         scroll.frames = frames
-        hold(frames)
+        let held = hold(frames)
         let viewport = scroll.viewport
         let end = frames.first { $0.ix == RowFrame.end }
         let distance = end.map { $0.minY - viewport } ?? .infinity
@@ -295,12 +309,14 @@ struct TranscriptView: View {
         scroll.laidOut(distance: distance)
         // Rows grew under a list that keeps to its end: it's back there below, so the pill stays as it was.
         // The end above the viewport's bottom: the viewport grew as the keyboard went down.
-        let snaps = scroll.following && abs(distance) > 2 && !scroll.dragging && scroll.glide == nil
+        // A held prompt keeps by its own row: the room under it lags its reply by an update, so going to the end would
+        // push it up.
+        let snaps = scroll.strays(held?.top ?? distance)
         let showJump = snaps || scroll.following && scroll.glide != nil ? floating.jump : jumpVisibility(wasShown: floating.jump, distance: distance)
         if showJump != floating.jump { floating.jump = showJump }
         if snaps {
             if scroll.snapLimit.allows(at: .now) {
-                scroll.proxy?.scrollTo(endId, anchor: .bottom)
+                if let held { scroll.proxy?.scrollTo(held.id, anchor: .top) } else { scroll.proxy?.scrollTo(endId, anchor: .bottom) }
             } else {
                 // Given up on a list that can't settle: the pill is the way back to its end.
                 scroll.following = false
@@ -348,6 +364,7 @@ struct TranscriptView: View {
         scroll.parked = false
         guard sent else { return }
         scroll.heldSteers = now.steers
+        scroll.landed = false
         // Marked here, as this can run in the list's body; `hold` starts the entrance once layout has run.
         scroll.arriving = !reduceMotion
         let at = scroll.sentAt
@@ -358,29 +375,41 @@ struct TranscriptView: View {
     }
 
     /// Pads the list's end so the sent prompt sits at the top with its reply growing under it, and lets go once the
-    /// reply fills the chat, parking the list there. A prompt scrolled out of the built rows keeps the room it had.
-    /// Not let go right after the send: until the prompt's row lands, the last one found is the turn before's.
-    private func hold(_ frames: [RowFrame]) {
-        guard let steers = scroll.heldSteers else { return }
+    /// reply fills the chat, parking the list there. A prompt scrolled out of the built rows keeps the room it had until
+    /// the list is back at an end the reply has pushed it out of.
+    /// Not let go right after the send: until the prompt's row lands, the last one found is the turn before's. Returns the
+    /// row to keep at the top and where it is, infinitely far when it isn't built; nil when none is held.
+    @discardableResult
+    private func hold(_ frames: [RowFrame]) -> (id: String, top: CGFloat)? {
+        guard let steers = scroll.heldSteers else { return nil }
         let rows = store.session.rows
-        guard let ix = PromptHold.row(rows, steers: store.steers - steers),
-            let top = frames.first(where: { $0.ix == ix }),
-            let last = frames.first(where: { $0.ix == rows.count - 1 })
-        else { return }
-        let height = PromptHold.room(viewport: scroll.viewport, below: last.maxY - top.minY)
-        if height == 0 && Date.timeIntervalSinceReferenceDate - scroll.sentAt >= Self.landing {
-            scroll.heldSteers = nil
-            scroll.parked = true
-            scroll.following = false
-        }
-        if abs(height - room.height) > 0.5 { room.height = height }
+        guard let ix = PromptHold.row(rows, steers: store.steers - steers) else { return nil }
+        let waited = Date.timeIntervalSinceReferenceDate - scroll.sentAt >= Self.landing
         // The store counts the send before its row lands, and layout can run between (the composer shrinking as its
         // draft clears): the last prompt found then is the turn before's. The sent one shows as pending until echoed.
-        // Only onto a list that jumps to hold it: the prompt slides to the screen's top, where its row then is.
-        if scroll.arriving, case .pending = rows[ix], scroll.following, !scroll.dragging {
-            scroll.arriving = false
-            enter(ix)
+        if case .pending = rows[ix] { scroll.landed = true }
+        let top = frames.first { $0.ix == ix }
+        let last = frames.first { $0.ix == rows.count - 1 }
+        if top == nil, last != nil, waited {
+            scroll.heldSteers = nil
+            room.height = 0
         }
+        if let top, let last {
+            let height = PromptHold.room(viewport: scroll.viewport, below: last.maxY - top.minY)
+            if height == 0 && waited {
+                scroll.heldSteers = nil
+                scroll.parked = true
+                scroll.following = false
+            }
+            if abs(height - room.height) > 0.5 { room.height = height }
+            // Only onto a list that jumps to hold it: the prompt slides to the screen's top, where its row then is.
+            if scroll.arriving, case .pending = rows[ix], scroll.following, !scroll.dragging {
+                scroll.arriving = false
+                enter(ix)
+            }
+        }
+        guard scroll.heldSteers != nil, scroll.landed || waited else { return nil }
+        return (store.session.ids[ix], top?.minY ?? .infinity)
     }
 
     /// Starts the prompt's entrance from the update its row lands in, as Monocode's `riseIntoAnchor` does.
@@ -461,7 +490,12 @@ private struct RowSlot: View {
     let actions: RowActions
 
     var body: some View {
-        RowView(item: box.item, provider: provider, actions: actions).equatable()
+        let row = RowView(item: box.item, provider: provider, actions: actions).equatable()
+        if case .text(let text) = box.item.content {
+            row.modifier(EasedHeight(opening: text.revealing && !box.everShown))
+        } else {
+            row
+        }
     }
 }
 

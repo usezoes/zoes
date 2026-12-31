@@ -23,6 +23,7 @@ final class RowBox {
     /// On screen, so it follows the store; off screen it's brought up to date when it comes back.
     @ObservationIgnored fileprivate var shown = false
     @ObservationIgnored fileprivate var stale = false
+    @ObservationIgnored fileprivate(set) var everShown = false
 
     fileprivate init(_ item: RowItem) {
         self.item = item
@@ -61,6 +62,7 @@ final class TranscriptRows {
     func appeared(_ id: String) {
         guard let box = boxes[id] else { return }
         box.shown = true
+        box.everShown = true
         if box.stale {
             box.stale = false
             update(box, id)

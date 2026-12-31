@@ -182,15 +182,32 @@ func agentTree() {
     #expect(rows.first { $0.index == 3 }?.through == [true])
 }
 
-@Test("layout scrolls to the end at most 120 times a second, and may again the next second")
-func layoutScrollsToTheEndAreCappedPerSecond() {
+@Test("layout scrolls a list at most 48 times in a tenth of a second, and may again in the next")
+func layoutScrollsAreCapped() {
     var limit = SnapLimit()
     let start = Date(timeIntervalSinceReferenceDate: 0)
-    let burst = (0..<121).map { _ in limit.allows(at: start) }
-    #expect(burst.filter { $0 }.count == 120)
+    let burst = (0..<49).map { _ in limit.allows(at: start) }
+    #expect(burst.filter { $0 }.count == 48)
     #expect(burst.last == false)
-    let nextSecond = limit.allows(at: start.addingTimeInterval(1))
-    #expect(nextSecond)
+    let next = limit.allows(at: start.addingTimeInterval(0.1))
+    #expect(next)
+}
+
+@Test("two scrolls a frame at 120 Hz, as a row easing taller makes, are never capped")
+func anEasingRowStaysUnderTheScrollCap() {
+    var limit = SnapLimit()
+    let frames = (0..<240).map { limit.allows(at: Date(timeIntervalSinceReferenceDate: Double($0 / 2) / 120)) }
+    #expect(!frames.contains(false))
+}
+
+@Test("a row eases to its new height when its text changes, not when it first shows or the screen turns")
+func rowsEaseOnlyAsTheirTextChanges() {
+    let short = CGSize(width: 361, height: 40), tall = CGSize(width: 361, height: 80)
+    #expect(EasedHeight.eases(from: short, to: tall, opening: false))
+    #expect(EasedHeight.eases(from: tall, to: short, opening: false))
+    #expect(!EasedHeight.eases(from: nil, to: short, opening: false))
+    #expect(EasedHeight.eases(from: nil, to: short, opening: true))
+    #expect(!EasedHeight.eases(from: short, to: CGSize(width: 700, height: 20), opening: false))
 }
 
 @Test("the Simulator page's posts read as a shot, a prompt or a close, and anything else is ignored")
@@ -339,6 +356,17 @@ private final class Reads {
 }
 
 @MainActor
+@Test("a list that follows goes back for less than a line, and not under a finger")
+func aFollowingListGoesBackForLessThanALine() {
+    let scroll = ScrollState()
+    #expect(scroll.strays(1))
+    #expect(scroll.strays(-1))
+    #expect(!scroll.strays(0.5))
+    scroll.userMoves(true)
+    #expect(!scroll.strays(100))
+}
+
+@MainActor
 @Test func aListFlickedToItsEndFollowsOnceItRests() {
     let scroll = ScrollState()
     scroll.userMoves(true)
@@ -346,6 +374,30 @@ private final class Reads {
     #expect(!scroll.following)
     scroll.userMoves(false)
     #expect(scroll.following)
+}
+
+@MainActor
+@Test("a list flicked to its end follows even if a row eased taller before it rested")
+func aListFlickedToAnEasingEndFollows() {
+    let scroll = ScrollState()
+    scroll.userMoves(true)
+    scroll.laidOut(distance: 300)
+    scroll.laidOut(distance: -20)
+    scroll.laidOut(distance: 25)
+    scroll.userMoves(false)
+    #expect(scroll.following)
+}
+
+@MainActor
+@Test("a list nudged up from its end stays there")
+func aListNudgedUpFromItsEndStaysThere() {
+    let scroll = ScrollState()
+    scroll.laidOut(distance: 0)
+    scroll.userMoves(true)
+    scroll.laidOut(distance: 1)
+    scroll.laidOut(distance: 25)
+    scroll.userMoves(false)
+    #expect(!scroll.following)
 }
 
 @MainActor
