@@ -2,12 +2,13 @@
 // Run by the stub in fixture.ts as `bun gh-prs.ts <gh's arguments>`; what changed is kept in $HOME/gh-prs.json.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { worst } from "./gh-prs-worst";
 
-type Check = [name: string, outcome: "SUCCESS" | "FAILURE" | "SKIPPED" | "RUNNING"];
+export type Check = [name: string, outcome: "SUCCESS" | "FAILURE" | "SKIPPED" | "RUNNING"];
 type Said = { id: string; author: string; body: string; ago: number };
 type Thread = { id: string; path: string; line: number; hunk: string; resolved: boolean; comments: Said[] };
-type Pr = {
-  repo: string; number: number; title: string; author: string; branch: string; ago: number; add: number; del: number;
+export type Pr = {
+  repo: string; number: number; title: string; author: string; branch: string; base?: string; ago: number; add: number; del: number;
   bot?: boolean; state?: "OPEN" | "MERGED" | "CLOSED"; draft?: boolean; asked?: string[]; review?: string; approvedBy?: string[]; mergeable?: string;
   blocked?: boolean; labels?: string[]; checks: Check[]; body: string; threads?: Thread[]; notes?: Said[]; sees: string[];
 };
@@ -15,7 +16,7 @@ type Pr = {
 // No GitHub login has an underscore, so no stranger's picture is fetched for these, the accounts signed in included.
 const HOUR = 3_600_000;
 const passed = (...names: string[]): Check[] => names.map((n) => [n, "SUCCESS"]);
-const seed: Pr[] = [
+const demo: Pr[] = [
   {
     repo: "acme/app-android", number: 128, title: "fix(terminal): keep the last reveal after a restored session comes back", author: "sam_s", branch: "fix/restore-handoff",
     ago: 2, add: 84, del: 19, labels: ["bug", "terminal"], review: "CHANGES_REQUESTED", blocked: true, sees: ["sam_s"],
@@ -64,7 +65,8 @@ const seed: Pr[] = [
 
 const args = process.argv.slice(2);
 const kept = join(process.env.HOME!, "gh-prs.json");
-const prs: Pr[] = existsSync(kept) ? JSON.parse(readFileSync(kept, "utf8")) : seed;
+const seeds: Record<string, Pr[]> = { worst, none: [] };
+const prs: Pr[] = existsSync(kept) ? JSON.parse(readFileSync(kept, "utf8")) : (seeds[process.env.FIXTURE_GH_PRS ?? ""] ?? demo);
 const me = process.env.GH_TOKEN?.replace("stub-", "") || "sam_s";
 const urlOf = (p: Pr) => `https://github.com/${p.repo}/pull/${p.number}`;
 const at = (ago: number) => new Date(Date.now() - ago * HOUR).toISOString();
@@ -77,7 +79,7 @@ const check = (p: Pr) => ([name, o]: Check, i: number) => ({ __typename: "CheckR
 const state = (p: Pr) => ({ state: p.state ?? "OPEN", isDraft: !!p.draft, mergeable: p.mergeable ?? "MERGEABLE", mergeStateStatus: p.blocked ? "BLOCKED" : "CLEAN", reviewDecision: p.review ?? "" });
 
 const view = (p: Pr) => ({
-  ...state(p), number: p.number, title: p.title, url: urlOf(p), body: p.body, headRefOid: `${p.number}`.padEnd(40, "a"), baseRefName: "main", author: { login: p.author }, createdAt: at(p.ago + 20),
+  ...state(p), number: p.number, title: p.title, url: urlOf(p), body: p.body, headRefOid: `${p.number}`.padEnd(40, "a"), baseRefName: p.base ?? "main", author: { login: p.author }, createdAt: at(p.ago + 20),
   statusCheckRollup: p.checks.map(check(p)), labels: (p.labels ?? []).map((name) => ({ name, color: "8e4ec6" })), additions: p.add, deletions: p.del,
   latestReviews: [...(p.approvedBy ?? []).map((login) => ({ author: { login }, state: "APPROVED" })), ...(p.review === "CHANGES_REQUESTED" ? [{ author: { login: "rina_s" }, state: "CHANGES_REQUESTED" }] : [])],
   reviewRequests: (p.asked ?? []).map((login) => ({ login })), reviews: [],
@@ -118,11 +120,11 @@ function graphql() {
     const q = flag("q");
     const mine = prs.filter((p) => p.sees.includes(me) && q.includes("is:open") === ((p.state ?? "OPEN") === "OPEN") && (!q.includes("review-requested") || p.asked?.includes(me)));
     const nodes = mine.sort((a, b) => a.ago - b.ago).map((p) => ({
-      ...state(p), url: urlOf(p), number: p.number, title: p.title, createdAt: at(p.ago + 20), updatedAt: at(p.ago), additions: p.add, deletions: p.del, changedFiles: 3, baseRefName: "main",
+      ...state(p), url: urlOf(p), number: p.number, title: p.title, createdAt: at(p.ago + 20), updatedAt: at(p.ago), additions: p.add, deletions: p.del, changedFiles: 3, baseRefName: p.base ?? "main",
       headRefName: p.branch, author: { __typename: p.bot ? "Bot" : "User", login: p.author }, repository: { nameWithOwner: p.repo }, labels: { nodes: (p.labels ?? []).map((name) => ({ name })) },
       commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: p.checks.map(check(p)) } } } }] },
     }));
-    return print({ data: { search: { issueCount: nodes.length, nodes } } });
+    return print({ data: { search: { issueCount: nodes.length, nodes: nodes.slice(0, Number(flag("n"))) } } });
   }
   const thread = prs.flatMap((p) => p.threads ?? []).find((t) => t.id === flag("id"));
   if (query.includes("reviewThreads(")) {
@@ -143,7 +145,7 @@ function pull(verb: string, target: string) {
   const p = target.startsWith("https://") ? prs.find((p) => urlOf(p) === target) : /^\d+$/.test(target) ? prs.find((p) => `${p.number}` === target) : prs.find((p) => p.branch === branch() && p.repo.startsWith("acme/"));
   if (!p) return refuse(`no pull requests found for branch "${branch()}"`);
   switch (verb) {
-    case "view": return print(view(p));
+    case "view": return process.env.FIXTURE_GH_NO_VIEW ? refuse("HTTP 502: Bad Gateway") : print(view(p));
     case "diff": return process.env.FIXTURE_GH_NO_DIFF ? refuse("HTTP 406: diff exceeded the maximum number of lines (20000)") : print(diff(p));
     case "ready": return change(() => { p.draft = false; });
     case "merge": return change(() => { p.state = "MERGED"; });
@@ -160,6 +162,7 @@ function pull(verb: string, target: string) {
 const readBody = async () => (args.includes("--body-file") ? await Bun.stdin.text() : "");
 
 const [group, verb, target = ""] = args;
+if (group !== "auth") await Bun.sleep(Number(process.env.FIXTURE_GH_DELAY || 0));
 if (group === "auth" && verb === "token") print(`stub-${args[args.indexOf("--user") + 1]}`);
 else if (group === "auth") print(["sam_s", "sam_work"].map((a, i) => `github.com\n  ✓ Logged in to github.com account ${a} (keyring)\n  - Active account: ${i === 0}`).join("\n"));
 else if (group === "api") graphql();
