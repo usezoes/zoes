@@ -28,7 +28,8 @@ enum Parser {
         defer { cmark_node_free(root) }
         cmark_consolidate_text_nodes(root)
 
-        var reader = Reader(originals: originals)
+        var reader = Reader()
+        reader.originals = originals
         var top: [(blocks: [MDBlock], line: Int)] = []
         var definitions: [CNode] = []
         var node = cmark_node_first_child(root)
