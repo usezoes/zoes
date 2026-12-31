@@ -21,6 +21,8 @@ struct GroupMessage: View {
         let who = context.who(message.author)
         if message.who == .user {
             BotSaid(context: context, message: message, near: near)
+        } else if message.who == .automation {
+            BotNote(icon: .bolt, text: Text("\(message.title ?? "") · \(TimeText.paddedClock(ms: message.at))"))
         } else if message.says == .ended {
             let error = message.error ?? ""
             BotNote(icon: .close, text: Text(error.isEmpty ? "\(who.name) stopped" : "\(who.name) stopped by an error: \(error)"), tint: error.isEmpty ? Palette.text3 : Palette.red)

@@ -113,6 +113,22 @@ pub(super) fn bar(
         .children(caption.map(|c| c.self_stretch().mr(px(-6.))))
 }
 
+/// The caller adds the label.
+pub(super) fn tab(id: &'static str, on: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(28.))
+        .px(px(9.))
+        .flex()
+        .items_center()
+        .rounded(px(8.))
+        .cursor_pointer()
+        .whitespace_nowrap()
+        .text_size(px(13.))
+        .font_weight(FontWeight::MEDIUM)
+        .map(|d| if on { d.bg(FILL_2).text_color(TEXT) } else { d.text_color(TEXT_3).hover(|s| s.bg(FILL_1).text_color(TEXT_BODY)) })
+}
+
 /// The button in a card's top-right corner for the panel beside it.
 pub(super) fn panel_toggle(id: &'static str, open: bool) -> Stateful<Div> {
     ui::icon_button_sized(id, "sidebar-right", 24., if open { TEXT } else { TEXT_2 })
@@ -171,18 +187,7 @@ impl Desktop {
 
     fn panel_tab(&self, page: Page, label: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
         let on = page == self.bots.page;
-        div()
-            .id(label)
-            .h(px(28.))
-            .px(px(9.))
-            .flex()
-            .items_center()
-            .rounded(px(8.))
-            .cursor_pointer()
-            .whitespace_nowrap()
-            .text_size(px(13.))
-            .font_weight(FontWeight::MEDIUM)
-            .map(|d| if on { d.bg(FILL_2).text_color(TEXT) } else { d.text_color(TEXT_3).hover(|s| s.bg(FILL_1).text_color(TEXT_BODY)) })
+        tab(label, on)
             .map(|d| match page {
                 // Five names don't fit the panel's width.
                 Page::Settings => {

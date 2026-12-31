@@ -11,7 +11,7 @@ extension BotMessage {
 
     /// Whose bubble it is, "" for the user's; nil for a line between the bubbles.
     public var speaker: String? {
-        if isLine(false) { return nil }
+        if isLine(false) || who == .automation { return nil }
         return who == .user ? "" : author ?? ""
     }
 }

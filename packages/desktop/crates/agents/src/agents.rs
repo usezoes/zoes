@@ -310,7 +310,7 @@ impl Agents {
                 self.projects.extend(projects.into_iter().map(|p| (p.path, p.worktrees)));
             }
             Event::Automations { automations, runs } => {
-                let (of_bots, plain): (Vec<_>, Vec<_>) = automations.into_iter().partition(|a| !a.bot_id.is_empty());
+                let (of_bots, plain): (Vec<_>, Vec<_>) = automations.into_iter().partition(automations::Automation::of_bots);
                 let (bot_runs, plain_runs) = runs.into_iter().partition(|r| of_bots.iter().any(|a| a.id == r.automation_id));
                 self.bots.automate(source.unwrap_or_default(), of_bots, bot_runs);
                 Arc::make_mut(&mut self.automations).apply(source, plain, plain_runs);

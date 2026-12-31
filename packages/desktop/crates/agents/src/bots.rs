@@ -3,7 +3,7 @@
 use crate::automations::{Automation, Automations, Run};
 use crate::bot_chat::{Chat, From, Message, Said, Waiting};
 use crate::bot_tools::{self, ServerTool, Tools};
-use crate::groups::{self, Group, GroupWork};
+use crate::groups::{self, Fact, Group, GroupWork};
 use crate::ids::{BOT, BOT_CREATE, BOT_FIND, BOT_OLDER, BOT_REMEMBER, BOT_SEND, BOT_TEST, BOT_THREAD, BOT_TIDY, BOT_TOOL, GROUP_CREATE, NEXT};
 use crate::outbox::Outbox;
 use crate::{Event, Item};
@@ -186,7 +186,7 @@ pub struct Hold {
     steps: HashMap<String, Vec<Item>>,
     /// What each chat's agent does now, by the chat: its latest thought, or the tool it runs.
     doing: HashMap<String, Item>,
-    /// The bots' automations; the other automations are the Automations page's.
+    /// The bots' and the groups' automations; the other automations are the Automations page's.
     pub automations: Arc<Automations>,
     /// By the bot.
     follow_ups: HashMap<String, Vec<FollowUp>>,
@@ -284,6 +284,8 @@ impl Bots {
             | BotEvent::Remembered(_)
             | BotEvent::Memory { .. }
             | BotEvent::MemoryChanged(_)
+            | BotEvent::Facts { .. }
+            | BotEvent::FactsChanged(_)
             | BotEvent::Tools { .. }
             | BotEvent::ToolsChanged(_)
             | BotEvent::ToolSaved { .. }
@@ -476,8 +478,8 @@ impl Bots {
         self.0.values().any(|h| h.tidying.contains(bot))
     }
 
-    pub fn automations<'a>(&'a self, bot: &'a str) -> impl Iterator<Item = &'a Automation> {
-        self.0.values().flat_map(|h| &h.automations.items).filter(move |a| a.bot_id == bot)
+    pub fn automations<'a>(&'a self, of: &'a str) -> impl Iterator<Item = &'a Automation> {
+        self.0.values().flat_map(|h| &h.automations.items).filter(move |a| a.bot_id == of || a.group_id == of)
     }
 
     /// The runs of `automation`, newest first.
@@ -565,6 +567,11 @@ pub enum BotEvent {
         memory: Memory,
     },
     MemoryChanged(String),
+    Facts {
+        group: String,
+        facts: Vec<Fact>,
+    },
+    FactsChanged(String),
     Tools {
         bot: String,
         tools: Box<Tools>,
@@ -1354,15 +1361,17 @@ mod tests {
     }
 
     #[test]
-    fn a_bots_automations_stay_off_the_automations_page() {
-        let auto = |id: &str, bot: &str| -> Automation {
-            let raw = json!({"id": id, "name": id, "prompt": "p", "provider": "claude", "folder": "", "botId": bot, "schedule": {"kind": "interval", "everyMin": 5}, "enabled": true});
+    fn the_automations_of_bots_and_groups_stay_off_the_automations_page() {
+        let auto = |id: &str, of: &str| -> Automation {
+            let (bot, group) = if of.contains('g') { ("", of) } else { (of, "") };
+            let raw = json!({"id": id, "name": id, "prompt": "p", "provider": "claude", "folder": "", "botId": bot, "groupId": group, "schedule": {"kind": "interval", "everyMin": 5}, "enabled": true});
             serde_json::from_value(raw).unwrap()
         };
         let mut a = Agents::default();
-        a.apply(Event::Automations { automations: vec![auto("mine", ""), auto("bots", "b1")], runs: vec![] });
+        a.apply(Event::Automations { automations: vec![auto("mine", ""), auto("bots", "b1"), auto("crews", "g1")], runs: vec![] });
         assert_eq!(a.automations.items.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["mine"]);
         assert_eq!(a.bots.automations("b1").map(|a| a.id.as_str()).collect::<Vec<_>>(), ["bots"]);
+        assert_eq!(a.bots.automations("g1").map(|a| a.id.as_str()).collect::<Vec<_>>(), ["crews"]);
         a.apply_from(Some("devbox"), Event::Automations { automations: vec![auto("theirs", ""), auto("far", "devbox/b2")], runs: vec![] });
         assert_eq!((a.automations.items.len(), a.bots.automations("devbox/b2").count()), (1, 1));
     }

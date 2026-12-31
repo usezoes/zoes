@@ -12,6 +12,8 @@ use std::sync::atomic::Ordering;
 
 /// The most bots a group has.
 pub const MOST: usize = 8;
+pub const MOST_FACTS: usize = 32;
+pub const LONGEST_FACT: usize = 500;
 
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
@@ -63,6 +65,18 @@ impl Group {
     pub fn member(&self, bot: &str) -> Option<&Member> {
         self.members.iter().find(|m| m.bot_id == bot)
     }
+}
+
+/// What a group remembers, told to each of its bots.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Fact {
+    pub id: String,
+    pub text: String,
+    /// The bot that wrote it down, or "user".
+    pub by: String,
+    /// Unix ms.
+    pub at: i64,
 }
 
 /// All that goes on in a group.
@@ -133,6 +147,15 @@ pub enum GroupVerb {
     /// As `bots.react`.
     #[serde(rename = "groups.react")]
     React { message_id: String, emoji: String },
+    #[serde(rename = "groups.facts.get")]
+    Facts {},
+    /// Without `fact_id` a new one; an empty text takes the one it names away.
+    #[serde(rename = "groups.fact.set")]
+    SetFact {
+        #[serde(skip_serializing_if = "String::is_empty")]
+        fact_id: String,
+        text: String,
+    },
 }
 
 impl Outbox {
@@ -162,6 +185,7 @@ struct Frame {
     message: Message,
     message_id: String,
     items: Vec<Item>,
+    facts: Vec<Fact>,
     #[serde(flatten)]
     work: GroupWork,
 }
@@ -174,6 +198,8 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<BotEvent> {
         "groups.message" => BotEvent::GroupSaid { group: f.group_id, message: Box::new(f.message) },
         "groups.doing" => BotEvent::GroupDoing { group: f.group_id, work: f.work },
         "groups.steps" => BotEvent::Steps { message: f.message_id, items: f.items },
+        "groups.facts" => BotEvent::Facts { group: f.group_id, facts: f.facts },
+        "groups.facts.changed" => BotEvent::FactsChanged(f.group_id),
         _ => return None,
     })
 }
@@ -193,7 +219,7 @@ impl Message {
     /// Whose bubble it is, "" for the user's; `None` for a line between the bubbles.
     fn speaker(&self) -> Option<&str> {
         match self.kind {
-            _ if self.is_line(false) => None,
+            _ if self.is_line(false) || self.from == From::Automation => None,
             _ if self.from == From::User => Some(""),
             _ => Some(&self.author),
         }
@@ -286,7 +312,7 @@ impl Chat {
 
     /// What was said last in a group, for its row in the list.
     pub fn last_in_group(&self) -> Option<&Message> {
-        self.messages.iter().rev().find(|m| m.kind == Says::Text && !m.between())
+        self.messages.iter().rev().find(|m| m.kind == Says::Text && m.from != From::Automation && !m.between())
     }
 
     /// Whether `bot` last worked for another bot of the group, and not for the user.
@@ -399,6 +425,10 @@ mod tests {
         let BotEvent::Chat { chat, messages, older, .. } = event("groups_chat.json") else { panic!("no chat") };
         assert_eq!((chat.as_str(), messages[1].to.as_slice(), messages[2].under.as_str(), older), ("g1", &["b2".to_string()][..], "exp_1", true));
         assert!(matches!(event("groups_steps.json"), BotEvent::Steps { items, .. } if items.len() == 1));
+        let BotEvent::Facts { group, facts } = event("groups_facts.json") else { panic!("no facts") };
+        assert_eq!((group.as_str(), facts[0].by.as_str(), facts[1].id.as_str(), facts[1].text.as_str()), ("g1", "user", "f2", "Always give times in UTC"));
+        assert_eq!(event("groups_facts_empty.json"), BotEvent::Facts { group: "g1".into(), facts: vec![] });
+        assert_eq!(event("groups_facts_changed.json"), BotEvent::FactsChanged("g1".into()));
     }
 
     #[test]
@@ -421,6 +451,10 @@ mod tests {
             ("groups_stop.json", GroupVerb::Stop {}),
             ("groups_goOn.json", GroupVerb::GoOn {}),
             ("groups_steps_get.json", GroupVerb::Steps { message_id: "a8/2".into() }),
+            ("groups_facts_get.json", GroupVerb::Facts {}),
+            ("groups_fact_set_new.json", GroupVerb::SetFact { fact_id: String::new(), text: "We ship on Fridays".into() }),
+            ("groups_fact_set.json", GroupVerb::SetFact { fact_id: "f1".into(), text: "We ship on Mondays".into() }),
+            ("groups_fact_set_gone.json", GroupVerb::SetFact { fact_id: "f1".into(), text: String::new() }),
             ("groups_react.json", GroupVerb::React { message_id: "a8/2".into(), emoji: "🎉".into() }),
         ];
         for (name, verb) in verbs {
@@ -453,6 +487,14 @@ mod tests {
         let all = talk();
         assert_eq!(shown(&all, rows(&all)), [("m1", false), ("on it", false), ("asks", true), ("so far", true)]);
         assert_eq!(shown(&all, chat(&all).exchange("asks")), [("asks", false), ("starts", false), ("fixed", true)]);
+    }
+
+    #[test]
+    fn what_an_automation_asked_is_a_line_of_its_own_and_not_the_last_word() {
+        let asked = |id: &str| Message { from: From::Automation, title: "Morning".into(), ..by("", id, Says::Text) };
+        let all = [by("", "m1", Says::Text), asked("run1"), asked("run2"), by("scout", "two are open", Says::Text)];
+        assert_eq!(shown(&all, rows(&all)), [("m1", false), ("run1", false), ("run2", false), ("two are open", false)]);
+        assert_eq!(chat(&all[..3]).last_in_group().map(|m| m.id.as_str()), Some("m1"));
     }
 
     #[test]

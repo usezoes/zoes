@@ -53,6 +53,10 @@ type Scheduler struct {
 	// PostBot puts a bot's automation into its main chat, waiting for one that is still starting. shown is what the user
 	// sees of its prompt.
 	PostBot func(a proto.Automation, shown string) Posted
+	// PostRun puts a run of a group's automation into the group, once however often it is called for that run. InGroup
+	// follows it there.
+	PostRun func(runID string, a proto.Automation) Posted
+	InGroup func(runID string) Watcher
 	// Check runs the check of a bot's automation, if it may.
 	Check func(a proto.Automation) Checked
 	// Turn follows a posted run's own turn, as TurnWatcher finds it, not the session's earlier ones.
@@ -138,10 +142,25 @@ func (s *Scheduler) begin(id string, launch func(proto.Run, proto.Automation)) (
 	return run, nil
 }
 
-// Resume watches again the runs a restart left going.
+// Resume watches again the runs a restart left going, and starts those of groups it left pending.
 func (s *Scheduler) Resume() {
-	_, runs := s.Store.Snapshot()
+	autos, runs := s.Store.Snapshot()
+	inGroup := map[string]proto.Automation{}
+	for _, a := range autos {
+		if a.GroupID != "" {
+			inGroup[a.ID] = a
+		}
+	}
 	for _, r := range runs {
+		if a, ok := inGroup[r.AutomationID]; ok {
+			switch r.Status {
+			case "pending":
+				go s.launch(r, a)
+			case "running", "waiting":
+				go s.observe(r.ID, s.InGroup(r.ID), true, 0)
+			}
+			continue
+		}
 		if (r.Status == "running" || r.Status == "waiting") && r.AgentID != "" {
 			watch := s.Watch
 			if r.TurnAfter > 0 || r.TurnPrompt != "" || r.TurnEntry != "" {
@@ -168,6 +187,10 @@ func (s *Scheduler) launch(run proto.Run, a proto.Automation) {
 }
 
 func (s *Scheduler) launchOn(run proto.Run, a proto.Automation, e Event) {
+	if a.GroupID != "" {
+		s.posted(run, a, s.PostRun(run.ID, a), func(Posted) Watcher { return s.InGroup(run.ID) })
+		return
+	}
 	if a.BotID != "" {
 		shown := a.Prompt
 		if e.Name != "" {
@@ -176,7 +199,7 @@ func (s *Scheduler) launchOn(run proto.Run, a proto.Automation, e Event) {
 		if e.Told != "" {
 			a.Prompt, shown = a.Prompt+"\n\n"+e.Told, shown+"\n\n"+e.Shown
 		}
-		s.post(run, a, shown)
+		s.posted(run, a, s.PostBot(a, shown), func(p Posted) Watcher { return s.Turn(p.After, a.Prompt, p.Entry) })
 		return
 	}
 	watch := s.Watch
@@ -214,9 +237,8 @@ func (s *Scheduler) launchOn(run proto.Run, a proto.Automation, e Event) {
 	}
 }
 
-// post runs a in its bot's main chat, never in a new session.
-func (s *Scheduler) post(run proto.Run, a proto.Automation, shown string) {
-	p := s.PostBot(a, shown)
+// posted follows a run that was posted into a chat.
+func (s *Scheduler) posted(run proto.Run, a proto.Automation, p Posted, watch func(Posted) Watcher) {
 	err := s.Store.Update(run.ID, func(r *proto.Run) {
 		r.Access = p.Access
 		switch {
@@ -241,7 +263,7 @@ func (s *Scheduler) post(run proto.Run, a proto.Automation, shown string) {
 				log.Printf("automations: run %s: %v", run.ID, err)
 			}
 		}
-		s.observe(run.ID, s.Turn(p.After, a.Prompt, p.Entry), false, 0)
+		s.observe(run.ID, watch(p), false, 0)
 	}
 }
 

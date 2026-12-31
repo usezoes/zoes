@@ -1,0 +1,23 @@
+{
+  "type": "automations",
+  "automations": [
+    {
+      "id": "au6",
+      "name": "Morning",
+      "prompt": "What is open?",
+      "provider": "claude",
+      "folder": "",
+      "schedule": {
+        "kind": "days",
+        "days": [
+          1
+        ],
+        "time": "09:00"
+      },
+      "enabled": true,
+      "nextRunAt": 1791450000000,
+      "groupId": "g1"
+    }
+  ],
+  "runs": []
+}

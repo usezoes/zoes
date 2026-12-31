@@ -7,6 +7,7 @@ use crate::desktop::Desktop;
 use crate::util::now_ms;
 use agents::automations::{Automation, AutomationDraft, Run, RunStatus, Schedule};
 use agents::bots::Bot;
+use agents::groups::Group;
 use chrono::Local;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -18,33 +19,53 @@ const RUNS: usize = 5;
 impl Desktop {
     pub(super) fn bot_automations_page(&self, bot: &Bot, cx: &mut Context<Self>) -> AnyElement {
         let list: Vec<Automation> = self.agents.bots.automations(&bot.id).cloned().collect();
-        let new = ui::button("bot-auto-new", ui::Variant::Secondary, Some("plus"), i18n::t("New automation"))
-            .h(px(28.))
-            .rounded(px(14.))
-            .text_size(px(12.5))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_automation_dialog(None, window, cx)));
-        let new = div().flex().flex_none().child(new);
+        let new = self.new_automation_button(&bot.id, cx);
         let kept = self.follow_ups_group(bot, cx);
         if list.is_empty() && kept.is_none() {
             let hint = i18n::tf("Tell {} what to do and when, or set it up here. It can also start on a pull request or a webhook.", &[&bot.name]);
             return div().h_full().flex().flex_col().child(new).child(empty("bolt", "No automations yet", hint).flex_1()).into_any_element();
         }
-        let rows: Vec<AnyElement> = list.iter().enumerate().map(|(i, a)| self.automation_row(i, a, bot, cx)).collect();
+        let rows: Vec<AnyElement> = list.iter().enumerate().map(|(i, a)| self.automation_row(i, a, &bot.id, &bot.access, cx)).collect();
         let hint = div().px(px(4.)).text_size(px(12.)).text_color(TEXT_3).child(i18n::t("Each run reports in the main chat."));
         let scheduled = (!rows.is_empty()).then(|| boxed(rows));
         let hint = scheduled.is_some().then_some(hint);
         div().flex().flex_col().gap(px(10.)).children(kept.map(|k| k.mb(px(6.)))).child(new).children(scheduled).children(hint).into_any_element()
     }
 
-    fn automation_row(&self, i: usize, a: &Automation, bot: &Bot, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn group_automations(&self, g: &Group, cx: &mut Context<Self>) -> AnyElement {
+        let rows: Vec<AnyElement> = self.agents.bots.automations(&g.id).enumerate().map(|(i, a)| self.automation_row(i, a, &g.id, "", cx)).collect();
+        let page = div().pt(px(12.)).flex().flex_col().gap(px(10.)).child(self.new_automation_button(&g.id, cx));
+        let lead = self.bot_named(&g.id, &g.lead).unwrap_or_default();
+        if rows.is_empty() {
+            let hint = i18n::tf("Tell {} what to do and when, or set it up here. As the lead, it can hand out the work.", &[&lead]);
+            return page.child(empty("bolt", "No automations yet", hint).pt(px(120.))).into_any_element();
+        }
+        let hint = match lead.as_str() {
+            "" => i18n::t("Nobody is left to run these.").to_string(),
+            lead => i18n::tf("Each run is a message here that {}, the lead, takes.", &[lead]),
+        };
+        page.child(boxed(rows)).child(div().px(px(4.)).text_size(px(12.)).text_color(TEXT_3).child(hint)).into_any_element()
+    }
+
+    fn new_automation_button(&self, of: &str, cx: &mut Context<Self>) -> Div {
+        let of = of.to_string();
+        let new = ui::button("bot-auto-new", ui::Variant::Secondary, Some("plus"), i18n::t("New automation"))
+            .h(px(28.))
+            .rounded(px(14.))
+            .text_size(px(12.5))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_automation_dialog(&of, None, window, cx)));
+        div().flex().flex_none().child(new)
+    }
+
+    fn automation_row(&self, i: usize, a: &Automation, of: &str, access: &str, cx: &mut Context<Self>) -> AnyElement {
         let last = self.agents.bots.runs(&a.id).next().map(|r| r.status);
         let late = match last {
             Some(RunStatus::Failed) => Some(("last run failed", FAILED_TEXT)),
             Some(RunStatus::Running | RunStatus::Pending) => Some(("working now", WORKING)),
-            _ if check_waits(a, &bot.access) => Some(("needs your OK", WAITING)),
+            _ if check_waits(a, access) => Some(("needs your OK", WAITING)),
             _ => None,
         };
-        let (open, id, key, on) = (a.id.clone(), a.id.clone(), bot.id.clone(), a.enabled);
+        let (open, id, key, on) = ((of.to_string(), a.id.clone()), a.id.clone(), of.to_string(), a.enabled);
         let when = div()
             .flex()
             .gap(px(4.))
@@ -73,7 +94,7 @@ impl Desktop {
                     .child(div().truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(if on { TEXT } else { TEXT_3 }).child(a.name.clone()))
                     .child(when),
             )
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_automation_dialog(Some(&open), window, cx)));
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_automation_dialog(&open.0, Some(&open.1), window, cx)));
         let switch = div().id(("bot-auto-switch", i)).px(px(12.)).py(px(9.)).cursor_pointer().child(ui::toggle(("bot-auto-toggle", i), on)).on_click(
             cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if let Some(outbox) = this.outbox.of_agent(&key) {
@@ -85,23 +106,26 @@ impl Desktop {
         div().flex().items_center().child(body).child(switch).into_any_element()
     }
 
-    /// Opens automation `id` of the bot on screen, or a blank one.
-    fn open_automation_dialog(&mut self, id: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(bot) = self.bot_shown().cloned() else { return };
-        let was = id.and_then(|id| self.agents.bots.automations(&bot.id).find(|a| a.id == id)).cloned();
+    /// No `id` opens a blank one.
+    fn open_automation_dialog(&mut self, of: &str, id: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let was = id.and_then(|id| self.agents.bots.automations(of).find(|a| a.id == id)).cloned();
         let start = Schedule::Days { days: vec![1, 2, 3, 4, 5], time: crate::automations::logic::DEFAULT_TIME.into() };
         let (when, time) = When::of(was.as_ref().map_or(&start, |a| &a.schedule));
         let check = was.as_ref().map(|a| a.check.clone()).unwrap_or_default();
-        self.open_bot_dialog(Dialog::Automation { bot: bot.id, was: was.map(Box::new), when, error: None }, window, cx);
+        self.open_bot_dialog(Dialog::Automation { of: of.to_string(), was: was.map(Box::new), when, error: None }, window, cx);
         self.bots.fields.time.update(cx, |s, cx| s.set_value(time, window, cx));
         self.bots.fields.check.update(cx, |s, cx| s.set_value(check, window, cx));
     }
 
     /// Saves the automation in the dialog; what stands in its way otherwise.
-    pub(super) fn save_bot_automation(&self, bot: &str, was: Option<&Automation>, when: &When, cx: &App) -> Result<(), String> {
+    pub(super) fn save_bot_automation(&self, of: &str, was: Option<&Automation>, when: &When, cx: &App) -> Result<(), String> {
         let fields = &self.bots.fields;
         let (name, prompt) = (fields.name.read(cx).value().trim().to_string(), fields.text.read(cx).value().trim().to_string());
-        let provider = self.agents.bots.get(bot).map(|b| b.provider.clone()).unwrap_or_default();
+        let group = self.agents.bots.group(of);
+        let runs_it = self.agents.bots.get(group.map_or(of, |g| &g.lead));
+        let provider = runs_it.map(|b| &b.provider).or(was.map(|a| &a.provider)).cloned().unwrap_or_default();
+        let bare = hosts::session::untag(of).1.to_string();
+        let (group_id, bot_id) = if group.is_some() { (bare, String::new()) } else { (String::new(), bare) };
         let schedule = when.schedule(&fields.time.read(cx).value());
         let zoned = matches!(schedule, Schedule::Days { .. });
         let draft = AutomationDraft {
@@ -118,13 +142,14 @@ impl Desktop {
             model: String::new(),
             effort: String::new(),
             time_zone: was.filter(|_| zoned).map(|a| a.time_zone.clone()).unwrap_or_default(),
-            bot_id: hosts::session::untag(bot).1.to_string(),
+            bot_id,
+            group_id,
             check: check_to_save(&fields.check.read(cx).value(), was, when),
         };
         if let Some(problem) = draft.problem() {
             return Err(i18n::t(problem).to_string());
         }
-        let outbox = self.outbox.of_agent(bot).ok_or_else(|| i18n::tf("{} is offline", &[&self.bot_host_name(bot)]))?;
+        let outbox = self.outbox.of_agent(of).ok_or_else(|| i18n::tf("{} is offline", &[&self.bot_host_name(of)]))?;
         outbox.automation_save(draft);
         Ok(())
     }

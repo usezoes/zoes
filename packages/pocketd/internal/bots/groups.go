@@ -437,6 +437,9 @@ func saidIn(m proto.BotMessage, who map[string]string) string {
 
 func speaks(m proto.BotMessage, who map[string]string) string {
 	from := "The user"
+	if m.From == proto.FromAutomation {
+		from = fmt.Sprintf("The group's automation %q", m.Title)
+	}
 	if m.Author != "" {
 		from = who[m.Author]
 	}
@@ -460,11 +463,13 @@ func (b *Bots) ReactIn(group, id, emoji string) error {
 	return b.react(groupOf(group), id, proto.FromUser, emoji)
 }
 
+const lastToBot = `json_extract(message, '$.from') = 'user' AND EXISTS (SELECT 1 FROM json_each(message, '$.to') WHERE value = ?) ORDER BY seq DESC LIMIT 1`
+
 // reactInGroup has c's bot react to the message at position, or for 0 to what the user last wrote to it.
 func (b *Bots) reactInGroup(c chat, emoji string, position int64) error {
 	where, of := `seq = ?`, any(position)
 	if position == 0 {
-		where, of = `json_extract(message, '$.from') = 'user' AND EXISTS (SELECT 1 FROM json_each(message, '$.to') WHERE value = ?) ORDER BY seq DESC LIMIT 1`, c.bot
+		where, of = lastToBot, c.bot
 	}
 	found, err := b.messages(c, where, of)
 	if err != nil {
@@ -514,6 +519,8 @@ func (b *Bots) groupNow(c chat, was known, now *known) (out []string) {
 	default:
 		out = append(out, "The group changed. "+now.Group)
 	}
+	now.Facts = b.toldFacts(c.group)
+	out = append(out, factsNow(was.Facts, now.Facts)...)
 	fresh := was.Name == ""
 	upTo := int64(1<<62 - 1)
 	var with []string

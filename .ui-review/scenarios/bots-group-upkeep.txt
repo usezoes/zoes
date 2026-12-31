@@ -1,0 +1,40 @@
+# What a group remembers and does by itself: its Memory and Automations pages, a fact added, changed and taken away, and the dialog of an automation.
+fixture sessions
+env FIXTURE_BOTS=groups
+click #nav-bots
+wait 1200
+click #bot-g1
+wait 1500
+scroll #talk-g1 0 4000
+wait 500
+shot group-morning
+click #group-about
+wait 1000
+shot group-tabs
+click #Memory
+wait 800
+shot group-memory
+move 1180 135
+wait 300
+shot group-memory-hover
+click #fact-edit-1
+wait 300
+shot group-memory-edit
+key cmd-a
+type Give times in UTC and in Berlin
+key enter
+wait 600
+shot group-memory-changed
+click #Automations
+wait 500
+shot group-automations
+click #bot-auto-0
+wait 700
+shot group-automation-edit
+click #bot-dialog-cancel
+wait 400
+click #bot-auto-new
+wait 700
+click #bot-pick-When
+wait 400
+shot group-automation-when

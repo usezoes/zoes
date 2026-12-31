@@ -18,6 +18,8 @@ export const AutomationDraft = Schema.Struct({
   folder: Schema.String,
   /** The bot whose main chat a run posts into; folder is empty then. */
   botId: Schema.optional(Schema.String),
+  /** The group a run posts into, for its lead to answer; folder is empty then, and it goes by days or an interval. */
+  groupId: Schema.optional(Schema.String),
   schedule: Schedule,
   /** The IANA zone a days schedule's clock time is in; absent is the host's. */
   timeZone: Schema.optional(Schema.String),
@@ -39,6 +41,8 @@ export const Automation = Schema.Struct({
   folder: Schema.String,
   /** The bot whose main chat a run posts into; folder is empty then. */
   botId: Schema.optional(Schema.String),
+  /** The group a run posts into, for its lead to answer; folder is empty then, and it goes by days or an interval. */
+  groupId: Schema.optional(Schema.String),
   schedule: Schedule,
   /** The IANA zone a days schedule's clock time is in; absent is the host's. */
   timeZone: Schema.optional(Schema.String),

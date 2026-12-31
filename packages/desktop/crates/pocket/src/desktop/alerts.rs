@@ -440,7 +440,9 @@ impl Desktop {
                 | BotEvent::ToolsChanged(_)
                 | BotEvent::ToolSaved { .. }
                 | BotEvent::ServerTested { .. }
-                | BotEvent::MemoryChanged(_)),
+                | BotEvent::MemoryChanged(_)
+                | BotEvent::Facts { .. }
+                | BotEvent::FactsChanged(_)),
             ) => self.on_bot(ev, window, cx),
             ev @ (Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_)) => {
                 self.on_hosts(ev, window, cx)

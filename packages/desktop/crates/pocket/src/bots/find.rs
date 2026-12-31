@@ -235,7 +235,11 @@ impl Desktop {
             "" => self.talk_of(chat).map(|(bot, _)| bot.id).unwrap_or_default(),
             author => author.to_string(),
         };
-        let name = if mine { i18n::t("You").to_string() } else { self.bot_named(chat, &bot).unwrap_or_default() };
+        let name = match m.from {
+            From::User => i18n::t("You").to_string(),
+            From::Automation => m.title.clone(),
+            _ => self.bot_named(chat, &bot).unwrap_or_default(),
+        };
         let looks = self.agents.bots.get(&bot).map(Looks::of).filter(|_| !mine);
         let when = if m.queued { i18n::t("Not sent yet").to_string() } else { ago(m.at, now_ms()) };
         let (text, hit) = excerpt(&if m.text.is_empty() { m.gist() } else { m.text.clone() }, words);

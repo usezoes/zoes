@@ -275,6 +275,7 @@ mod tests {
             webhook_url: String::new(),
             time_zone: String::new(),
             bot_id: String::new(),
+            group_id: String::new(),
             check: String::new(),
             check_approved: false,
         }

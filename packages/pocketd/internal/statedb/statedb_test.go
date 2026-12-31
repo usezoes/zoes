@@ -839,3 +839,30 @@ func TestUpgradingKeepsEveryAutomationAndItsRunsAndLetsOneBelongToABot(t *testin
 		t.Fatalf("%d rows outlive their bot and project, %v", left, err)
 	}
 }
+
+func TestUpgradingKeepsTheAutomationsOfBotsWithWhatTheySawAndLetsOneBelongToAGroup(t *testing.T) {
+	db := upgraded(t, 69,
+		`INSERT INTO zoes_bots (id, name, provider, model, effort, access, created_at) VALUES ('b1', 'Scout', 'claude', '', '', 'auto', 1)`,
+		`INSERT INTO automations (id, zoes_bot_id, name, prompt, provider, schedule, check_command, check_approved, check_failing, went_on_at, position) VALUES ('a1', 'b1', 'One', 'x', 'claude', '{}', 'ls', 1, 1, 8, 3)`,
+		`INSERT INTO runs (id, automation_id, status, trigger, turn_entry, position) VALUES ('r1', 'a1', 'succeeded', 'schedule', 'q1', 4)`,
+		`INSERT INTO zoes_bot_events (automation_id, url, state) VALUES ('a1', 'https://x/1', '{"n":1}')`)
+	var got string
+	if err := db.QueryRow(`SELECT concat_ws(' ', a.zoes_bot_id, a.check_command, a.check_approved, a.check_failing, a.went_on_at, r.turn_entry, e.url, e.state)
+		FROM automations a JOIN runs r ON r.automation_id = a.id JOIN zoes_bot_events e ON e.automation_id = a.id`).Scan(&got); err != nil || got != `b1 ls 1 1 8 q1 https://x/1 {"n":1}` {
+		t.Fatalf("%q, %v", got, err)
+	}
+	if _, err := db.Exec(`INSERT INTO zoes_groups (id, name, purpose, lead, created_at) VALUES ('g1', '', '', 'b1', 1);
+		INSERT INTO automations (id, zoes_group_id, name, prompt, provider, schedule, position) VALUES ('a2', 'g1', 'Two', 'x', 'claude', '{}', 4)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO automations (id, zoes_group_id, zoes_bot_id, name, prompt, provider, schedule, position) VALUES ('a3', 'g1', 'b1', 'Three', 'x', 'claude', '{}', 5)`); err == nil {
+		t.Fatal("one automation belongs to a bot and to a group")
+	}
+	if _, err := db.Exec(`DELETE FROM zoes_groups; DELETE FROM zoes_bots`); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM automations) + (SELECT COUNT(*) FROM runs) + (SELECT COUNT(*) FROM zoes_bot_events)`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("%d rows outlive their bot and group, %v", left, err)
+	}
+}

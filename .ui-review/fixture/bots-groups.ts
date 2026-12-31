@@ -31,6 +31,8 @@ export const ASKS: Record<string, any> = { "g1-patch": { requestId: "ask-g1-patc
 
 const by = (author: string, emoji: string) => ({ emoji, by: author, at: 1 });
 export const TALK = [
+  { from: "automation", ago: 125, title: "Morning round", to: ["b1"], text: "Say what is open and who has it" },
+  { from: "bot", ago: 124, author: "b1", steps: 2, text: "One thing is open: the crash on opening a note offline. Nobody has it yet." },
   { from: "user", ago: 60, text: "Morning! Where are we with 4.12.1?", to: ["b1"] },
   { from: "bot", ago: 59, author: "b1", steps: 3, text: "Two fixes are merged. The crash on opening a note offline is the last thing in the way." },
   { from: "user", ago: 57, text: "@all what is left on your side?", to: ["b1", "b2", "b3"] },
@@ -47,6 +49,20 @@ export const TALK = [
   { from: "bot", kind: "ask", ago: 2, author: "b3", ask: ASKS["g1-patch"] },
 ];
 
+export const AUTOMATIONS = (now: number): any[] => [
+  { id: "ga1", groupId: "g1", name: "Morning round", prompt: "Say what is open and who has it", provider: "claude", folder: "", schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "09:00" }, enabled: true, nextRunAt: now + 19 * 60 * MIN },
+  { id: "ga2", groupId: "g1", name: "Crash count", prompt: "Count the crashes since the last time and say if they went up", provider: "claude", folder: "", schedule: { kind: "interval", everyMin: 60 }, enabled: false, nextRunAt: 0 },
+];
+export const RUNS = (now: number) => [
+  { id: "gr2", automationId: "ga1", startedAt: now - 125 * MIN, status: "succeeded", trigger: "schedule", summary: "One thing is open" },
+  { id: "gr1", automationId: "ga1", startedAt: now - 1565 * MIN, status: "skipped", trigger: "schedule", why: "Scout, who leads, is paused" },
+];
+const FACTS = (now: number) => [
+  { id: "f1", text: "4.12.1 ships on Friday at 14:00 UTC", by: "user", at: now - 3000 * MIN },
+  { id: "f2", text: "Always give times in UTC", by: "b2", messageId: "gm1", at: now - 1500 * MIN },
+  { id: "f3", text: "A fix needs a test that fails without it before it is merged", by: "b1", messageId: "gm3", at: now - 57 * MIN },
+];
+
 /** The groups, and what they do with what is sent to them. "take your time" keeps the bots at work, "break" has one fail. */
 export const groupVerbs = (seeded: boolean, talk: any[], now: number, bots: () => any[], demo: (agentId: string, dark: boolean) => string, quote: (all: any[], bot: string, id?: string) => any) => {
   const member = (id: string, agentId = "") => {
@@ -59,6 +75,7 @@ export const groupVerbs = (seeded: boolean, talk: any[], now: number, bots: () =
   let seq = 0;
   const messages: Record<string, any[]> = { g1: talk.map(({ ago, ...m }) => ({ kind: "text", id: `gm${++seq}`, ...m, seq, at: now - ago * MIN })) };
   let run = 0;
+  let facts: any[] = FACTS(now);
   const list = () => ({ type: "groups.list", groups });
   const verb = (f: any, send: (msg: object) => void) => {
     const put = (groupId: string, m: any) => {
@@ -108,6 +125,13 @@ export const groupVerbs = (seeded: boolean, talk: any[], now: number, bots: () =
         const others = (m.reactions ?? []).filter((r: any) => r.by !== "user");
         put(id, { id: m.id, reactions: f.emoji ? [...others, by("user", f.emoji)] : others });
         return send({ type: "ack", id: f.id }), true;
+      }
+      case "groups.facts.get": return send({ type: "groups.facts", id: f.id, groupId: id, facts: id === "g1" ? facts : [] }), true;
+      case "groups.fact.set": {
+        const fact = { id: f.factId || `f${++seq}`, text: f.text, by: "user", at: Date.now() };
+        if (!f.text) facts = facts.filter((x) => x.id !== f.factId);
+        else facts = f.factId ? facts.map((x) => (x.id === f.factId ? fact : x)) : [...facts, fact];
+        return send({ type: "ack", id: f.id }), send({ type: "groups.facts.changed", groupId: id }), true;
       }
       case "groups.pin": return put(id, { id: f.messageId, pinnedAt: f.pinned ? Date.now() : undefined }), send({ type: "ack", id: f.id }), true;
       case "groups.stop": {

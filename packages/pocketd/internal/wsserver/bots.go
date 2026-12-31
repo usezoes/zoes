@@ -240,7 +240,15 @@ func (c *conn) groupVerb(m proto.ClientMessage) error {
 	case "groups.update":
 		err = bots.UpdateGroup(v.ID, v.Edit)
 	case "groups.delete":
-		return c.later(m.ID, func() error { return bots.DeleteGroup(v.ID) })
+		return c.later(m.ID, func() error { return errors.Join(bots.DeleteGroup(v.ID), c.s.Automations.Reload()) })
+	case "groups.facts.get":
+		facts, err := bots.Facts(v.ID)
+		if err == nil {
+			c.send(proto.NewGroupFacts(m.ID, v.ID, facts))
+		}
+		return err
+	case "groups.fact.set":
+		err = bots.SetFact(v.ID, v.FactID, v.Text)
 	case "groups.chat.get":
 		messages, older, err := bots.GroupChat(v.ID, v.Page)
 		if err == nil {
@@ -458,13 +466,18 @@ func (s *Server) deleteBot(id string) error {
 		}
 	}
 	s.ended(sessions)
+	// While the bot is still there: a second try stops at one that is gone.
+	for _, g := range s.Bots.Groups() {
+		if g.Lead == "" {
+			if err := s.Automations.DisableGroup(g.ID); err != nil {
+				return err
+			}
+		}
+	}
 	if err := s.Bots.Delete(id); err != nil {
 		return err
 	}
-	if err := s.Orch.Store().Unbot(id); err != nil {
-		return err
-	}
-	return s.Automations.Reload()
+	return errors.Join(s.Orch.Store().Unbot(id), s.Automations.Reload())
 }
 
 // deleteThread closes the thread's session and drops what was said in it. Its branch and uncommitted work stay.

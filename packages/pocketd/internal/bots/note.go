@@ -20,9 +20,9 @@ const (
 	maxPeerReply = 150
 )
 
-// ScheduledNote is what a bot is told ahead of the prompt of its automation name.
-func ScheduledNote(name string) string {
-	return fmt.Sprintf("From Zoes. This is a run of your automation %q. The user isn't here to answer, so don't ask. Start with what needs them, then only what is new, in at most three short points. When the prompt asks for a full status or report, give it all.", name)
+// ScheduledNote is what a bot is told ahead of the prompt of the automation name of whose: "your", or "the group's".
+func ScheduledNote(whose, name string) string {
+	return fmt.Sprintf("From Zoes. This is a run of %s automation %q. The user isn't here to answer, so don't ask. Start with what needs them, then only what is new, in at most three short points. When the prompt asks for a full status or report, give it all.", whose, name)
 }
 
 // Peer is one of a bot's open threads, as its other sessions are told of it.
@@ -61,6 +61,8 @@ type known struct {
 	// Group is how a seat was told of its group, and Read the last message there it was told of.
 	Group string `json:"group,omitempty"`
 	Read  int64  `json:"read,omitempty"`
+	// Facts is how it was told what the group remembers.
+	Facts string `json:"facts,omitempty"`
 }
 
 type knownSkill struct {

@@ -348,6 +348,10 @@ impl When {
         matches!(self.schedule(""), Schedule::Interval { .. } | Schedule::Days { .. })
     }
 
+    pub(crate) fn offered(group: bool) -> impl Iterator<Item = When> {
+        WHENS.into_iter().filter(move |w| !group || w.clocked())
+    }
+
     /// Whether `other` is the same row of the dialog's menu.
     pub(crate) fn same_row(&self, other: &When) -> bool {
         self == other || matches!((self, other), (When::Pulls(_), When::Pulls(_)))
@@ -408,6 +412,13 @@ mod tests {
         assert_eq!(when_text(&When::Pulls([true; 3]).schedule("")), "Pull request");
         assert_eq!(when_text(&Schedule::Days { days: vec![1, 3], time: "09:30".into() }), "Mon, Wed at 09:30");
         assert_eq!((When::of(&Schedule::Webhook).0, When::Webhook.schedule("09:00")), (When::Webhook, Schedule::Webhook));
+    }
+
+    #[test]
+    fn a_groups_automation_is_offered_the_clock_only() {
+        assert_eq!(When::offered(false).count(), WHENS.len());
+        assert_eq!(When::offered(true).filter(|w| matches!(w, When::Hourly | When::Days(_))).count(), WHENS.len() - 2);
+        assert_eq!(When::offered(true).count(), WHENS.len() - 2);
     }
 
     fn agent(id: &str, bot: &str, status: &str) -> Summary {

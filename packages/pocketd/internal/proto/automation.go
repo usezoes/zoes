@@ -123,6 +123,9 @@ type Automation struct {
 	Bound string `json:"bound,omitempty"`
 	// BotID is the bot whose main chat a run posts into, on the bot's agent and access; Folder is empty then.
 	BotID string `json:"botId,omitempty"`
+	// GroupID is the group a run posts into, for its lead to answer on the lead's agent and access; Folder and BotID are
+	// empty then.
+	GroupID string `json:"groupId,omitempty"`
 	// Check is a shell command pocketd runs before a scheduled run of a bot's automation: the run is skipped when it
 	// prints nothing, and told what it printed otherwise.
 	Check string `json:"check,omitempty"`
@@ -151,8 +154,18 @@ type Automation struct {
 func (a Automation) Valid() bool {
 	name := utf8.RuneCountInString(strings.TrimSpace(a.Name))
 	return name >= 1 && name <= MaxName && a.Prompt != "" && len(a.Prompt) <= MaxPrompt &&
-		providers.Get(a.Provider) != nil && (a.Folder != "") != (a.BotID != "") && a.Schedule.ValidFor(a.Webhook) && (a.Schedule.Kind != "pr" || a.BotID != "") && a.validZone() && a.validCheck() &&
+		providers.Get(a.Provider) != nil && a.validHome() && a.Schedule.ValidFor(a.Webhook) && (a.Schedule.Kind != "pr" || a.BotID != "") && a.validZone() && a.validCheck() &&
 		(a.Access == "" || slices.Contains(Accesses, a.Access)) && !strings.HasPrefix(a.Base, "-")
+}
+
+func (a Automation) OfBots() bool { return a.BotID != "" || a.GroupID != "" }
+
+// validHome is whether it is in one place, and by the clock only in a group.
+func (a Automation) validHome() bool {
+	if a.GroupID != "" {
+		return a.Folder == "" && a.BotID == "" && a.Schedule.Clocked() && !a.Webhook
+	}
+	return (a.Folder != "") != (a.BotID != "")
 }
 
 // validZone is whether TimeZone is empty, or names a zone for a days schedule.
@@ -226,7 +239,7 @@ func NewAutomations(autos []Automation, runs []Run) Automations {
 }
 
 func decodeAutomation(raw json.RawMessage, dst **Automation) bool {
-	f, ok := strictObject(raw, "id", "name", "prompt", "provider", "folder", "schedule", "enabled", "access", "newWorktree", "base", "model", "effort", "timeZone", "botId", "check", "checkApproved")
+	f, ok := strictObject(raw, "id", "name", "prompt", "provider", "folder", "schedule", "enabled", "access", "newWorktree", "base", "model", "effort", "timeZone", "botId", "groupId", "check", "checkApproved")
 	if !ok {
 		return false
 	}
