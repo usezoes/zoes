@@ -1,0 +1,20 @@
+[package]
+name = "dictation"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/dictation.rs"
+
+[dependencies]
+flate2 = "1"
+ring.workspace = true
+tinyasr.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

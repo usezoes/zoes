@@ -1774,6 +1774,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dictation"
+version = "0.0.0"
+dependencies = [
+ "flate2",
+ "ring",
+ "tempfile",
+ "tinyasr",
+ "ureq",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6294,6 +6305,7 @@ dependencies = [
  "chrono",
  "daemon",
  "device",
+ "dictation",
  "futures",
  "git",
  "gpui-fast-wgpu",
@@ -8395,6 +8407,10 @@ dependencies = [
  "bytemuck",
  "strict-num",
 ]
+
+[[package]]
+name = "tinyasr"
+version = "0.1.0"
 
 [[package]]
 name = "tinystr"
