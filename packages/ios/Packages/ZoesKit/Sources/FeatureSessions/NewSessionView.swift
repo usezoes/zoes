@@ -175,9 +175,31 @@ struct NewSessionView: View {
         (workspace.accounts[draft.provider.rawValue] ?? []).filter(\.signedIn)
     }
 
-    // A view of its own: with its task among `page`'s, the compiler can't type-check them in time.
+    // A view of its own: with its modifiers among `page`'s, the compiler can't type-check them in time.
     var body: some View {
-        page.task(id: skillsTask) {
+        page
+        .onChange(of: workspace.ownProjects.map(\.path)) { _, paths in
+            guard let wantedProject = form.wantedProject, !paths.isEmpty else { return }
+            draft.move(from: wantedProject, to: workspace.ownProjects, listed: workspace.models[draft.provider.rawValue] ?? [])
+            form.wantedProject = nil
+        }
+        .onChange(of: places) { _, _ in settlePlace() }
+        .onChange(of: hosts.map(ObjectIdentifier.init)) { _, _ in
+            // Trying again or pairing again replaces a machine's link.
+            guard !starting, !hosts.contains(where: { $0 === host }),
+                  let again = hosts.first(where: { $0.credentials.host == host.credentials.host }) else { return }
+            pick(host: again)
+        }
+        .onChange(of: online) { _, online in
+            if online && !checked {
+                Task { await load() }
+            } else if online && workspace.branchErrors[mainTree] != nil {
+                Task { await loadBranches() }
+            }
+        }
+        .onChange(of: draft.provider) { _, provider in Task { [workspace] in try? await workspace.loadAccounts(provider: provider.rawValue) } }
+        .onChange(of: draft.project) { _, _ in Task { await loadBranches() } }
+        .task(id: skillsTask) {
             if let skillsAsked { await workspace.loadSkills(skillsAsked) }
         }
     }
@@ -212,27 +234,6 @@ struct NewSessionView: View {
             form.stopWatching(unlessKeptBy: launch)
             chat?.disappear()
         }
-        .onChange(of: workspace.ownProjects.map(\.path)) { _, paths in
-            guard let wantedProject = form.wantedProject, !paths.isEmpty else { return }
-            draft.move(from: wantedProject, to: workspace.ownProjects, listed: workspace.models[draft.provider.rawValue] ?? [])
-            form.wantedProject = nil
-        }
-        .onChange(of: places) { _, _ in settlePlace() }
-        .onChange(of: hosts.map(ObjectIdentifier.init)) { _, _ in
-            // Trying again or pairing again replaces a machine's link.
-            guard !starting, !hosts.contains(where: { $0 === host }),
-                  let again = hosts.first(where: { $0.credentials.host == host.credentials.host }) else { return }
-            pick(host: again)
-        }
-        .onChange(of: online) { _, online in
-            if online && !checked {
-                Task { await load() }
-            } else if online && workspace.branchErrors[mainTree] != nil {
-                Task { await loadBranches() }
-            }
-        }
-        .onChange(of: draft.provider) { _, provider in Task { [workspace] in try? await workspace.loadAccounts(provider: provider.rawValue) } }
-        .onChange(of: draft.project) { _, _ in Task { await loadBranches() } }
     }
 
     nonisolated static let screenSpace = "screen"

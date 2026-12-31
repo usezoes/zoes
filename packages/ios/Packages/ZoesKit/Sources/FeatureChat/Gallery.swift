@@ -104,7 +104,7 @@ public enum ChatGallery {
             [false, true].map { dark in
                 let name = "chat-activity-\(scenario)" + (dark ? "-dark" : "")
                 return GalleryScene(name, dark: dark) {
-                    let store = once(name) { store(Sample.chat(scenario)) }
+                    let store = once(name) { Self.store(Sample.chat(scenario)) }
                     let t = store.session.transcript
                     let ref = t.turns.indices.lazy.compactMap { TurnRef(t, holding: $0) }.first { TurnWork(t, $0, checkpoints: Checkpoints())?.hasDetails == true }
                     return AnyView(
