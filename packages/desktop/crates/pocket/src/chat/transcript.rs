@@ -650,13 +650,12 @@ fn taking_in(t: &Transcript, turns: &Range<usize>, closes: bool, ask: Option<boo
     !closes && ask.is_none() && chat::at_work_on(t, turns.clone())
 }
 
-/// A reply's answer: the text each of its turns ends on, after its work.
+/// A reply's answer: the text each of its turns ends on, after its work, less what its shut fold hides.
 fn answer(t: &Transcript, turns: Range<usize>) -> String {
     let tail = |turn: &Turn| turn.blocks.iter().rposition(chat::is_work).map_or(0, |b| b + 1);
-    let texts = t.turns[turns]
-        .iter()
-        .flat_map(|turn| turn.blocks[tail(turn)..].iter().filter_map(|b| if let Block::Text(m) | Block::Plan(m) = b { Some(m.text.as_str()) } else { None }));
-    texts.collect::<Vec<_>>().join("\n\n")
+    let ends = turns.flat_map(|ix| (tail(&t.turns[ix])..t.turns[ix].blocks.len()).map(move |b| (ix, b)));
+    let texts = ends.filter(|&(ix, b)| chat::outlasts_fold(t, ix, b)).filter_map(|(ix, b)| text_of(&t.turns[ix].blocks[b]));
+    texts.map(|m| m.text.as_str()).collect::<Vec<_>>().join("\n\n")
 }
 
 /// Whether `row` hangs off its fold's rail: a phase, or the text and compactions amid the work while the fold is open.
@@ -1798,6 +1797,22 @@ mod tests {
     fn a_replys_answer_leaves_out_the_text_between_its_work() {
         let t = turn(vec![Block::Text(msg("Let me look.", 1)), shell(2), Block::Text(msg("All good.", 3))], Some(End::Done { duration_ms: 1, usage: None }));
         assert_eq!(answer(&t, 0..1), "All good.");
+    }
+
+    #[test]
+    fn a_replys_answer_leaves_out_a_progress_note_before_a_follow_up() {
+        let turn = |id: &str, text: &str, end| Turn {
+            handoff: None,
+            id: id.into(),
+            prompt: Some(msg("go", 1)),
+            blocks: vec![shell(1), Block::Text(msg(text, 2))],
+            end,
+        };
+        let t = Transcript { turns: vec![turn("a", "Tests next.", None), turn("b", "All good.", Some(End::Done { duration_ms: 1, usage: None }))] };
+        assert_eq!(answer(&t, 0..2), "All good.");
+        let long = "x".repeat(400);
+        let t = Transcript { turns: vec![turn("a", &long, None), turn("b", "All good.", Some(End::Done { duration_ms: 1, usage: None }))] };
+        assert_eq!(answer(&t, 0..2), format!("{long}\n\nAll good."));
     }
 
     #[test]

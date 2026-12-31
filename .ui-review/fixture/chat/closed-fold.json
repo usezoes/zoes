@@ -13,10 +13,10 @@
  },
  {
   "kind": "tool",
-  "id": "t1",
+  "id": "write",
   "ts": 1792566604000,
   "call": {
-   "toolUseId": "tu-t1",
+   "toolUseId": "tu-write",
    "name": "Write",
    "detail": {
     "kind": "write",
@@ -52,10 +52,10 @@
  },
  {
   "kind": "tool",
-  "id": "t2",
+  "id": "build",
   "ts": 1792566608000,
   "call": {
-   "toolUseId": "tu-t2",
+   "toolUseId": "tu-build",
    "name": "Bash",
    "detail": {
     "kind": "shell",
@@ -80,10 +80,10 @@
  },
  {
   "kind": "tool",
-  "id": "t3",
+  "id": "edit",
   "ts": 1792566614000,
   "call": {
-   "toolUseId": "tu-t3",
+   "toolUseId": "tu-edit",
    "name": "Edit",
    "detail": {
     "kind": "edit",
@@ -118,10 +118,10 @@
  },
  {
   "kind": "tool",
-  "id": "t4",
+  "id": "test",
   "ts": 1792566618000,
   "call": {
-   "toolUseId": "tu-t4",
+   "toolUseId": "tu-test",
    "name": "Bash",
    "detail": {
     "kind": "shell",

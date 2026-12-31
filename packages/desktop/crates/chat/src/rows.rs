@@ -317,16 +317,14 @@ pub fn outlasts_fold(t: &Transcript, turn: usize, block: usize) -> bool {
         return true;
     }
     let end = fold_of(t, turn).map_or(turn + 1, |fold| folded(t, fold).end);
-    if turn + 1 == end && !narrates(own, block) {
+    let step = |b: &Block| matches!(b, Block::Tool(c) if !matches!(c.kind, ToolKind::Question(_)));
+    let tail = own.blocks.iter().rposition(step).map_or(0, |b| b + 1);
+    let length = |b: &Block| if let Block::Text(m) | Block::Plan(m) = b { m.text.trim().chars().count() } else { 0 };
+    if block >= tail && (turn + 1 == end || own.blocks[tail..].iter().map(length).sum::<usize>() >= FOLLOWED_UP_CHARS) {
         return true;
     }
-    let says = |b: &Block| matches!(b, Block::Text(m) | Block::Plan(m) if !m.text.trim().is_empty());
-    if !own.blocks[block + 1..].iter().chain(t.turns[turn + 1..end].iter().flat_map(|turn| &turn.blocks)).any(says) {
-        return true;
-    }
-    let last_step = own.blocks.iter().rposition(|b| matches!(b, Block::Tool(_)));
-    let followed_up = own.blocks[last_step.map_or(0, |b| b + 1)..].iter().filter_map(|b| if let Block::Text(m) = b { Some(m.text.trim()) } else { None });
-    turn + 1 < end && last_step.is_none_or(|b| b < block) && followed_up.map(|text| text.chars().count()).sum::<usize>() >= FOLLOWED_UP_CHARS
+    let later = t.turns[turn + 1..end].iter().flat_map(|turn| &turn.blocks);
+    own.blocks[block + 1..].iter().chain(later).all(|b| length(b) == 0)
 }
 
 /// A block that says something happened without the agent being at work: a compaction, or news of a delegated session.
@@ -732,6 +730,15 @@ mod tests {
         let t = one(vec![text("Let me look."), shell(), plan, text("Now the tests."), shell(), text("All green."), text("Ship it?")]);
         let kept: Vec<usize> = (0..7).filter(|&b| outlasts_fold(&t, 0, b)).collect();
         assert_eq!(kept, [1, 2, 4, 5, 6], "a plan is for the user to read, wherever it comes");
+    }
+
+    #[test]
+    fn a_written_page_is_a_step_to_the_text_around_it_but_a_question_is_not() {
+        let around = |step| one(vec![text("I'll build the page."), step, text("Done.")]);
+        let page = around(call(ToolKind::Write { path: "/r/a.html".into(), diff: None }, ToolStatus::Ok));
+        assert!(!outlasts_fold(&page, 0, 0) && outlasts_fold(&page, 0, 1) && outlasts_fold(&page, 0, 2));
+        let question = around(call(ToolKind::Question(vec![]), ToolStatus::Ok));
+        assert!(outlasts_fold(&question, 0, 0), "what leads up to a question stays with it");
     }
 
     #[test]
