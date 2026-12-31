@@ -1,10 +1,9 @@
 use super::catalog::Setting;
 use super::dropdown::{dropdown, picks};
-use super::{Settings, action, card, footnote, row, titled};
+use super::{Section, Settings, action, card, footnote, row};
 use crate::speech::{counted, guess, megabytes, moving};
 use dictation::packs::{LANGS, known, name};
 use dictation::shelf::{Gauge, State};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use i18n::{t, tf};
 use theme::*;
@@ -30,8 +29,9 @@ impl Settings {
             "Speech is turned into text on {} and never sent anywhere. It works in sessions on your other machines too, with nothing to install there.",
             &[t(channel::this_machine!(lower))],
         ));
-        let page = div().flex().flex_col().gap(px(22.)).child(titled("Languages", self.dictation_languages(cx))).child(foot);
-        page.when(several, |d| d.child(titled("Speech", card(vec![self.dictation_speak(cx)]))))
+        let languages = self.setting_group(Section::Dictation, "Languages", cx);
+        let speech = several.then(|| self.setting_group(Section::Dictation, "Speech", cx)).flatten();
+        div().flex().flex_col().gap(px(22.)).children(languages).child(foot).children(speech)
     }
 
     fn dictation_languages(&mut self, cx: &mut Context<Self>) -> Div {
