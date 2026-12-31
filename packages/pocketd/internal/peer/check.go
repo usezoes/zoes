@@ -243,11 +243,10 @@ var Needs = map[string]Scope{
 	"ops:accounts.autoswitch":     Own,
 	"ops:accounts.backups":        Own,
 	"ops:accounts.claudeusage":    Own,
-	"ops:voice.check":             Own,
-	"ops:voice.start":             Own,
-	"ops:voice.heard":             Own,
-	"ops:voice.stop":              Own,
-	"ops:voice.cancel":            Own,
+	"ops:mic.start":               Own,
+	"ops:mic.heard":               Own,
+	"ops:mic.stop":                Own,
+	"ops:mic.cancel":              Own,
 }
 
 var guarded = map[string]bool{

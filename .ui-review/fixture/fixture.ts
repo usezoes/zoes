@@ -23,9 +23,15 @@
 // FIXTURE_FAILED_ERROR=<text> is the error a failed session ends with, in place of "exit 1".
 // FIXTURE_INSPECT_MS=<ms> delays each worktree.inspect reply, as git over a big tree does.
 // FIXTURE_NO_AUTOMATIONS=1 sends no automations and no runs, as on a first launch.
-// Voice dictation: voice.check succeeds and voice.stop answers $FIXTURE_VOICE_TEXT (default "Refactor the login handler to use OAuth"),
-// voice.start after $FIXTURE_VOICE_START_MS (default 300). FIXTURE_VOICE=off fails the check as a machine without a Claude.ai or ChatGPT login does;
-// FIXTURE_VOICE=fail fails voice.start as a silent microphone does. Each voice op is logged to pocketd-frames-voice.jsonl.
+// Dictation: mic.start answers after $FIXTURE_MIC_START_MS (default 300), then mic.heard and mic.stop hand over the 16 kHz mono wav at
+// $FIXTURE_MIC_WAV (silence without one) as fast as it plays. FIXTURE_MIC=fail refuses mic.start; =silent answers mic.stop as a muted mic does;
+// =lost fails mic.stop after its sound was heard.
+// Each mic op is logged to pocketd-frames-mic.jsonl.
+// FIXTURE_DICTATION=<folder of unpacked models> starts with those here for $FIXTURE_DICTATION_LANGS (default vi,en);
+// FIXTURE_DICTATION_UNMET=1 leaves the first dictation still to say which language it was written in.
+// DICTATION_SOURCE=http://127.0.0.1:<port> has the app download from this fixture, which serves the .gz models in $FIXTURE_DICTATION_FILES at
+// $FIXTURE_DICTATION_RATE bytes a second (unlimited without) and hangs up once after $FIXTURE_DICTATION_DROP bytes, refusing for
+// $FIXTURE_DICTATION_DOWN_MS (default 0) after that.
 // FIXTURE_NO_HOSTS=1 leaves out hosts.v1, as a pocketd older than the hosts move, with devbox saved in desktop.json.
 // FIXTURE_HOST_FILES=1 runs devbox's own pocketd on its socket, answering status, the file reads the host finder makes, file writes and git in its
 // repositories; devbox's app-ios is a project, the twin of this Mac's, and 10.0.4.12 (retrying) holds one called api.
@@ -114,11 +120,54 @@
 // FIXTURE_LONG_REPLY=1 answers a prompt starting "Explain" with a reply taller than the pane, streamed over 9s.
 // FIXTURE_CLOUD=in|out|failed|kicked: signed in (default), signed out, signed out after a failed sign-in, or signed out by another device at 09:12.
 // The "agents" and "agents-chat" scenarios' pocketd says all ten agents are installed; any other names none, as one older than the eight new ones.
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, constants, cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createConnection, createServer, type Socket } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { PDFS } from "./pdfs";
 import { QUIET } from "./quiet";
+
+let recording = { at: 0, given: 0 };
+const spoken = process.env.FIXTURE_MIC_WAV ? wavData(readFileSync(process.env.FIXTURE_MIC_WAV)) : Buffer.alloc(0);
+
+function wavData(wav: Buffer) {
+  for (let at = 12; at + 8 <= wav.length; at += 8 + wav.readUInt32LE(at + 4) + (wav.readUInt32LE(at + 4) % 2))
+    if (wav.toString("latin1", at, at + 4) === "data") return wav.subarray(at + 8, at + 8 + wav.readUInt32LE(at + 4));
+  throw new Error("no data chunk in $FIXTURE_MIC_WAV");
+}
+
+// The sound since it was last asked for: the wav, then silence.
+function heard() {
+  const until = Math.floor(((Date.now() - recording.at) * 16000) / 1000) * 2;
+  const pcm = Buffer.alloc(until - recording.given);
+  spoken.copy(pcm, 0, Math.min(recording.given, spoken.length), Math.min(until, spoken.length));
+  recording.given = until;
+  return pcm;
+}
+
+if (process.env.DICTATION_SOURCE?.startsWith("http://127.0.0.1:")) {
+  const files = process.env.FIXTURE_DICTATION_FILES ?? "";
+  const rate = Number(process.env.FIXTURE_DICTATION_RATE ?? 0);
+  let [served, drop, down] = [0, Number(process.env.FIXTURE_DICTATION_DROP ?? Infinity), 0];
+  createHttpServer(async (req, res) => {
+    if (Date.now() < down) return void req.socket.destroy();
+    const whole = readFileSync(join(files, basename(req.url ?? "")));
+    const from = Number(req.headers.range?.match(/bytes=(\d+)-/)?.[1] ?? 0);
+    res.writeHead(from ? 206 : 200, { "content-length": whole.length - from, ...(from && { "content-range": `bytes ${from}-${whole.length - 1}/${whole.length}` }) });
+    const step = rate ? Math.ceil(rate / 10) : 1 << 20;
+    for (let at = from; at < whole.length; at += step) {
+      if (served > drop) {
+        [drop, down] = [Infinity, Date.now() + Number(process.env.FIXTURE_DICTATION_DOWN_MS ?? 0)];
+        return void req.socket.destroy();
+      }
+      res.write(whole.subarray(at, at + step));
+      served += step;
+      if (rate) await Bun.sleep(100);
+      if (req.socket.destroyed) return;
+    }
+    res.end();
+  }).listen(Number(new URL(process.env.DICTATION_SOURCE).port), "127.0.0.1");
+}
 
 // In the order every list shows them, as agents::providers::ALL holds them.
 const PROVIDER_IDS = ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"] as const;
@@ -536,7 +585,8 @@ const sections = () => scenario.groups && {
 };
 const BACK_THREAD = "/home/dev/.zoes/sessions/calm-river";
 const lostThreads = process.env.FIXTURE_LOST_HOST ? ["savvy-crane", "calm-river"].map((t) => `//5f0c1d9e7a3b2846/home/dev/.zoes/sessions/${t}`) : [];
-write(join(pocket, "desktop.json"), JSON.stringify({ agents: process.env.FIXTURE_PROVIDER ? { default: process.env.FIXTURE_PROVIDER } : undefined, projects: [...scenario.repos.map(repoPath), ...hostProjects, ...lostThreads], scratch: lostThreads, forgotten: process.env.FIXTURE_BACK_HOST ? { [`//devbox${BACK_THREAD}`]: "", "//devbox/home/dev/code/app-android-search": "//devbox/home/dev/code/app-android" } : {}, origins: ONE_SIDEBAR ? Object.fromEntries([...scenario.repos.map(repoPath), ...hostProjects].map(p => [p, `git@github.com:mingo023/${p.split("/").at(-1)}.git`])) : undefined, children: children.map((c) => [c.id, c.parent]), sections: sections(), collapsed: scenario.collapsed?.map(repoPath), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
+if (process.env.FIXTURE_DICTATION) cpSync(process.env.FIXTURE_DICTATION, join(pocket, "dictation"), { recursive: true, mode: constants.COPYFILE_FICLONE });
+write(join(pocket, "desktop.json"), JSON.stringify({ dictation: process.env.FIXTURE_DICTATION ? { langs: (process.env.FIXTURE_DICTATION_LANGS ?? "vi,en").split(","), met: !process.env.FIXTURE_DICTATION_UNMET } : undefined, agents: process.env.FIXTURE_PROVIDER ? { default: process.env.FIXTURE_PROVIDER } : undefined, projects: [...scenario.repos.map(repoPath), ...hostProjects, ...lostThreads], scratch: lostThreads, forgotten: process.env.FIXTURE_BACK_HOST ? { [`//devbox${BACK_THREAD}`]: "", "//devbox/home/dev/code/app-android-search": "//devbox/home/dev/code/app-android" } : {}, origins: ONE_SIDEBAR ? Object.fromEntries([...scenario.repos.map(repoPath), ...hostProjects].map(p => [p, `git@github.com:mingo023/${p.split("/").at(-1)}.git`])) : undefined, children: children.map((c) => [c.id, c.parent]), sections: sections(), collapsed: scenario.collapsed?.map(repoPath), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
 
 // As pocketd's registry: the projects it holds, by path, each with the id it minted.
 const registered = new Map<string, { id: string; repo: Record<string, unknown> }>(
@@ -1323,15 +1373,18 @@ const ops = (c: Socket, first: Buffer) => {
         reply({ ev: "spawned", id, text: op.id || "added" });
         announce();
       }
-      if (typeof op.op === "string" && op.op.startsWith("voice.")) {
-        if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG.replace(/\.jsonl$/, "-voice.jsonl"), JSON.stringify(op) + "\n");
-        const voice = process.env.FIXTURE_VOICE;
-        if (op.op === "voice.check")
-          reply(voice === "off" ? { ev: "error", error: "Sign in to Claude Code with a Claude.ai account to use voice\nSign in to Codex with ChatGPT to use voice" } : { ev: "ok" });
-        else if (op.op === "voice.start")
-          setTimeout(() => reply(voice === "fail" ? { ev: "error", error: "No audio detected from microphone." } : { ev: "ok" }), Number(process.env.FIXTURE_VOICE_START_MS ?? 300));
-        else if (op.op === "voice.stop") reply({ ev: "ok", text: process.env.FIXTURE_VOICE_TEXT ?? "Refactor the login handler to use OAuth" });
-        else reply({ ev: "ok" });
+      if (typeof op.op === "string" && op.op.startsWith("mic.")) {
+        if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG.replace(/\.jsonl$/, "-mic.jsonl"), JSON.stringify(op) + "\n");
+        const mic = process.env.FIXTURE_MIC;
+        if (op.op === "mic.start")
+          setTimeout(() => {
+            recording = { at: Date.now(), given: 0 };
+            reply(mic === "fail" ? { ev: "error", error: "Zoes may not use the microphone." } : { ev: "ok" });
+          }, Number(process.env.FIXTURE_MIC_START_MS ?? 300));
+        else if (op.op === "mic.stop" && mic === "silent") reply({ ev: "error", error: "Your microphone is silent." });
+        else if (op.op === "mic.stop" && mic === "lost") reply({ ev: "error", error: "pocketd stopped answering." });
+        else if (op.op === "mic.cancel") reply({ ev: "ok" });
+        else reply({ ev: "ok", data: heard().toString("base64") });
       }
       if (process.env.FIXTURE_LOG && ["input", "resize", "spawn", "close", "accounts.signin", "accounts", "accounts.usage", "accounts.claudeusage", "accounts.backups"].includes(op.op))
         appendFileSync(process.env.FIXTURE_LOG.replace(/\.jsonl$/, "-terminals.jsonl"), JSON.stringify({ ...op, ...(op.data && { data: Buffer.from(op.data, "base64").toString("latin1") }) }) + "\n");

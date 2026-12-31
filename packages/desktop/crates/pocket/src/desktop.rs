@@ -160,13 +160,14 @@ impl Desktop {
         let sidebar = cx.new(|cx| Sidebar::new(store.agent_skips.clone(), window, cx));
         let sidebar_subs = Self::sidebar_subs(&sidebar, window, cx);
         let aside = crate::sidebar::State::new(&store);
-        let settings = cx.new(|cx| Settings::new(&store, window, cx));
+        let speech = cx.new(|cx| crate::speech::Speech::new(&store.dictation, store.home(), cx));
+        let settings = cx.new(|cx| Settings::new(&store, speech.clone(), window, cx));
         let settings_subs = [cx.subscribe_in(&settings, window, Self::on_settings_event), cx.observe(&settings, |_, _, cx| cx.notify())];
         let (fleet, fleet_subs) = Fleet::new(window, cx);
         let (chips, chips_subs) = Chips::new(window, cx);
         let chat = cx.new(|cx| ChatComposer::new(window, cx));
         let chat_subs = [cx.subscribe_in(&chat, window, Self::on_chat_event), cx.observe(&chat, |_, _, cx| cx.notify())];
-        let (chats, chats_subs) = ChatState::new(window, cx);
+        let (chats, chats_subs) = ChatState::new(speech, window, cx);
         let workspaces = cx.new(|_| Workspaces::default());
         let creates = cx.new(|_| Creates::default());
         let panels = cx.new(|cx| Panels::new(workspaces.clone(), creates.clone(), cx));

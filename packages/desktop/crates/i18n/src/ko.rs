@@ -1,10 +1,14 @@
 mod activity;
 mod app;
+mod dictation;
 mod inbox_board;
 mod settings;
 mod settings_pages;
 mod workspace;
 
 pub(crate) fn phrases() -> impl Iterator<Item = (&'static str, &'static str)> {
-    [activity::PHRASES, app::PHRASES, inbox_board::PHRASES, settings::PHRASES, settings_pages::PHRASES, workspace::PHRASES].into_iter().flatten().copied()
+    [activity::PHRASES, app::PHRASES, dictation::PHRASES, inbox_board::PHRASES, settings::PHRASES, settings_pages::PHRASES, workspace::PHRASES]
+        .into_iter()
+        .flatten()
+        .copied()
 }

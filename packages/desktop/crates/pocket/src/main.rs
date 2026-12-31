@@ -49,6 +49,7 @@ mod sidechat;
 mod sign_in;
 mod slide;
 mod spaces;
+mod speech;
 mod star;
 mod status;
 mod syntax;

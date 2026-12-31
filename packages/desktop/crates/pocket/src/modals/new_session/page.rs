@@ -206,20 +206,12 @@ impl Render for NewForm {
         });
         let textarea = Textarea::new(&self.prompt);
         let trailing = link.map(IntoElement::into_any_element).into_iter().collect();
-        let cards = self.ticket_cards(cx);
-        let pick = &side.chips.launch.pick;
-        let voice = voice::control(
-            &side.composer,
-            &side.composer.read(cx).voice,
-            voice::Target::Prompt(self.prompt.clone()),
-            voice::Recipient {
-                agent: pick.provider.clone(),
-                account: if crate::accounts::host_of(f.repo.as_deref()).is_none() { pick.account.clone() } else { String::new() },
-                project: f.repo.clone().unwrap_or_default(),
-            },
-            "form-mic".into(),
-            cx.reduce_motion(),
-        );
+        let mut cards = self.ticket_cards(cx);
+        let (host, target) = (&side.composer, voice::Target::Prompt(self.prompt.clone()));
+        let dictation = host.read(cx);
+        let hint = voice::hint(host, dictation, &target, cx);
+        cards.extend(voice::card(host, dictation, &target, cx).map(|row| div().pt(px(10.)).px(px(14.)).child(row).into_any_element()));
+        let voice = voice::control(host, dictation, target.clone(), "form-mic".into(), cx.reduce_motion(), cx);
         let frame = Frame {
             project: f.repo.clone(),
             typing,
@@ -229,9 +221,11 @@ impl Render for NewForm {
             cards,
             trailing,
             voice,
+            hint,
             send,
         };
         let composer = self.composer.update(cx, |c, cx| c.frame(textarea, frame, cx));
+        let composer = voice::folds(composer, host, host.read(cx), &target);
         let (key, text) = self.suggesting(cx);
         let list = launch_list(
             &self.suggest,

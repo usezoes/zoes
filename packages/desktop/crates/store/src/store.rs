@@ -514,6 +514,8 @@ pub struct Store {
     #[serde(deserialize_with = "lenient")]
     pub privacy: prefs::Privacy,
     #[serde(deserialize_with = "lenient")]
+    pub dictation: prefs::Dictation,
+    #[serde(deserialize_with = "lenient")]
     pub sidebar: prefs::Sidebar,
     #[serde(deserialize_with = "lenient")]
     pub terminal: prefs::Terminal,

@@ -102,9 +102,6 @@ type claims struct {
 	} `json:"https://api.openai.com/auth"`
 }
 
-// ChatGPTAccount is the workspace a ChatGPT access token is for.
-func ChatGPTAccount(token string) string { return jwtClaims(token).Auth.AccountID }
-
 // jwtClaims reads a token's payload unverified: it only labels a login the CLI made.
 func jwtClaims(token string) claims {
 	var c claims
