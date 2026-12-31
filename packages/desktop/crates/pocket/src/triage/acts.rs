@@ -1,6 +1,6 @@
 use super::listing::reviewed_by;
-use super::{Detail, Fix, Triage, TriageEvent, now};
-use crate::git_ui::pull_request::{APPROVING, MERGING, PrEvent, PrSide, READYING, Undo, conflict_prompt, fix_prompt};
+use super::{Detail, Fix, Prompt, Triage, TriageEvent, now};
+use crate::git_ui::pull_request::{APPROVING, MERGING, PrEvent, PrSide, READYING, Undo, conflict_prompt, fix_prompt, put_back};
 use crate::triage::detail::Tab;
 use git::github::{self, Check, Comment, Gate, Note, Pr, PrState, Thread};
 use git::triage::Item;
@@ -14,11 +14,17 @@ impl Fix {
     }
 }
 
+/// Why nothing can be done with a PR whose account has left `gh` since.
+pub(super) fn gone() -> String {
+    i18n::t("Its GitHub account isn't signed in anymore.").into()
+}
+
 impl Triage {
     pub(super) fn act_on(&mut self, ev: &PrEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(item) = self.list.open.clone() else { return };
         let (url, number) = (item.url.clone(), item.number.to_string());
         match ev {
+            PrEvent::Refresh if self.account(&item.account).is_none() => cx.emit(TriageEvent::Fail(gone())),
             PrEvent::Refresh => {
                 if let Some(d) = self.details.get_mut(&url) {
                     d.failed = false;
@@ -82,20 +88,50 @@ impl Triage {
         let said = (!checks.is_empty() || !threads.is_empty()).then(|| fix_prompt(pr, &checks, &threads));
         let text: Vec<String> = said.into_iter().chain(fix.conflict.then(|| conflict_prompt(&pr.base))).collect();
         if !text.is_empty() {
-            cx.emit(TriageEvent::Send { url: item.url.clone(), text: text.join("\n\n"), fix });
+            cx.emit(TriageEvent::Send(Prompt { url: item.url.clone(), text: text.join("\n\n"), question: String::new(), fix }));
         }
     }
 
-    /// The session `agent` was sent `fix` for the PR at `url`, and works on it now.
-    pub(super) fn sent(&mut self, url: &str, agent: &str, name: &str, fix: &Fix, cx: &mut Context<Self>) {
-        let Some(pr) = self.details.get(url).map(|d| d.pr.clone()) else { return };
-        let (checks, threads) = fix.of(&pr);
+    /// `prompt` went to the session `agent` as `request`, and it works on that now.
+    pub(super) fn sent(&mut self, request: String, prompt: &Prompt, agent: &str, name: &str, cx: &mut Context<Self>) {
+        self.sent.insert(request, prompt.clone());
+        let Some(pr) = self.details.get(&prompt.url).map(|d| d.pr.clone()) else { return };
+        let (checks, threads) = prompt.fix.of(&pr);
         self.pr.update(cx, |p, cx| {
-            if *fix != Fix::default() {
-                p.track.send(url, agent, &pr, &threads, &checks, fix.conflict);
+            if prompt.fix != Fix::default() {
+                p.track.send(&prompt.url, agent, &pr, &threads, &checks, prompt.fix.conflict);
             }
             p.notify_pr(i18n::tf("Sent to {}", &[name]), None, cx);
         });
+    }
+
+    pub(crate) fn taken(&mut self, request: &str) {
+        self.sent.remove(request);
+    }
+
+    /// pocketd refused `request`, which may have come from here.
+    pub(crate) fn refused(&mut self, request: &str, why: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(prompt) = self.sent.remove(request) {
+            self.unsent(&prompt, why, window, cx);
+        }
+    }
+
+    /// No agent took `prompt`: nothing is being fixed, and a question goes back in the ask box.
+    pub(super) fn unsent(&mut self, prompt: &Prompt, why: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.pr.update(cx, |p, _| {
+            p.track.unsend(&prompt.url);
+            p.notice = None;
+        });
+        if !prompt.question.is_empty() {
+            if self.open_url() == Some(&prompt.url) {
+                self.ask.update(cx, |s, cx| s.set_value(put_back(&prompt.question, &s.value()), window, cx));
+            } else {
+                let held = self.drafts.entry(prompt.url.clone()).or_default();
+                *held = put_back(&prompt.question, held);
+            }
+        }
+        cx.emit(TriageEvent::Fail(i18n::tf("Couldn't send it: {}", &[why])));
+        cx.notify();
     }
 
     /// Once GitHub took it, the PR changes as `change` says and a toast says `told`.
@@ -110,7 +146,8 @@ impl Triage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((gh, dir)) = self.gh(&item) else { return };
+        let Some((gh, dir)) = self.gh(&item) else { return cx.emit(TriageEvent::Fail(gone())) };
+        cx.emit(TriageEvent::Acting);
         let url = item.url;
         if !self.pr.update(cx, |p, cx| p.begin_gh(&url, busy, cx)) {
             return self.pr.update(cx, |p, cx| p.notify_pr(i18n::t("Another pull request is still being updated").into(), None, cx));
@@ -179,9 +216,10 @@ impl Triage {
         cx: &mut Context<Self>,
         done: impl FnOnce(&mut Self, Result<String, String>, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        let Some((gh, dir)) = self.list.item(&url).and_then(|i| self.gh(i)) else {
-            return done(self, Err(i18n::t("Its GitHub account isn't signed in anymore.").into()), window, cx);
+        let Some((gh, dir)) = self.list.item(&url).and_then(|i| self.gh(&i)) else {
+            return done(self, Err(gone()), window, cx);
         };
+        cx.emit(TriageEvent::Acting);
         let task = cx.background_executor().spawn(async move { gh.run(&argv, &dir, &input) });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
@@ -199,28 +237,33 @@ impl Triage {
     }
 
     fn request_changes(&mut self, url: String, body: String, window: &mut Window, cx: &mut Context<Self>) {
-        let me = self.list.item(&url).map(|i| i.account.clone()).unwrap_or_default();
+        let me = self.list.item(&url).map(|i| i.account).unwrap_or_default();
         self.pr.update(cx, |p, cx| p.cancel_comment(window, cx));
         self.post(url.clone(), github::request_changes_argv(&url), body.clone(), window, cx, move |t, res, window, cx| match res {
             Ok(_) => {
                 t.pr.update(cx, |p, cx| p.notify_pr(i18n::t("Requested changes").into(), None, cx));
                 t.acted(&url, reviewed_by(me), window, cx);
             }
-            Err(e) => t.pr.update(cx, |p, cx| p.comment_failed(url, body, true, &e, window, cx)),
+            Err(e) => t.comment_failed(url, body, true, &e, window, cx),
         });
     }
 
     fn comment(&mut self, url: String, body: String, window: &mut Window, cx: &mut Context<Self>) {
-        let me = self.list.item(&url).map(|i| i.account.clone()).unwrap_or_default();
+        let me = self.list.item(&url).map(|i| i.account).unwrap_or_default();
         let note = Note { author: me, body: body.clone(), at: now(), ..Note::default() };
         self.edit(&url, |pr| pr.notes.push(note.clone()));
         self.pr.update(cx, |p, cx| p.cancel_comment(window, cx));
         self.post(url.clone(), github::comment_argv(&url), body.clone(), window, cx, move |t, res, window, cx| {
             if let Err(e) = res {
                 t.edit(&url, |pr| pr.notes.retain(|n| *n != note));
-                t.pr.update(cx, |p, cx| p.comment_failed(url, body, false, &e, window, cx));
+                t.comment_failed(url, body, false, &e, window, cx);
             }
         });
+    }
+
+    fn comment_failed(&mut self, url: String, body: String, asking: bool, e: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.pr.update(cx, |p, cx| p.comment_failed(url, body, asking, e, window, cx));
+        cx.emit(TriageEvent::Fail(i18n::tf("Couldn't post the comment: {}", &[e])));
     }
 
     fn reply(&mut self, item: Item, thread: &str, body: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -239,13 +282,7 @@ impl Triage {
                         thread.comments.retain(|c| *c != comment);
                     }
                 });
-                t.pr.update(cx, |p, cx| {
-                    if p.replying.is_some() {
-                        return;
-                    }
-                    p.start_reply(id, window, cx);
-                    p.reply.update(cx, |s, cx| s.set_value(said, window, cx));
-                });
+                t.pr.update(cx, |p, cx| p.reply_failed(id, said, window, cx));
                 cx.emit(TriageEvent::Fail(i18n::tf("Couldn't post the reply: {}", &[&e])));
             }
         });
@@ -258,13 +295,15 @@ impl Triage {
             }
         };
         self.edit(&url, |pr| set(pr, &thread, resolved));
-        let notice = undo.then(|| {
-            let text = if resolved { i18n::t("Resolved the conversation") } else { i18n::t("Reopened the conversation") };
-            (text.to_string(), Undo { tree: url.clone(), thread: thread.clone(), resolved: !resolved })
-        });
-        self.pr.update(cx, |p, cx| p.resolved(&thread, notice, cx));
-        self.post(url.clone(), github::resolve_argv(&thread, resolved), String::new(), window, cx, move |t, res, _, cx| {
-            if let Err(e) = res {
+        self.pr.update(cx, |p, cx| p.resolved(&thread, None, cx));
+        self.post(url.clone(), github::resolve_argv(&thread, resolved), String::new(), window, cx, move |t, res, _, cx| match res {
+            // Offered only now, as an Undo that overtook this on its way to GitHub would lose to it.
+            Ok(_) if undo => {
+                let text = if resolved { i18n::t("Resolved the conversation") } else { i18n::t("Reopened the conversation") };
+                t.pr.update(cx, |p, cx| p.notify_pr(text.into(), Some(Undo { tree: url, thread, resolved: !resolved }), cx));
+            }
+            Ok(_) => {}
+            Err(e) => {
                 t.edit(&url, |pr| set(pr, &thread, !resolved));
                 cx.emit(TriageEvent::Fail(i18n::tf("Couldn't update the conversation: {}", &[&e])));
             }

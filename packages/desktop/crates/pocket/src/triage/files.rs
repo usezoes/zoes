@@ -1,3 +1,4 @@
+use super::acts::gone;
 use super::detail::Tab;
 use super::{Triage, TriageEvent};
 use crate::terminal_view::context::thousands;
@@ -113,7 +114,7 @@ impl Triage {
         let Some(item) = self.list.open.clone() else { return };
         let Some((gh, dir)) = self.gh(&item) else {
             self.files.read = Read::Failed;
-            return;
+            return cx.emit(TriageEvent::Fail(gone()));
         };
         let task = cx.background_executor().spawn(async move { gh.run(&github::diff_argv(&item.url), &dir, "").map(|d: String| file_patches(&d)) });
         self.files.read = Read::Loading(cx.spawn_in(window, async move |this, cx| {
@@ -130,7 +131,6 @@ impl Triage {
     }
 
     pub(super) fn files_view(&self, cx: &mut Context<Self>) -> Div {
-        let middle = |child: Div| div().flex_1().min_h_0().flex().items_center().justify_center().text_size(px(12.5)).text_color(TEXT_3).child(child);
         match &self.files.read {
             Read::Not | Read::Loading(_) => {
                 middle(div().flex().items_center().gap(px(8.)).child(spinner("triage-files-loading", 14., TEXT_3)).child(i18n::t("Loading the changes…")))
@@ -206,6 +206,11 @@ impl Triage {
                 cx.notify();
             }))
     }
+}
+
+/// A tab's place while it has nothing to show but `child`.
+pub(super) fn middle(child: Div) -> Div {
+    div().flex_1().min_h_0().flex().items_center().justify_center().text_size(px(12.5)).text_color(TEXT_3).child(child)
 }
 
 fn diff_line(line: &Line) -> Div {

@@ -1,4 +1,4 @@
-use super::{Fix, Triage, TriageEvent, logic};
+use super::{Fix, Prompt, Triage, TriageEvent, logic};
 use crate::chat::composer::send_button::send_button;
 use crate::git_ui::pull_request::{INSET, READABLE};
 use crate::status::Status;
@@ -110,10 +110,10 @@ impl Triage {
         self.send_text(&text, cx);
     }
 
-    fn send_text(&self, text: &str, cx: &mut Context<Self>) {
+    fn send_text(&self, question: &str, cx: &mut Context<Self>) {
         if let Some(url) = self.open_url() {
-            let text = logic::first_prompt(text, url);
-            cx.emit(TriageEvent::Send { url: url.to_string(), text, fix: Fix::default() });
+            let text = logic::first_prompt(question, url);
+            cx.emit(TriageEvent::Send(Prompt { url: url.to_string(), text, question: question.into(), fix: Fix::default() }));
         }
     }
 }

@@ -29,9 +29,9 @@ impl Listing {
     /// An account a reload couldn't read keeps what it had. The open PR stays open even once it left the list, so a reload never
     /// changes what is being read.
     pub(super) fn take(&mut self, found: Vec<(String, Option<Found>)>, now: u64) {
+        self.off.retain(|login| found.iter().any(|(l, _)| l == login));
         let mut before = std::mem::take(&mut self.found);
         self.found = found.into_iter().filter_map(|(login, f)| Some((login.clone(), f.or_else(|| before.remove(&login))?))).collect();
-        self.off.retain(|login| self.found.contains_key(login));
         self.relist(now);
         self.reopen();
         if self.open.is_none() {
@@ -90,12 +90,18 @@ impl Listing {
         true
     }
 
-    pub(super) fn item(&self, url: &str) -> Option<&Item> {
-        self.open.iter().chain(self.found.values().flat_map(|f| &f.items)).find(|i| i.url == url)
+    /// PR `url` as the account its row shows it for.
+    pub(super) fn item(&self, url: &str) -> Option<Item> {
+        self.open.clone().into_iter().chain(self.scoped()).find(|i| i.url == url)
+    }
+
+    /// No account was ever read.
+    pub(super) fn unread(&self) -> bool {
+        self.found.is_empty()
     }
 
     pub(super) fn count(&self, view: usize) -> Option<usize> {
-        (!self.found.is_empty()).then(|| self.counts[view])
+        (!self.unread()).then(|| self.counts[view])
     }
 
     /// Whether filters differ from what the view starts with.
@@ -120,7 +126,7 @@ impl Listing {
 
     /// Changes PR `url` wherever it is listed, as its own page read it or an action left it.
     pub(super) fn edit(&mut self, url: &str, now: u64, change: impl Fn(&mut Item)) {
-        for item in self.found.values_mut().flat_map(|f| f.items.iter_mut()).filter(|i| i.url == url) {
+        for item in self.found.values_mut().flat_map(|f| f.items.iter_mut()).chain(&mut self.open).filter(|i| i.url == url) {
             change(item);
         }
         self.relist(now);
@@ -208,6 +214,32 @@ mod tests {
         l.take(vec![("me".into(), None)], 0);
         assert!(l.off.is_empty());
         assert_eq!(l.rows.iter().map(|i| i.number).collect::<Vec<_>>(), [1]);
+    }
+
+    #[test]
+    fn an_account_left_out_stays_out_though_it_was_never_read() {
+        let mut l = listing(vec![ready(1)]);
+        l.off.insert("work".into());
+        l.take(vec![("me".into(), None), ("work".into(), None)], 0);
+        l.take(vec![("me".into(), None), ("work".into(), found(vec![Item { account: "work".into(), author: "work".into(), ..ready(2) }]))], 0);
+        assert_eq!(l.rows.iter().map(|i| i.number).collect::<Vec<_>>(), [1]);
+    }
+
+    #[test]
+    fn a_pr_two_accounts_see_is_acted_on_as_its_row_shows_it() {
+        let theirs = Item { account: "ann".into(), ..ready(1) };
+        let mut l = Listing::new();
+        l.take(vec![("ann".into(), found(vec![theirs])), ("me".into(), found(vec![ready(1), ready(2)]))], 0);
+        l.open = Some(ready(2));
+        assert_eq!(l.item(&ready(1).url).map(|i| i.account), Some("me".into()));
+    }
+
+    #[test]
+    fn acting_on_the_open_pr_changes_it_though_no_search_found_it_again() {
+        let mut l = listing(vec![Item { asked: true, author: "rina".into(), ..ready(1) }]);
+        l.take(vec![("me".into(), found(vec![ready(2)]))], 0);
+        l.edit(&ready(1).url, 0, reviewed_by("me".into()));
+        assert_eq!(l.open.as_ref().map(|i| (i.number, i.asked)), Some((1, false)));
     }
 
     #[test]

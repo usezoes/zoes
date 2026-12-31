@@ -214,13 +214,19 @@ impl Triage {
         }
         let all_off = !self.accounts.is_empty() && self.accounts.iter().all(|a| self.list.off.contains(&a.login));
         let query = self.list.query.trim();
+        // A filter over nothing read isn't why the list is empty.
+        let unfiltered = self.list.unread() || (query.is_empty() && !self.list.filtered());
         let (title, act) = match () {
-            _ if self.accounts.is_empty() => return self.signed_out(cx),
+            _ if unfiltered && self.accounts.iter().all(|a| self.refused_login(&a.login)) => return self.signed_out(cx),
             _ if all_off => {
                 let on = self
                     .act("triage-accounts-on", i18n::t("Turn all on"))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.all_accounts(window, cx)));
                 (i18n::t("Every account is off").to_string(), Some(on))
+            }
+            _ if unfiltered && self.failures.len() == self.accounts.len() => {
+                let retry = self.act("triage-retry", i18n::t("Try again")).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(TriageEvent::Reload)));
+                (i18n::t("Couldn't read your pull requests").to_string(), Some(retry))
             }
             _ if !query.is_empty() => {
                 let ask = self.side.asks.as_ref().map(|a| self.ask_button("triage-ask-empty", i18n::tf("Ask {}", &[a.name]), cx).h(px(28.)).px(px(10.)));
@@ -231,10 +237,6 @@ impl Triage {
                     .act("triage-clear", i18n::t("Clear filters"))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.show_view(this.list.view, window, cx)));
                 (i18n::t("No pull requests match").to_string(), Some(clear))
-            }
-            _ if self.failures.len() == self.accounts.len() => {
-                let retry = self.act("triage-retry", i18n::t("Try again")).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(TriageEvent::Reload)));
-                (i18n::t("Couldn't read your pull requests").to_string(), Some(retry))
             }
             _ => (logic::none_in(self.list.view).to_string(), None),
         };

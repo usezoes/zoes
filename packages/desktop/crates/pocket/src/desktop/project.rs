@@ -475,6 +475,9 @@ impl Desktop {
                 keep.extend(d.tree_lookups.since(run));
                 let worktrees = project::refreshed(worktrees, &d.worktrees, &keep);
                 d.renames.relisted(d.worktrees.values().flatten(), worktrees.values().flatten(), Instant::now());
+                for tree in project::switched(&d.worktrees, &worktrees) {
+                    d.prs.forget(&tree);
+                }
                 let (host_repos, repos): (Vec<_>, Vec<_>) = repos.into_iter().partition(|(c, _)| on_host(c));
                 let (host_tree, tree): (HashMap<_, _>, HashMap<_, _>) = tree.into_iter().partition(|(dir, _)| on_host(&dir.to_string_lossy()));
                 let root = d.explore_root(cx);

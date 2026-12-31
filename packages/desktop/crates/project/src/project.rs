@@ -162,6 +162,13 @@ impl Landed {
     }
 }
 
+/// The trees that went from one branch to another. One detached meanwhile is most likely being rebased, and comes back to its own.
+pub fn switched(old: &Worktrees, new: &Worktrees) -> Vec<String> {
+    let was: HashMap<&str, &str> = old.values().flatten().map(|w| (w.path.as_str(), w.branch.as_str())).collect();
+    let moved = |w: &&Worktree| was.get(w.path.as_str()).is_some_and(|b| *b != w.branch && *b != "detached" && w.branch != "detached");
+    new.values().flatten().filter(moved).map(|w| w.path.clone()).collect()
+}
+
 pub fn trees_changed(old: &Worktrees, new: &Worktrees, of: impl Fn(&str) -> bool) -> bool {
     let pick = |all: &Worktrees| all.iter().filter(|(p, _)| of(p)).map(|(p, w)| (p.clone(), w.clone())).collect::<Worktrees>();
     pick(old) != pick(new)
@@ -497,6 +504,19 @@ mod tests {
         let kept = refreshed(listed, &old, &projects.left);
         assert_eq!(kept, old);
         assert!(!trees_changed(&old, &kept, on_host));
+    }
+
+    #[test]
+    fn a_tree_switched_only_when_it_went_to_another_branch() {
+        let on = |branch: &str| {
+            let mut all = trees("/a", &["/a", "/a/wt"]);
+            all.get_mut("/a").unwrap()[1].branch = branch.into();
+            all
+        };
+        assert_eq!(switched(&on("fix"), &on("other")), ["/a/wt"]);
+        assert_eq!(switched(&on("fix"), &on("fix")), list(&[]));
+        assert_eq!([switched(&on("fix"), &on("detached")), switched(&on("detached"), &on("fix"))], [list(&[]), list(&[])]);
+        assert_eq!(switched(&HashMap::new(), &on("fix")), list(&[]));
     }
 
     #[test]

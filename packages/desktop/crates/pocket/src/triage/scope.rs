@@ -1,6 +1,6 @@
 use crate::git_ui::gh_accounts::Gh;
 use crate::util::run_login;
-use git::github::{self, GhStatus};
+use git::github::{self, Login};
 use git::triage::{Found, SEARCHES, read, search_argv};
 
 /// A machine `gh` runs on, and a folder there to run it in.
@@ -24,7 +24,7 @@ pub(super) fn machines(here: &str, projects: Vec<String>, name: impl Fn(&str) ->
     all
 }
 
-/// An account and where to act as it: on the first machine signed in to it.
+/// An account and where to act as it: on the first machine that could just sign in to it, else the first that has it.
 #[derive(Clone)]
 pub(super) struct Account {
     pub(super) login: String,
@@ -46,26 +46,29 @@ pub(super) struct Loaded {
     pub(super) found: Vec<(String, Result<Found, String>)>,
 }
 
-/// Each login once with every machine it's on, in the order the machines list them, and the machines with none.
-fn accounts(machines: &[(Machine, GhStatus)], gh: &Gh) -> (Vec<Account>, Vec<Absent>) {
-    let (mut all, mut absent): (Vec<Account>, Vec<Absent>) = Default::default();
-    for (machine, status) in machines {
-        let logins = match status {
-            GhStatus::Ready { accounts, .. } => accounts.as_slice(),
-            GhStatus::Missing if !machine.here => continue,
-            GhStatus::Missing | GhStatus::SignedOut { .. } => {
-                absent.push(Absent { machine: machine.name.clone(), installed: *status != GhStatus::Missing });
-                continue;
-            }
-        };
-        for login in logins {
-            match all.iter_mut().find(|a| a.login == *login) {
-                Some(known) => known.machines.push(machine.name.clone()),
-                None => all.push(Account { login: login.clone(), gh: gh.acting(login), dir: machine.dir.clone(), machines: vec![machine.name.clone()] }),
+/// What a machine's `gh` told: whether it is installed, and the accounts it keeps.
+struct Told {
+    machine: Machine,
+    installed: bool,
+    logins: Vec<Login>,
+}
+
+/// Each login once with every machine it's on, in the order the machines list them, and the machines with none. One `gh` couldn't sign in
+/// to stays, as it may only have been offline; its search tells.
+fn accounts(told: &[Told], gh: &Gh) -> (Vec<Account>, Vec<Absent>) {
+    let mut logins: Vec<(&Machine, &Login)> = told.iter().flat_map(|t| t.logins.iter().map(|l| (&t.machine, l))).collect();
+    logins.sort_by_key(|(_, login)| login.failed);
+    let mut all: Vec<Account> = Vec::new();
+    for (machine, Login { name, active, .. }) in logins {
+        match all.iter_mut().find(|a| a.login == *name) {
+            Some(known) => known.machines.push(machine.name.clone()),
+            None => {
+                all.push(Account { login: name.clone(), gh: gh.acting(name, *active), dir: machine.dir.clone(), machines: vec![machine.name.clone()] });
             }
         }
     }
-    (all, absent)
+    let absent = told.iter().filter(|t| t.logins.is_empty() && (t.installed || t.machine.here));
+    (all, absent.map(|t| Absent { machine: t.machine.name.clone(), installed: t.installed }).collect())
 }
 
 fn search(account: &Account) -> Result<Found, String> {
@@ -79,19 +82,20 @@ fn search(account: &Account) -> Result<Found, String> {
 
 /// Asks every machine who is signed in, then GitHub what each of them has. Blocks on `gh`, so only off the UI thread.
 pub(super) fn load(machines: Vec<Machine>, gh: &Gh) -> Loaded {
-    let signed: Vec<(Machine, GhStatus)> = std::thread::scope(|s| {
+    let told: Vec<Told> = std::thread::scope(|s| {
         let runs: Vec<_> = machines
             .into_iter()
-            .map(|m| {
+            .map(|machine| {
                 s.spawn(move || {
-                    let status = github::status(run_login(github::VERSION, &m.dir, ""), run_login(github::AUTH, &m.dir, ""));
-                    (m, status)
+                    let installed = run_login(github::VERSION, &machine.dir, "").is_ok();
+                    let logins = github::logins(&run_login(github::AUTH, &machine.dir, ""));
+                    Told { machine, installed, logins }
                 })
             })
             .collect();
         runs.into_iter().filter_map(|r| r.join().ok()).collect()
     });
-    let (accounts, absent) = accounts(&signed, gh);
+    let (accounts, absent) = accounts(&told, gh);
     let found = std::thread::scope(|s| {
         let runs: Vec<_> = accounts.iter().map(|a| (a.login.clone(), s.spawn(move || search(a)))).collect();
         runs.into_iter().map(|(login, r)| (login, r.join().unwrap_or_else(|_| Err("The search stopped.".into())))).collect()
@@ -101,16 +105,17 @@ pub(super) fn load(machines: Vec<Machine>, gh: &Gh) -> Loaded {
 
 #[cfg(test)]
 mod tests {
-    use super::{Absent, Machine, accounts, machines};
+    use super::{Absent, Machine, Told, accounts, machines};
     use crate::git_ui::gh_accounts::GhAccounts;
-    use git::github::GhStatus;
+    use git::github::Login;
 
     fn machine(name: &str, dir: &str) -> Machine {
         Machine { name: name.into(), dir: dir.into(), here: dir == "/" }
     }
 
-    fn ready(logins: &[&str]) -> GhStatus {
-        GhStatus::Ready { version: "2.95.0".into(), login: logins[0].into(), accounts: logins.iter().map(|l| l.to_string()).collect() }
+    fn told(name: &str, dir: &str, logins: &[&str]) -> Told {
+        let logins = logins.iter().enumerate().map(|(i, l)| Login { name: l.to_string(), active: i == 0, failed: false }).collect();
+        Told { machine: machine(name, dir), installed: true, logins }
     }
 
     #[test]
@@ -122,9 +127,8 @@ mod tests {
 
     #[test]
     fn an_account_on_two_machines_shows_once_and_acts_from_the_first() {
-        let gh = GhAccounts::default().gh(None);
-        let machines = [(machine("This Mac", "/"), ready(&["me", "work"])), (machine("vps", "//vps/app"), ready(&["work", "bot"]))];
-        let (all, absent) = accounts(&machines, &gh);
+        let told = [told("This Mac", "/", &["me", "work"]), told("vps", "//vps/app", &["work", "bot"])];
+        let (all, absent) = accounts(&told, &GhAccounts::default().gh());
         let got: Vec<_> = all.iter().map(|a| (a.login.as_str(), a.dir.as_str(), a.machines.join(","))).collect();
         assert_eq!(got, [("me", "/", "This Mac".into()), ("work", "/", "This Mac,vps".into()), ("bot", "//vps/app", "vps".to_string())]);
         assert!(absent.is_empty());
@@ -133,10 +137,23 @@ mod tests {
 
     #[test]
     fn a_machine_signed_out_is_named_and_a_host_without_gh_isnt() {
-        let gh = GhAccounts::default().gh(None);
-        let out = GhStatus::SignedOut { version: "2.95.0".into() };
-        let machines = [(machine("This Mac", "/"), GhStatus::Missing), (machine("vps", "//vps/a"), out), (machine("box", "//box/a"), GhStatus::Missing)];
+        let missing = |name: &str, dir: &str| Told { installed: false, ..told(name, dir, &[]) };
+        let told = [missing("This Mac", "/"), told("vps", "//vps/a", &[]), missing("box", "//box/a")];
         let absent = |m: &str, installed| Absent { machine: m.into(), installed };
-        assert_eq!(accounts(&machines, &gh).1, [absent("This Mac", false), absent("vps", true)]);
+        assert_eq!(accounts(&told, &GhAccounts::default().gh()).1, [absent("This Mac", false), absent("vps", true)]);
+    }
+
+    #[test]
+    fn an_account_gh_cant_sign_in_to_stays_and_acts_from_a_machine_where_it_can() {
+        let failed = |mut told: Told, name: &str| {
+            told.logins.iter_mut().filter(|l| l.name == name).for_each(|l| l.failed = true);
+            told
+        };
+        let told =
+            [failed(told("This Mac", "/", &["work", "me"]), "work"), told("vps", "//vps/app", &["work"]), failed(told("box", "//box/a", &["bot"]), "bot")];
+        let (all, absent) = accounts(&told, &GhAccounts::default().gh());
+        let got: Vec<_> = all.iter().map(|a| (a.login.as_str(), a.dir.as_str(), a.machines.join(","))).collect();
+        assert_eq!(got, [("me", "/", "This Mac".into()), ("work", "//vps/app", "vps,This Mac".into()), ("bot", "//box/a", "box".to_string())]);
+        assert!(absent.is_empty());
     }
 }

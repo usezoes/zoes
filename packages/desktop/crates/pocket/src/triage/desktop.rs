@@ -1,7 +1,7 @@
 use super::logic::{self, Escape, Key};
 use super::scope::machines;
 use super::side::{Asker, Session, last_active};
-use super::{Fix, Side, Triage, TriageEvent};
+use super::{Prompt, Side, Triage, TriageEvent};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{HAS_LIGHTS, Layout, Screen, bar_toggle_shown};
 use crate::panels::CARD_FRAME;
@@ -28,7 +28,7 @@ impl Desktop {
     fn load_triage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let reachable = self.projects(cx).into_iter().filter(|p| self.reachable(p)).collect();
         let machines = machines(i18n::t(channel::this_machine!()), reachable, |host| self.host_name(host));
-        let gh = self.github.accounts.gh(None);
+        let gh = self.github.accounts.gh();
         self.github.triage.update(cx, |t, cx| t.load(machines, gh, window, cx));
     }
 
@@ -109,23 +109,30 @@ impl Desktop {
             TriageEvent::OpenSession(id) => {
                 self.focus_agent(id, window, cx);
             }
-            TriageEvent::Send { url, text, fix } => self.send_from_triage(url, text, fix, window, cx),
+            TriageEvent::Send(prompt) => {
+                self.toasts.update(cx, |t, cx| t.clear_error(cx));
+                self.send_from_triage(prompt, window, cx);
+            }
+            TriageEvent::Acting => self.toasts.update(cx, |t, cx| t.clear_error(cx)),
             TriageEvent::Fail(e) => self.fail(e.clone(), cx),
         }
         cx.notify();
     }
 
-    /// Sends `text` to the session on the PR at `url`, else opens New session on that PR with it written.
-    fn send_from_triage(&mut self, url: &str, text: &str, fix: &Fix, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(session) = self.triage_sessions(cx).remove(url) {
-            self.outbox.prompt(&session.id, text);
+    /// Sends `prompt` to the session on its PR, else opens New session on that PR with it written.
+    fn send_from_triage(&mut self, prompt: &Prompt, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(session) = self.triage_sessions(cx).remove(&prompt.url) {
+            let Some(request) = self.outbox.prompt(&session.id, &prompt.text) else {
+                let host = self.host_name(hosts::session::untag(&session.id).0.unwrap_or_default());
+                return self.github.triage.update(cx, |t, cx| t.unsent(prompt, &i18n::tf("{} isn't connected", &[&host]), window, cx));
+            };
             window.focus(&self.root, cx);
-            self.github.triage.update(cx, |t, cx| t.sent(url, &session.id, &session.agent, fix, cx));
+            self.github.triage.update(cx, |t, cx| t.sent(request, prompt, &session.id, &session.agent, cx));
             return;
         }
-        let origin = url.split("/pull/").next().unwrap_or_default();
+        let origin = prompt.url.split("/pull/").next().unwrap_or_default();
         if let Some(project) = self.project_from(origin, cx) {
-            self.new_session_on_pr(project, url, text.to_string(), window, cx);
+            self.new_session_on_pr(project, &prompt.url, prompt.text.clone(), window, cx);
         }
     }
 

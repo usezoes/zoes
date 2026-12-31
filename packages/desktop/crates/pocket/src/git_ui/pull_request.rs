@@ -406,6 +406,11 @@ impl Track {
         sent.conflict |= conflict;
     }
 
+    /// Forgets what was sent for `tree`'s PR, which its agent never got.
+    pub(crate) fn unsend(&mut self, tree: &str) {
+        self.sent.remove(tree);
+    }
+
     /// What the agent still works on: what it was sent since the head last moved, less what `pr` already shows done, as a fix that needed no push leaves the head where it was.
     pub(crate) fn fixing(&self, tree: &str, pr: &Pr) -> Option<Sent> {
         let sent = self.sent.get(tree).filter(|s| s.head == pr.head)?;
@@ -690,13 +695,26 @@ pub(crate) enum PrEvent {
 impl EventEmitter<PrEvent> for PrSide {}
 
 /// A comment box put away before it was sent.
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq)]
 pub(crate) struct Draft {
     text: String,
     /// Why its post failed.
     error: Option<String>,
     /// It asks for changes rather than only commenting.
     asking: bool,
+}
+
+impl Draft {
+    fn put_back(&mut self, body: &str, asking: bool, error: &str) {
+        self.text = put_back(body, &self.text);
+        self.asking |= asking;
+        self.error = Some(format!("Couldn't post the comment: {error}"));
+    }
+}
+
+/// `unsent`, then what was written since.
+pub(crate) fn put_back(unsent: &str, since: &str) -> String {
+    if since.trim().is_empty() { unsent.into() } else { format!("{unsent}\n\n{}", since.trim()) }
 }
 
 pub(crate) struct PrSide {
@@ -730,6 +748,8 @@ pub(crate) struct PrSide {
     pub(crate) status_menu: bool,
     /// The thread the reply box is under.
     pub(crate) replying: Option<String>,
+    /// Replies that failed to post, by their thread; back in the box when it opens there.
+    unsent: HashMap<String, String>,
     pub(crate) notice: Option<Notice>,
     pub(crate) track: Track,
     pub(crate) avatars: avatars::Avatars,
@@ -799,6 +819,7 @@ impl PrSide {
             reviewers_menu: false,
             status_menu: false,
             replying: None,
+            unsent: HashMap::new(),
             notice: None,
             track: Track::default(),
             _subs: subs,
@@ -1016,13 +1037,22 @@ impl PrSide {
 
     pub(crate) fn start_reply(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
         let to = self.shown_pr().and_then(|(_, pr)| pr.threads.iter().find(|t| t.id == thread)?.comments.first().map(|c| c.author.clone()));
+        let text = self.unsent.remove(&thread).unwrap_or_default();
         self.replying = Some(thread);
         self.reply.update(cx, |s, cx| {
-            s.set_value("", window, cx);
+            s.set_value(text, window, cx);
             s.set_placeholder(format!("Reply to {}…", to.unwrap_or_default()), window, cx);
             s.focus(window, cx);
         });
         cx.notify();
+    }
+
+    /// Gives a reply that failed to post back to its thread, in the box at once when that thread shows and no other is being answered.
+    pub(crate) fn reply_failed(&mut self, thread: String, body: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.unsent.insert(thread.clone(), body);
+        if self.replying.is_none() && self.shown_pr().is_some_and(|(_, pr)| pr.threads.iter().any(|t| t.id == thread)) {
+            self.start_reply(thread, window, cx);
+        }
     }
 
     pub(super) fn quote_thread(&mut self, thread: String, said: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -1116,19 +1146,23 @@ impl PrSide {
     }
 
     pub(crate) fn comment_failed(&mut self, tree: String, body: String, asking: bool, error: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.commenting.as_ref().is_some_and(|t| *t != tree) {
-            let draft = self.drafts.entry(tree).or_default();
-            draft.text = if draft.text.trim().is_empty() { body } else { format!("{body}\n\n{}", draft.text) };
-            draft.asking |= asking;
-            draft.error = Some(format!("Couldn't post the comment: {error}"));
-            self.notify_pr("Couldn't post the comment; it's back in its worktree's comment box".into(), None, cx);
+        let mut draft = if self.commenting.as_ref() == Some(&tree) {
+            Draft { text: self.comment.read(cx).value().to_string(), asking: self.asking_changes, error: None }
         } else {
-            let held = self.comment.read(cx).value().trim().to_string();
-            let text = if held.is_empty() { body } else { format!("{body}\n\n{held}") };
-            self.comment.update(cx, |s, cx| s.set_value(text, window, cx));
+            self.drafts.remove(&tree).unwrap_or_default()
+        };
+        draft.put_back(&body, asking, error);
+        if self.commenting.as_ref().is_some_and(|t| *t != tree) {
+            self.drafts.insert(tree, draft);
+            // The page tells of every failure itself.
+            if self.frame.page.is_none() {
+                self.notify_pr("Couldn't post the comment; it's back in its worktree's comment box".into(), None, cx);
+            }
+        } else {
             self.commenting = Some(tree);
-            self.ask_for_changes(self.asking_changes || asking, window, cx);
-            self.comment_error = Some(format!("Couldn't post the comment: {error}"));
+            self.comment_error = draft.error;
+            self.ask_for_changes(draft.asking, window, cx);
+            self.comment.update(cx, |s, cx| s.set_value(draft.text, window, cx));
         }
         cx.notify();
     }
@@ -1166,8 +1200,9 @@ impl PrSide {
 #[cfg(test)]
 mod tests {
     use super::{
-        CLIP, FixAction, Length, PrView, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_action, fix_prompt, fix_summary,
-        from_commits, gate_text, hunk_tail, left_to_fix, merge_head, pr_repo, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
+        CLIP, Draft, FixAction, Length, PrView, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_action, fix_prompt,
+        fix_summary, from_commits, gate_text, hunk_tail, left_to_fix, merge_head, pr_repo, record_height, review_lines, ship, status_label, tally, to_fix,
+        verdict,
     };
     use crate::git_ui::pull_requests::PrItem;
     use git::github::{Check, Checks, Comment, Gate, Mergeable, Outcome, Pr, PrState, Review, Thread};
@@ -1178,6 +1213,17 @@ mod tests {
     fn repo(files: usize, ahead: usize, unpushed: Option<usize>) -> Repo {
         let file = |i: usize| FileStat { path: format!("{i}.rs"), added: 1, removed: 0, staged: false, unstaged: true, status: 'M', old_path: None };
         Repo { branch: "fix".into(), base: Some("origin/main".into()), ahead, unpushed, files: (0..files).map(file).collect(), ..Repo::default() }
+    }
+
+    #[test]
+    fn a_comment_that_failed_goes_before_the_draft_written_since() {
+        let mut draft = Draft { text: "And a test. ".into(), error: None, asking: false };
+        draft.put_back("Split this.", true, "HTTP 502");
+        let error = Some("Couldn't post the comment: HTTP 502".into());
+        assert_eq!(draft, Draft { text: "Split this.\n\nAnd a test.".into(), error, asking: true });
+        let mut empty = Draft::default();
+        empty.put_back("Split this.", false, "HTTP 502");
+        assert_eq!((empty.text.as_str(), empty.asking), ("Split this.", false));
     }
 
     #[test]

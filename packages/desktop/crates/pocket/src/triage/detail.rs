@@ -1,6 +1,7 @@
+use super::files::middle;
 use super::{Triage, TriageEvent};
 use crate::desktop::chrome::{drag_area, with_caption};
-use crate::git_ui::pull_request::said;
+use crate::git_ui::pull_request::{PrEvent, said};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -56,9 +57,15 @@ impl Triage {
             .child(div().ml_auto().flex_none().child(external));
         let body = match tab {
             Tab::Files => self.files_view(cx),
-            Tab::Conversation if read.is_none() && self.details.get(&url).is_some_and(|d| !d.failed) => {
-                let waiting = div().flex().items_center().gap(px(8.)).child(spinner("triage-talk-loading", 14., TEXT_3)).child(i18n::t("Loading…"));
-                div().flex_1().min_h_0().flex().items_center().justify_center().text_size(px(12.5)).text_color(TEXT_3).child(waiting)
+            Tab::Conversation if self.details.get(&url).is_some_and(|d| d.failed) => {
+                let retry = self
+                    .act("triage-talk-retry", i18n::t("Try again"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.act_on(&PrEvent::Refresh, window, cx)));
+                let said = div().text_size(px(13.)).text_color(TEXT_2).child(i18n::t("Couldn't read this pull request from GitHub."));
+                middle(div().px(px(20.)).flex().flex_col().items_center().gap(px(12.)).child(said).child(retry))
+            }
+            Tab::Conversation if read.is_none() => {
+                middle(div().flex().items_center().gap(px(8.)).child(spinner("triage-talk-loading", 14., TEXT_3)).child(i18n::t("Loading…")))
             }
             Tab::Overview | Tab::Conversation => div().flex_1().min_h_0().min_w_0().flex().flex_col().child(self.pr.clone()),
         };

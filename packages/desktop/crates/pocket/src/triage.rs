@@ -63,13 +63,21 @@ pub(crate) enum TriageEvent {
     ToggleSidebar,
     OpenUrl(String),
     OpenSession(String),
-    /// Sends `text` to the session on the PR, or starts one with it.
-    Send {
-        url: String,
-        text: String,
-        fix: Fix,
-    },
+    /// To the session on the PR, or a new one.
+    Send(Prompt),
+    /// The user acts on a PR again, so what failed before is old news; it would hide what this one says.
+    Acting,
     Fail(String),
+}
+
+/// What an agent is given to do about the PR at `url`.
+#[derive(Clone)]
+pub(crate) struct Prompt {
+    url: String,
+    text: String,
+    /// What was asked in the ask box, which gets it back when no agent takes it.
+    question: String,
+    fix: Fix,
 }
 
 impl EventEmitter<TriageEvent> for Triage {}
@@ -106,6 +114,8 @@ pub(crate) struct Triage {
     ask: Entity<TextareaState>,
     /// What the ask box held for the PRs left since.
     drafts: HashMap<String, String>,
+    /// What went to a session and isn't taken yet, by its request.
+    sent: HashMap<String, Prompt>,
     placeholder_locale: i18n::Locale,
     side: Side,
     _subs: [Subscription; 3],
@@ -154,6 +164,7 @@ impl Triage {
             asking: None,
             ask,
             drafts: HashMap::new(),
+            sent: HashMap::new(),
             placeholder_locale: i18n::current(),
             side: Side::default(),
             _subs: subs,

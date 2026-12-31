@@ -106,8 +106,9 @@ impl GhAccounts {
         true
     }
 
-    pub(crate) fn gh(&self, account: Option<String>) -> Gh {
-        Gh { account, tokens: self.tokens.clone() }
+    /// `gh` as whichever account is active; [`Gh::acting`] picks another.
+    pub(crate) fn gh(&self) -> Gh {
+        Gh { account: None, active: true, tokens: self.tokens.clone() }
     }
 }
 
@@ -116,13 +117,16 @@ impl GhAccounts {
 struct Tokens(Arc<Mutex<HashMap<String, String>>>);
 
 impl Tokens {
-    fn get(&self, account: &str) -> Option<String> {
+    fn get(&self, account: &str) -> Result<String, String> {
         if let Some(t) = self.0.lock().expect("poisoned").get(account) {
-            return Some(t.clone());
+            return Ok(t.clone());
         }
-        let token = daemon::run_login(&github::token_argv(account), "/", "").ok().filter(|t| !t.is_empty())?;
+        let token = daemon::run_login(&github::token_argv(account), "/", "")?;
+        if token.is_empty() {
+            return Err(format!("gh has no token for {account}"));
+        }
         self.0.lock().expect("poisoned").insert(account.to_string(), token.clone());
-        Some(token)
+        Ok(token)
     }
 
     fn forget(&self, account: &str) {
@@ -134,12 +138,14 @@ impl Tokens {
 #[derive(Clone)]
 pub(crate) struct Gh {
     account: Option<String>,
+    active: bool,
     tokens: Tokens,
 }
 
 impl Gh {
-    pub(crate) fn acting(&self, login: &str) -> Gh {
-        Gh { account: Some(login.to_string()), tokens: self.tokens.clone() }
+    /// As `login`, and never as another account; `active` when `gh` acts as it anyway.
+    pub(crate) fn acting(&self, login: &str, active: bool) -> Gh {
+        Gh { account: Some(login.to_string()), active, tokens: self.tokens.clone() }
     }
 
     pub(crate) fn account(&self) -> Option<&str> {
@@ -151,10 +157,13 @@ impl Gh {
         let argv: Vec<&str> = argv.iter().map(AsRef::as_ref).collect();
         let Some(account) = &self.account else { return crate::util::run_login(&argv, dir, input) };
         if hosts::split(dir).0.is_some() {
-            let argv = github::as_account(account, &argv);
+            let argv = github::as_account(account, self.active, &argv);
             return crate::util::run_login(&argv.iter().map(String::as_str).collect::<Vec<_>>(), dir, input);
         }
-        let run = || daemon::run_login_env(&argv, dir, input, self.tokens.get(account).map(|t| ("GH_TOKEN".to_string(), t)).into_iter().collect());
+        let run = || {
+            let token = token_for(self.active, self.tokens.get(account))?;
+            daemon::run_login_env(&argv, dir, input, token.map(|t| ("GH_TOKEN".to_string(), t)).into_iter().collect())
+        };
         match run() {
             Err(e) if github::unauthorized(&e) => {
                 self.tokens.forget(account);
@@ -162,6 +171,14 @@ impl Gh {
             }
             out => out,
         }
+    }
+}
+
+/// The token to act with. `gh` acts as the active account without one too, which an older `gh` can't hand over, nor any `gh` when it came from `GH_TOKEN`.
+fn token_for(active: bool, read: Result<String, String>) -> Result<Option<String>, String> {
+    match read {
+        Err(_) if active => Ok(None),
+        token => token.map(Some),
     }
 }
 
@@ -175,9 +192,11 @@ fn detect(dir: &str, accounts: &[Gh], active: &str) -> Option<String> {
 impl Desktop {
     /// How `gh` runs in `dir`: as its project's account, while that's signed in.
     pub(crate) fn gh_in(&self, dir: &str, cx: &App) -> Gh {
-        let projects = self.projects(cx);
-        let account = self.project_of(dir, &projects).and_then(|p| self.github.accounts.chosen(&self.store.repos, p)).map(str::to_string);
-        self.github.accounts.gh(account)
+        let (projects, accounts) = (self.projects(cx), &self.github.accounts);
+        match self.project_of(dir, &projects).and_then(|p| accounts.chosen(&self.store.repos, p)) {
+            Some(login) => accounts.gh().acting(login, accounts.accounts_of(dir).is_some_and(|s| s.active == login)),
+            None => accounts.gh(),
+        }
     }
 
     /// Compares the accounts' access to the next project with none chosen, off the UI thread.
@@ -185,12 +204,12 @@ impl Desktop {
         let Some(project) = self.github.accounts.due(&self.store.projects, &self.store.repos, Instant::now()) else { return };
         self.github.accounts.start(&project, Instant::now());
         let known = self.github.accounts.accounts_of(&project).cloned();
-        let (dir, base) = (project.clone(), self.github.accounts.gh(None));
+        let (dir, base) = (project.clone(), self.github.accounts.gh());
         let task = cx.background_executor().spawn(async move {
             let read = known.is_none();
             let signed = known
                 .unwrap_or_else(|| (&github::status(crate::util::run_login(github::VERSION, &dir, ""), crate::util::run_login(github::AUTH, &dir, ""))).into());
-            let accounts: Vec<Gh> = signed.accounts.iter().map(|a| base.acting(a)).collect();
+            let accounts: Vec<Gh> = signed.accounts.iter().map(|a| base.acting(a, *a == signed.active)).collect();
             let found = (accounts.len() > 1).then(|| detect(&dir, &accounts, &signed.active)).flatten();
             (read.then_some(signed), found)
         });
@@ -230,7 +249,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{GhAccounts, Signed};
+    use super::{GhAccounts, Signed, token_for};
     use git::github::GhStatus;
     use std::collections::BTreeMap;
     use std::time::{Duration, Instant};
@@ -248,6 +267,14 @@ mod tests {
 
     fn projects() -> Vec<String> {
         vec!["/a".into(), "/b".into()]
+    }
+
+    #[test]
+    fn only_the_active_account_runs_when_its_token_cant_be_read() {
+        let none = || Err("no oauth token found".to_string());
+        assert_eq!(token_for(true, none()), Ok(None));
+        assert_eq!(token_for(false, none()), Err("no oauth token found".into()));
+        assert_eq!(token_for(false, Ok("t".into())), Ok(Some("t".into())));
     }
 
     #[test]

@@ -496,26 +496,38 @@ pub fn status(version: Result<String, String>, auth: Result<String, String>) -> 
     let Some(version) = version.ok().and_then(|v| v.split_whitespace().nth(2).map(str::to_string)) else {
         return GhStatus::Missing;
     };
-    match auth.ok().map(|a| accounts(&a)) {
-        Some((accounts, Some(login))) => GhStatus::Ready { version, login, accounts },
-        _ => GhStatus::SignedOut { version },
+    let signed_in: Vec<Login> = logins(&auth).into_iter().filter(|l| !l.failed).collect();
+    match signed_in.iter().find(|l| l.active).map(|l| l.name.clone()) {
+        Some(login) => GhStatus::Ready { version, login, accounts: signed_in.into_iter().map(|l| l.name).collect() },
+        None => GhStatus::SignedOut { version },
     }
 }
 
-/// Every github.com account and the active one: newer gh lists each and marks one active, older gh says "as <login>".
-fn accounts(auth: &str) -> (Vec<String>, Option<String>) {
-    let (mut all, mut active) = (Vec::new(), None);
-    for line in auth.lines().map(str::trim) {
-        if let Some(rest) = line.split("Logged in to github.com account ").nth(1).or_else(|| line.split("Logged in to github.com as ").nth(1)) {
-            all.extend(rest.split_whitespace().next().map(str::to_string));
-            if line.contains(" as ") {
-                active = all.last().cloned();
-            }
-        } else if line.contains("Active account: true") {
-            active = all.last().cloned();
+/// A github.com account `gh` keeps.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Login {
+    pub name: String,
+    /// The one `gh` acts as unless told otherwise.
+    pub active: bool,
+    /// `gh` couldn't sign in to it: its token was refused, or GitHub wasn't reached.
+    pub failed: bool,
+}
+
+/// Every account in what [`AUTH`] printed, which fails as soon as one of them does: newer gh lists each and marks one active, older gh says "as <login>".
+pub fn logins(auth: &Result<String, String>) -> Vec<Login> {
+    let (Ok(out) | Err(out)) = auth;
+    let mut all: Vec<Login> = Vec::new();
+    for line in out.lines().map(str::trim) {
+        let after = |mark: &str| line.split_once(mark)?.1.split_whitespace().next().map(str::to_string);
+        if let Some(name) = after(" to github.com account ") {
+            all.push(Login { name, active: false, failed: !line.contains("Logged in") });
+        } else if let Some(name) = after("Logged in to github.com as ") {
+            all.push(Login { name, active: true, failed: false });
+        } else if let Some(last) = all.last_mut().filter(|_| line.contains("Active account: true")) {
+            last.active = true;
         }
     }
-    (all, active)
+    all
 }
 
 /// The token `gh` keeps for `login`, which `GH_TOKEN` takes to act as that account.
@@ -523,10 +535,12 @@ pub fn token_argv(login: &str) -> [&str; 7] {
     ["gh", "auth", "token", "--hostname", "github.com", "--user", login]
 }
 
-/// `argv` run as `login` with the token `gh` keeps on the machine running it, so the token never leaves there; as the active account when it has none.
-pub fn as_account(login: &str, argv: &[&str]) -> Vec<String> {
-    let set = "t=$(gh auth token --hostname github.com --user \"$0\") && export GH_TOKEN=\"$t\"; exec \"$@\"";
-    ["sh", "-c", set, login].into_iter().chain(argv.iter().copied()).map(str::to_string).collect()
+/// `argv` run as `login` with the token `gh` keeps on the machine running it, so the token never leaves there. When it has none, only the
+/// `active` account still runs: `gh` acts as that one anyway, and as nobody else.
+pub fn as_account(login: &str, active: bool, argv: &[&str]) -> Vec<String> {
+    let without = if active { "" } else { " || exit 1" };
+    let set = format!("t=$(gh auth token --hostname github.com --user \"$0\") && export GH_TOKEN=\"$t\"{without}; exec \"$@\"");
+    ["sh", "-c", &set, login].into_iter().chain(argv.iter().copied()).map(str::to_string).collect()
 }
 
 /// GitHub refused the token, as it does one revoked by signing in again.
@@ -1128,6 +1142,26 @@ mod tests {
         assert_eq!(status(Ok(VERSION_OUT.into()), Ok(auth.into())), ready("mingo023", &["mingo023", "hodfords-minhngo-be", "minhngovan-regask"]));
     }
 
+    #[test]
+    fn an_account_gh_cant_sign_in_to_leaves_the_others_signed_in() {
+        let failed = |name: &str, active: bool| {
+            format!("  X Failed to log in to github.com account {name} (keyring)\n  - Active account: {active}\n  - The token in keyring is invalid.\n")
+        };
+        let me = "  ✓ Logged in to github.com account me (keyring)\n  - Active account: false\n";
+        let auth = |entries: String| Err(format!("github.com\n{entries}"));
+        let read = |auth| status(Ok(VERSION_OUT.into()), auth);
+        assert_eq!(read(auth(me.replace("false", "true") + &failed("work", false))), ready("me", &["me"]));
+        assert_eq!(read(auth(failed("work", true) + me)), GhStatus::SignedOut { version: "2.81.0".into() });
+        let login = |name: &str, active, failed| Login { name: name.into(), active, failed };
+        assert_eq!(logins(&auth(failed("work", true) + me)), [login("work", true, true), login("me", false, false)]);
+    }
+
+    #[test]
+    fn a_refused_token_from_the_environment_names_no_account() {
+        let auth = "github.com\n  X Failed to log in to github.com using token (GH_TOKEN)\n  - Active account: true\n  - The token in GH_TOKEN is invalid.\n";
+        assert_eq!(logins(&Err(auth.into())), []);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_command_as_an_account_takes_its_token_from_gh_there_and_keeps_its_args_and_stdin() {
@@ -1136,8 +1170,8 @@ mod tests {
         let gh = bin.join("gh");
         std::fs::write(&gh, "#!/bin/sh\n[ \"$*\" = \"auth token --hostname github.com --user work\" ] && echo tok-work || exit 1\n").unwrap();
         std::fs::set_permissions(&gh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        let run = |login: &str| {
-            let argv = as_account(login, &["sh", "-c", "printf '%s|%s|' \"$GH_TOKEN\" \"$1\"; cat", "-", "it's \"quoted\""]);
+        let run = |login: &str, active: bool| {
+            let argv = as_account(login, active, &["sh", "-c", "printf '%s|%s|' \"$GH_TOKEN\" \"$1\"; cat", "-", "it's \"quoted\""]);
             let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
             let mut child = Command::new(&argv[0])
                 .args(&argv[1..])
@@ -1147,11 +1181,13 @@ mod tests {
                 .stdout(std::process::Stdio::piped())
                 .spawn()
                 .unwrap();
-            std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"body").unwrap();
+            // One that is refused quits without reading it.
+            _ = std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"body");
             String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
         };
-        assert_eq!(run("work"), "tok-work|it's \"quoted\"|body");
-        assert_eq!(run("gone"), "|it's \"quoted\"|body");
+        assert_eq!(run("work", false), "tok-work|it's \"quoted\"|body");
+        assert_eq!(run("gone", true), "|it's \"quoted\"|body");
+        assert_eq!(run("gone", false), "");
         std::fs::remove_dir_all(&bin).unwrap();
     }
 

@@ -6,7 +6,7 @@ use std::collections::HashSet;
 /// How many PRs a search reads, the latest active ones.
 const PAGE: usize = 50;
 
-const QUERY: &str = "query($q:String!,$n:Int!){search(query:$q,type:ISSUE,first:$n){issueCount nodes{... on PullRequest{url number title isDraft state createdAt updatedAt additions deletions changedFiles baseRefName headRefName mergeable mergeStateStatus reviewDecision author{__typename login} repository{nameWithOwner} labels(first:20){nodes{name}} commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion startedAt detailsUrl checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state targetUrl}}}}}}}}}}}";
+const QUERY: &str = "query($q:String!,$n:Int!){search(query:$q,type:ISSUE,first:$n){issueCount nodes{... on PullRequest{url number title isDraft state createdAt updatedAt additions deletions changedFiles baseRefName headRefName mergeable mergeStateStatus reviewDecision author{__typename login} repository{nameWithOwner} labels(first:20){nodes{name}} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){totalCount nodes{__typename ... on CheckRun{name status conclusion startedAt detailsUrl checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state targetUrl}}}}}}}}}}}";
 
 /// What an account's list is made of: open PRs it's involved in, those waiting for its review, which `involves` leaves out when
 /// a team was asked, and closed ones.
@@ -49,15 +49,23 @@ fn page(account: &str, json: &str) -> Option<(Vec<Item>, bool)> {
 }
 
 fn item(account: &str, n: &Value) -> Option<Item> {
-    let contexts = &n["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"];
+    let rollup = &n["commits"]["nodes"][0]["commit"]["statusCheckRollup"];
     // As `gh pr view` spells them, so a check run twice counts once here too.
-    let rollup: Vec<Value> = list(contexts)
+    let contexts: Vec<Value> = list(&rollup["contexts"]["nodes"])
         .cloned()
         .map(|mut c| {
             c["workflowName"] = c["checkSuite"]["workflowRun"]["workflow"]["name"].clone();
             c
         })
         .collect();
+    let unread = rollup["contexts"]["totalCount"].as_u64().is_some_and(|all| all > contexts.len() as u64);
+    let mut checks = tally(&runs(&Value::Array(contexts)));
+    // Of the checks past the first page only how all of them stand is known: what none of those read explains is one of the rest.
+    match rollup["state"].as_str().filter(|_| unread) {
+        Some("FAILURE" | "ERROR") => checks.failed = checks.failed.max(1),
+        Some("PENDING" | "EXPECTED") => checks.pending = checks.pending.max(1),
+        _ => {}
+    }
     Some(Item {
         url: n["url"].as_str()?.to_string(),
         repo: n["repository"]["nameWithOwner"].as_str()?.to_string(),
@@ -75,7 +83,7 @@ fn item(account: &str, n: &Value) -> Option<Item> {
         additions: count(&n["additions"]),
         deletions: count(&n["deletions"]),
         labels: list(&n["labels"]["nodes"]).map(|l| str(&l["name"])).collect(),
-        checks: tally(&runs(&Value::Array(rollup))),
+        checks,
         review: verdict(n["reviewDecision"].as_str().unwrap_or("")),
         mergeable: mergeable(&n["mergeable"]),
         blocked: n["mergeStateStatus"].as_str() == Some("BLOCKED"),
@@ -121,6 +129,20 @@ mod tests {
         assert_eq!(i.checks, Checks { passed: 1, pending: 1, ..Checks::default() });
         assert_eq!((i.review, i.mergeable, i.blocked, i.state), (Review::Required, Mergeable::Clean, true, PrState::Open));
         assert_eq!((i.labels.as_slice(), i.repo_name()), (&["bug".to_string()][..], "app"));
+    }
+
+    #[test]
+    fn a_check_past_the_first_page_still_counts_as_failed_or_running() {
+        let checks = |state: &str, all: u32| {
+            let rollup = format!(r#""statusCheckRollup":{{"state":"{state}","contexts":{{"totalCount":{all},"#);
+            let done = r#""status":"COMPLETED","conclusion":"SUCCESS""#;
+            let json = answer(1, &[1]).replace(r#""statusCheckRollup":{"contexts":{"#, &rollup).replace(r#""status":"IN_PROGRESS","conclusion":null"#, done);
+            read("me", [&json, EMPTY, EMPTY]).unwrap().items[0].checks
+        };
+        let seen = Checks { passed: 2, ..Checks::default() };
+        assert_eq!(checks("FAILURE", 101), Checks { failed: 1, ..seen });
+        assert_eq!(checks("PENDING", 101), Checks { pending: 1, ..seen });
+        assert_eq!([checks("FAILURE", 3), checks("SUCCESS", 101)], [seen; 2]);
     }
 
     #[test]

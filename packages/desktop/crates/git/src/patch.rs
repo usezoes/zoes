@@ -31,7 +31,7 @@ pub fn file_patches(diff: &str) -> Vec<FilePatch> {
 
 /// A file's path once patched, or the one it had when the patch deletes it.
 fn path(file: &str) -> String {
-    let after = |prefix: &str| file.lines().take_while(|l| !l.starts_with("@@")).find_map(|l| l.strip_prefix(prefix)).map(str::trim_end);
+    let after = |prefix: &str| file.lines().take_while(|l| !l.starts_with("@@")).find_map(|l| l.strip_prefix(prefix)).map(untabbed);
     let side = |prefix: &str, side: &str| after(prefix).and_then(|p| unquoted(p).strip_prefix(side).map(str::to_string));
     side("+++ ", "b/").or_else(|| after("rename to ").map(unquoted)).or_else(|| side("--- ", "a/")).unwrap_or_else(|| {
         // "a/PATH b/PATH", whose path can hold spaces itself.
@@ -39,6 +39,11 @@ fn path(file: &str) -> String {
         let new = unquoted(both.get(both.len() / 2 + 1..).unwrap_or_default());
         new.strip_prefix("b/").unwrap_or(&new).to_string()
     })
+}
+
+/// Without the tab git ends a name on when it holds a space, which the name itself may end with.
+fn untabbed(path: &str) -> &str {
+    path.strip_suffix('\t').unwrap_or(path)
 }
 
 /// A path as git prints it: in quotes with C escapes, its other bytes in octal, when it holds more than plain ASCII.
@@ -92,6 +97,17 @@ diff --git "a/\303\251.png" "b/\303\251.png"
 Binary files "a/\303\251.png" and "b/\303\251.png" differ
 "#;
         assert_eq!(file_patches(patch).into_iter().map(|f| f.path).collect::<Vec<_>>(), ["café \"x\".txt", "é.png"]);
+    }
+
+    #[test]
+    fn a_name_ending_with_a_space_keeps_it() {
+        let paths: Vec<String> = file_patches(
+            "diff --git a/tail  b/tail \n--- a/tail \t\n+++ b/tail \t\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/x b/new \nsimilarity index 100%\nrename from x\nrename to new \n",
+        )
+        .into_iter()
+        .map(|f| f.path)
+        .collect();
+        assert_eq!(paths, ["tail ", "new "]);
     }
 
     #[test]

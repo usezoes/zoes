@@ -1,4 +1,5 @@
 use super::{Triage, TriageEvent};
+use git::github;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
@@ -11,6 +12,11 @@ impl Triage {
         !self.failures.is_empty()
     }
 
+    /// GitHub refused `login`'s token, so only signing in again helps.
+    pub(super) fn refused_login(&self, login: &str) -> bool {
+        self.failures.get(login).is_some_and(|why| github::unauthorized(why))
+    }
+
     pub(super) fn all_accounts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.list.off.clear();
         self.narrowed(window, cx);
@@ -21,7 +27,13 @@ impl Triage {
         let rows = self.accounts.iter().enumerate().map(|(i, account)| {
             let on = !self.list.off.contains(&account.login);
             let failed = self.failures.contains_key(&account.login);
-            let note = if failed { i18n::t("Couldn't read it; showing what was last read").to_string() } else { account.machines.join(", ") };
+            let note = if self.refused_login(&account.login) {
+                i18n::tf("Signed out. Run {}", &[SIGN_IN])
+            } else if failed {
+                i18n::t("Couldn't read it; may be out of date").to_string()
+            } else {
+                account.machines.join(", ")
+            };
             let login = account.login.clone();
             div()
                 .id(("triage-account", i))
@@ -98,7 +110,7 @@ impl Triage {
 
     /// The whole list's place, until some machine's `gh` is signed in.
     pub(super) fn signed_out(&self, cx: &mut Context<Self>) -> Div {
-        let installed = self.absent.iter().any(|a| a.installed);
+        let installed = !self.accounts.is_empty() || self.absent.iter().any(|a| a.installed);
         let (title, command) = if installed {
             (i18n::t("Sign in to GitHub to see your pull requests"), SIGN_IN)
         } else {
