@@ -29,7 +29,7 @@ struct HomeMachines {
 
     /// `mac` names `current` in routes when it is alone.
     func sources(mac: String? = nil, sort: Sidebar.SessionSort = .newest, projectSort: HomeList.ProjectSort) -> [HomeSource] {
-        hosts.map { HomeSource(host: $0, mac: all == nil ? mac ?? $0.mac : $0.mac, built: $0.homeList(sort: sort, projectSort: projectSort)) }
+        hosts.map { HomeSource(host: $0, mac: all == nil ? mac ?? $0.mac : $0.mac, built: $0.homeList(sort: sort, projectSort: projectSort), projectSort: projectSort) }
     }
 
     func refresh(failed: (String) -> Void) async {

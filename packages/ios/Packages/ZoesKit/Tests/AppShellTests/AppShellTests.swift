@@ -445,6 +445,42 @@ struct SelectedHostTests {
         #expect(!restored.allMachines && restored.macId == offline.id)
     }
 
+    @Test("a session picked in the drawer takes the open one's place, so Back is Home")
+    func drawerPicks() {
+        let app = AppModel()
+        for ref in [online, offline] {
+            app.add(Credentials(host: "localhost", deviceToken: "t", deviceId: ref.id, macName: ref.id, clientId: "c", serverId: ref.serverId), start: false)
+        }
+        let nav = Navigator()
+        nav.select(mac: online.id, allMachines: true)
+        let (first, second) = (Route.chat(mac: "mbp", agentId: "a1"), Route.chat(mac: "studio", agentId: "a2"))
+        nav.setPath([.project(mac: "mbp", path: "/p"), first], for: .sessions)
+        nav.showsDrawer = true
+        nav.openFromDrawer(first, in: app)
+        #expect(nav.sessionsPath.count == 2 && !nav.showsDrawer, "the open chat stays as it is")
+        nav.showsDrawer = true
+        nav.openFromDrawer(second, in: app)
+        #expect(nav.sessionsPath == [second] && nav.macId == offline.id && nav.allMachines && !nav.showsDrawer)
+        let third = Route.chat(mac: "studio", agentId: "a3")
+        nav.openFromDrawer(third, in: app)
+        #expect(nav.sessionsPath == [third], "on the same machine too")
+        nav.showsDrawer = true
+        nav.goHome()
+        #expect(nav.sessionsPath.isEmpty && nav.allMachines && !nav.showsDrawer)
+    }
+
+    @Test("Home and a chat give the swipe to the drawer, and what a chat opens keeps it for Back")
+    func swipes() {
+        let nav = Navigator()
+        #expect(nav.swipeShowsDrawer)
+        nav.push(.chat(mac: "mbp", agentId: "a1"))
+        #expect(nav.swipeShowsDrawer)
+        nav.push(.subAgent(mac: "mbp", agentId: "a1", callId: "c"))
+        #expect(!nav.swipeShowsDrawer)
+        nav.setPath([.settings], for: .sessions)
+        #expect(!nav.swipeShowsDrawer)
+    }
+
     @Test("the navigator's Mac is the host with its device id, and none while nothing is selected")
     func host() {
         let app = AppModel()

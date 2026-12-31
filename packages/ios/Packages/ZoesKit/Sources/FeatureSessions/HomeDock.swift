@@ -10,6 +10,7 @@ import SwiftUI
 struct HomeDock: ViewModifier {
     @Environment(\.showInDetail) private var showInDetail
     @Binding var query: String
+    let starts: Bool
     let offline: () -> Bool
     let marks: [Date]
     let start: () -> Void
@@ -23,8 +24,10 @@ struct HomeDock: ViewModifier {
                     .autocorrectionDisabled()
                     .toolbar {
                         DefaultToolbarItem(kind: .search, placement: .bottomBar)
-                        ToolbarSpacer(.fixed, placement: .bottomBar)
-                        ToolbarItem(placement: .bottomBar) { StartButton(offline: offline, marks: marks, start: start) }
+                        if starts {
+                            ToolbarSpacer(.fixed, placement: .bottomBar)
+                            ToolbarItem(placement: .bottomBar) { StartButton(offline: offline, marks: marks, start: start) }
+                        }
                     }
             } else {
                 drawn(content)
@@ -38,7 +41,7 @@ struct HomeDock: ViewModifier {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
             HStack(spacing: 10) {
                 SearchField("Search sessions", text: $query, floating: true)
-                StartButton(solid: true, offline: offline, marks: marks, start: start).floatingShadow()
+                if starts { StartButton(solid: true, offline: offline, marks: marks, start: start).floatingShadow() }
             }
             .padding(.horizontal, Space.l)
             .padding(.top, Space.m)
@@ -83,6 +86,7 @@ struct StartDock: ViewModifier {
     }
 }
 
+@MainActor
 private struct DockFade: View {
     var body: some View {
         LinearGradient(colors: [Palette.bg.color.opacity(0), Palette.bg.color], startPoint: .top, endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false)

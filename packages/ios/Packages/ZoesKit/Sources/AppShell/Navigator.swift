@@ -65,7 +65,14 @@ public final class Navigator {
     }
     public var pairing: PairingRequest?
     var showsDrawer = false
-    /// How many links came in: Home shuts its sheet for each, as one to the machine it shows changes nothing else.
+    /// Home and a chat give a swipe right to the drawer; what a chat opens keeps it for Back.
+    var swipeShowsDrawer: Bool {
+        switch sessionsPath.last {
+        case nil, .chat: true
+        default: false
+        }
+    }
+    /// Counts links, as one to the machine already shown changes nothing else that Home could shut its sheet on.
     private(set) var linksOpened = 0
     /// A link that arrived before its Mac connected, opened once it does.
     public private(set) var held: DeepLink?

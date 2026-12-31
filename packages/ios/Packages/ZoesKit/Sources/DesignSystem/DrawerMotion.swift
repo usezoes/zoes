@@ -11,7 +11,10 @@ enum DrawerMotion {
         return at > 1 ? 1 + (at - 1) * 0.16 : max(0, at)
     }
 
-    static func opens(at progress: CGFloat, velocity: CGFloat) -> Bool {
-        abs(velocity) > 200 ? velocity > 0 : progress > 0.5
+    /// Goes on to the other end once a third of the way there, counting where the finger's speed would carry it, as a scroll view does.
+    static func opens(from start: CGFloat, at progress: CGFloat, velocity: CGFloat, width: CGFloat) -> Bool {
+        guard width > 0 else { return start > 0.5 }
+        let landing = progress + velocity * 0.5 / width
+        return landing > (start < 0.5 ? 1 : 2) / 3
     }
 }

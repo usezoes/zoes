@@ -3,6 +3,22 @@ import SwiftUI
     import UIKit
 #endif
 
+/// The drawer's side or the content beside it, as the screens on it see it.
+@MainActor
+@Observable
+public final class DrawerSurface {
+    /// The user is on this one, not the other.
+    public internal(set) var front: Bool
+    /// The drawer is sliding shut over it: what it would lay out late waits, as the slide would stop for it.
+    public internal(set) var moving = false
+
+    init(front: Bool) { self.front = front }
+}
+
+extension EnvironmentValues {
+    @Entry public var drawerSurface: DrawerSurface?
+}
+
 /// `side` under the left edge of `content`, which slides aside to show it; with Reduce Motion it fades in over the content.
 @MainActor
 public struct Drawer<Side: View, Content: View>: View {
@@ -13,6 +29,8 @@ public struct Drawer<Side: View, Content: View>: View {
     @State private var progress: CGFloat
     @State private var dragStart: CGFloat?
     @State private var mounted: Bool
+    @State private var under: DrawerSurface
+    @State private var over: DrawerSurface
     /// In `initialVelocity`'s unit: fractions of the distance left, per second.
     @State private var thrown: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -24,6 +42,8 @@ public struct Drawer<Side: View, Content: View>: View {
         self.content = content()
         _progress = State(initialValue: isOpen.wrappedValue ? 1 : 0)
         _mounted = State(initialValue: isOpen.wrappedValue)
+        _under = State(initialValue: DrawerSurface(front: isOpen.wrappedValue))
+        _over = State(initialValue: DrawerSurface(front: !isOpen.wrappedValue))
     }
 
     public var body: some View {
@@ -32,6 +52,7 @@ public struct Drawer<Side: View, Content: View>: View {
             ZStack(alignment: .leading) {
                 if mounted {
                     side
+                        .environment(\.drawerSurface, under)
                         .frame(width: width)
                         .background(Palette.drawer.color.ignoresSafeArea())
                         .opacity(reduceMotion ? min(1, progress) : 0.4 + 0.6 * min(1, progress))
@@ -42,6 +63,7 @@ public struct Drawer<Side: View, Content: View>: View {
                         .accessibilityAction(.escape) { isOpen = false }
                 }
                 content
+                    .environment(\.drawerSurface, over)
                     .overlay { if progress > 0 { shade } }
                     .offset(x: reduceMotion ? 0 : progress * width)
             }
@@ -49,16 +71,22 @@ public struct Drawer<Side: View, Content: View>: View {
             #if os(iOS)
                 .gesture(SidewaysPan(
                     enabled: enabled,
+                    yieldsToScrollers: true,
+                    rightOnly: !mounted,
                     began: {
+                        dismissKeyboard()
                         dragStart = progress
                         mounted = true
                     },
                     moved: { if let dragStart { progress = DrawerMotion.progress(from: dragStart, moved: $0, width: width) } },
-                    ended: { _, velocity in release(opens: DrawerMotion.opens(at: progress, velocity: velocity), velocity: velocity, width: width) },
+                    ended: { _, velocity in release(opens: DrawerMotion.opens(from: dragStart ?? progress, at: progress, velocity: velocity, width: width), velocity: velocity, width: width) },
                     cancelled: { release(opens: isOpen, velocity: 0, width: width) }))
             #endif
         }
-        .onChange(of: isOpen) { if dragStart == nil { settle() } }
+        .onChange(of: isOpen) {
+            (under.front, over.front) = (isOpen, !isOpen)
+            if dragStart == nil { settle() }
+        }
     }
 
     private var shade: some View {
@@ -93,10 +121,13 @@ public struct Drawer<Side: View, Content: View>: View {
 
     private func animate(open: Bool, velocity: CGFloat) {
         let motion: Animation = reduceMotion ? .easeOut(duration: 0.2) : .interpolatingSpring(duration: open ? 0.4 : 0.32, bounce: 0, initialVelocity: velocity)
+        over.moving = !open
         withAnimation(motion, completionCriteria: .logicallyComplete) {
             progress = open ? 1 : 0
         } completion: {
-            if !isOpen, dragStart == nil { mounted = false }
+            guard !isOpen, dragStart == nil else { return }
+            mounted = false
+            over.moving = false
         }
     }
 

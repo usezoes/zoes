@@ -71,7 +71,6 @@ public enum SessionsGallery {
         }]
     }
 
-    /// Two Macs at work, for the whole app over them.
     @MainActor package static func hosts() -> [HostModel] { [HomeSample.host(), HomeSample.studio()] }
 
     @MainActor private static let ferry = Scope.project(HomeSample.ferry)
@@ -81,7 +80,7 @@ public enum SessionsGallery {
     }
 
     @MainActor static func drawer(_ host: HostModel, query: String = "") -> some View {
-        framed(HomeDrawer(host: host, all: nil, folds: .constant(DrawerFolds()), query: query, open: { _ in }, close: {})
+        framed(HomeDrawer(host: host, all: nil, folds: .constant(DrawerFolds()), query: query, open: { _ in }, goHome: {})
             .background(Palette.drawer.color.ignoresSafeArea())).environment(\.macSwitch, sampleMacs)
     }
 

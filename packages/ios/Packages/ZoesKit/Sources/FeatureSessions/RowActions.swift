@@ -47,6 +47,7 @@ struct RowActions: ViewModifier {
     @State private var toast: Toast?
     @State private var visible = false
     @Environment(\.openURL) private var openURL
+    @Environment(\.drawerSurface) private var surface
 
     private var hosts: [HostModel] { machines ?? [host] }
 
@@ -98,6 +99,7 @@ struct RowActions: ViewModifier {
             }
             .onDisappear { visible = false }
             .onChange(of: notices) { notice() }
+            .onChange(of: surface?.front) { notice() }
             .onChange(of: hosts.map(\.workspace.removals)) { notice() }
             .onChange(of: hosts.map(\.workspace.creations)) { notice() }
             .onChange(of: toast?.id) { _, id in if id == nil { notice() } }
@@ -155,7 +157,7 @@ struct RowActions: ViewModifier {
 
     /// Says what happened while this list was out of sight, or since: one list says it, the one on screen.
     private func notice() {
-        guard visible, notices, action == nil, toast?.lasts == nil else { return }
+        guard visible, notices, surface?.front != false, action == nil, toast?.lasts == nil else { return }
         for machine in hosts {
             guard let failed = machine.workspace.takeFailedRemoval() else { continue }
             Haptics.warning()

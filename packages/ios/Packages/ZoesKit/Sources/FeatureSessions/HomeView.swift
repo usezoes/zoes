@@ -57,6 +57,11 @@ struct HomeView: View {
                 list(sources, project)
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: Space.s) {
+                ForEach(sheetBanners(project)) { ConnectionBanner(host: $0).padding(.horizontal, Space.l) }
+            }
+        }
         .modifier(HomeBackground(clear: inSheet))
         .onChange(of: host.link, initial: true) { _, link in
             if link == .online { showsSaved = true }
@@ -98,11 +103,20 @@ struct HomeView: View {
         .refreshable {
             await machines.refresh { toast = Toast($0) }
         }
-        .modifier(HomeDock(query: $query, offline: { !Self.canStart((machines.startingPoint(project)?.source.host ?? machines.starting).reachability(at: .now)) },
+        .modifier(HomeDock(query: $query, starts: offersStart(sources), offline: { !Self.canStart((machines.startingPoint(project)?.source.host ?? machines.starting).reachability(at: .now)) },
                            marks: (project?.checkouts.map(\.source.host) ?? hosts).flatMap(\.reachabilityMarks).sorted()) {
             let start = machines.startingPoint(project)
             open?(.newSession(mac: start?.source.mac ?? (allMachines ? machines.starting.mac : mac), project: start?.section.id ?? scopeProject))
         })
+    }
+
+    /// The machines whose dropped links a sheet says itself, as the stack does over a pushed screen.
+    func sheetBanners(_ project: HomeProject?) -> [HostModel] {
+        inSheet ? project?.checkouts.map(\.source.host) ?? hosts : []
+    }
+
+    func offersStart(_ sources: [HomeSource]) -> Bool {
+        !inSheet || sources.contains { !$0.built.sections.isEmpty }
     }
 
     private func title(_ sources: [HomeSource], _ project: HomeProject?) -> some View {
@@ -203,9 +217,9 @@ struct HomeView: View {
             let named = Dictionary(grouping: projects, by: \.name)
             for project in projects {
                 let first = project.checkouts[0]
-                let scope = project.holds(shown) ? shown : .project(first.section.id, machine: allMachines ? first.source.host.id : nil)
+                let scope = project.holds(shown) ? shown : .project(first.section.id, machine: first.source.host.id)
                 let machines = project.checkouts.map(\.source.host.name).joined(separator: ", ")
-                let name = allMachines && named[project.name]!.count > 1 ? "\(project.name) · \(machines)" : project.name
+                let name = named[project.name]!.count > 1 ? "\(project.name) · \(machines)" : project.name
                 choices.append(ScopeChoice(scope: scope, name: name, face: face(project.name),
                                            groups: project.checkouts.map { $0.source.groups(in: .project($0.section.id)) }))
             }

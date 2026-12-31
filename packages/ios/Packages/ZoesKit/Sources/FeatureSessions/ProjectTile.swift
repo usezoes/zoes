@@ -13,11 +13,13 @@ private enum TileMetrics {
 @MainActor
 struct UrgentTile: View {
     let tile: Overview.Tile
+    let allMachines: Bool
     let open: (Route) -> Void
     let openProject: () -> Void
 
     var body: some View {
         let (failed, rows, hidden) = tile.listed
+        let showMachine = allMachines && tile.machine == nil
         VStack(spacing: 0) {
             Button(action: openProject) {
                 TileHeader(tile: tile).padding(TileMetrics.inset)
@@ -25,11 +27,11 @@ struct UrgentTile: View {
             .buttonStyle(TilePress())
             ForEach(failed) { launch in
                 TileRule()
-                CreationRow(host: launch.host, item: launch.item).onTapGesture { open(launch.id) }
+                CreationRow(host: launch.host, item: launch.item, showMachine: showMachine).onTapGesture { open(launch.id) }
             }
             ForEach(rows) { row in
                 TileRule()
-                Button { open(row.id) } label: { TileSessionRow(session: row.session) }
+                Button { open(row.id) } label: { TileSessionRow(session: row.session, machine: showMachine ? row.source.host.name : nil) }
                     .buttonStyle(TilePress())
                     .stale(row.source.host)
             }
@@ -103,6 +105,7 @@ private struct TileName: View {
         VStack(alignment: .leading, spacing: Space.xxs) {
             Text(tile.name).font(Typography.headline).foregroundStyle(Palette.text.color).lineLimit(2)
             Text(summary).font(TextStyle.groupHeader.weight(.regular).font).foregroundStyle(Palette.text2.color)
+            if let machine = tile.machine { MachineLabel(name: machine) }
         }
         .multilineTextAlignment(.leading)
     }
@@ -131,6 +134,7 @@ private struct TileGlyphs: View {
 @MainActor
 private struct TileSessionRow: View {
     let session: SessionModel
+    let machine: String?
     @Environment(\.staleSince) private var stale
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -144,6 +148,7 @@ private struct TileSessionRow: View {
                 if case .state(let text, let color)? = SessionText.state(s, session.status, requests: session.requests) {
                     Text(text).font(TextStyle.groupHeader.weight(.medium).font).foregroundStyle(color.color).lineLimit(stacked ? 2 : 1)
                 }
+                if let machine { MachineLabel(name: machine) }
                 if stacked { Elapsed(updatedAt: s.updatedAt) }
             }
             .multilineTextAlignment(.leading)
@@ -157,6 +162,7 @@ private struct TileSessionRow: View {
     }
 }
 
+@MainActor
 private struct TileRule: View {
     var body: some View { Palette.line.color.frame(height: Border.width) }
 }

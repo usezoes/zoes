@@ -36,7 +36,6 @@ struct HomeHello<Action: View>: View {
 }
 
 extension HomeHello {
-    /// Pairing worked, whatever else is missing.
     nonisolated static func connected(_ online: [String]) -> String? {
         switch online.count {
         case 0: nil

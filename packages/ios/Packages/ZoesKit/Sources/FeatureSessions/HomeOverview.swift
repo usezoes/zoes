@@ -42,7 +42,7 @@ public struct HomeOverview: View {
                 FirstLoad(host: host, showSaved: saved ? { showsSaved = true } : nil)
             } else {
                 content(overview)
-                    .modifier(StartDock(shown: overview.canStart && (overview.stage == .live || overview.stage == .quiet), button: start))
+                    .modifier(StartDock(shown: overview.hasProjects && (overview.stage == .live || overview.stage == .quiet), button: start))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -140,7 +140,7 @@ public struct HomeOverview: View {
                     EmptyState("All quiet", mood: .happy, detail: "Nothing is running, and nothing needs you.").padding(.vertical, Space.xl)
                 }
                 ForEach(overview.urgent) { tile in
-                    UrgentTile(tile: tile, open: open) { show(tile.id) }
+                    UrgentTile(tile: tile, allMachines: machines.all != nil, open: open) { show(tile.id) }
                 }
                 ForEach(Array(stride(from: 0, to: overview.calm.count, by: columns)), id: \.self) { at in
                     HStack(spacing: Space.m) {
@@ -222,6 +222,7 @@ private struct QuietProjects: View {
                     chip { open(project.id) } label: {
                         ProjectMark(name: project.name, face: project.id == .threads ? .icon(.sessions) : face(project.name))
                         Text(project.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                        if let machine = project.machine { MachineLabel(name: machine) }
                         if let at = project.updatedAt { Elapsed(updatedAt: at).fixedSize() }
                     }
                 }

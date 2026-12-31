@@ -26,13 +26,14 @@ private struct PhoneSection: View {
 
     var body: some View {
         let _ = BodyCount.hit("PhoneSection")
-        Drawer(isOpen: $navigator.showsDrawer, enabled: navigator.sessionsPath.isEmpty) {
+        Drawer(isOpen: $navigator.showsDrawer, enabled: navigator.swipeShowsDrawer) {
             PhoneDrawer(app: app, navigator: navigator, folds: $folds)
                 .macSwitcher(app: app, navigator: navigator)
         } content: {
             PhoneStack(app: app, navigator: navigator)
         }
         .onChange(of: navigator.sessionsPath) { _, path in if !path.isEmpty { navigator.showsDrawer = false } }
+        .environment(\.showDrawer, navigator.swipeShowsDrawer ? ShowDrawer(owner: navigator) { navigator.showsDrawer = true } : nil)
         .safeAreaInset(edge: .top, spacing: 0) { PhoneHeldLink(app: app, navigator: navigator) }
     }
 }
@@ -59,14 +60,16 @@ private struct PhoneDrawer: View {
 
     var body: some View {
         HomeDrawer(
-            host: navigator.homeHost(in: app), all: navigator.allMachines ? app.sessionHosts : nil, folds: $folds,
-            open: { route in
-                // The screen is already there as the drawer slides shut, instead of pushing on a moving stack.
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { navigator.openFromHome(route, in: app) }
-            },
-            close: { navigator.showsDrawer = false })
+            host: navigator.homeHost(in: app), all: navigator.allMachines ? app.sessionHosts : nil, current: navigator.sessionsPath.last, folds: $folds,
+            open: { route in unanimated { navigator.openFromDrawer(route, in: app) } },
+            goHome: { unanimated { navigator.goHome() } })
+    }
+
+    /// The screen is already there as the drawer slides shut, instead of moving on a moving stack.
+    private func unanimated(_ move: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, move)
     }
 }
 
@@ -107,6 +110,17 @@ extension Navigator {
         let selected = macId.flatMap { id in app.hosts.first { $0.id == id } }
         guard allMachines, selected?.link != .online else { return selected }
         return app.hosts.first { $0.link == .online } ?? app.sessionHosts.first ?? selected
+    }
+
+    /// Replaces the stack, so Back from it is Home.
+    func openFromDrawer(_ route: Route, in app: AppModel) {
+        showsDrawer = false
+        if sessionsPath.last != route { openFromHome(route, in: app, inDetail: true) }
+    }
+
+    func goHome() {
+        showsDrawer = false
+        setPath([], for: .sessions)
     }
 
     func openFromHome(_ route: Route, in app: AppModel, inDetail: Bool = false) {
