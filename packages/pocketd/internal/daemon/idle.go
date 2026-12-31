@@ -49,7 +49,10 @@ func (d *Daemon) restartPending(pr *presence) {
 		pr.mu.Unlock()
 		if now := d.presenceOf(pr.a.ID()); now != pr {
 			d.RestartIdle(pr.a.ID())
+			return
 		}
+		// The turn may have ended before this was put off, and its end found nothing to do.
+		go d.restartPending(pr)
 		return
 	}
 	if d.Restarted != nil {

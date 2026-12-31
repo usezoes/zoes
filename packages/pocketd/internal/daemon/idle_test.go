@@ -82,3 +82,31 @@ func TestAnAgentAskedToStartAgainWhileItMovesDoesOnceItHasMoved(t *testing.T) {
 		t.Fatal("it runs with what it was started with before")
 	}
 }
+
+func TestAnAgentWhoseTurnCameAndWentWhileItStartedAgainDoesSoStill(t *testing.T) {
+	s := onBuiltIn(t)
+	settle := settleOn(fakeAgent(t, "claude"), s.work, "--resume", "c1")
+	first := true
+	asks := asking(s, func(e state.Terminal) (string, []string, string) {
+		if first {
+			first = false
+			s.pr.a.Working()
+			// Held until the failed restart is about to be put off, with the turn's end already past.
+			s.pr.mu.Lock()
+			time.AfterFunc(100*time.Millisecond, func() {
+				s.pr.a.TurnEnded(false)
+				s.pr.mu.Unlock()
+			})
+		}
+		return settle(e)
+	})
+
+	s.d.RestartIdle("a-1")
+
+	<-asks
+	select {
+	case <-asks:
+	case <-time.After(5 * time.Second):
+		t.Fatal("it waits for another turn")
+	}
+}
