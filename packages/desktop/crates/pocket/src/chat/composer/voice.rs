@@ -764,9 +764,9 @@ impl ComposerState {
         let speech = self.mic.speech.read(cx);
         let Some(said) = &mut self.mic.said else { return };
         let Some(again) = said.again.as_mut().filter(|a| a.writing.is_none() && speech.shelf().ready(a.lang)) else { return };
-        let (lang, recording, copy) = (again.lang, said.recording.clone(), Arc::new(said.recording.copy()));
+        let (lang, copy) = (again.lang, Arc::new(said.recording.copy()));
         again.writing = Some(copy.clone());
-        let mut words = read(copy, speech.dir().to_path_buf(), vec![lang]);
+        let mut words = read(copy.clone(), speech.dir().to_path_buf(), vec![lang]);
         cx.spawn_in(window, async move |this, cx| {
             let wrote = loop {
                 match words.next().await {
@@ -776,7 +776,7 @@ impl ComposerState {
                 }
             };
             _ = this.update_in(cx, |this, window, cx| {
-                let still = |s: &&mut Said| Arc::ptr_eq(&s.recording, &recording) && s.again.as_ref().is_some_and(|a| a.lang == lang);
+                let still = |s: &&mut Said| s.again.as_ref().and_then(|a| a.writing.as_ref()).is_some_and(|w| Arc::ptr_eq(w, &copy));
                 let Some(said) = this.mic.said.as_mut().filter(still) else { return };
                 let again = said.again.take();
                 let target = said.target.clone();
