@@ -35,9 +35,9 @@ public struct HomeOverview: View {
 
     public var body: some View {
         let host = machines.current
-        let overview = Overview(machines.sources(projectSort: projectSort), loaded: machines.loaded)
-        let saved = overview.stage != .loading
-        Group {
+        TimelineView(.explicit(machines.hosts.flatMap(\.reachabilityMarks).sorted())) { _ in
+            let overview = Overview(machines.sources(projectSort: projectSort), loaded: machines.loaded)
+            let saved = overview.stage != .loading
             if host.link != .online, !(saved && showsSaved) {
                 FirstLoad(host: host, showSaved: saved ? { showsSaved = true } : nil)
             } else {
