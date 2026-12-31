@@ -650,11 +650,14 @@ fn taking_in(t: &Transcript, turns: &Range<usize>, closes: bool, ask: Option<boo
     !closes && ask.is_none() && chat::at_work_on(t, turns.clone())
 }
 
-/// A reply's answer: the text each of its turns ends on, after its work, less what its shut fold hides.
+/// A reply's answer: the text its shut fold leaves in sight, without a plan it went on to work on.
 fn answer(t: &Transcript, turns: Range<usize>) -> String {
-    let tail = |turn: &Turn| turn.blocks.iter().rposition(chat::is_work).map_or(0, |b| b + 1);
-    let ends = turns.flat_map(|ix| (tail(&t.turns[ix])..t.turns[ix].blocks.len()).map(move |b| (ix, b)));
-    let texts = ends.filter(|&(ix, b)| chat::outlasts_fold(t, ix, b)).filter_map(|(ix, b)| text_of(&t.turns[ix].blocks[b]));
+    let texts = turns.flat_map(|ix| {
+        let blocks = &t.turns[ix].blocks;
+        let worked = blocks.iter().rposition(chat::is_work).map_or(0, |b| b + 1);
+        let left = blocks.iter().enumerate().filter(move |&(b, block)| chat::outlasts_fold(t, ix, b) && (b >= worked || !matches!(block, Block::Plan(_))));
+        left.filter_map(|(_, block)| text_of(block))
+    });
     texts.map(|m| m.text.as_str()).collect::<Vec<_>>().join("\n\n")
 }
 
@@ -1813,6 +1816,15 @@ mod tests {
         let long = "x".repeat(400);
         let t = Transcript { turns: vec![turn("a", &long, None), turn("b", "All good.", Some(End::Done { duration_ms: 1, usage: None }))] };
         assert_eq!(answer(&t, 0..2), format!("{long}\n\nAll good."));
+    }
+
+    #[test]
+    fn a_reply_ending_on_a_step_answers_with_its_last_text_but_not_a_plan_it_worked_on_after() {
+        let end = || Some(End::Done { duration_ms: 1, usage: None });
+        let t = turn(vec![Block::Text(msg("Let me look.", 1)), shell(2), Block::Text(msg("Fixed it.", 3)), shell(4)], end());
+        assert_eq!(answer(&t, 0..1), "Fixed it.");
+        let t = turn(vec![Block::Plan(msg("1. Split it", 1)), shell(2), Block::Text(msg("Split.", 3))], end());
+        assert_eq!(answer(&t, 0..1), "Split.");
     }
 
     #[test]
