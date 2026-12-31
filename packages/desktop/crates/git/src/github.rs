@@ -66,6 +66,14 @@ pub struct Note {
     pub url: String,
 }
 
+impl Note {
+    /// GitHub took it: `out`, what [`comment_argv`] printed, ends with its address.
+    pub fn posted(&mut self, out: &str) {
+        self.url = out.lines().last().unwrap_or_default().trim().to_string();
+        self.id = self.url.rsplit('#').next().filter(|id| !id.is_empty()).unwrap_or("posted").to_string();
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Submitted {
     pub id: String,
@@ -496,9 +504,9 @@ pub fn status(version: Result<String, String>, auth: Result<String, String>) -> 
     let Some(version) = version.ok().and_then(|v| v.split_whitespace().nth(2).map(str::to_string)) else {
         return GhStatus::Missing;
     };
-    let signed_in: Vec<Login> = logins(&auth).into_iter().filter(|l| !l.failed).collect();
-    match signed_in.iter().find(|l| l.active).map(|l| l.name.clone()) {
-        Some(login) => GhStatus::Ready { version, login, accounts: signed_in.into_iter().map(|l| l.name).collect() },
+    let all = if auth.is_ok() { logins(&auth) } else { Vec::new() };
+    match all.iter().find(|l| l.active).map(|l| l.name.clone()) {
+        Some(login) => GhStatus::Ready { version, login, accounts: all.into_iter().map(|l| l.name).collect() },
         None => GhStatus::SignedOut { version },
     }
 }
@@ -1143,17 +1151,19 @@ mod tests {
     }
 
     #[test]
-    fn an_account_gh_cant_sign_in_to_leaves_the_others_signed_in() {
-        let failed = |name: &str, active: bool| {
-            format!("  X Failed to log in to github.com account {name} (keyring)\n  - Active account: {active}\n  - The token in keyring is invalid.\n")
-        };
-        let me = "  ✓ Logged in to github.com account me (keyring)\n  - Active account: false\n";
-        let auth = |entries: String| Err(format!("github.com\n{entries}"));
-        let read = |auth| status(Ok(VERSION_OUT.into()), auth);
-        assert_eq!(read(auth(me.replace("false", "true") + &failed("work", false))), ready("me", &["me"]));
-        assert_eq!(read(auth(failed("work", true) + me)), GhStatus::SignedOut { version: "2.81.0".into() });
+    fn a_comment_github_took_is_no_longer_being_posted() {
+        let mut note = Note::default();
+        note.posted("Posted.\nhttps://github.com/acme/app/pull/7#issuecomment-9\n");
+        assert_eq!((note.id.as_str(), note.url.as_str()), ("issuecomment-9", "https://github.com/acme/app/pull/7#issuecomment-9"));
+        note.posted("");
+        assert_eq!((note.id.as_str(), note.url.as_str()), ("posted", ""));
+    }
+
+    #[test]
+    fn an_account_gh_cant_sign_in_to_is_listed_with_the_others() {
+        let auth = "github.com\n  X Failed to log in to github.com account work (keyring)\n  - Active account: true\n  - The token in keyring is invalid.\n  ✓ Logged in to github.com account me (keyring)\n  - Active account: false\n";
         let login = |name: &str, active, failed| Login { name: name.into(), active, failed };
-        assert_eq!(logins(&auth(failed("work", true) + me)), [login("work", true, true), login("me", false, false)]);
+        assert_eq!(logins(&Err(auth.into())), [login("work", true, true), login("me", false, false)]);
     }
 
     #[test]

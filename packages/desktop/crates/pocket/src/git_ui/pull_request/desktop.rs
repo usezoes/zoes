@@ -462,10 +462,9 @@ impl Desktop {
             this.update_in(cx, |d, window, cx| {
                 match res {
                     Ok(out) => {
-                        let url = out.lines().last().unwrap_or_default().trim().to_string();
                         d.prs.edit(&tree, |pr| {
                             if let Some(n) = pr.notes.iter_mut().find(|n| **n == note) {
-                                (n.id, n.url) = (url.rsplit('#').next().unwrap_or("posted").to_string(), url);
+                                n.posted(&out);
                             }
                         });
                         d.prs.expire(&tree, Instant::now());

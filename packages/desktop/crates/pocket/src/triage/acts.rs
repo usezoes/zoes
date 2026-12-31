@@ -1,6 +1,6 @@
 use super::listing::reviewed_by;
 use super::{Account, Detail, Fix, Prompt, Triage, TriageEvent, now};
-use crate::git_ui::pull_request::{APPROVING, MERGING, PrEvent, PrSide, READYING, Undo, conflict_prompt, fix_prompt, put_back};
+use crate::git_ui::pull_request::{APPROVING, MERGING, PrEvent, PrSide, READYING, Undo, conflict_prompt, fill, fix_prompt, put_back};
 use crate::triage::detail::Tab;
 use git::github::{self, Check, Comment, Gate, Note, Pr, PrState, Thread};
 use git::triage::Item;
@@ -21,7 +21,13 @@ pub(super) fn gone() -> String {
 
 impl Triage {
     pub(super) fn act_on(&mut self, ev: &PrEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(item) = self.list.open.clone() else { return };
+        let Some(item) = self.list.open.clone() else {
+            // What it takes back may be on a PR no longer listed.
+            if matches!(ev, PrEvent::Undo) {
+                self.undo(window, cx);
+            }
+            return;
+        };
         let (url, number) = (item.url.clone(), item.number.to_string());
         match ev {
             PrEvent::Refresh if self.account(&item.account).is_none() => cx.emit(TriageEvent::Fail(gone())),
@@ -68,14 +74,16 @@ impl Triage {
             PrEvent::Resolve { thread, resolved } => {
                 self.resolve(Undo { tree: url, thread: thread.clone(), resolved: *resolved, account: Some(item.account) }, true, window, cx);
             }
-            PrEvent::Undo => {
-                if let Some(undo) = self.pr.update(cx, PrSide::take_undo) {
-                    self.resolve(undo, false, window, cx);
-                }
-            }
+            PrEvent::Undo => self.undo(window, cx),
             // The rest is about a worktree, which this page has none of.
             PrEvent::Merge | PrEvent::OpenComposer | PrEvent::Write | PrEvent::Create | PrEvent::SetDraft(_) | PrEvent::Apply(_) | PrEvent::DeleteMerged(_) => {
             }
+        }
+    }
+
+    fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(undo) = self.pr.update(cx, PrSide::take_undo) {
+            self.resolve(undo, false, window, cx);
         }
     }
 
@@ -126,7 +134,7 @@ impl Triage {
         });
         if !prompt.question.is_empty() {
             if self.open_url() == Some(&prompt.url) {
-                self.ask.update(cx, |s, cx| s.set_value(put_back(&prompt.question, &s.value()), window, cx));
+                self.ask.update(cx, |s, cx| fill(s, put_back(&prompt.question, &s.value()), window, cx));
             } else {
                 let held = self.drafts.entry(prompt.url.clone()).or_default();
                 *held = put_back(&prompt.question, held);
@@ -257,8 +265,13 @@ impl Triage {
         let note = Note { author: me.clone(), body: body.clone(), at: now(), ..Note::default() };
         self.edit(&url, |pr| pr.notes.push(note.clone()));
         self.pr.update(cx, |p, cx| p.cancel_comment(window, cx));
-        self.post(url.clone(), me, github::comment_argv(&url), body.clone(), window, cx, move |t, res, window, cx| {
-            if let Err(e) = res {
+        self.post(url.clone(), me, github::comment_argv(&url), body.clone(), window, cx, move |t, res, window, cx| match res {
+            Ok(out) => t.edit(&url, |pr| {
+                if let Some(n) = pr.notes.iter_mut().find(|n| **n == note) {
+                    n.posted(&out);
+                }
+            }),
+            Err(e) => {
                 t.edit(&url, |pr| pr.notes.retain(|n| *n != note));
                 t.comment_failed(url, body, false, &e, window, cx);
             }
@@ -286,7 +299,7 @@ impl Triage {
                         thread.comments.retain(|c| *c != comment);
                     }
                 });
-                t.pr.update(cx, |p, cx| p.reply_failed(id, said, window, cx));
+                t.pr.update(cx, |p, cx| p.reply_failed(id, &said, window, cx));
                 cx.emit(TriageEvent::Fail(i18n::tf("Couldn't post the reply: {}", &[&e])));
             }
         });

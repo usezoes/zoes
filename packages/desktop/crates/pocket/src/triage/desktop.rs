@@ -26,10 +26,9 @@ impl Desktop {
     }
 
     fn load_triage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (reachable, away): (Vec<_>, Vec<_>) = self.projects(cx).into_iter().partition(|p| self.reachable(p));
-        let machines = machines(i18n::t(channel::this_machine!()), reachable, |host| self.host_name(host));
+        let machines = machines(i18n::t(channel::this_machine!()), self.projects(cx), |host| self.host_name(host));
         let gh = self.github.accounts.gh(None);
-        self.github.triage.update(cx, |t, cx| t.load(machines, away, gh, window, cx));
+        self.github.triage.update(cx, |t, cx| t.load(machines, gh, window, cx));
     }
 
     pub(crate) fn triage_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {

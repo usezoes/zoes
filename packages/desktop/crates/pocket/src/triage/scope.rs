@@ -46,13 +46,14 @@ pub(super) struct Loaded {
     pub(super) accounts: Vec<Account>,
     pub(super) absent: Vec<Absent>,
     pub(super) found: Vec<(String, Result<Found, String>)>,
+    /// The hosts whose `gh` didn't answer, most likely as they aren't connected.
+    pub(super) silent: Vec<String>,
 }
 
 impl Loaded {
-    /// Keeps each account of `before` that acts on a host not connected now, as one that couldn't be read. `away` are the projects on those.
-    pub(super) fn keep(&mut self, before: &[Account], away: &[String]) {
-        let lost: Vec<_> = away.iter().map(|dir| hosts::split(dir).0).collect();
-        for account in before.iter().filter(|a| lost.contains(&hosts::split(&a.dir).0)) {
+    /// Keeps each account of `before` that acts on a host which didn't answer now, as one that couldn't be read.
+    pub(super) fn keep(&mut self, before: &[Account]) {
+        for account in before.iter().filter(|a| hosts::split(&a.dir).0.is_some_and(|host| self.silent.iter().any(|s| s == host))) {
             if self.accounts.iter().all(|a| a.login != account.login) {
                 self.found.push((account.login.clone(), Err("Its machine isn't connected.".into())));
                 self.accounts.push(Account { away: true, ..account.clone() });
@@ -108,12 +109,13 @@ pub(super) fn load(machines: Vec<Machine>, gh: &Gh) -> Loaded {
             .collect();
         runs.into_iter().filter_map(|r| r.join().ok()).collect()
     });
+    let silent = told.iter().filter(|t| !t.installed).filter_map(|t| hosts::split(&t.machine.dir).0.map(str::to_string)).collect();
     let (accounts, absent) = accounts(&told, gh);
     let found = std::thread::scope(|s| {
         let runs: Vec<_> = accounts.iter().map(|a| (a.login.clone(), s.spawn(move || search(a)))).collect();
         runs.into_iter().map(|(login, r)| (login, r.join().unwrap_or_else(|_| Err("The search stopped.".into())))).collect()
     });
-    Loaded { accounts, absent, found }
+    Loaded { accounts, absent, found, silent }
 }
 
 #[cfg(test)]
@@ -175,8 +177,8 @@ mod tests {
         let read = |told: &[Told]| accounts(told, &GhAccounts::default().gh(None)).0;
         let before = read(&[told("This Mac", "/", &["me"]), told("vps", "//vps/app", &["bot", "me"]), told("box", "//box/a", &["old"])]);
         let kept = |now: &[Told]| {
-            let mut loaded = Loaded { accounts: read(now), absent: vec![], found: vec![] };
-            loaded.keep(&before, &["//vps/app".into(), "//vps/web".into()]);
+            let mut loaded = Loaded { accounts: read(now), absent: vec![], found: vec![], silent: vec!["vps".into()] };
+            loaded.keep(&before);
             let unread = loaded.found.iter().filter(|(_, f)| f.is_err()).count();
             (loaded.accounts.into_iter().map(|a| (a.login, a.away)).collect::<Vec<_>>(), unread)
         };

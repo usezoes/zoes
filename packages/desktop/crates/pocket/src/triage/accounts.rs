@@ -30,7 +30,10 @@ impl Triage {
             let note = if account.away {
                 i18n::tf("{} isn't connected", &[&account.machines[0]])
             } else if self.refused_login(&account.login) {
-                i18n::tf("Signed out. Run {}", &[SIGN_IN])
+                match hosts::split(&account.dir).0 {
+                    Some(_) => i18n::tf("Run {} on {}", &[SIGN_IN, &account.machines[0]]),
+                    None => i18n::tf("Signed out. Run {}", &[SIGN_IN]),
+                }
             } else if failed {
                 i18n::t("Couldn't read it; may be out of date").to_string()
             } else {

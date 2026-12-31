@@ -15,7 +15,7 @@ mod scope;
 mod side;
 
 use crate::git_ui::gh_accounts::Gh;
-use crate::git_ui::pull_request::{Branch, Page, PrEvent, PrFrame, PrSide, PrView};
+use crate::git_ui::pull_request::{Branch, Page, PrEvent, PrFrame, PrSide, PrView, fill};
 use crate::util::{now_ms, run_login};
 pub(crate) use dock::ASK_BOX;
 use files::Files;
@@ -94,6 +94,10 @@ pub(crate) struct Triage {
     rows: ListState,
     accounts: Vec<Account>,
     absent: Vec<Absent>,
+    /// The hosts that gave the last reload no answer.
+    silent: Vec<String>,
+    /// A host came back after it was asked, so the list is read again however fresh it is.
+    outdated: bool,
     /// The accounts the last reload couldn't read, and why.
     failures: HashMap<String, String>,
     loading: Option<Task<()>>,
@@ -149,6 +153,8 @@ impl Triage {
             rows: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             accounts: Vec::new(),
             absent: Vec::new(),
+            silent: Vec::new(),
+            outdated: false,
             failures: HashMap::new(),
             loading: None,
             loaded: None,
@@ -188,7 +194,7 @@ impl Triage {
     }
 
     fn stale(&self) -> bool {
-        self.loading.is_none() && self.loaded.is_none_or(|at| at.elapsed() > STALE)
+        self.outdated || (self.loading.is_none() && self.loaded.is_none_or(|at| at.elapsed() > STALE))
     }
 
     fn set(&mut self, side: Side, cx: &mut Context<Self>) {
@@ -234,22 +240,28 @@ impl Triage {
         self.accounts.iter().find(|a| a.login == login)
     }
 
-    /// `away` are the projects on machines that aren't connected.
-    fn load(&mut self, machines: Vec<Machine>, away: Vec<String>, gh: Gh, window: &mut Window, cx: &mut Context<Self>) {
+    fn load(&mut self, machines: Vec<Machine>, gh: Gh, window: &mut Window, cx: &mut Context<Self>) {
+        self.outdated = false;
         let task = cx.background_executor().spawn(async move { scope::load(machines, &gh) });
         self.loading = Some(cx.spawn_in(window, async move |this, cx| {
-            let mut loaded = task.await;
-            this.update_in(cx, |t, window, cx| {
-                loaded.keep(&t.accounts, &away);
-                t.take(loaded, window, cx);
-            })
-            .ok();
+            let loaded = task.await;
+            this.update_in(cx, |t, window, cx| t.take(loaded, window, cx)).ok();
         }));
         cx.notify();
     }
 
-    fn take(&mut self, loaded: Loaded, window: &mut Window, cx: &mut Context<Self>) {
-        let Loaded { accounts, absent, found } = loaded;
+    /// `host` connected: reads the list again when the last read got no answer from it, or one under way may have asked too early.
+    pub(crate) fn host_back(&mut self, host: &str, cx: &mut Context<Self>) {
+        if self.loading.is_some() || self.silent.iter().any(|h| h == host) {
+            self.outdated = true;
+            cx.emit(TriageEvent::Reload);
+        }
+    }
+
+    fn take(&mut self, mut loaded: Loaded, window: &mut Window, cx: &mut Context<Self>) {
+        loaded.keep(&self.accounts);
+        let Loaded { accounts, absent, found, silent } = loaded;
+        self.silent = silent;
         (self.accounts, self.absent, self.loading, self.loaded) = (accounts, absent, None, Some(Instant::now()));
         self.failures = found.iter().filter_map(|(login, f)| Some((login.clone(), f.as_ref().err()?.clone()))).collect();
         let before = self.list.open.clone();
@@ -313,7 +325,7 @@ impl Triage {
         if let Some(left) = before.filter(|_| !held.trim().is_empty()) {
             self.drafts.insert(left, held);
         }
-        self.ask.update(cx, |s, cx| s.set_value(draft, window, cx));
+        self.ask.update(cx, |s, cx| fill(s, draft, window, cx));
         (self.on_files, self.files) = (false, Files::default());
         self.pr.update(cx, |p, cx| {
             p.show_view(PrView::Main, cx);

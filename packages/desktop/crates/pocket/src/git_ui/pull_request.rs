@@ -719,7 +719,14 @@ impl Draft {
 
 /// `unsent`, then what was written since.
 pub(crate) fn put_back(unsent: &str, since: &str) -> String {
-    if since.trim().is_empty() { unsent.into() } else { format!("{unsent}\n\n{}", since.trim()) }
+    [unsent.trim(), since.trim()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n")
+}
+
+/// Puts `text` in a box to write on after it; `set_value` alone leaves the cursor before it.
+pub(crate) fn fill(s: &mut TextareaState, text: String, window: &mut Window, cx: &mut Context<TextareaState>) {
+    let end = text.len();
+    s.set_value(text, window, cx);
+    s.set_selected_range(end..end, cx);
 }
 
 pub(crate) struct PrSide {
@@ -753,7 +760,7 @@ pub(crate) struct PrSide {
     pub(crate) status_menu: bool,
     /// The thread the reply box is under.
     pub(crate) replying: Option<String>,
-    /// Replies that failed to post, by their thread; back in the box when it opens there.
+    /// What was written under a thread and not posted, as it failed or another thread was answered; back in the box when it opens there.
     unsent: HashMap<String, String>,
     pub(crate) notice: Option<Notice>,
     pub(crate) track: Track,
@@ -1041,22 +1048,37 @@ impl PrSide {
     }
 
     pub(crate) fn start_reply(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_reply(thread, window, cx);
+        self.reply.update(cx, |s, cx| s.focus(window, cx));
+    }
+
+    /// Opens the box under `thread` with what was left there, and leaves what it held to the thread it was under.
+    fn open_reply(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
+        let held = self.reply.read(cx).value();
+        if let Some(left) = self.replying.replace(thread.clone()) {
+            self.leave_reply(left, &held);
+        }
         let to = self.shown_pr().and_then(|(_, pr)| pr.threads.iter().find(|t| t.id == thread)?.comments.first().map(|c| c.author.clone()));
         let text = self.unsent.remove(&thread).unwrap_or_default();
-        self.replying = Some(thread);
         self.reply.update(cx, |s, cx| {
-            s.set_value(text, window, cx);
+            fill(s, text, window, cx);
             s.set_placeholder(format!("Reply to {}…", to.unwrap_or_default()), window, cx);
-            s.focus(window, cx);
         });
         cx.notify();
     }
 
+    fn leave_reply(&mut self, thread: String, text: &str) {
+        let held = self.unsent.entry(thread).or_default();
+        *held = put_back(held, text);
+    }
+
     /// Gives a reply that failed to post back to its thread, in the box at once when that thread shows and no other is being answered.
-    pub(crate) fn reply_failed(&mut self, thread: String, body: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.unsent.insert(thread.clone(), body);
-        if self.replying.is_none() && self.shown_pr().is_some_and(|(_, pr)| pr.threads.iter().any(|t| t.id == thread)) {
-            self.start_reply(thread, window, cx);
+    /// Leaves the keyboard where it is, as the user may be writing elsewhere by now.
+    pub(crate) fn reply_failed(&mut self, thread: String, body: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_reply(thread.clone(), body);
+        let shows = self.shown_pr().is_some_and(|(_, pr)| pr.threads.iter().any(|t| t.id == thread));
+        if shows && self.replying.as_ref().is_none_or(|t| *t == thread) {
+            self.open_reply(thread, window, cx);
         }
     }
 
@@ -1067,7 +1089,7 @@ impl PrSide {
         let held = self.reply.read(cx).value().trim_end().to_string();
         let text = if held.is_empty() { body::quote(said) } else { format!("{held}\n\n{}", body::quote(said)) };
         self.reply.update(cx, |s, cx| {
-            s.set_value(text, window, cx);
+            fill(s, text, window, cx);
             s.focus(window, cx);
         });
         cx.notify();
@@ -1098,7 +1120,7 @@ impl PrSide {
             let Draft { text, error, asking } = self.drafts.remove(&tree).unwrap_or_default();
             self.comment_error = error;
             self.ask_for_changes(asking, window, cx);
-            self.comment.update(cx, |s, cx| s.set_value(text, window, cx));
+            self.comment.update(cx, |s, cx| fill(s, text, window, cx));
         }
         self.commenting = Some(tree);
         self.comment_preview = false;
@@ -1167,7 +1189,7 @@ impl PrSide {
             self.commenting = Some(tree);
             self.comment_error = draft.error;
             self.ask_for_changes(draft.asking, window, cx);
-            self.comment.update(cx, |s, cx| s.set_value(draft.text, window, cx));
+            self.comment.update(cx, |s, cx| fill(s, draft.text, window, cx));
         }
         cx.notify();
     }
@@ -1206,8 +1228,8 @@ impl PrSide {
 mod tests {
     use super::{
         CLIP, Draft, FixAction, Length, PrView, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_action, fix_prompt,
-        fix_summary, from_commits, gate_text, hunk_tail, left_to_fix, merge_head, pr_repo, record_height, review_lines, ship, status_label, tally, to_fix,
-        verdict,
+        fix_summary, from_commits, gate_text, hunk_tail, left_to_fix, merge_head, pr_repo, put_back, record_height, review_lines, ship, status_label, tally,
+        to_fix, verdict,
     };
     use crate::git_ui::pull_requests::PrItem;
     use git::github::{Check, Checks, Comment, Gate, Mergeable, Outcome, Pr, PrState, Review, Thread};
@@ -1229,6 +1251,7 @@ mod tests {
         let mut empty = Draft::default();
         empty.put_back("Split this.", false, "HTTP 502");
         assert_eq!((empty.text.as_str(), empty.asking), ("Split this.", false));
+        assert_eq!(put_back("", "And a test. "), "And a test.");
     }
 
     #[test]

@@ -107,6 +107,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("{} isn't connected", "{} 未连接"),
     ("Couldn't post the comment: {}", "无法发布评论：{}"),
     ("Signed out. Run {}", "已退出登录，请运行 {}"),
+    ("Run {} on {}", "请运行 {}（在 {} 上）"),
     ("Couldn't post the reply: {}", "无法发布回复：{}"),
     ("Resolved the conversation", "已解决该对话"),
     ("Reopened the conversation", "已重新打开该对话"),

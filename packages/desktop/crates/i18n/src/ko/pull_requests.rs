@@ -107,6 +107,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("{} isn't connected", "{}에 연결되어 있지 않습니다"),
     ("Couldn't post the comment: {}", "댓글을 게시할 수 없습니다: {}"),
     ("Signed out. Run {}", "로그아웃됨. {} 실행"),
+    ("Run {} on {}", "{} 실행({}에서)"),
     ("Couldn't post the reply: {}", "답글을 게시할 수 없습니다: {}"),
     ("Resolved the conversation", "대화를 해결했습니다"),
     ("Reopened the conversation", "대화를 다시 열었습니다"),
