@@ -358,6 +358,10 @@ struct TranscriptView: View {
         scroll.userMoves(moving)
         // Drawn on the screen rather than from its row, the prompt would stay put as the list moves under it.
         if moving { entrance.from = nil }
+        // The end moved on as the list came to rest, and no layout may follow to go there.
+        if scroll.strays(scroll.distance) {
+            withAnimation(reduceMotion ? nil : EasedHeight.spring) { scroll.proxy?.scrollTo(endId, anchor: .bottom) }
+        }
     }
 
     /// A prompt went out: the chat goes back to its end, and the prompt comes in once its row is held. Read off the store

@@ -73,6 +73,11 @@ struct MarkdownImage: View {
         content
             .accessibilityLabel(image.alt.isEmpty ? "Image" : image.alt)
             .viewedFrom(image.source, viewing)
+            // Blocks are told apart by place, so another image can take this one's.
+            .onChange(of: [image.source, repo?.scope]) {
+                fetched = nil
+                failed = false
+            }
             .onTapGesture {
                 if let link, let url = LinkURL.url(for: link) {
                     openURL(url)
