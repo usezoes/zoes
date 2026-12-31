@@ -105,10 +105,9 @@ private struct HostedChat: View {
     private func replyImages(_ cwd: String) -> RepoImages {
         let (files, agentId) = (host.files, self.agentId)
         // Two hosts may hold the same path.
-        return RepoImages(scope: mac + "\u{0}" + cwd) { source in
+        return RepoImages(scope: mac + "\u{0}" + cwd, online: host.link == .online) { source in
             let source = source.removingPercentEncoding ?? source
-            guard let path = FileText.linked(source, from: "", tree: cwd) else { return await files.image(tree: cwd, path: source, agentId: agentId) }
-            return await files.image(tree: cwd, path: path)
+            return await files.image(tree: cwd, path: FileText.linked(source, from: "", tree: cwd) ?? source, agentId: agentId)
         }
     }
 

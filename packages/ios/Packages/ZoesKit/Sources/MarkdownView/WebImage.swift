@@ -4,19 +4,24 @@ import SwiftUI
 @MainActor
 struct WebImage<Content: View>: View {
     let url: URL
+    let attempt: Int
+    let loaded: (PlatformImage?) -> Void
     @ViewBuilder let content: (AsyncImagePhase) -> Content
     @State private var phase = AsyncImagePhase.empty
 
     var body: some View {
-        content(phase).task(id: url) {
+        content(phase).task(id: [url.absoluteString, "\(attempt)"]) {
             do {
                 let image = try await WebImageCache.load(url)
                 // Decoding doesn't stop when cancelled, and a late one would replace the next URL's image.
                 try Task.checkCancellation()
+                loaded(image)
                 withAnimation(.easeOut(duration: 0.2)) { phase = .success(Image(platformImage: image)) }
             } catch {
                 // Scrolled away: it loads when it's back.
-                if !Task.isCancelled { phase = .failure(error) }
+                guard !Task.isCancelled else { return }
+                loaded(nil)
+                phase = .failure(error)
             }
         }
     }

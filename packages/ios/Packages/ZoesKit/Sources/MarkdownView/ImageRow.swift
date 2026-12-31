@@ -60,6 +60,14 @@ struct MarkdownImage: View {
     @Environment(\.repoImages) private var repo
     @Environment(\.imageViewing) private var viewing
     @State private var fetched: PlatformImage?
+    @State private var failed = false
+    @State private var attempt = 0
+
+    private struct Ask: Equatable {
+        let source: String
+        let online: Bool
+        let attempt: Int
+    }
 
     var body: some View {
         content
@@ -70,11 +78,13 @@ struct MarkdownImage: View {
                     openURL(url)
                 } else if let viewing, let shown = shown?.cgImage {
                     viewing.show(ViewedImage(id: image.source, image: shown, name: image.alt.isEmpty ? image.source : image.alt))
+                } else if failed {
+                    attempt += 1
                 }
             }
     }
 
-    /// The image as drawn, once it is: a web image has none, as `WebImage` keeps it.
+    /// The image as drawn, once it is.
     private var shown: PlatformImage? {
         DataImages.image(image.source) ?? fetched ?? repo.flatMap { RepoImageCache.image($0, image.source) }
     }
@@ -84,7 +94,7 @@ struct MarkdownImage: View {
         if let platform = DataImages.image(image.source) {
             sized(Image(platformImage: platform).resizable(), aspect: platform.size.width / max(platform.size.height, 1))
         } else if let url = URL(string: image.source), url.scheme == "http" || url.scheme == "https" {
-            WebImage(url: url) { phase in
+            WebImage(url: url, attempt: attempt, loaded: landed) { phase in
                 switch phase {
                 case .success(let loaded): sized(loaded.resizable(), aspect: nil)
                 case .failure: placeholder("photo.badge.exclamationmark")
@@ -98,11 +108,20 @@ struct MarkdownImage: View {
             if let platform = fetched ?? RepoImageCache.image(repo, image.source) {
                 sized(Image(platformImage: platform).resizable(), aspect: platform.size.width / max(platform.size.height, 1))
             } else {
-                placeholder("photo").task(id: image.source) { fetched = await RepoImageCache.load(repo, image.source) }
+                placeholder(failed ? "photo.badge.exclamationmark" : "photo")
+                    .task(id: Ask(source: image.source, online: repo.online, attempt: attempt)) {
+                        let loaded = await RepoImageCache.load(repo, image.source)
+                        if !Task.isCancelled { landed(loaded) }
+                    }
             }
         } else {
             placeholder("photo")
         }
+    }
+
+    private func landed(_ image: PlatformImage?) {
+        fetched = image
+        failed = image == nil
     }
 
     /// How the `<img>` width and height bound an image: both are a most, and it keeps its shape, its own (`natural`,

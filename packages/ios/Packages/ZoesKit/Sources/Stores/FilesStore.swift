@@ -134,14 +134,14 @@ public final class FilesStore: HostStore {
         return FileText.meant(by: path, among: found)
     }
 
-    /// A preview's read; one a chat opened takes a binary file's bytes too. pocketd checks a chat linked the file only
+    /// A file's read; a preview a chat opened takes a binary file's bytes too. pocketd checks a chat linked the file only
     /// when named one, as a path outside the tree needs. A session whose id holds a "/" runs on another machine, where
     /// its project is too, so its files are asked for the same way first; a chat here asks that way once its folder
     /// turns out to be no project.
-    private func read(tree: String, path: String, chat: String?) async throws -> ServerMessage {
-        let plain = ClientMessage.FsRead(tree: tree, path: path, bytes: chat == nil ? nil : true)
+    private func read(tree: String, path: String, chat: String?, bytes: Bool? = true) async throws -> ServerMessage {
+        let plain = ClientMessage.FsRead(tree: tree, path: path, bytes: chat == nil ? nil : bytes)
         guard let chat else { return try await request(.fsRead(plain)) }
-        let linked = ClientMessage.FsRead(tree: tree, path: FileText.absolute(tree: tree, path), agentId: chat, bytes: true)
+        let linked = ClientMessage.FsRead(tree: tree, path: FileText.absolute(tree: tree, path), agentId: chat, bytes: bytes)
         if FileText.isAbsolute(path) { return try await request(.fsRead(linked)) }
         let (first, second) = chat.contains("/") ? (linked, plain) : (plain, linked)
         do {
@@ -151,10 +151,10 @@ public final class FilesStore: HostStore {
         }
     }
 
-    /// The bytes of an image in the tree, as a markdown file there shows it; nil for anything else. With `agentId`, `path`
-    /// is absolute: an image that session's reply embeds, wherever it lies.
+    /// The bytes of an image in the tree, as a markdown file there shows it; nil for anything else. With `agentId`, an
+    /// image that session's reply embeds, wherever it lies.
     public func image(tree: String, path: String, agentId: String? = nil) async -> Data? {
-        guard case .fsRead(let read)? = try? await request(.fsRead(.init(tree: tree, path: path, agentId: agentId))), read.kind == .image else { return nil }
+        guard case .fsRead(let read)? = try? await read(tree: tree, path: path, chat: agentId, bytes: nil), read.kind == .image else { return nil }
         return read.data
     }
 
