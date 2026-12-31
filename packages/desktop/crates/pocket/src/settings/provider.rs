@@ -316,13 +316,12 @@ impl Desktop {
         f.set(&mut self.store.agents, p, text.clone());
         self.save_soon(cx);
         cx.notify();
-        let (key, sent) = (f.key(p), text.clone());
+        let saved = self.save_config((f.key(p), text.clone()), cx);
         cx.spawn_in(window, async move |this, cx| {
-            let result =
-                cx.background_executor().spawn(async move { daemon::request(&serde_json::json!({"op": "config-set", "key": key, "text": sent})) }).await;
+            let result = saved.await;
             this.update_in(cx, |d, window, cx| {
                 if let Err(e) = result {
-                    d.fail(tf("Zoes kept the {} {}: {}", &[&d.agent_name(p), t(f.noun()), &e.to_string()]), cx);
+                    d.fail(tf("Zoes kept the {} {}: {}", &[&d.agent_name(p), t(f.noun()), &e]), cx);
                     // A newer edit has its own request; putting `before` back would undo it.
                     if f.text(&d.store.agents, p) == text {
                         f.set(&mut d.store.agents, p, before);

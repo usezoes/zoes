@@ -1,12 +1,11 @@
 //! Settings listed and changed by key, for the `zoes` command and for agents.
 use super::Section;
-use super::catalog::{self, Config, Control, Setting};
+use super::catalog::{self, Apply, Config, Control, Setting};
 use crate::desktop::Desktop;
 use crate::themes::Custom;
 use crate::util::untilde_in;
 use agents::app_settings::{Kind, Op, Range, Request, Setting as Listed};
-use gpui_kit::{App, Context, Task, Window};
-use serde_json::json;
+use gpui_kit::{App, Context, Window};
 use store::Store;
 
 /// What is installed here, which decides what some settings take.
@@ -164,7 +163,7 @@ fn check_on_disk(setting: &Setting, req: &Request) -> Result<(), String> {
     }
 }
 
-/// The setting `req` changes, and what pocketd must save before the row moves.
+/// The setting `req` changes, and what pocketd must save of it.
 fn plan(req: &Request, store: &Store, known: &Known) -> Result<(&'static Setting, Option<Config>), String> {
     let (_, setting) = wanted(req, store)?;
     let mut after = store.settings_view();
@@ -222,42 +221,61 @@ impl Desktop {
             Ok(plan) => plan,
             Err(why) => return self.outbox.local.setting_result(&req.id, Err(why)),
         };
-        let config = config.filter(|_| !self.capturing);
-        // What pocketd keeps too changes one at a time, so the row ends on the value it saved last.
-        let kept = config.is_some();
-        let before = if kept { self.settings.update(cx, |s, _| std::mem::replace(&mut s.changing, Task::ready(()))) } else { Task::ready(()) };
-        let task = cx.spawn_in(window, async move |this, cx| {
-            before.await;
+        if let Some(config) = config.filter(|_| !self.capturing) {
+            return self.change_kept(setting, config, req, window, cx);
+        }
+        cx.spawn_in(window, async move |this, cx| {
             let asked = req.clone();
-            let saved = cx.background_executor().spawn(async move {
-                check_on_disk(setting, &asked)?;
-                match config {
-                    Some((key, text)) => daemon::request(&json!({"op": "config-set", "key": key, "text": text})).map(drop).map_err(|e| e.to_string()),
-                    None => Ok(()),
-                }
-            });
-            let saved = saved.await;
+            let checked = cx.background_executor().spawn(async move { check_on_disk(setting, &asked) }).await;
             this.update_in(cx, |d, window, cx| {
-                let changed = saved.and_then(|()| d.change_setting(&req, window, cx));
+                let changed = checked.and_then(|()| d.change_setting(&req, setting.effect, window, cx));
                 d.outbox.local.setting_result(&req.id, changed);
             })
             .ok();
-        });
-        if kept {
-            self.settings.update(cx, |s, _| s.changing = task);
-        } else {
-            task.detach();
-        }
+        })
+        .detach();
     }
 
-    /// Moves the row once pocketd has the value, so only the row's effect is left to run.
-    fn change_setting(&mut self, req: &Request, window: &mut Window, cx: &mut Context<Self>) -> Result<Vec<Listed>, String> {
+    /// Changes a row pocketd keeps too, and puts it back when pocketd refuses.
+    fn change_kept(&mut self, setting: &'static Setting, config: Config, req: Request, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.store.settings_view();
+        let changed = match self.change_setting(&req, None, window, cx) {
+            Ok(changed) => changed,
+            Err(why) => return self.outbox.local.setting_result(&req.id, Err(why)),
+        };
+        let saved = self.save_config(config.clone(), cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let saved = saved.await;
+            this.update_in(cx, |d, window, cx| {
+                if saved.is_ok() {
+                    if let Some(effect) = setting.effect {
+                        effect(d, cx);
+                    }
+                } else {
+                    // A newer change has its own request; putting `before` back would undo it.
+                    if setting.mirrors.is_some_and(|now| now(&d.store) == config) {
+                        setting.restore(&mut d.store, &before);
+                        if let Ok((section, _)) = wanted(&req, &d.store) {
+                            d.show_moved(section, window, cx);
+                        }
+                    }
+                    d.load_host(cx);
+                }
+                d.outbox.local.setting_result(&req.id, saved.map(|()| changed));
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn change_setting(&mut self, req: &Request, effect: Option<Apply>, window: &mut Window, cx: &mut Context<Self>) -> Result<Vec<Listed>, String> {
         let (section, setting) = wanted(req, &self.store)?;
-        let mut store = std::mem::take(&mut self.store);
+        let view = self.store.settings_view();
+        let mut store = std::mem::replace(&mut self.store, view);
         let changed = self.with_known(cx, |_, known| change(setting, req, &mut store, known));
         self.store = store;
         changed?;
-        if let Some(effect) = setting.effect {
+        if let Some(effect) = effect {
             effect(self, cx);
         }
         self.show_moved(section, window, cx);
@@ -266,7 +284,7 @@ impl Desktop {
 
     fn with_known<T>(&self, cx: &App, with: impl FnOnce(&Self, &Known) -> T) -> T {
         let settings = self.settings.read(cx);
-        let efforts = |provider: &str| settings.launch_efforts(provider, "");
+        let efforts = |provider: &str| self.launch_efforts(provider, "");
         with(self, &Known { live: &self.agents, themes: &self.themes.custom, fonts: &settings.fonts, efforts: &efforts })
     }
 }

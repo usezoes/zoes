@@ -1,9 +1,10 @@
-use super::catalog::{Apply, Mirrors};
+use super::catalog::{Apply, Config, Mirrors};
 use super::fields::{Commit, TextField};
 use super::{Settings, SettingsEvent};
 use crate::desktop::Desktop;
 use agents::automations::valid_time;
 use daemon::Device;
+use futures::channel::oneshot;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use i18n::{t, tf};
@@ -212,12 +213,12 @@ impl Desktop {
         self.store.phone.port = port;
         self.save_soon(cx);
         cx.notify();
+        let saved = self.save_config(("port".into(), port_text(port)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            let text = port_text(port);
-            let result = cx.background_executor().spawn(async move { daemon::request(&json!({"op": "config-set", "key": "port", "text": text})) }).await;
+            let result = saved.await;
             this.update_in(cx, |d, window, cx| {
                 if let Err(e) = result {
-                    d.fail(tf("Zoes kept port {}: {}", &[&port_field(before), &e.to_string()]), cx);
+                    d.fail(tf("Zoes kept port {}: {}", &[&port_field(before), &e]), cx);
                     d.store.phone.port = before;
                     d.settings.update(cx, |s, cx| s.host.port.update(cx, |f, cx| f.set_value(port_field(before), window, cx)));
                 }
@@ -277,18 +278,32 @@ impl Desktop {
         .detach();
     }
 
+    /// Has pocketd keep a row's value. One at a time in the order the rows moved, so both end on the same value.
+    pub(super) fn save_config(&mut self, (key, text): Config, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        let (done, saved) = oneshot::channel();
+        self.settings.update(cx, |s, cx| {
+            let before = std::mem::replace(&mut s.saving, Task::ready(()));
+            s.saving = cx.background_spawn(async move {
+                before.await;
+                let reply = daemon::request(&json!({"op": "config-set", "key": key, "text": text}));
+                done.send(reply.map(drop).map_err(|e| e.to_string())).ok();
+            });
+        });
+        cx.background_spawn(async move { saved.await.unwrap_or_else(|e| Err(e.to_string())) })
+    }
+
     /// Sends pocketd a row it keeps too, then runs the row's effect. When pocketd refuses, as an older one does for keys it
     /// doesn't know, the row goes back to the value it keeps.
     pub(crate) fn set_host(&mut self, config: Mirrors, effect: Option<Apply>, cx: &mut Context<Self>) {
         if self.capturing {
             return;
         }
-        let (key, text) = config(&self.store);
+        let saved = self.save_config(config(&self.store), cx);
         cx.spawn(async move |this, cx| {
-            let result = cx.background_executor().spawn(async move { daemon::request(&json!({"op": "config-set", "key": key, "text": text})) }).await;
+            let result = saved.await;
             this.update(cx, |d, cx| {
                 if let Err(e) = result {
-                    d.fail(tf("The background service didn't save that setting: {}", &[&e.to_string()]), cx);
+                    d.fail(tf("The background service didn't save that setting: {}", &[&e]), cx);
                     d.load_host(cx);
                     cx.notify();
                 } else if let Some(effect) = effect {
