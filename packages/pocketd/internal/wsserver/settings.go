@@ -19,7 +19,14 @@ func (c *conn) ownerOnSocket() bool {
 }
 
 func (c *conn) helloSettings() {
-	if c.s.AppSettings == nil || c.clientID != proto.ClientDesktop || !slices.Contains(c.caps, proto.CapDesktopSettings) || c.appSettings != nil {
+	if c.s.AppSettings == nil || c.clientID != proto.ClientDesktop || !slices.Contains(c.caps, proto.CapDesktopSettings) {
+		if c.stopAppSettings != nil {
+			c.stopAppSettings()
+			c.stopAppSettings, c.appSettings = nil, nil
+		}
+		return
+	}
+	if c.appSettings != nil {
 		return
 	}
 	c.appSettings = &appsettings.Desktop{Done: c.ctx.Done(), Send: func(ctx context.Context, request proto.SettingRequest) error {

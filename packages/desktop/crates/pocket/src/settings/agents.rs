@@ -79,7 +79,8 @@ pub(super) const ROWS: &[Setting] = &[
     )
     .hint("Paste only lets you edit before sending"),
     Setting::switch("suggest-next", "Composer", "Suggest a next message", |s| s.agents.suggest_next, |s, on| s.agents.suggest_next = on)
-        .hint("After a reply, an empty composer shows a likely follow-up. Tab inserts it. Each guess is a short model call on your account"),
+        .hint("After a reply, an empty composer shows a likely follow-up. Tab inserts it. Each guess is a short model call on your account")
+        .user_only(),
     Setting::choice(
         "add-to-chat-to",
         "Composer",

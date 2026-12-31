@@ -88,7 +88,7 @@ const fn rows<const P: usize>() -> [Setting; 9] {
                 get: |s| or_default(&s.agents.provider(LaunchPick::PROVIDERS[P]).model),
                 takes: Takes::Text,
                 set: |s, v, _| {
-                    s.agents.provider_mut(LaunchPick::PROVIDERS[P]).model = scripted::name(v)?;
+                    s.agents.provider_mut(LaunchPick::PROVIDERS[P]).model = scripted::name_or_default(v)?;
                     Ok(())
                 },
             })
@@ -105,7 +105,7 @@ const fn rows<const P: usize>() -> [Setting; 9] {
                     if levels.is_empty() { levels } else { [DEFAULT.to_string()].into_iter().chain(levels).collect() }
                 }),
                 set: |s, v, _| {
-                    s.agents.provider_mut(LaunchPick::PROVIDERS[P]).effort = scripted::name(v)?;
+                    s.agents.provider_mut(LaunchPick::PROVIDERS[P]).effort = scripted::name_or_default(v)?;
                     Ok(())
                 },
             }),

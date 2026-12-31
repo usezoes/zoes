@@ -58,7 +58,8 @@ pub(super) const ROWS: &[Setting] = &[
         .hint("Push replaces a rebased or amended branch, using --force-with-lease so you never overwrite commits you haven\u{2019}t fetched")
         .advanced(),
     Setting::switch("ai", "AI commit messages", "Write commit messages with AI", |s| s.git.ai, |s, on| s.git.ai = on)
-        .hint("Drafts a message from the changes to commit. You can edit it before committing"),
+        .hint("Drafts a message from the changes to commit. You can edit it before committing")
+        .user_only(),
     Setting::choice(
         "ai-agent",
         "AI commit messages",
@@ -70,6 +71,7 @@ pub(super) const ROWS: &[Setting] = &[
     )
     .names(&AGENTS)
     .offers(writes_commits)
+    .user_only()
     .under(|s| s.git.ai),
     Setting::custom("ai-model", "AI commit messages", "Model", |d, s, cx| d.ai_model_row(s, cx))
         .resets(|s| model_or_default(&s.git.model), |s, d| s.git.model = d.git.model.clone())
@@ -77,7 +79,7 @@ pub(super) const ROWS: &[Setting] = &[
             get: |s| or_default(&s.git.model),
             takes: Takes::Text,
             set: |s, v, _| {
-                s.git.model = scripted::name(v)?;
+                s.git.model = scripted::name_or_default(v)?;
                 Ok(())
             },
         })

@@ -85,7 +85,8 @@ pub(super) const ROWS: &[Setting] = &[
     .hint("Leave off if you type characters like @ or € with Option"),
     Setting::switch("copy-on-select", "Keyboard & mouse", "Copy on select", |s| s.terminal.copy_on_select, |s, on| s.terminal.copy_on_select = on),
     Setting::switch("confirm-paste", "Keyboard & mouse", "Confirm multi-line paste", |s| s.terminal.confirm_paste, |s, on| s.terminal.confirm_paste = on)
-        .hint("Asks before pasting text that would run several commands"),
+        .hint("Asks before pasting text that would run several commands")
+        .user_only(),
     Setting::choice(
         "link-click",
         "Keyboard & mouse",

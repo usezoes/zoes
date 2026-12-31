@@ -28,7 +28,8 @@ pub(super) const ROWS: &[Setting] = &[
         Look::Dropdown,
         |s| s.browser.engine as usize,
         |s, i| s.browser.engine = ENGINES[i],
-    ),
+    )
+    .user_only(),
     Setting::text(
         "custom-search",
         "General",

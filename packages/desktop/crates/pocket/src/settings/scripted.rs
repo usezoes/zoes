@@ -5,7 +5,7 @@ use crate::desktop::Desktop;
 use crate::themes::Custom;
 use crate::util::untilde_in;
 use agents::app_settings::{Kind, Op, Range, Request, Setting as Listed};
-use gpui_kit::{App, Context, Window};
+use gpui_kit::{App, Context, Task, Window};
 use serde_json::json;
 use store::Store;
 
@@ -46,10 +46,13 @@ pub(crate) fn or_default(value: &str) -> String {
 /// Refuses what a command line would read as a flag or as several words.
 pub(crate) fn name(value: &str) -> Result<String, String> {
     match value {
-        DEFAULT => Ok(String::new()),
         v if v.is_empty() || v.starts_with('-') || v.contains(|c: char| c.is_whitespace() || c.is_control()) => Err(format!("{v:?} isn't a name")),
         v => Ok(v.into()),
     }
+}
+
+pub(crate) fn name_or_default(value: &str) -> Result<String, String> {
+    if value == DEFAULT { Ok(String::new()) } else { name(value) }
 }
 
 fn slug(label: &str) -> String {
@@ -148,7 +151,11 @@ fn check_on_disk(setting: &Setting, req: &Request) -> Result<(), String> {
     match (setting.control, setting.scripted) {
         (Control::Path { .. }, _) => {
             let path = std::path::PathBuf::from(full(value));
-            if path.is_absolute() && path.is_dir() { Ok(()) } else { Err(format!("{key} is the full path of a folder, and {value:?} isn't one")) }
+            if value.is_empty() || path.is_absolute() && path.is_dir() {
+                Ok(())
+            } else {
+                Err(format!("{key} is the full path of a folder, and {value:?} isn't one"))
+            }
         }
         (_, Some(Scripted { takes: Takes::Checked(check), .. })) => check(value).map_err(|why| format!("{key}: {why}")),
         _ => Ok(()),
@@ -214,7 +221,10 @@ impl Desktop {
             Err(why) => return self.outbox.local.setting_result(&req.id, Err(why)),
         };
         let config = config.filter(|_| !self.capturing);
-        cx.spawn_in(window, async move |this, cx| {
+        // One at a time, so the row ends on the value pocketd saved last.
+        let before = self.settings.update(cx, |s, _| std::mem::replace(&mut s.changing, Task::ready(())));
+        let task = cx.spawn_in(window, async move |this, cx| {
+            before.await;
             let asked = req.clone();
             let saved = cx.background_executor().spawn(async move {
                 check_on_disk(setting, &asked)?;
@@ -229,8 +239,8 @@ impl Desktop {
                 d.outbox.local.setting_result(&req.id, changed);
             })
             .ok();
-        })
-        .detach();
+        });
+        self.settings.update(cx, |s, _| s.changing = task);
     }
 
     /// Moves the row once pocketd has the value, so only the row's effect is left to run.
@@ -340,6 +350,9 @@ mod tests {
         assert_eq!(set(&mut store, "claude-model", "opus"), Ok("opus".into()));
         assert_eq!(set(&mut store, "claude-model", "default"), Ok("default".into()));
         assert_eq!(set(&mut store, "claude-resume-args", "--resume"), Ok("--resume".into()));
+        assert_eq!(set(&mut store, "remote", "default"), Ok("default".into()));
+        let usual = apply(&mut store, &request(Op::Reset, "clone-folder", ""));
+        assert_eq!(set(&mut store, "clone-folder", ""), usual);
     }
 
     #[test]
@@ -370,15 +383,20 @@ mod tests {
                 "default-agent",
                 "permission-mode",
                 "plan-mode",
+                "suggest-next",
                 "automation-agent",
                 "automation-access",
                 "reachable-from",
                 "phone-port",
+                "confirm-paste",
                 "shell",
                 "shell-path",
                 "shell-args",
+                "search-engine",
                 "custom-search",
                 "remote",
+                "ai",
+                "ai-agent",
                 "ai-prompt",
                 "claude-enabled",
                 "claude-command",

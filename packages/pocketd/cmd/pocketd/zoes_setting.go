@@ -101,7 +101,9 @@ func changeSetting(req proto.SettingRequest, w io.Writer) error {
 		return err
 	}
 	for _, s := range changed {
-		fmt.Fprintf(w, "%s = %s\n", s.Key, s.Value)
+		if _, err := fmt.Fprintf(w, "%s = %s\n", s.Key, s.Value); err != nil {
+			return err
+		}
 	}
 	return nil
 }
