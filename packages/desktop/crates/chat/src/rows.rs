@@ -316,7 +316,12 @@ pub fn outlasts_fold(t: &Transcript, turn: usize, block: usize) -> bool {
     if !matches!(own.blocks.get(block), Some(Block::Text(_))) {
         return true;
     }
-    let end = fold_of(t, turn).map_or(turn + 1, |fold| folded(t, fold).end);
+    let Some(fold) = fold_of(t, turn) else { return true };
+    let end = folded(t, fold).end;
+    // Reports lay out as one row, so a reply a follow-up came into while it took one in has no fold to open.
+    if end > fold + 1 && reports(&t.turns[fold]) {
+        return true;
+    }
     let step = |b: &Block| matches!(b, Block::Tool(c) if !matches!(c.kind, ToolKind::Question(_)));
     let tail = own.blocks.iter().rposition(step).map_or(0, |b| b + 1);
     let length = |b: &Block| if let Block::Text(m) | Block::Plan(m) = b { m.text.trim().chars().count() } else { 0 };
@@ -1169,6 +1174,14 @@ mod tests {
         assert_eq!(laid_out(&t, &[span(10, 100)]), ids_of(&t));
         let waiting = Transcript { turns: vec![turn("u1", vec![text("Split.")], done()), report("r1", vec![said(150, "One is back.")], done())] };
         assert_eq!(laid_out(&waiting, &[]), ids_of(&waiting), "nothing to tell a summing up by");
+    }
+
+    #[test]
+    fn a_report_a_follow_up_came_into_keeps_its_text_as_no_fold_opens_it() {
+        let mut t = Transcript { turns: vec![report("r1", vec![text("The first is in."), shell()], None), turn("u2", vec![shell(), text("Done.")], done())] };
+        assert!(outlasts_fold(&t, 0, 1));
+        t.turns.push(turn("u3", vec![text("Again."), shell(), text("Done.")], done()));
+        assert!(!outlasts_fold(&t, 2, 0), "the next reply has a fold of its own");
     }
 
     #[test]
