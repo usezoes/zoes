@@ -10,6 +10,14 @@ struct RowFrame: Equatable {
     let ix: Int
     let minY: CGFloat
     let maxY: CGFloat
+
+    /// How far down the rows went between two layouts, which a row growing under them doesn't change.
+    static func moved(from old: [RowFrame], to new: [RowFrame]) -> CGFloat {
+        for row in new where row.ix != end {
+            if let was = old.first(where: { $0.ix == row.ix }) { return row.minY - was.minY }
+        }
+        return 0
+    }
 }
 
 struct RowFrames: PreferenceKey {
@@ -46,8 +54,8 @@ final class ScrollState {
     var following = true
     /// The user's finger or a flick's momentum moves the list.
     var dragging = false
-    /// The user brought the list back to its end since taking it.
-    private var arrived = false
+    /// How far the user pulled the list back up since bringing it to its end; nil until they do.
+    private var pulled: CGFloat?
     /// A scroll to the end is animating: snapping to the end meanwhile would cut it short.
     var glide: Task<Void, Never>?
     /// When the last prompt went out, and the store's counts of sends and steers then; nil until first read.
@@ -72,8 +80,10 @@ final class ScrollState {
     /// The spinner above the rows is built: the lazy stack builds it a little before it scrolls into view.
     var olderBuilt = false
 
-    func laidOut(distance: CGFloat) {
-        if dragging && distance <= 2 && self.distance > 2 { arrived = true }
+    func laidOut(distance: CGFloat, moved: CGFloat = 0) {
+        if dragging, pulled != nil || distance <= 2 && self.distance > 2 {
+            pulled = distance <= 2 ? 0 : (pulled ?? 0) + moved
+        }
         self.distance = distance
         followAtEnd(within: 2)
     }
@@ -94,11 +104,11 @@ final class ScrollState {
         if moving {
             stopGlide()
             following = false
-            arrived = false
+            pulled = nil
         } else {
             // A flick's last frame is laid out before it rests, and none may follow. A row easing taller may have moved
             // the end on a line or two since the list got there.
-            followAtEnd(within: arrived ? 60 : 2)
+            followAtEnd(within: (pulled ?? .infinity) < 10 ? 60 : 2)
         }
     }
 
@@ -299,6 +309,7 @@ struct TranscriptView: View {
             return
         }
         noteSend()
+        let moved = scroll.dragging ? RowFrame.moved(from: scroll.frames, to: frames) : 0
         scroll.frames = frames
         let held = hold(frames)
         let viewport = scroll.viewport
@@ -306,7 +317,7 @@ struct TranscriptView: View {
         let distance = end.map { $0.minY - viewport } ?? .infinity
         if distance <= 2 && !scroll.settled { settle() }
         if scroll.parked && !store.busy { scroll.parked = false }
-        scroll.laidOut(distance: distance)
+        scroll.laidOut(distance: distance, moved: moved)
         // Rows grew under a list that keeps to its end: it's back there below, so the pill stays as it was.
         // The end above the viewport's bottom: the viewport grew as the keyboard went down.
         // A held prompt keeps by its own row: the room under it lags its reply by an update, so going to the end would

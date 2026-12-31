@@ -389,6 +389,28 @@ func aListFlickedToAnEasingEndFollows() {
 }
 
 @MainActor
+@Test("a list brought to its end and pulled back up in one drag stays there")
+func aListPulledBackFromItsEndStaysThere() {
+    let scroll = ScrollState()
+    scroll.userMoves(true)
+    scroll.laidOut(distance: 300, moved: 0)
+    scroll.laidOut(distance: 0, moved: -300)
+    scroll.laidOut(distance: 40, moved: 40)
+    scroll.userMoves(false)
+    #expect(!scroll.following)
+}
+
+@Test("a list's movement is read off a row above its end, not off the row that grew")
+func aListsMovementLeavesOutGrowth() {
+    let old = [RowFrame(ix: 4, minY: 100, maxY: 200), RowFrame(ix: 5, minY: 200, maxY: 220), RowFrame(ix: RowFrame.end, minY: 220, maxY: 220)]
+    let grown = [RowFrame(ix: 4, minY: 100, maxY: 200), RowFrame(ix: 5, minY: 200, maxY: 248), RowFrame(ix: RowFrame.end, minY: 248, maxY: 248)]
+    let pulled = [RowFrame(ix: 5, minY: 230, maxY: 250), RowFrame(ix: RowFrame.end, minY: 250, maxY: 250)]
+    #expect(RowFrame.moved(from: old, to: grown) == 0)
+    #expect(RowFrame.moved(from: old, to: pulled) == 30)
+    #expect(RowFrame.moved(from: [], to: old) == 0)
+}
+
+@MainActor
 @Test("a list nudged up from its end stays there")
 func aListNudgedUpFromItsEndStaysThere() {
     let scroll = ScrollState()
