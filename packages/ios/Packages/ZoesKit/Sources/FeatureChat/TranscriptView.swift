@@ -327,7 +327,7 @@ struct TranscriptView: View {
         if showJump != floating.jump { floating.jump = showJump }
         if snaps {
             if scroll.snapLimit.allows(at: .now) {
-                if let held { scroll.proxy?.scrollTo(held.id, anchor: .top) } else { scroll.proxy?.scrollTo(endId, anchor: .bottom) }
+                keepPlace(held?.id)
             } else {
                 // Given up on a list that can't settle: the pill is the way back to its end.
                 scroll.following = false
@@ -353,15 +353,21 @@ struct TranscriptView: View {
         Task { @MainActor in store.loadOlder() }
     }
 
+    /// Scrolls to the held prompt, or to the end when none is held.
+    private func keepPlace(_ held: String?) {
+        if let held { scroll.proxy?.scrollTo(held, anchor: .top) } else { scroll.proxy?.scrollTo(endId, anchor: .bottom) }
+    }
+
     private func userScrolls(_ moving: Bool) {
         guard moving != scroll.dragging else { return }
         scroll.userMoves(moving)
         // Drawn on the screen rather than from its row, the prompt would stay put as the list moves under it.
         if moving { entrance.from = nil }
-        // The end moved on as the list came to rest, and no layout may follow to go there. Under a held prompt one does,
-        // as the room catches up.
-        if scroll.heldSteers == nil, scroll.strays(scroll.distance) {
-            withAnimation(reduceMotion ? nil : EasedHeight.spring) { scroll.proxy?.scrollTo(endId, anchor: .bottom) }
+        guard !moving else { return }
+        // The end moved on as the list came to rest, and no layout may follow to go there.
+        let held = hold(scroll.frames)
+        if scroll.strays(held?.top ?? scroll.distance) {
+            withAnimation(reduceMotion ? nil : EasedHeight.spring) { keepPlace(held?.id) }
         }
     }
 
@@ -452,6 +458,8 @@ struct TranscriptView: View {
             guard !Task.isCancelled else { return }
             scroll.parked = false
             scroll.following = true
+            // The reply already fills the chat, so its prompt no longer holds the list from the end.
+            if room.height == 0 { scroll.heldSteers = nil }
             if reduceMotion { scroll.glide = nil }
             withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: Glide.duration)) {
                 scroll.proxy?.scrollTo(endId, anchor: .bottom)

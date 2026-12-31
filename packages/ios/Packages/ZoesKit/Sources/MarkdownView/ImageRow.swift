@@ -80,12 +80,11 @@ struct MarkdownImage: View {
                 failed = false
             }
             .onTapGesture {
+                if failed { attempt += 1 }
                 if let link, let url = LinkURL.url(for: link) {
                     openURL(url)
                 } else if let viewing, let shown = shown?.cgImage {
                     viewing.show(ViewedImage(id: image.source, image: shown, name: image.alt.isEmpty ? image.source : image.alt))
-                } else if failed {
-                    attempt += 1
                 }
             }
     }

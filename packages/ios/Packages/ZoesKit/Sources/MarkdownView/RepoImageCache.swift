@@ -11,6 +11,8 @@ enum RepoImageCache {
 
     static func load(_ repo: RepoImages, _ source: String) async -> PlatformImage? {
         guard let data = await repo.load(source), let image = await PlatformImage.decoded(data) else { return nil }
+        // Decoding doesn't stop when cancelled, and a late one would replace a newer load's image.
+        guard !Task.isCancelled else { return nil }
         cache.setObject(image, forKey: key(repo, source))
         return image
     }
