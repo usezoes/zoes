@@ -1,7 +1,7 @@
 use super::automate::check_waits;
 use super::create::{Draft, clipped};
 use super::group::Making;
-use super::logic::{PULL_EVENTS, WHENS, When};
+use super::logic::{PULL_EVENTS, When};
 use super::menu::{Field, Menu};
 use super::tools::Form;
 use crate::desktop::Desktop;
@@ -24,7 +24,8 @@ pub(super) const NAME_MAX: usize = 40;
 pub(crate) enum Dialog {
     New(Draft),
     Automation {
-        bot: String,
+        /// The bot or the group that has it.
+        of: String,
         /// The saved one it edits.
         was: Option<Box<Automation>>,
         when: When,
@@ -124,8 +125,8 @@ impl Desktop {
         let name = clipped(&self.bots.fields.name.read(cx).value());
         match dialog {
             Dialog::New(d) => return self.create_bot(d, name, window, cx),
-            Dialog::Automation { bot, was, when, .. } => {
-                if let Err(reason) = self.save_bot_automation(&bot, was.as_deref(), &when, cx) {
+            Dialog::Automation { of, was, when, .. } => {
+                if let Err(reason) = self.save_bot_automation(&of, was.as_deref(), &when, cx) {
                     if let Some(Dialog::Automation { error, .. }) = &mut self.bots.dialog {
                         *error = Some(reason);
                     }
@@ -182,10 +183,11 @@ impl Desktop {
                     set(row, Box::new(pick), cx)
                 })
                 .collect(),
-            (Dialog::Automation { when, .. }, Field::When) => {
+            (Dialog::Automation { of, when, .. }, Field::When) => {
+                let group = self.agents.bots.group(&of).is_some();
                 let kept = matches!(when, When::Kept(_)).then(|| when.clone());
                 kept.into_iter()
-                    .chain(WHENS)
+                    .chain(When::offered(group))
                     .enumerate()
                     .map(|(i, w)| {
                         let row = ui::menu_pick_text(("bot-when", i), i18n::t(&w.label()), w.same_row(&when));
@@ -240,13 +242,14 @@ impl Desktop {
         let failed = |error: Option<String>| error.map(|e| div().text_size(px(12.5)).line_height(px(18.)).text_color(FAILED_TEXT).child(e).into_any_element());
         match dialog {
             Dialog::New(d) => self.new_bot_view(&d, ready, cx),
-            Dialog::Automation { bot, was, when, error } => {
+            Dialog::Automation { of, was, when, error } => {
                 let picker = self.picker(Field::When, icon(when.icon(), 14., TEXT_2), i18n::t(&when.label()).to_string(), cx);
                 let time = when.takes_time().then(|| {
                     let field = Input::new(&self.bots.fields.time).appearance(false).p_0().text_size(px(13.5));
                     ui::field_box().w(px(96.)).flex_none().child(div().flex_1().child(field))
                 });
-                let name = self.agents.bots.get(&bot).map(|b| b.name.clone()).unwrap_or_default();
+                let bot = self.agents.bots.get(&of);
+                let name = bot.map(|b| b.name.clone()).or_else(|| self.agents.bots.group(&of).map(|g| self.group_name(g))).unwrap_or_default();
                 let hint = i18n::tf("For {}. You can also just ask for it in the chat.", &[&name]);
                 let mut body = Vec::new();
                 if was.is_none() {
@@ -259,10 +262,9 @@ impl Desktop {
                         .into_any_element(),
                     field("Do", self.text_box()).into_any_element(),
                 ]);
-                if when.clocked() {
-                    let access = self.agents.bots.get(&bot).map(|b| b.access.clone()).unwrap_or_default();
+                if let Some(bot) = bot.filter(|_| when.clocked()) {
                     let note = match was.as_deref() {
-                        Some(a) if check_waits(a, &access) => (i18n::tf("{} wrote this. It runs once you save it.", &[&name]), WAITING),
+                        Some(a) if check_waits(a, &bot.access) => (i18n::tf("{} wrote this. It runs once you save it.", &[&name]), WAITING),
                         _ => (i18n::t("A command to run first. When it prints nothing, there is nothing new and the run is skipped.").into(), TEXT_3),
                     };
                     let help = div().text_size(px(12.)).line_height(px(17.)).text_color(note.1).child(note.0);
@@ -270,7 +272,7 @@ impl Desktop {
                 }
                 body.extend(was.as_ref().and_then(|a| self.automation_runs(&a.id, cx)).map(|r| field("Last runs", r).into_any_element()));
                 body.extend(failed(error));
-                let extra = was.as_ref().map(|a| self.automation_actions(&bot, &a.id, cx));
+                let extra = was.as_ref().map(|a| self.automation_actions(&of, &a.id, cx));
                 body.push(footer(extra, self.dialog_buttons(if was.is_some() { "Save" } else { "Turn on" }, ui::Variant::Primary, cx)));
                 ui::modal(if was.is_some() { "Edit automation" } else { "New automation" }, WIDE, 90., self.dialog_close(cx), body)
             }
@@ -377,11 +379,11 @@ impl Desktop {
         }
     }
 
-    fn automation_actions(&self, bot: &str, id: &str, cx: &mut Context<Self>) -> Div {
+    fn automation_actions(&self, of: &str, id: &str, cx: &mut Context<Self>) -> Div {
         let act = |run: bool| {
-            let (bot, id) = (bot.to_string(), id.to_string());
+            let (of, id) = (of.to_string(), id.to_string());
             move |this: &mut Self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>| {
-                if let Some(outbox) = this.outbox.of_agent(&bot) {
+                if let Some(outbox) = this.outbox.of_agent(&of) {
                     if run { outbox.automation_run(&id) } else { outbox.automation_delete(&id) }
                 }
                 this.close_overlay(window, cx);

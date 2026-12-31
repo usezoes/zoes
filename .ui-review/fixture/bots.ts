@@ -209,13 +209,13 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
       ],
     },
   };
-  let automations = !seeded ? [] : WORST ? worst.AUTOMATIONS : [
+  let automations = !seeded ? [] : WORST ? worst.AUTOMATIONS : GROUPS ? groups.AUTOMATIONS(now) : [
     { id: "ba1", botId: "b1", name: "Morning bug digest", prompt: "Read the new bug reports and tell me which ones matter", provider: "claude", folder: "", schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "09:00" }, enabled: true, nextRunAt: now + 3_600_000, ...(LIMIT && { check: "gh issue list --label bug --search 'created:>=yesterday'", checkApproved: true }) },
     { id: "ba2", botId: "b1", name: "Stale threads", prompt: "Close what is merged", provider: "claude", folder: "", schedule: { kind: "interval", everyMin: 60 }, enabled: LIMIT, nextRunAt: LIMIT ? now + 1_800_000 : 0, ...(LIMIT && { check: "gh pr list --state merged --json number" }) },
     { id: "ba3", botId: "b1", name: "Look after pull requests", prompt: "Find out why, fix it and tell me what you changed", provider: "claude", folder: "", schedule: { kind: "pr", on: ["review", "checks"] }, enabled: true, nextRunAt: 0 },
     { id: "ba4", botId: "b1", name: "Crash alerts", prompt: "Look into the crash and say how bad it is", provider: "claude", folder: "", schedule: { kind: "webhook" }, webhook: true, webhookUrl: "http://127.0.0.1:47615/hooks/ba4/q7Xw2mVd9KfLr3", enabled: true, nextRunAt: 0 },
   ] as any[];
-  const runs = !seeded ? [] : [
+  const runs = !seeded ? [] : GROUPS ? groups.RUNS(now) : [
     { id: "br1", automationId: "ba1", startedAt: now - 5 * 3_600_000, status: "succeeded", trigger: "schedule", why: "", agentId: WORST ? "w-long" : "dark-flicker" },
     { id: "br2", automationId: "ba1", startedAt: now - 29 * 3_600_000, status: "failed", trigger: "schedule", why: "Claude Code was signed out", agentId: "" },
   ];
@@ -270,7 +270,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
       return send({ type: "ack", id: f.id }), send(grouped.list()), true;
     }
     if (grouped.verb(f, send)) return true;
-    if (f.type === "automation.save" && f.automation?.botId) {
+    if (f.type === "automation.save" && (f.automation?.botId || f.automation?.groupId)) {
       const saved = { nextRunAt: now + 3_600_000, ...f.automation, id: f.automation.id || `ba${Date.now()}`, ...(f.automation.check && { checkApproved: true }) };
       automations = [...automations.filter((a) => a.id !== saved.id), saved];
       send({ type: "ack", id: f.id });

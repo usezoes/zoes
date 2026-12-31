@@ -74,6 +74,9 @@ pub struct Automation {
     /// The bot whose main chat each run posts into; `folder` is empty then.
     #[serde(default)]
     pub bot_id: String,
+    /// The group each run posts into, for its lead to take; `folder` is empty then.
+    #[serde(default)]
+    pub group_id: String,
     /// A shell command pocketd runs before each run by the clock, which is skipped when it prints nothing.
     #[serde(default)]
     pub check: String,
@@ -137,6 +140,12 @@ pub struct Run {
     pub worktree: String,
 }
 
+impl Automation {
+    pub fn of_bots(&self) -> bool {
+        !self.bot_id.is_empty() || !self.group_id.is_empty()
+    }
+}
+
 /// What `automation.save` carries; no `id` creates.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct AutomationDraft {
@@ -162,6 +171,8 @@ pub struct AutomationDraft {
     pub time_zone: String,
     #[serde(rename = "botId", skip_serializing_if = "String::is_empty")]
     pub bot_id: String,
+    #[serde(rename = "groupId", skip_serializing_if = "String::is_empty")]
+    pub group_id: String,
     /// `None` leaves the saved one as it is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check: Option<String>,
@@ -183,7 +194,7 @@ impl AutomationDraft {
         if crate::providers::get(&self.provider).is_none() {
             return Some("Pick an agent");
         }
-        if self.folder.is_empty() && self.bot_id.is_empty() {
+        if self.folder.is_empty() && self.bot_id.is_empty() && self.group_id.is_empty() {
             return Some("Pick a folder");
         }
         if self.check.as_ref().is_some_and(|c| c.len() > MAX_CHECK) {
@@ -270,6 +281,7 @@ mod tests {
             effort: String::new(),
             time_zone: String::new(),
             bot_id: String::new(),
+            group_id: String::new(),
             check: None,
         }
     }
@@ -390,6 +402,16 @@ mod tests {
         let problem = |schedule| AutomationDraft { schedule, bot_id: "b1".into(), folder: String::new(), ..draft() }.problem();
         assert_eq!(problem(schedule), None);
         assert_eq!(problem(on(&[])), Some("Pick at least one thing to start on"));
+    }
+
+    #[test]
+    fn a_groups_draft_serializes_as_pocketd_reads_it() {
+        let schedule = Schedule::Days { days: vec![1], time: "09:00".into() };
+        let d = AutomationDraft { name: "Morning".into(), prompt: "What is open?".into(), folder: String::new(), group_id: "g1".into(), schedule, ..draft() };
+        let want: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../pocketd/internal/proto/testdata/golden/client/automation_save_group.json")).unwrap();
+        assert_eq!(serde_json::to_value(&d).unwrap(), want["automation"]);
+        assert_eq!(d.problem(), None);
     }
 
     #[test]

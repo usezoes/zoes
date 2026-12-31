@@ -158,6 +158,7 @@ impl Values {
             effort: self.effort.clone(),
             time_zone,
             bot_id: String::new(),
+            group_id: String::new(),
             check: None,
         };
         draft.problem().map_or(Ok(draft), Err)
@@ -251,6 +252,7 @@ mod tests {
             webhook_url: String::new(),
             time_zone: String::new(),
             bot_id: String::new(),
+            group_id: String::new(),
             check: String::new(),
             check_approved: false,
         }
@@ -284,6 +286,7 @@ mod tests {
                 effort: String::new(),
                 time_zone: String::new(),
                 bot_id: String::new(),
+                group_id: String::new(),
                 check: None,
             }
         );

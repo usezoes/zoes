@@ -156,7 +156,11 @@ fn tag_bot(host: &str, ev: &mut agents::bots::BotEvent) {
             t(group);
             work.bots.iter_mut().for_each(|b| t(&mut b.bot_id));
         }
-        GroupNotCreated { group, .. } => t(group),
+        Facts { group, facts } => {
+            t(group);
+            facts.iter_mut().filter(|f| f.by != "user").for_each(|f| t(&mut f.by));
+        }
+        GroupNotCreated { group, .. } | FactsChanged(group) => t(group),
         Chat { chat, messages, .. } => {
             t(chat);
             messages.iter_mut().for_each(|m| tag_message(host, m));
@@ -298,9 +302,9 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         Event::Bot(ev) => tag_bot(host, ev),
         // Only its bots' show here; the Automations page is this Mac's.
         Event::Automations { automations, runs } => {
-            automations.retain(|a| !a.bot_id.is_empty());
+            automations.retain(agents::automations::Automation::of_bots);
             runs.retain(|r| automations.iter().any(|a| a.id == r.automation_id));
-            automations.iter_mut().for_each(|a| t(&mut a.bot_id));
+            automations.iter_mut().flat_map(|a| [&mut a.bot_id, &mut a.group_id]).filter(|id| !id.is_empty()).for_each(t);
             runs.iter_mut().filter(|r| !r.agent_id.is_empty()).for_each(|r| t(&mut r.agent_id));
         }
         // Kept under the host, whose Ports panel places each `cwd` itself.
@@ -1095,7 +1099,7 @@ mod tests {
     fn a_hosts_groups_are_tagged_down_to_who_reacted_and_a_change_goes_there_untagged() {
         use agents::bot_chat::{Message, Reaction};
         use agents::bots::BotEvent;
-        use agents::groups::{Group, GroupEdit, GroupVerb, Member};
+        use agents::groups::{Fact, Group, GroupEdit, GroupVerb, Member};
         let member = Member { bot_id: "b1".into(), agent_id: "a1".into(), ..Default::default() };
         let group = Group { id: "g1".into(), lead: "b1".into(), members: vec![member], ..Default::default() };
         let mut list = Event::Bot(BotEvent::Groups(vec![group]));
@@ -1111,6 +1115,18 @@ mod tests {
         let Event::Bot(BotEvent::GroupSaid { message: m, .. }) = said else { unreachable!() };
         assert_eq!((m.author.as_str(), m.to[0].as_str(), m.under.as_str()), ("devbox/b1", "devbox/b2", "m0"));
         assert_eq!(m.reactions.iter().map(|r| r.by.as_str()).collect::<Vec<_>>(), ["user", "devbox/b1"]);
+
+        let by = |by: &str| Fact { by: by.into(), ..Default::default() };
+        let mut facts = Event::Bot(BotEvent::Facts { group: "g1".into(), facts: vec![by("user"), by("b1")] });
+        assert!(tag_event("devbox", &mut facts));
+        let Event::Bot(BotEvent::Facts { group, facts }) = facts else { unreachable!() };
+        assert_eq!((group.as_str(), facts[0].by.as_str(), facts[1].by.as_str()), ("devbox/g1", "user", "devbox/b1"));
+
+        let auto = json!({"id": "au", "name": "n", "prompt": "p", "provider": "claude", "folder": "", "groupId": "g1", "schedule": {"kind": "interval", "everyMin": 60}, "enabled": true});
+        let mut autos = Event::Automations { automations: vec![serde_json::from_value(auto).unwrap()], runs: vec![] };
+        assert!(tag_event("devbox", &mut autos));
+        let Event::Automations { automations, .. } = autos else { unreachable!() };
+        assert_eq!((automations[0].group_id.as_str(), automations[0].bot_id.as_str()), ("devbox/g1", ""));
 
         let (out, _here, there) = outboxes();
         let edit = GroupEdit { lead: Some("devbox/b1".into()), bot_ids: Some(vec!["devbox/b1".into()]), ..Default::default() };

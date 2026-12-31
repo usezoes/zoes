@@ -1,4 +1,4 @@
-//! The panel beside a group's chat: what the group is, or what its bots said to each other.
+//! The panel beside a group's chat: what the group is, remembers and does by itself, or what its bots said to each other.
 
 use super::faces::stack;
 use super::feed::{my_answer, over, placed};
@@ -8,7 +8,7 @@ use crate::bots::chat::doing::said;
 use crate::bots::dialog::{Dialog, NAME_MAX};
 use crate::bots::face::{Looks, face};
 use crate::bots::page::small;
-use crate::bots::panel::{bar, dock, gone};
+use crate::bots::panel::{bar, dock, gone, tab};
 use crate::bots::settings::toggles;
 use crate::status::Status;
 use agents::bot_chat::Row;
@@ -22,10 +22,13 @@ use theme::*;
 
 /// The fewest bots a group has.
 const LEAST: usize = 2;
+const TABS: [(Side, &str); 3] = [(Side::About, "About"), (Side::Memory, "Memory"), (Side::Automations, "Automations")];
 
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::bots) enum Side {
     About,
+    Memory,
+    Automations,
     /// What the bots said for the message of this id, in which one asked the others.
     Exchange(String),
 }
@@ -69,21 +72,42 @@ impl Desktop {
         let at = self.bots.groups.glide.at();
         let side = self.bots.groups.side.clone().or_else(|| self.bots.groups.was.clone()).filter(|_| !gone(at, open))?;
         let (title, body) = match &side {
-            Side::About => (i18n::t("About").to_string(), self.about_group(g, window, cx).into_any_element()),
-            Side::Exchange(asked) => self.exchange_view(g, asked, cx),
+            Side::About => (None, self.about_group(g, window, cx).into_any_element()),
+            Side::Memory => (None, self.group_memory(g, cx)),
+            Side::Automations => (None, self.group_automations(g, cx)),
+            Side::Exchange(asked) => {
+                let (title, body) = self.exchange_view(g, asked, cx);
+                (Some(title), body)
+            }
         };
-        let title = div().pl(px(8.)).min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title);
+        let lead = match title {
+            Some(title) => {
+                let title = div().pl(px(8.)).min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title);
+                vec![title.into_any_element()]
+            }
+            None => TABS.into_iter().map(|(to, label)| self.side_tab(to, label, &side, cx)).collect(),
+        };
         let close = cx.listener(|this, _: &ClickEvent, _, cx| {
             this.bots.groups.shut_side();
             cx.notify();
         });
-        let bar = bar([title.into_any_element()], "group-panel-close", self.bots.side_holds_caption(), close);
+        let bar = bar(lead, "group-panel-close", self.bots.side_holds_caption(), close);
         let key = match &side {
-            Side::About => format!("group-side-{}", g.id),
             Side::Exchange(id) => format!("group-side-{id}"),
+            side => format!("group-side-{side:?}-{}", g.id),
         };
         let body = div().id(SharedString::from(key)).flex_1().min_h_0().overflow_y_scroll().px(px(12.)).pb(px(20.)).child(body);
         Some(dock("group-panel", at, self.panel_floats(), bar, body).into_any_element())
+    }
+
+    fn side_tab(&self, to: Side, label: &'static str, shown: &Side, cx: &mut Context<Self>) -> AnyElement {
+        let on = to == *shown;
+        let press = cx.listener(move |this, _: &ClickEvent, _, cx| {
+            this.bots.groups.show(to.clone());
+            this.ask_facts();
+            cx.notify();
+        });
+        tab(label, on).child(i18n::t(label)).on_click(press).into_any_element()
     }
 
     /// What the message `asked` had the other bots say, under the names of all of them.
@@ -118,6 +142,9 @@ impl Desktop {
             // This draw can come before the fields hear that they lost focus.
             Some(was) if was.group != now.group => self.save_group_fields(cx),
             _ => {}
+        }
+        if self.bots.groups.filled.as_ref().is_some_and(|was| was.group != now.group) {
+            self.bots.groups.memory.clear_new(window, cx);
         }
         let names = self.member_names(g);
         self.bots.groups.name.update(cx, |s, cx| {

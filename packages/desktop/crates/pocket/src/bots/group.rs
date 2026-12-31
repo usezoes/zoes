@@ -2,6 +2,7 @@
 
 mod compose;
 mod faces;
+mod facts;
 mod feed;
 mod make;
 mod side;
@@ -21,6 +22,7 @@ use crate::status::Status;
 use agents::Summary;
 use agents::groups::{Group, GroupVerb};
 use compose::Naming;
+use facts::Remembered;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -45,6 +47,7 @@ pub(super) struct Groups {
     /// What the two fields were filled with.
     filled: Option<Filled>,
     naming: Naming,
+    memory: Remembered,
 }
 
 impl Groups {
@@ -59,12 +62,14 @@ impl Groups {
             InputEvent::Blur => this.save_group_fields(cx),
             _ => {}
         };
-        let subs = vec![
+        let (memory, memory_subs) = Remembered::new(window, cx);
+        let mut subs = vec![
             cx.subscribe_in(&name, window, move |this, _, ev: &InputEvent, window, cx| saves(this, ev, window, cx)),
             cx.subscribe_in(&purpose, window, move |this, _, ev: &InputEvent, window, cx| saves(this, ev, window, cx)),
         ];
+        subs.extend(memory_subs);
         let glide = Glide::from(0.).response(RESPONSE);
-        (Self { side: None, was: None, glide, name, purpose, filled: None, naming: Naming::default() }, subs)
+        (Self { side: None, was: None, glide, name, purpose, filled: None, naming: Naming::default(), memory }, subs)
     }
 
     pub(super) fn show(&mut self, side: Side) {
@@ -83,6 +88,7 @@ impl Groups {
     /// Forgets the panel at once, as another chat takes the group's place.
     pub(super) fn leave(&mut self) {
         (self.side, self.was, self.naming) = (None, None, Naming::default());
+        self.memory.leave();
     }
 }
 

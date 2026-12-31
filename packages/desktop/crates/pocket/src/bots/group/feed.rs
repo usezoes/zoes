@@ -2,6 +2,7 @@
 
 use super::faces::stack;
 use super::{Desktop, EDGE, Side, WIDE, joined};
+use crate::automations::logic::clock;
 use crate::bots::chat::bubble::{Near, act, ours, theirs, time, words};
 use crate::bots::chat::look::WORDS;
 use crate::bots::chat::react::HANGS;
@@ -10,6 +11,7 @@ use crate::bots::face::{Looks, face};
 use agents::bot_chat::{From, Gap, Message, Row, Says};
 use agents::groups::Group;
 use agents::{Permission, Question};
+use chrono::Local;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -110,6 +112,10 @@ impl Desktop {
             let unheard = (m.closed && m.to.is_empty())
                 .then(|| div().mt(px(4.)).text_right().text_size(px(12.)).text_color(TEXT_3).child(i18n::t("Stopped before anyone answered")));
             return said.children(unheard).into_any_element();
+        }
+        if m.from == From::Automation {
+            let name = div().min_w_0().truncate().child(m.title.clone());
+            return act("bolt", TEXT_3).child(name).child(div().flex_none().text_color(TEXT_4).child(clock(m.at, &Local))).into_any_element();
         }
         let who = self.who(g, &m.author);
         let asks = m.ask.as_ref().filter(|_| m.kind == Says::Ask);

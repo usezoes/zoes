@@ -413,6 +413,7 @@ impl Desktop {
 
     /// Asks for what the panel's page shows, when that isn't sent on its own.
     fn ask_panel(&self) {
+        self.ask_facts();
         match self.bots.page {
             Page::Memory => self.ask_memory(),
             Page::Tools => self.ask_tools(),
@@ -587,6 +588,8 @@ impl Desktop {
                     self.ask_memory();
                 }
             }
+            BotEvent::Facts { group, facts } => self.bots.groups.hold_facts(group, facts),
+            BotEvent::FactsChanged(group) => self.facts_changed(&group),
             BotEvent::Tools { bot, tools } => self.bots.tools.hold(bot, *tools),
             BotEvent::ToolsChanged(bot) => {
                 if self.bots.page == Page::Tools && self.bot_shown().is_some_and(|b| b.id == bot) {
