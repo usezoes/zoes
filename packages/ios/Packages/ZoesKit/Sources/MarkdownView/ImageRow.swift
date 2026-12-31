@@ -75,7 +75,7 @@ struct MarkdownImage: View {
             .accessibilityLabel(image.alt.isEmpty ? "Image" : image.alt)
             .viewedFrom(image.source, viewing)
             // Blocks are told apart by place, so another image can take this one's.
-            .onChange(of: [image.source, repo?.scope]) {
+            .onChange(of: [image.source, webURL == nil ? repo?.scope : nil]) {
                 fetched = nil
                 failed = false
             }
@@ -95,11 +95,15 @@ struct MarkdownImage: View {
         DataImages.image(image.source) ?? fetched ?? repo.flatMap { RepoImageCache.image($0, image.source) }
     }
 
+    private var webURL: URL? {
+        URL(string: image.source).flatMap { $0.scheme == "http" || $0.scheme == "https" ? $0 : nil }
+    }
+
     @ViewBuilder
     private var content: some View {
         if let platform = DataImages.image(image.source) {
             sized(Image(platformImage: platform).resizable(), aspect: platform.size.width / max(platform.size.height, 1))
-        } else if let url = URL(string: image.source), url.scheme == "http" || url.scheme == "https" {
+        } else if let url = webURL {
             WebImage(url: url, attempt: attempt, loaded: landed) { phase in
                 switch phase {
                 case .success(let loaded): sized(loaded.resizable(), aspect: nil)
