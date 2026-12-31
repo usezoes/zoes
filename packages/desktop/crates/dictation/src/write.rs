@@ -206,6 +206,12 @@ mod tests {
     }
 
     #[test]
+    fn the_kurdish_that_is_heard_is_the_one_written() {
+        assert_eq!(same(&["ku-Kurmanji", "ku-Sorani", "en"], "ku-Sorani"), Some("ku-Sorani"));
+        assert_eq!(same(&["en", "zh-Hans"], "zh"), Some("zh-Hans"));
+    }
+
+    #[test]
     fn newer_words_replace_the_ones_not_settled_yet() {
         let mut text = Text::default();
         assert!(text.take(vec![Event::Partial { open: vec![], tail: words("fix the") }]));

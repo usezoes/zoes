@@ -50,7 +50,7 @@ const PACKS: [Pack; 37] = [
     pack("ka-hy.tzf", 36_813_389, "28977ea8f4dae34968e1bc8f717dc8c34773fdbad97e5991c4fa369e22e5d73b", &["ka", "hy"]),
     pack("kk-ky.tzf", 37_766_858, "9af0bc3bb49824d7c5e02a9f81118b19d5d8984af75479a8ab18e8e0ccc7bd12", &["kk", "ky"]),
     pack("ko.tzf", 37_771_646, "90628502ceb88b0d06f7d47a0d01f2a2c5be7ff5df940050c8a58837396a24f0", &["ko"]),
-    pack("ku.tzf", 36_787_158, "142e1985f19571e75761fecd7d40d27d67f6c21090e4245cdebbb28205b08ae8", &["ku"]),
+    pack("ku.tzf", 36_787_158, "142e1985f19571e75761fecd7d40d27d67f6c21090e4245cdebbb28205b08ae8", &["ku-Kurmanji", "ku-Sorani"]),
     pack("lt-lv.tzf", 36_807_639, "908d833e27a77289c20ff114b9567e45836d33eb7b79af037df649906b7d6991", &["lt", "lv"]),
     pack("mn.tzf", 36_715_471, "4ad0c074a4996f2e7de27a96504b5967fb53dc218b1c701c7c7b34d87f50f295", &["mn"]),
     pack("my.tzf", 35_838_550, "d0deec7b8c745e5f66424c3b98e745d300b0c5f881372a040216dfcbdffda7ce", &["my"]),
@@ -72,7 +72,7 @@ const PACKS: [Pack; 37] = [
 const ENGLISH: &str = "en";
 
 /// Every language by name, with the code its pack knows it by.
-pub const LANGS: [(&str, &str); 74] = [
+pub const LANGS: [(&str, &str); 75] = [
     ("af", "Afrikaans"),
     ("sq", "Albanian"),
     ("am", "Amharic"),
@@ -112,7 +112,8 @@ pub const LANGS: [(&str, &str); 74] = [
     ("kk", "Kazakh"),
     ("km", "Khmer"),
     ("ko", "Korean"),
-    ("ku", "Kurdish"),
+    ("ku-Kurmanji", "Kurdish (Kurmanji)"),
+    ("ku-Sorani", "Kurdish (Sorani)"),
     ("ky", "Kyrgyz"),
     ("lo", "Lao"),
     ("lv", "Latvian"),
@@ -213,6 +214,8 @@ pub fn tagged(tag: &str) -> Option<&'static str> {
     let rest: Vec<&str> = parts.collect();
     match base {
         "nb" | "nn" => known("no"),
+        "ku" | "kmr" => known("ku-Kurmanji"),
+        "ckb" => known("ku-Sorani"),
         "zh" if !rest.contains(&"hans") && rest.iter().any(|p| ["hant", "tw", "hk", "mo"].contains(p)) => known("zh-Hant"),
         "zh" => known("zh-Hans"),
         base => known(base),
@@ -268,6 +271,8 @@ mod tests {
         assert_eq!(guess(["vi-VN", "en-US"]), "vi");
         assert_eq!(guess(["sw-KE", "fr_FR"]), "fr");
         assert_eq!(guess(["nb-NO"]), "no");
+        assert_eq!(guess(["ku-TR"]), "ku-Kurmanji");
+        assert_eq!(guess(["ckb-IQ"]), "ku-Sorani");
         assert_eq!(guess(["zh-Hant-TW"]), "zh-Hant");
         assert_eq!(guess(["zh-TW"]), "zh-Hant");
         assert_eq!(guess(["zh-Hans-HK"]), "zh-Hans");

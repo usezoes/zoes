@@ -22,7 +22,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// $ZOES_FAKE_MIC is "speech", "silence", "none", or "unplugged". $ZOES_FAKE_BEAT is rewritten while the recorder lives.
+// $ZOES_FAKE_MIC is "speech", "slow" to give its last sound, "silence", "none", or "unplugged". $ZOES_FAKE_BEAT is rewritten while the recorder lives.
 func fakeRecorder() {
 	mode := os.Getenv("ZOES_FAKE_MIC")
 	if mode == "none" {
@@ -48,7 +48,10 @@ func fakeRecorder() {
 		}
 		select {
 		case <-stopped:
-			if mode == "speech" {
+			if mode == "slow" {
+				time.Sleep(300 * time.Millisecond)
+			}
+			if mode == "speech" || mode == "slow" {
 				os.Stdout.Write(bytes.Repeat([]byte{9}, chunk))
 			}
 			return
@@ -108,6 +111,16 @@ func TestTheSoundIsHandedOverOnceAndStoppingGivesTheRestToItsLastSound(t *testin
 	}
 	if _, err := r.Heard(); err != ErrNotRecording {
 		t.Fatal(err)
+	}
+}
+
+func TestARecordingStoppedJustBeforeItWouldLapseKeepsItsLastSound(t *testing.T) {
+	r := newRecorder(t, "slow")
+	r.t.unheard, r.t.flush = 100*time.Millisecond, 5*time.Second
+	startRecorder(t, r)
+	pcm, err := r.Stop()
+	if err != nil || bytes.Count(pcm, []byte{9}) != chunk {
+		t.Fatalf("%d bytes of the last sound, %v", bytes.Count(pcm, []byte{9}), err)
 	}
 }
 

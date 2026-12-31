@@ -209,6 +209,7 @@ func (r *Recorder) Stop() ([]byte, error) {
 		return nil, ErrNotRecording
 	}
 	defer r.drop(t)
+	t.unheard.Stop()
 	t.stop()
 	select {
 	case <-t.recorded:

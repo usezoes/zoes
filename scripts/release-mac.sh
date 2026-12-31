@@ -53,6 +53,7 @@ assemble() {
   cp "$OUT/pocket-desktop" "$APP/Contents/MacOS/pocket-desktop"
   cp "$OUT/anywhere-notch" "$APP/Contents/MacOS/anywhere-notch"
   cp "$DESKTOP/assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+  cp "$DESKTOP/vendor/tinyasr/LICENSE" "$APP/Contents/Resources/tinyasr-LICENSE"
   cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

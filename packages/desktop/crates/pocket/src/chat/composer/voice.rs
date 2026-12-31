@@ -398,13 +398,22 @@ struct Said {
 
 struct Again {
     lang: &'static str,
-    writing: bool,
+    /// What is being written, once it is.
+    writing: Option<Arc<Recording>>,
     /// The language dictations were set to before, put back when it isn't written in `lang` after all.
     before: Option<&'static str>,
     /// What this set it to; another by then is the user's own later choice, and stays.
     set: Option<&'static str>,
     /// Whether `lang` wasn't asked for until now.
     added: bool,
+}
+
+impl Drop for Again {
+    fn drop(&mut self) {
+        if let Some(copy) = &self.writing {
+            copy.discard();
+        }
+    }
 }
 
 enum Heard {
@@ -569,8 +578,9 @@ impl ComposerState {
             Order::Nothing => {}
             Order::Stop => self.end("mic.stop", window, cx),
             Order::Cancel => {
-                self.forget_take(window, cx);
+                // First, so it waits for the sound still being asked for, which would else be the next dictation's.
                 self.end("mic.cancel", window, cx);
+                self.forget_take(window, cx);
             }
             Order::Drop => self.forget_take(window, cx),
         }
@@ -740,7 +750,7 @@ impl ComposerState {
         let speech = self.mic.speech.read(cx);
         // With its model here, telling the languages apart missed it.
         let set = speech.writes().contains(&lang).then_some(lang);
-        said.again = Some(Again { lang, writing: false, before: speech.speak(), set, added: !speech.shelf().langs().contains(&lang) });
+        said.again = Some(Again { lang, writing: None, before: speech.speak(), set, added: !speech.shelf().langs().contains(&lang) });
         self.mic.speech.update(cx, |s, cx| {
             s.set_speak(set, cx);
             if set.is_none() {
@@ -753,10 +763,10 @@ impl ComposerState {
     fn write_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let speech = self.mic.speech.read(cx);
         let Some(said) = &mut self.mic.said else { return };
-        let Some(again) = said.again.as_mut().filter(|a| !a.writing && speech.shelf().ready(a.lang)) else { return };
-        again.writing = true;
-        let (lang, recording) = (again.lang, said.recording.clone());
-        let mut words = read(recording.clone(), speech.dir().to_path_buf(), vec![lang]);
+        let Some(again) = said.again.as_mut().filter(|a| a.writing.is_none() && speech.shelf().ready(a.lang)) else { return };
+        let (lang, recording, copy) = (again.lang, said.recording.clone(), Arc::new(said.recording.copy()));
+        again.writing = Some(copy.clone());
+        let mut words = read(copy, speech.dir().to_path_buf(), vec![lang]);
         cx.spawn_in(window, async move |this, cx| {
             let wrote = loop {
                 match words.next().await {
@@ -837,7 +847,7 @@ impl ComposerState {
         self.write_take(window, cx);
         self.keep_stranded(window, cx);
         let again = self.mic.said.as_ref().and_then(|s| s.again.as_ref());
-        if again.is_some_and(|a| !a.writing && !self.mic.speech.read(cx).shelf().langs().contains(&a.lang)) {
+        if again.is_some_and(|a| a.writing.is_none() && !self.mic.speech.read(cx).shelf().langs().contains(&a.lang)) {
             self.keep_as_written(cx);
         }
         self.write_again(window, cx);

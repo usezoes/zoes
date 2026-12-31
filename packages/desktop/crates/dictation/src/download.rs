@@ -77,7 +77,7 @@ fn fetch_within(source: &str, file: &File, dir: &Path, progress: &Progress, stal
     }
     progress.got.store(have, Ordering::Relaxed);
     if have < file.bytes {
-        receive(&format!("{source}/{}.gz", file.name), &part, have, progress, stall)?;
+        receive(&format!("{source}/{}.gz", file.name), &part, have, progress, stall).map_err(|e| if progress.cancelled() { Stopped::Cancelled } else { e })?;
     }
     if digest_of(&part).map_err(failed)? != file.sha256 {
         fs::remove_file(&part).map_err(failed)?;
@@ -299,6 +299,14 @@ mod tests {
         let got = fetch_within(&server(gz, vec![Serve::All]).url, &file, dir.path(), &progress, STALL);
         assert_eq!(got, Err(Stopped::Cancelled));
         assert!(!dir.path().join("xx.tzf").exists());
+    }
+
+    #[test]
+    fn a_cancelled_download_whose_connection_then_fails_was_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let progress = Progress::default();
+        progress.cancel();
+        assert_eq!(fetch_within("http://127.0.0.1:1", &file(&packed()), dir.path(), &progress, STALL), Err(Stopped::Cancelled));
     }
 
     #[test]

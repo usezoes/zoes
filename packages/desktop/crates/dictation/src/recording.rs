@@ -56,6 +56,12 @@ impl Recording {
         self.more.notify_all();
     }
 
+    /// The whole of it over again, to be written and discarded apart from this one.
+    pub fn copy(&self) -> Self {
+        let sound = Sound { samples: self.all(), ended: true, ..Sound::default() };
+        Self { sound: Mutex::new(sound), more: Condvar::new() }
+    }
+
     /// Whether nothing was heard: a mic Zoes may not use gives only zeros.
     pub fn silent(&self) -> bool {
         self.sound().samples.iter().all(|s| *s == 0.)
@@ -128,6 +134,18 @@ mod tests {
         }
         speaker.join().unwrap();
         assert_eq!(heard, 300);
+    }
+
+    #[test]
+    fn discarding_a_copy_leaves_the_recording() {
+        let recording = Recording::default();
+        recording.push(&[0, 0x40]);
+        let copy = recording.copy();
+        assert!(copy.ended());
+        copy.discard();
+        assert!(matches!(copy.next(0, 70), Next::Dropped));
+        assert!(!recording.dropped());
+        assert_eq!(recording.all(), [0.5]);
     }
 
     #[test]
