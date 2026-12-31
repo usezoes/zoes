@@ -1,0 +1,1 @@
+{"type":"automation.save","id":"p10","automation":{"name":"Morning","prompt":"What is open?","provider":"claude","folder":"","groupId":"g1","schedule":{"kind":"days","days":[1],"time":"09:00"},"enabled":true}}

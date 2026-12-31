@@ -1,0 +1,20 @@
+{
+  "type": "groups.facts",
+  "id": "gf",
+  "groupId": "g1",
+  "facts": [
+    {
+      "id": "f1",
+      "text": "We ship on Fridays",
+      "by": "user",
+      "at": 5
+    },
+    {
+      "id": "f2",
+      "text": "Always give times in UTC",
+      "by": "b1",
+      "messageId": "m1",
+      "at": 6
+    }
+  ]
+}

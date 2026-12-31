@@ -99,6 +99,8 @@ var Needs = map[string]Scope{
 	"ws:groups.create":           Own,
 	"ws:groups.update":           Own,
 	"ws:groups.delete":           Own,
+	"ws:groups.facts.get":        Own,
+	"ws:groups.fact.set":         Own,
 	"ws:groups.chat.get":         Observe,
 	"ws:groups.send":             Drive,
 	"ws:groups.stop":             Drive,

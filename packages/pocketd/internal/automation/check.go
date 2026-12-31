@@ -127,7 +127,7 @@ func (s *Scheduler) lookFirst(run proto.Run, a proto.Automation) (found Event, o
 		r.Status, r.Why, r.FinishedAt = "failed", Plain(c.Err.Error(), maxWhy), s.Now().UnixMilli()
 		var f CheckFailed
 		if errors.As(c.Err, &f) {
-			r.Summary = Plain(f.Tail, maxSummary)
+			r.Summary = Plain(f.Tail, MaxSummary)
 		}
 	})
 	if err != nil {

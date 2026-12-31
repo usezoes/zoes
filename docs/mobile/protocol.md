@@ -460,6 +460,15 @@ A bot's skills and MCP servers are set on the desktop. A secret's value goes to 
 
 `groups.*` has the same messages with `groupId` for `botId` and no `threadId`. `groups.doing {groupId, choosing?, bots:[{botId, waits?, item?}]}` is all that goes on in a group.
 
+A group's facts and automations are set on the desktop. An automation has `groupId` for one of a group: `folder` is empty, its schedule is `days` or `interval`, and each run is a message from `automation` in the group that the lead answers.
+
+```
+→ {type:"groups.facts.get", id, groupId}
+← {type:"groups.facts", id, groupId, facts:[{id, text, by, messageId?, at}]}   // by is a bot's id or "user"
+← {type:"groups.facts.changed", groupId}                        // fetch them again
+→ {type:"groups.fact.set", id, groupId, factId?, text}  ← ack   // no factId is a new one, "" takes one away; at most 32 of 500 characters
+```
+
 ## Deep links
 
 `anywhere://pair?v=1&h=…&c=…&n=…` (pairing, unchanged), `anywhere://mac/<serverId>`, `anywhere://mac/<serverId>/agent/<agentId>`, `anywhere://mac/<serverId>/bot/<botId>[/thread/<threadId>][?message=<id>]`, `anywhere://mac/<serverId>/group/<groupId>[?message=<id>]`. `zoes://` opens the same.

@@ -87,6 +87,8 @@ func TestEveryVerbAndPrincipalMatchesTheMatrix(t *testing.T) {
 		"ws:groups.create":       {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ws:groups.update":       {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ws:groups.delete":       {"", "scope_denied", "scope_denied", "scope_denied"},
+		"ws:groups.facts.get":    {"", "scope_denied", "scope_denied", "scope_denied"},
+		"ws:groups.fact.set":     {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ws:bots.thread.delete":  {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ws:local.create":        {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ws:local.rename":        {"", "scope_denied", "scope_denied", "scope_denied"},

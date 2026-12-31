@@ -48,7 +48,7 @@ func (c *conn) pushAutomations() {
 	autos, runs := c.s.Automations.Snapshot()
 	if !c.servesBots() {
 		hidden := map[string]bool{}
-		autos = slices.DeleteFunc(autos, func(a proto.Automation) bool { hidden[a.ID] = a.BotID != ""; return a.BotID != "" })
+		autos = slices.DeleteFunc(autos, func(a proto.Automation) bool { hidden[a.ID] = a.OfBots(); return a.OfBots() })
 		runs = slices.DeleteFunc(runs, func(r proto.Run) bool { return hidden[r.AutomationID] })
 	}
 	for i := range autos {
@@ -77,7 +77,7 @@ func (c *conn) automate(m proto.ClientMessage) error {
 	if m.Automation != nil {
 		id = m.Automation.ID
 	}
-	if old, _ := store.Automation(id); old.BotID != "" && !c.servesBots() {
+	if old, _ := store.Automation(id); old.OfBots() && !c.servesBots() {
 		return automation.ErrUnknown
 	}
 	switch m.Type {
@@ -121,11 +121,17 @@ var (
 )
 
 func (c *conn) usableHome(a proto.Automation) error {
-	if a.BotID == "" {
+	if !a.OfBots() {
 		return c.usableFolder(a.Folder)
 	}
 	if !c.servesBots() {
 		return proto.ErrMalformed
+	}
+	if a.GroupID != "" {
+		if !c.s.Bots.HasGroup(a.GroupID) {
+			return bots.ErrGroup
+		}
+		return nil
 	}
 	if _, ok := c.s.Bots.Get(a.BotID); !ok {
 		return bots.ErrUnknown

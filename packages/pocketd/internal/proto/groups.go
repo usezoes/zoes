@@ -1,7 +1,15 @@
 package proto
 
+import "strings"
+
 // MaxGroup is the most bots a group has.
 const MaxGroup = 8
+
+const (
+	// MaxFacts is how many facts a group remembers, and MaxFact how long each is, in characters.
+	MaxFacts = 32
+	MaxFact  = 500
+)
 
 // BotGroup is a chat of the user with several bots, in creation order in groups.list.
 type BotGroup struct {
@@ -48,6 +56,8 @@ type GroupVerb struct {
 	Emoji  string
 	Pinned bool
 	Page   ChatPage
+	// FactID is the fact that Text takes the place of; "" adds one, and an empty Text removes it.
+	FactID, Text string
 }
 
 var groupVerbs = map[string]verbDecoder{
@@ -67,6 +77,10 @@ var groupVerbs = map[string]verbDecoder{
 	"groups.stop":      groupVerb(func(fields, *GroupVerb) bool { return true }),
 	"groups.goOn":      groupVerb(func(fields, *GroupVerb) bool { return true }),
 	"groups.steps.get": groupVerb(func(f fields, g *GroupVerb) bool { return f.text("messageId", &g.MessageID) }),
+	"groups.facts.get": groupVerb(func(fields, *GroupVerb) bool { return true }),
+	"groups.fact.set": groupVerb(func(f fields, g *GroupVerb) bool {
+		return f.optionalString("factId", &g.FactID) && f.get("text", &g.Text) && (g.FactID != "" || strings.TrimSpace(g.Text) != "")
+	}),
 	"groups.react": groupVerb(func(f fields, g *GroupVerb) bool {
 		return f.text("messageId", &g.MessageID) && f.get("emoji", &g.Emoji) && validReaction(g.Emoji)
 	}),
@@ -162,4 +176,40 @@ func NewGroupSteps(id, group, message string, items []Item) GroupSteps {
 		items = []Item{}
 	}
 	return GroupSteps{"groups.steps", id, group, message, items}
+}
+
+// GroupFact is something the user settled in a group, which every bot in it is told.
+type GroupFact struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+	// By is FromUser, or the bot that wrote it down.
+	By string `json:"by"`
+	// MessageID is the user's message it is from; "" for one they wrote in the group's memory themselves.
+	MessageID string `json:"messageId,omitempty"`
+	At        int64  `json:"at"` // unix ms
+}
+
+// GroupFacts answers groups.facts.get, oldest first.
+type GroupFacts struct {
+	Type    string      `json:"type"`
+	ID      string      `json:"id"`
+	GroupID string      `json:"groupId"`
+	Facts   []GroupFact `json:"facts"`
+}
+
+func NewGroupFacts(id, group string, facts []GroupFact) GroupFacts {
+	if facts == nil {
+		facts = []GroupFact{}
+	}
+	return GroupFacts{"groups.facts", id, group, facts}
+}
+
+// GroupFactsChanged says that a group's facts changed, so a client showing them asks again.
+type GroupFactsChanged struct {
+	Type    string `json:"type"`
+	GroupID string `json:"groupId"`
+}
+
+func NewGroupFactsChanged(group string) GroupFactsChanged {
+	return GroupFactsChanged{"groups.facts.changed", group}
 }

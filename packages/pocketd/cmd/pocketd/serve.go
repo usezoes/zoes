@@ -406,6 +406,7 @@ func serve(sock, handed string) error {
 	scheduler := &automation.Scheduler{Store: autos, Now: time.Now, Watch: automation.AgentWatcher(d.Agents),
 		Post:    postBound(d.Agents, o.engine),
 		PostBot: postBot(d.Agents, o.engine, botStore),
+		PostRun: postRun(botStore), InGroup: inGroup(d, botStore),
 		Turn: func(after int64, prompt, entry string) automation.Watcher {
 			return automation.TurnWatcher(d.Agents, after, prompt, entry, queuedEntry(o.store), automation.Limits{Waits: botStore.WaitsIn, GoesOn: bots.GoesOn})
 		},
@@ -415,7 +416,7 @@ func serve(sock, handed string) error {
 			return l.Create(launch.Who{Owner: true, Key: "automation:" + a.ID}, runID, automation.Spec(a, runID), func(string, string) {}, func(launch.Creating) {})
 		},
 		OnFinish: func(r proto.Run) {
-			if a, _ := autos.Automation(r.AutomationID); a.BotID == "" || unposted(r) {
+			if a, _ := autos.Automation(r.AutomationID); !a.OfBots() || unposted(r) {
 				notifier.Automation(r, a.Name)
 			}
 		}}

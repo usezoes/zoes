@@ -67,7 +67,7 @@ func groupB() []Tool {
 			Schema:      `{"type":"object","properties":{"threadId":{"type":"string"},"title":{"type":"string"},"regenerateTitle":{"type":"boolean"},"clientRequestId":{"type":"string"}}}`,
 			Run:         threadUpdate},
 		{Name: "schedule_task", Group: "B",
-			Description: "Create or update a schedule: an Automation that runs a prompt on a schedule or a local webhook. Bound to a session, it posts there; a bot's posts in the bot's main chat. enabled false pauses it.",
+			Description: "Create or update a schedule: an Automation that runs a prompt on a schedule or a local webhook. Bound to a session, it posts there; a bot's posts in the bot's main chat, or in the group it is made in. enabled false pauses it.",
 			Schema: `{"type":"object","required":["prompt"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"prompt":{"type":"string"},"agent":{"type":"string"},"schedule":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["days","interval","pr"]},"days":{"type":"array","items":{"type":"integer","minimum":0,"maximum":6},"description":"days only: 0 is Sunday, 6 is Saturday."},"time":{"type":"string","description":"days only: HH:MM, 24-hour, in timeZone, else this Mac's local time."},"everyMin":{"type":"integer","minimum":5,"maximum":10080,"description":"interval only: minutes between runs."},"on":{"type":"array","items":{"type":"string","enum":["review","checks","merged"]},"description":"pr only: what starts it."}},"description":"days: on the listed days of the week at time. interval: every everyMin minutes. pr: for a bot only, when someone comments on or reviews a pull request of its threads (review), its checks fail (checks) or it is merged (merged). Leave it out only with webhook true."},` +
 				`"timeZone":{"type":"string","description":"days only: the IANA zone time is in, such as Asia/Ho_Chi_Minh; omitted keeps the one it has, else this Mac's."},"check":{"type":"string","description":"For a bot's days or interval schedule: a shell command (sh) that runs before each run, in the bot's project or its home. When it prints nothing the run is skipped at no cost; what it prints is given to the run. ZOES_LAST_RUN holds the time of the last run that went on, in RFC 3339, empty before the first. It must end with 0 also when it finds nothing, within a minute. The user may be asked to allow the command. An empty string removes it."},"bindToThisSession":{"type":"boolean"},"webhook":{"type":"boolean"},"webhookSecret":{"type":"string"},"enabled":{"type":"boolean"}}}`,
 			Run: scheduleTask},
@@ -331,8 +331,13 @@ func schedules(c *Call) (Schedules, error) {
 // running with no broader access than the caller's own.
 func schedule(c *Call, s Schedules, id string) (proto.Automation, error) {
 	a, ok := s.Get(id)
-	if !ok || a.BotID != c.Caller.BotID && a.BotID != "" {
+	if !ok || !c.sees(a) {
 		return a, fail(orch.CodeNotFound, "Unknown schedule "+id)
+	}
+	if a.GroupID != "" {
+		if _, leads := c.Host.(botHost).BotChats().SeatIn(c.Caller.ID); !leads {
+			return a, errNotLead
+		}
 	}
 	if orch.Broader(c.runsWith(a), c.Caller.Access) {
 		return a, fail(orch.CodeForbidden, "That schedule runs with broader access than this session")
@@ -407,7 +412,10 @@ func (p scheduleArgs) automation(c *Call, s Schedules) (proto.Automation, error)
 	a.Prompt = cmp.Or(p.Prompt, a.Prompt)
 	a.Provider = cmp.Or(p.Agent, cmp.Or(a.Provider, c.Caller.Provider))
 	a.Folder = cmp.Or(a.Folder, cmp.Or(c.Caller.Tree, c.Caller.Cwd))
-	ofBot := c.botSchedule(&a)
+	ofBot, err := c.botSchedule(&a)
+	if err != nil {
+		return none, err
+	}
 	if ofBot && orch.Broader(a.Access, c.Caller.Access) {
 		return none, fail(orch.CodeForbidden, "The bot's main chat runs with broader access than this session")
 	}
@@ -445,6 +453,8 @@ func (p scheduleArgs) automation(c *Call, s Schedules) (proto.Automation, error)
 		a.TimeZone = ""
 	}
 	switch {
+	case a.GroupID != "" && (p.Check != nil && *p.Check != "" || !a.Schedule.Clocked() || a.Webhook):
+		return none, fail(orch.CodeInvalid, "A group's automation goes by days or an interval, and has no check and no webhook")
 	case p.Check != nil && *p.Check != "" && !ofBot:
 		return none, fail(orch.CodeInvalid, "Only a bot's schedule can have a check")
 	case p.Check != nil:
@@ -492,7 +502,7 @@ func listSchedules(ctx context.Context, c *Call) (any, error) {
 	}
 	out := []proto.Automation{}
 	for _, a := range s.List() {
-		if p.Mine && a.CreatedBy != c.Caller.ID || a.BotID != "" && a.BotID != c.Caller.BotID {
+		if p.Mine && a.CreatedBy != c.Caller.ID || !c.sees(a) {
 			continue
 		}
 		out = append(out, a)

@@ -26,8 +26,7 @@ type asking struct {
 
 func (h *asking) BotChats() *bots.Bots { return h.bots }
 func (h *asking) BotOf(session string) (proto.Bot, bots.Role, bool) {
-	b, ok := h.bots.OfSession(session)
-	return b, bots.RoleMain, ok
+	return h.bots.As(session)
 }
 func (h *asking) BotIn(string) (string, bots.Role) { return "b1", bots.RoleMain }
 func (h *asking) AskMay(_ context.Context, _, _ string, what proto.ToolDetail) broker.Answer {

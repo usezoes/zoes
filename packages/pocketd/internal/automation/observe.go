@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	maxWhy     = 80
-	maxSummary = 240
+	maxWhy = 80
+	// MaxSummary is how long a run's summary is, in characters.
+	MaxSummary = 240
 )
 
 // Seen is what the agent of a run looks like now.

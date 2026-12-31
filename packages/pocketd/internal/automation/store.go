@@ -133,7 +133,7 @@ func (s *Store) mintTokens() error {
 
 func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 	f.Version = Version
-	rows, err := db.Query(`SELECT a.id, COALESCE(a.tree, p.path, ''), COALESCE(a.zoes_bot_id, ''), a.name, a.prompt, a.provider, a.schedule, a.enabled, a.next_run_at, a.access, a.new_worktree,
+	rows, err := db.Query(`SELECT a.id, COALESCE(a.tree, p.path, ''), COALESCE(a.zoes_bot_id, ''), COALESCE(a.zoes_group_id, ''), a.name, a.prompt, a.provider, a.schedule, a.enabled, a.next_run_at, a.access, a.new_worktree,
 		a.base, a.model, a.effort, a.created_by, a.bound, a.webhook, a.webhook_secret, a.webhook_token,
 		a.enabled_at, a.time_zone, a.check_command, a.check_approved, a.check_failing, a.went_on_at, a.position
 		FROM automations a LEFT JOIN projects p ON p.id = a.project_id ORDER BY a.position`)
@@ -145,7 +145,7 @@ func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 		var a proto.Automation
 		var schedule string
 		var pos int64
-		if err := rows.Scan(&a.ID, &a.Folder, &a.BotID, &a.Name, &a.Prompt, &a.Provider, &schedule, &a.Enabled, &a.NextRunAt, &a.Access, &a.NewWorktree,
+		if err := rows.Scan(&a.ID, &a.Folder, &a.BotID, &a.GroupID, &a.Name, &a.Prompt, &a.Provider, &schedule, &a.Enabled, &a.NextRunAt, &a.Access, &a.NewWorktree,
 			&a.Base, &a.Model, &a.Effort, &a.CreatedBy, &a.Bound, &a.Webhook, &a.WebhookSecret, &a.WebhookToken,
 			&a.EnabledAt, &a.TimeZone, &a.Check, &a.CheckApproved, &a.CheckFailing, &a.PassedCheckAt, &pos); err != nil {
 			return f, 0, 0, err
@@ -351,24 +351,27 @@ func Place(files registry.File, folder string) (string, *string, error) {
 	return id, tree, nil
 }
 
-// home is where a lives: in a project and maybe a tree of it, or with a bot.
-func home(files registry.File, a proto.Automation) (project, tree, bot any, err error) {
-	if a.BotID != "" {
-		return nil, nil, a.BotID, nil
+// home is where a lives: in a project and maybe a tree of it, with a bot, or in a group.
+func home(files registry.File, a proto.Automation) (project, tree, bot, group any, err error) {
+	switch {
+	case a.BotID != "":
+		return nil, nil, a.BotID, nil, nil
+	case a.GroupID != "":
+		return nil, nil, nil, a.GroupID, nil
 	}
 	project, tree, err = Place(files, a.Folder)
-	return project, tree, nil, err
+	return project, tree, nil, nil, err
 }
 
 func insert(tx *sql.Tx, files registry.File, a proto.Automation, pos int64) error {
-	project, tree, bot, err := home(files, a)
+	project, tree, bot, group, err := home(files, a)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`INSERT INTO automations (id, project_id, tree, zoes_bot_id, name, prompt, provider, schedule, enabled, next_run_at, access, new_worktree,
+	_, err = tx.Exec(`INSERT INTO automations (id, project_id, tree, zoes_bot_id, zoes_group_id, name, prompt, provider, schedule, enabled, next_run_at, access, new_worktree,
 		base, model, effort, created_by, bound, webhook, webhook_secret, webhook_token, enabled_at, time_zone, check_command, check_approved, check_failing, went_on_at, position)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, project, tree, bot, a.Name, a.Prompt, a.Provider, scheduleJSON(a.Schedule), a.Enabled, a.NextRunAt, a.Access, a.NewWorktree,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, project, tree, bot, group, a.Name, a.Prompt, a.Provider, scheduleJSON(a.Schedule), a.Enabled, a.NextRunAt, a.Access, a.NewWorktree,
 		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken, a.EnabledAt, a.TimeZone,
 		a.Check, a.CheckApproved, a.CheckFailing, a.PassedCheckAt, pos)
 	return err
@@ -376,12 +379,12 @@ func insert(tx *sql.Tx, files registry.File, a proto.Automation, pos int64) erro
 
 // update writes a's columns, and where it lives when that isn't where was did.
 func update(tx *sql.Tx, files registry.File, a, was proto.Automation) error {
-	if a.Folder != was.Folder || a.BotID != was.BotID {
-		project, tree, bot, err := home(files, a)
+	if a.Folder != was.Folder || a.BotID != was.BotID || a.GroupID != was.GroupID {
+		project, tree, bot, group, err := home(files, a)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`UPDATE automations SET project_id = ?, tree = ?, zoes_bot_id = ? WHERE id = ?`, project, tree, bot, a.ID); err != nil {
+		if _, err := tx.Exec(`UPDATE automations SET project_id = ?, tree = ?, zoes_bot_id = ?, zoes_group_id = ? WHERE id = ?`, project, tree, bot, group, a.ID); err != nil {
 			return err
 		}
 	}
@@ -473,6 +476,21 @@ func (s *Store) Give(bot string, list []proto.Automation) error {
 func (s *Store) OfBot(bot string) []proto.Automation {
 	all, _ := s.Snapshot()
 	return slices.DeleteFunc(slices.Clone(all), func(a proto.Automation) bool { return a.BotID != bot })
+}
+
+func (s *Store) DisableGroup(group string) error {
+	return s.commit(func(f *File) error {
+		off := false
+		for i, a := range f.Automations {
+			if a.GroupID == group && a.Enabled {
+				f.Automations[i].Enabled, f.Automations[i].NextRunAt, off = false, 0, true
+			}
+		}
+		if !off {
+			return errNoChange
+		}
+		return nil
+	})
 }
 
 // Enable turns an automation on, scheduling its next run from now, or off.
@@ -632,11 +650,16 @@ func (s *Store) Update(runID string, change func(*proto.Run)) error {
 
 // Reconcile fails the runs a stopped pocketd left pending: whether their
 // session started is unknown, and starting again could run the prompt twice.
+// Those of a group stay while they aren't late: it takes each once, so Resume starts them again.
 func (s *Store) Reconcile(now time.Time) error {
 	return s.commit(func(f *File) error {
 		n := 0
 		for i, r := range f.Runs {
-			if r.Status == "pending" {
+			again := func() bool {
+				at := f.find(r.AutomationID)
+				return at >= 0 && f.Automations[at].GroupID != "" && !late(time.UnixMilli(r.StartedAt), now, s.grace())
+			}
+			if r.Status == "pending" && !again() {
 				f.Runs[i].Status, f.Runs[i].Why, f.Runs[i].FinishedAt = "failed", "Interrupted", now.UnixMilli()
 				n++
 			}

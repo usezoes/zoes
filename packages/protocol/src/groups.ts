@@ -32,10 +32,23 @@ export const BotGroup = Schema.Struct({
 });
 export type BotGroup = typeof BotGroup.Type;
 
+/** What a group remembers, told to each of its bots. */
+export const GroupFact = Schema.Struct({
+  id: Schema.String,
+  text: Schema.String,
+  /** The bot that wrote it down, or "user". */
+  by: Schema.String,
+  /** What the user said that it is from. */
+  messageId: Schema.optional(Schema.String),
+  at: Schema.Number,
+});
+export type GroupFact = typeof GroupFact.Type;
+
 const verb = <T extends string, F extends Schema.Struct.Fields>(type: T, fields: F) =>
   Schema.Struct({ type: Schema.Literal(type), id: Schema.String, groupId: LocalId, ...fields });
 
 const MAX_BOTS = 8;
+const MAX_FACT = 500;
 
 export const GroupsClient = [
   /** The client picks groupId, so a retry makes no second group. The first bot leads unless `lead` names another. */
@@ -67,6 +80,9 @@ export const GroupsClient = [
   verb("groups.goOn", {}),
   verb("groups.steps.get", { messageId: Schema.NonEmptyString }),
   verb("groups.react", { messageId: Schema.NonEmptyString, emoji: Schema.Union(BotEmoji, Schema.Literal("")) }),
+  verb("groups.facts.get", {}),
+  /** Without `factId` a new one; an empty text takes the one it names away. */
+  verb("groups.fact.set", { factId: Schema.optional(Schema.String), text: Schema.String.pipe(Schema.maxLength(MAX_FACT)) }),
 ] as const;
 
 export const GroupsServer = [
@@ -99,4 +115,7 @@ export const GroupsServer = [
     messageId: Schema.String,
     items: Schema.Array(TimelineItem),
   }),
+  Schema.Struct({ type: Schema.Literal("groups.facts"), id: Schema.String, groupId: Schema.String, facts: Schema.Array(GroupFact) }),
+  /** Fetch them again. */
+  Schema.Struct({ type: Schema.Literal("groups.facts.changed"), groupId: Schema.String }),
 ] as const;

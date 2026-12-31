@@ -160,7 +160,7 @@ func Answered(items []proto.Item) bool {
 func lastAssistantText(items []proto.Item) string {
 	for i := len(items) - 1; i >= 0; i-- {
 		if items[i].Kind == "assistant" {
-			return Plain(items[i].Text, maxSummary)
+			return Plain(items[i].Text, MaxSummary)
 		}
 	}
 	return ""

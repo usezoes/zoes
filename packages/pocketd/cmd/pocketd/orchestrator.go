@@ -612,6 +612,42 @@ func postBot(reg *agent.Registry, e *orch.Engine, store *bots.Bots) func(proto.A
 	}
 }
 
+func postRun(store *bots.Bots) func(string, proto.Automation) automation.Posted {
+	return func(runID string, a proto.Automation) automation.Posted {
+		lead, err := store.PostRun(a.GroupID, runID, a.Name, a.Prompt, scheduled(a))
+		switch {
+		case errors.Is(err, bots.ErrPaused):
+			return automation.Posted{Skipped: lead.Name + ", who leads, is paused"}
+		case err != nil:
+			return automation.Posted{Result: launch.Result{Err: &launch.Failure{Message: err.Error()}}}
+		}
+		return automation.Posted{Entry: runID, Access: lead.Access}
+	}
+}
+
+func inGroup(d *daemon.Daemon, store *bots.Bots) func(string) automation.Watcher {
+	return func(runID string) automation.Watcher {
+		return func(string) (automation.Seen, bool) {
+			r, ok := store.GroupRun(runID)
+			switch {
+			case !ok:
+				return automation.Seen{}, false
+			case !r.Over:
+				seen := automation.Seen{Status: "working"}
+				if a, err := d.Agents.Get(r.Session); err == nil && a.Summary().Status == "needsYou" {
+					seen.Status = "needsYou"
+				}
+				return seen, true
+			case r.Stopped:
+				return automation.Seen{Cancel: "Stopped"}, true
+			case r.Error != "":
+				return automation.Seen{Fail: r.Error}, true
+			}
+			return automation.Seen{Status: "done", Summary: automation.Plain(r.Answer, automation.MaxSummary)}, true
+		}
+	}
+}
+
 // checkBot runs the check of a bot's automation, in its project or its home, if the user agreed to it or the bot may do anything.
 func checkBot(d *daemon.Daemon, store *bots.Bots) func(proto.Automation) automation.Checked {
 	return func(a proto.Automation) automation.Checked {
@@ -634,15 +670,19 @@ func checkBot(d *daemon.Daemon, store *bots.Bots) func(proto.Automation) automat
 	}
 }
 
-// unposted is whether r, of a bot's automation, failed before the bot's chat had it, so that nothing there tells of it.
-func unposted(r proto.Run) bool { return r.Status == "failed" && r.AgentID == "" }
+// unposted is whether r, of a bot's or a group's automation, failed before the chat had it, so that nothing there tells of it.
+func unposted(r proto.Run) bool { return r.Status == "failed" && r.AgentID == "" && r.TurnEntry == "" }
 
 // scheduled is a's prompt behind a note that says what it is. A command goes without one, which would hide it.
 func scheduled(a proto.Automation) string {
 	if strings.HasPrefix(strings.TrimSpace(a.Prompt), "/") {
 		return a.Prompt
 	}
-	return timeline.Noted(bots.ScheduledNote(a.Name), a.Prompt)
+	whose := "your"
+	if a.GroupID != "" {
+		whose = "the group's"
+	}
+	return timeline.Noted(bots.ScheduledNote(whose, a.Name), a.Prompt)
 }
 
 // queuedEntry is automation.Entry over the store's queue.
