@@ -39,7 +39,8 @@ pub(super) const ROWS: &[Setting] = &[
     )
     .hint("%s stands for what you type")
     .note(|s| search_problem(&s.browser.custom_search).map(Into::into))
-    .under(|s| s.browser.engine == Engine::Custom),
+    .under(|s| s.browser.engine == Engine::Custom)
+    .user_only(),
     Setting::choice(
         "home-page",
         "General",

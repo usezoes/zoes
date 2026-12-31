@@ -2,6 +2,7 @@ use super::catalog::{Look, Setting};
 use super::dropdown::{self, dropdown};
 use super::models::model_rows;
 use super::projects::{Entry, Line, lines, machine_heading};
+use super::scripted::{self, Scripted, Takes, or_default};
 use super::side::Machine;
 use super::{Settings, SettingsEvent, action, row};
 use crate::models::model_or_default;
@@ -30,6 +31,15 @@ pub(super) const ROWS: &[Setting] = &[
     Setting::custom("gh", "GitHub", "GitHub CLI", |d, s, cx| d.gh_row(s, cx)).bare(),
     Setting::custom("remote", "Repository", "Default remote", |d, s, cx| d.remote_row(s, cx))
         .resets(|s| s.git.remote.clone(), |s, d| s.git.remote = d.git.remote.clone())
+        .scripted(Scripted {
+            get: |s| s.git.remote.clone(),
+            takes: Takes::Text,
+            set: |s, v, _| {
+                s.git.remote = scripted::name(v)?;
+                Ok(())
+            },
+        })
+        .user_only()
         .hint("Where Push sends commits"),
     Setting::switch("untracked", "Repository", "Show untracked files", |s| s.git.untracked, |s, on| s.git.untracked = on)
         .hint("In Changes and in the file counts")
@@ -58,10 +68,19 @@ pub(super) const ROWS: &[Setting] = &[
         |s| index(&AGENTS, &s.git.agent.as_str()),
         |s, i| s.git.set_agent(AGENTS[i]),
     )
+    .names(&AGENTS)
     .offers(writes_commits)
     .under(|s| s.git.ai),
     Setting::custom("ai-model", "AI commit messages", "Model", |d, s, cx| d.ai_model_row(s, cx))
         .resets(|s| model_or_default(&s.git.model), |s, d| s.git.model = d.git.model.clone())
+        .scripted(Scripted {
+            get: |s| or_default(&s.git.model),
+            takes: Takes::Text,
+            set: |s, v, _| {
+                s.git.model = scripted::name(v)?;
+                Ok(())
+            },
+        })
         .under(|s| s.git.ai),
     Setting::choice(
         "ai-style",
@@ -82,7 +101,8 @@ pub(super) const ROWS: &[Setting] = &[
         |s| s.git.prompt.clone(),
         |s, t| s.git.prompt = t,
     )
-    .under(|s: &Store| s.git.ai && s.git.style == Style::Custom),
+    .under(|s: &Store| s.git.ai && s.git.style == Style::Custom)
+    .user_only(),
     Setting::switch("pr-draft", "Pull requests", "Create as draft", |s| s.git.draft, |s, on| s.git.draft = on),
     Setting::choice(
         "pr-browser",

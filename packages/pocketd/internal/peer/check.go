@@ -63,6 +63,8 @@ var Needs = map[string]Scope{
 	"ws:agent.mcp":               Observe,
 	"ws:agent.mcp.act":           Drive,
 	"ws:config.set":              Own,
+	"ws:setting.request":         Own,
+	"ws:setting.result":          Own,
 	"ws:worktree.rename":         Own,
 	"ws:local.create":            Own,
 	"ws:local.rename":            Own,

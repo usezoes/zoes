@@ -148,6 +148,7 @@ impl Desktop {
             Event::Browser(req) => return self.browser_request(req, window, cx),
             #[cfg(not(any(feature = "cef", target_os = "windows", target_os = "macos")))]
             Event::Browser(_) => return,
+            Event::Setting(req) => return self.on_setting_request(req, window, cx),
             Event::Setup(setup) => return self.on_project_setup(setup, window, cx),
             Event::Registry(list) => return self.on_registry(host, list, cx),
             Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, window, cx),

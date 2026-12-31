@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"pocketd/internal/appsettings"
 	"pocketd/internal/board"
 	"pocketd/internal/browser"
 	"pocketd/internal/orch"
@@ -100,13 +101,14 @@ type Board interface {
 
 // Call is one tool call: who made it and with what.
 type Call struct {
-	Browser *browser.Bridge
-	Context context.Context
-	Host    Host
-	Grant   Grant
-	Caller  proto.AgentSummary
-	Args    json.RawMessage
-	Pages   string
+	Browser     *browser.Bridge
+	AppSettings *appsettings.Relay
+	Context     context.Context
+	Host        Host
+	Grant       Grant
+	Caller      proto.AgentSummary
+	Args        json.RawMessage
+	Pages       string
 }
 
 func (c *Call) args(v any) error {
@@ -151,21 +153,22 @@ type Toolkit struct {
 	Host  Host
 	tools map[string]Tool
 	// Pages is where html_render keeps the pages it writes.
-	Pages   string
-	Browser *browser.Bridge
+	Pages       string
+	Browser     *browser.Bridge
+	AppSettings *appsettings.Relay
 
 	mu     sync.Mutex
 	loaded map[string]map[string]bool // by terminal
 }
 
 func NewToolkit(h Host) *Toolkit {
-	k := &Toolkit{Browser: &browser.Bridge{}, Host: h, tools: map[string]Tool{}, loaded: map[string]map[string]bool{}}
+	k := &Toolkit{Browser: &browser.Bridge{}, AppSettings: &appsettings.Relay{}, Host: h, tools: map[string]Tool{}, loaded: map[string]map[string]bool{}}
 	for _, t := range allTools() {
 		k.tools[t.Name] = t
 	}
 	// Call answers tool_search itself; this entry only lists it.
 	k.tools["tool_search"] = Tool{Name: "tool_search", Group: "A",
-		Description: "Find Zoes's other orchestrator tools by what you want to do (send to a thread, read a thread, schedules, Board tickets, queue, fork, browser, simulator). The tools found are listed for this session from then on.",
+		Description: "Find Zoes's other orchestrator tools by what you want to do (send to a thread, read a thread, schedules, Board tickets, Zoes settings, queue, fork, browser, simulator). The tools found are listed for this session from then on.",
 		Schema:      `{"type":"object","required":["query"],"properties":{"query":{"type":"string"}}}`}
 	return k
 }
@@ -185,7 +188,7 @@ type listed struct {
 
 // Codex can keep the initial list even after tool_search reports a change.
 func (t Tool) listedAtStart(agent string) bool {
-	return slices.Contains(Direct, t.Name) || slices.Contains(browserNames, t.Name) || agent == "codex" && t.Group == "tickets"
+	return slices.Contains(Direct, t.Name) || slices.Contains(browserNames, t.Name) || agent == "codex" && (t.Group == "tickets" || t.Group == "settings")
 }
 
 func (k *Toolkit) List(g Grant, direct bool) []listed {
@@ -255,7 +258,7 @@ func (k *Toolkit) Call(ctx context.Context, g Grant, name string, args json.RawM
 		return failure(&orch.Failure{Code: orch.CodeNotFound, Message: "Unknown tool " + name}), false
 	}
 	ctx = orch.AgentContext(ctx)
-	out, err := t.Run(ctx, &Call{Context: ctx, Host: k.Host, Grant: g, Caller: caller, Args: args, Pages: k.Pages, Browser: k.Browser})
+	out, err := t.Run(ctx, &Call{Context: ctx, Host: k.Host, Grant: g, Caller: caller, Args: args, Pages: k.Pages, Browser: k.Browser, AppSettings: k.AppSettings})
 	if err != nil {
 		return failure(err), false
 	}

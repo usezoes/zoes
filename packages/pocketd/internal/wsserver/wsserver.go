@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 
 	"pocketd/internal/agent"
+	"pocketd/internal/appsettings"
 	"pocketd/internal/automation"
 	"pocketd/internal/board"
 	"pocketd/internal/broker"
@@ -81,6 +82,7 @@ var updateCopy = map[string]string{
 
 type Server struct {
 	Browser       *browser.Bridge
+	AppSettings   *appsettings.Relay
 	HostLinks     *hostlink.Service
 	Tasks         *sharework.Service
 	MachinePolicy *machinepolicy.Service
@@ -183,8 +185,10 @@ type Server struct {
 }
 
 type conn struct {
-	browser     *browser.Desktop
-	stopBrowser func()
+	browser         *browser.Desktop
+	stopBrowser     func()
+	appSettings     *appsettings.Desktop
+	stopAppSettings func()
 	// pinging says keepalive runs: for every TCP conn, and for one taking browser requests.
 	pinging atomic.Bool
 
@@ -433,6 +437,9 @@ func (c *conn) handle(raw []byte) {
 				return cap == proto.CapBoardCommentFiles || cap == proto.CapBoardCommentStorage
 			})
 		}
+		if !c.ownerOnSocket() || m.ClientID != proto.ClientDesktop || c.s.AppSettings == nil {
+			caps = slices.DeleteFunc(caps, func(cap string) bool { return cap == proto.CapDesktopSettings })
+		}
 		if !local || c.direct != nil || !browserOwner(who, c.ctx) || m.ClientID != proto.ClientDesktop || c.s.Browser == nil {
 			caps = slices.DeleteFunc(caps, func(cap string) bool { return cap == proto.CapBrowser })
 		}
@@ -499,6 +506,7 @@ func (c *conn) handle(raw []byte) {
 		c.sandboxHello()
 		c.helloAreas()
 		c.helloBrowser()
+		c.helloSettings()
 		if msgs != nil {
 			go c.forward(msgs)
 		}
@@ -569,6 +577,9 @@ func (c *conn) helloAreas() {
 func (c *conn) closeAreas() {
 	if c.stopBrowser != nil {
 		c.stopBrowser()
+	}
+	if c.stopAppSettings != nil {
+		c.stopAppSettings()
 	}
 	c.closeTerminal()
 	c.closeWorkspace()
@@ -829,6 +840,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.portVerb(m)
 	case "browser.result":
 		return c.answerBrowser(m)
+	case "setting.request", "setting.result":
+		return c.settingVerb(m)
 	case "sim.open":
 		return c.simVerb(m)
 	case "worktree.create", "worktree.delete", "worktree.inspect", "branch.list", "account.list", "agent.account":

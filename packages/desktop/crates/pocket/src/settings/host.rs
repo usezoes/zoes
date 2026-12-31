@@ -1,3 +1,4 @@
+use super::catalog::{Apply, Mirrors};
 use super::fields::{Commit, TextField};
 use super::{Settings, SettingsEvent};
 use crate::desktop::Desktop;
@@ -104,7 +105,7 @@ pub(crate) fn port_text(port: u32) -> String {
 }
 
 /// The port typed into the Port field, 0 when it's empty or the default; the same range pocketd takes.
-fn parse_port(text: &str, default: u32) -> Result<u32, &'static str> {
+pub(super) fn parse_port(text: &str, default: u32) -> Result<u32, &'static str> {
     match text.trim() {
         "" => Ok(0),
         typed => match typed.parse::<u32>() {
@@ -276,38 +277,23 @@ impl Desktop {
         .detach();
     }
 
-    /// When pocketd refuses, as an older one does for keys it doesn't know, the row goes back to the value it keeps.
-    pub(crate) fn set_host(&mut self, key: impl Into<String>, text: String, cx: &mut Context<Self>) {
+    /// Sends pocketd a row it keeps too, then runs the row's effect. When pocketd refuses, as an older one does for keys it
+    /// doesn't know, the row goes back to the value it keeps.
+    pub(crate) fn set_host(&mut self, config: Mirrors, effect: Option<Apply>, cx: &mut Context<Self>) {
         if self.capturing {
             return;
         }
-        let key = key.into();
-        cx.spawn(async move |this, cx| {
-            let result = cx.background_executor().spawn(async move { daemon::request(&json!({"op": "config-set", "key": key, "text": text})) }).await;
-            if let Err(e) = result {
-                this.update(cx, |d, cx| {
-                    d.fail(tf("The background service didn't save that setting: {}", &[&e.to_string()]), cx);
-                    d.load_host(cx);
-                    cx.notify();
-                })
-                .ok();
-            }
-        })
-        .detach();
-    }
-
-    /// Like `set_host`, then rereads status for the addresses pocketd now serves.
-    pub(crate) fn set_reach(&mut self, key: &'static str, text: String, cx: &mut Context<Self>) {
-        if self.capturing {
-            return;
-        }
+        let (key, text) = config(&self.store);
         cx.spawn(async move |this, cx| {
             let result = cx.background_executor().spawn(async move { daemon::request(&json!({"op": "config-set", "key": key, "text": text})) }).await;
             this.update(cx, |d, cx| {
                 if let Err(e) = result {
                     d.fail(tf("The background service didn't save that setting: {}", &[&e.to_string()]), cx);
+                    d.load_host(cx);
+                    cx.notify();
+                } else if let Some(effect) = effect {
+                    effect(d, cx);
                 }
-                d.load_host(cx);
             })
             .ok();
         })

@@ -27,6 +27,7 @@ pub(crate) mod projects;
 pub(crate) mod provider;
 mod related;
 mod sandboxes;
+mod scripted;
 mod search;
 mod side;
 mod sidebar;
@@ -111,6 +112,11 @@ impl Section {
         Section::Git,
         Section::Diff,
     ];
+
+    /// `ALL` and the provider pages, which are reached from Agents.
+    pub(crate) fn every() -> impl Iterator<Item = Self> {
+        Self::ALL.into_iter().chain((0..providers::COUNT).map(Section::Provider))
+    }
 
     fn label(self) -> &'static str {
         match self {
@@ -488,8 +494,7 @@ impl Settings {
             _ => {}
         })];
         let (mut fields, mut numbers) = (HashMap::new(), HashMap::new());
-        // The provider pages are reached from Agents, so ALL leaves them out.
-        for setting in Section::ALL.into_iter().chain((0..providers::COUNT).map(Section::Provider)).flat_map(|s| s.rows()) {
+        for setting in Section::every().flat_map(|s| s.rows()) {
             let (value, placeholder) = match setting.control {
                 Control::Text { placeholder, get, .. } => (get(store), placeholder),
                 Control::Stepper { get, .. } => (get(store).to_string(), ""),
@@ -1813,11 +1818,19 @@ impl Desktop {
     }
 
     pub(crate) fn changed(&mut self, setting: Option<&'static Setting>, cx: &mut Context<Self>) {
-        if let Some(effect) = setting.and_then(|s| s.effect) {
-            effect(self, cx);
+        if let Some(setting) = setting {
+            self.carry_out(setting, cx);
         }
         self.save_soon(cx);
         cx.notify();
+    }
+
+    fn carry_out(&mut self, setting: &'static Setting, cx: &mut Context<Self>) {
+        match (setting.mirrors, setting.effect) {
+            (Some(config), effect) => self.set_host(config, effect, cx),
+            (None, Some(effect)) => effect(self, cx),
+            (None, None) => {}
+        }
     }
 
     /// Puts the section back to its defaults, with a toast whose Undo restores each row still at its default.
@@ -1843,10 +1856,12 @@ impl Desktop {
     /// Reruns the effects of the rows a reset or its Undo moved, and saves.
     fn apply_moved(&mut self, section: Section, moved: &[&'static Setting], window: &mut Window, cx: &mut Context<Self>) {
         for setting in moved {
-            if let Some(apply) = setting.effect {
-                apply(self, cx);
-            }
+            self.carry_out(setting, cx);
         }
+        self.show_moved(section, window, cx);
+    }
+
+    fn show_moved(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_settings(cx);
         let store = &self.store;
         self.settings.update(cx, |s, cx| s.sync_fields(store, section, window, cx));
