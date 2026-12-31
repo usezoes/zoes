@@ -92,6 +92,8 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("{} skipped", "{} 项已跳过"),
     ("{} open comment", "{} 条未解决的评论"),
     ("{} open comments", "{} 条未解决的评论"),
+    ("Reviewers", "审查人"),
+    ("Session", "会话"),
     ("Ready for review", "可供审查"),
     ("Approve", "批准"),
     ("Request changes", "请求更改"),

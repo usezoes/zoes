@@ -57,7 +57,7 @@ impl Triage {
             .text_size(px(12.))
             .text_color(TEXT_3)
             .child(i18n::tf(if n == 1 { "{} result" } else { "{} results" }, &[&n.to_string()]));
-        // One item to the wrapping row, so the count never drops to a line of its own.
+        // One flex item, so the count wraps with Reset.
         let last = narrowed.then(|| div().flex_grow(1.).flex().items_center().gap(px(6.)).children(reset).child(found));
         Some(
             div()
@@ -92,6 +92,7 @@ impl Triage {
                 .items_center()
                 .gap(px(5.))
                 .cursor_pointer()
+                .active(|s| s.opacity(0.7))
                 .child(div().flex_none().text_color(TEXT_2).child(name))
                 .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(value(&term.filter))),
             open,
@@ -108,6 +109,7 @@ impl Triage {
             .cursor_pointer()
             .opacity(0.7)
             .hover(|s| s.opacity(1.))
+            .active(|s| s.opacity(0.5))
             .child(icon("x", 11., TEXT_2))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.remove_term(i, window, cx)));
         div()

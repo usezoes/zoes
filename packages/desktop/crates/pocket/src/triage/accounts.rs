@@ -35,6 +35,7 @@ impl Triage {
                 .rounded(px(8.))
                 .cursor_pointer()
                 .hover(|s| s.bg(FILL_2))
+                .active(|s| s.bg(FILL_3))
                 .child(ui::checkbox(on))
                 .child(
                     div()
@@ -86,6 +87,7 @@ impl Triage {
             .bg(FILL_2)
             .cursor_pointer()
             .hover(|s| s.bg(FILL_3))
+            .active(|s| s.bg(FILL_4))
             .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(12.)).text_color(TEXT_BODY).child(text))
             .child(icon("copy", 12., TEXT_3))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {

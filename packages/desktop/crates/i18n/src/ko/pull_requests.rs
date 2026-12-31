@@ -92,6 +92,8 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("{} skipped", "{}개 건너뜀"),
     ("{} open comment", "미해결 댓글 {}개"),
     ("{} open comments", "미해결 댓글 {}개"),
+    ("Reviewers", "리뷰어"),
+    ("Session", "세션"),
     ("Ready for review", "리뷰 준비 완료"),
     ("Approve", "승인"),
     ("Request changes", "변경 요청"),

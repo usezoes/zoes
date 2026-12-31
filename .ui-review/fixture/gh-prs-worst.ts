@@ -1,4 +1,3 @@
-// FIXTURE_GH_PRS=worst: the longest, shortest, emptiest and most of everything GitHub allows on a pull request.
 import type { Check, Pr } from "./gh-prs";
 
 const LONG_REPO = "northwind-industries-holdings/warehouse-inventory-synchronisation-service-and-shelf-label-printer";

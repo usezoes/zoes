@@ -9,12 +9,13 @@ use theme::*;
 
 /// How wide what a PR says runs before its lines get too long to read.
 pub(crate) const READABLE: f32 = 800.;
+pub(crate) const INSET: f32 = 20.;
 
 pub(super) fn page_pad<E: Styled>(e: E) -> E {
-    e.px(px(20.)).pt(px(18.)).pb(px(24.))
+    e.px(px(INSET)).pt(px(18.)).pb(px(24.))
 }
 
-/// The worst outcome and every count, from the tally the list has before the runs are read; `None` without checks.
+/// The worst outcome and every count. From the tally: `runs` is empty until the PR's own page is read.
 fn checks_told(c: Checks) -> Option<(Outcome, String)> {
     let counts = [
         (c.failed, Outcome::Failed, "{} failed"),
@@ -26,12 +27,10 @@ fn checks_told(c: Checks) -> Option<(Outcome, String)> {
     Some((worst, tally(counts.map(|(n, _, said)| (n.into(), said)))))
 }
 
-/// Whether the PR has buttons, from what the list already knows of it.
-fn has_acts(page: &Page, pr: &Pr) -> bool {
-    pr.state == PrState::Open && if pr.draft { page.mine } else { page.asked || page.mine || pr.gate() == Gate::Ready }
+fn has_acts(page: &Page, pr: &Pr, fixing: bool) -> bool {
+    pr.state == PrState::Open && if pr.draft { page.mine } else { page.asked || page.mine || fixing || pr.gate() == Gate::Ready }
 }
 
-/// How faint a button is while another's work holds it up.
 const DIMMED: f32 = 0.45;
 
 fn row_button(id: &'static str, label: &'static str, bg: Token, fg: Token) -> Stateful<Div> {
@@ -178,12 +177,13 @@ impl PrSide {
 
     fn page_acts(&self, page: &Page, tree: &str, pr: &Pr, cx: &mut Context<Self>) -> Option<Div> {
         let row = div().relative().mt(px(12.)).flex().flex_wrap().items_center().gap(px(8.)).text_size(px(13.));
-        if page.failed || pr.state != PrState::Open {
+        let fixing = self.track.fixing(tree, pr);
+        if page.failed || !has_acts(page, pr, fixing.is_some()) {
             return None;
         }
         if page.loading {
             let widths: &[f32] = if page.asked { &[84., 138.] } else { &[150.] };
-            return has_acts(page, pr).then(|| row.children(widths.iter().map(|w| div().w(px(*w)).h(px(34.)).rounded(px(9.)).bg(FILL_2))));
+            return Some(row.children(widths.iter().map(|w| div().w(px(*w)).h(px(34.)).rounded(px(9.)).bg(FILL_2))));
         }
         let busy = card_busy(self.busy.as_ref(), None, tree);
         let waits = |b: Stateful<Div>, starts: Option<&str>| match busy {
@@ -194,12 +194,11 @@ impl PrSide {
             }
             Some(_) => b.opacity(DIMMED),
         };
-        // Buttons keep their places while `gh` works, under a cover that takes the presses.
         let row = |buttons: Vec<AnyElement>| row.children(buttons).children(busy.map(|_| div().absolute().inset_0().occlude()));
         if pr.draft {
             let ready =
                 row_button("pr-ready", i18n::t("Ready for review"), TEXT, ON_TEXT).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.mark_ready(cx)));
-            return page.mine.then(|| row(vec![waits(ready, Some(READYING)).into_any_element()]));
+            return Some(row(vec![waits(ready, Some(READYING)).into_any_element()]));
         }
         let review = page.asked.then(|| {
             let approve =
@@ -208,7 +207,7 @@ impl PrSide {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ask_changes(window, cx)));
             [waits(approve, Some(APPROVING)), waits(changes, None)]
         });
-        let action = fix_action(pr, self.track.fixing(tree, pr).as_ref(), self.frame.observe_only || !page.mine);
+        let action = fix_action(pr, fixing.as_ref(), self.frame.observe_only || !page.mine);
         let ready = pr.gate() == Gate::Ready;
         let held = (!ready).then(|| {
             let (_, title, _, why) = merge_head(pr);
@@ -220,7 +219,7 @@ impl PrSide {
         let fix = self.fix_button(action, cx).map(|f| waits(f, None));
         let buttons: Vec<AnyElement> =
             review.into_iter().flatten().chain(fix).map(IntoElement::into_any_element).chain(merge.map(IntoElement::into_any_element)).collect();
-        (!buttons.is_empty()).then(|| row(buttons))
+        Some(row(buttons))
     }
 }
 
@@ -244,10 +243,11 @@ mod tests {
         let (theirs, mine) = (Page::default(), Page { mine: true, ..Page::default() });
         let asked = Page { asked: true, ..Page::default() };
         let waiting = Pr { mergeable: Mergeable::Clean, blocked: true, review: Review::Required, ..Pr::default() };
-        assert!(has_acts(&asked, &waiting) && has_acts(&mine, &waiting) && !has_acts(&theirs, &waiting));
-        assert!(has_acts(&theirs, &Pr { mergeable: Mergeable::Clean, ..Pr::default() }), "anyone who may can merge one that is ready");
+        assert!(has_acts(&asked, &waiting, false) && has_acts(&mine, &waiting, false) && !has_acts(&theirs, &waiting, false));
+        assert!(has_acts(&theirs, &waiting, true), "the session at work on it opens from there");
+        assert!(has_acts(&theirs, &Pr { mergeable: Mergeable::Clean, ..Pr::default() }, false), "anyone who may can merge one that is ready");
         let draft = Pr { draft: true, ..waiting.clone() };
-        assert!(has_acts(&mine, &draft) && !has_acts(&asked, &draft));
-        assert!(!has_acts(&mine, &Pr { state: PrState::Merged, ..waiting }));
+        assert!(has_acts(&mine, &draft, false) && !has_acts(&asked, &draft, true));
+        assert!(!has_acts(&mine, &Pr { state: PrState::Merged, ..waiting }, false));
     }
 }

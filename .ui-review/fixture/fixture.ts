@@ -394,7 +394,7 @@ if (process.env.FIXTURE_IDLE) for (const a of scenario.agents) a.status = "idle"
 // FIXTURE_GH_STUB=1 puts a `gh` on this Mac's login-shell PATH: one account, `pr view` always refused (so the PRs a capture step set stay), and
 // comment, create, merge, ready and graphql mutations succeed. Each call is appended to <home>/gh.log, argv then the working directory.
 // FIXTURE_GH_PRS=1 (implies it) has two accounts and the pull requests of gh-prs.ts behind that `gh`, and gives this Mac's projects acme/<name> as origin. FIXTURE_GH_NO_DIFF=1 has it refuse every diff, FIXTURE_GH_NO_VIEW=1 every pull request's page.
-// FIXTURE_GH_PRS=worst has it list what strains the page, =none nothing; FIXTURE_GH_DELAY=<ms> has each of its answers take that long.
+// FIXTURE_GH_PRS=worst has it list what strains the page, =none nothing; FIXTURE_GH_DELAY=<ms> holds each of its answers but `auth` that long.
 const ghKnobs = ["PRS", "NO_DIFF", "NO_VIEW", "DELAY"].map((k) => `FIXTURE_GH_${k}=${process.env[`FIXTURE_GH_${k}`] ?? ""}`).join(" ");
 const mergedTrees = scenario.agents.filter((a) => a.merged).map((a) => treePath(a.repo, a.branch!));
 if (process.env.FIXTURE_GH_STUB || GH_PRS || mergedTrees.length) {

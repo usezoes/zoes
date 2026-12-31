@@ -10,8 +10,7 @@ pub(super) fn list_width(window: f32, page: f32) -> Option<f32> {
     (page >= ONE_PANE).then(|| (window * 0.33).clamp(330., 500.).min(page * 0.45))
 }
 
-/// Which view tabs fit in `room`, as how many of them, and whether their counts do, `digits` long in all. As wide as the names
-/// are in English, the longest.
+/// How many view tabs fit in `room`, and whether their counts, `digits` long in all, do. Sized for the English names, the longest.
 pub(super) fn tabs_fit(room: f32, digits: usize) -> (usize, bool) {
     match room {
         r if r >= 238. + 8. * digits as f32 => (3, true),
@@ -30,7 +29,6 @@ pub(super) fn strip(view: usize, shown: usize) -> Vec<usize> {
     tabs
 }
 
-/// What an empty `view` says.
 pub(super) fn none_in(view: View) -> &'static str {
     match view {
         View::NeedsYou => i18n::t("Nothing needs you right now"),

@@ -1,6 +1,6 @@
 use super::{Fix, Triage, TriageEvent, logic};
 use crate::chat::composer::send_button::send_button;
-use crate::git_ui::pull_request::READABLE;
+use crate::git_ui::pull_request::{INSET, READABLE};
 use crate::status::Status;
 use chat::Action;
 use gpui_kit::component::input::Textarea;
@@ -8,7 +8,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
-const PAD: f32 = 20.;
+/// How tall [`dock`] is with an empty box.
+pub(crate) const ASK_BOX: f32 = 96.;
 
 impl Triage {
     /// Where the open PR is asked about, in the session on it or a new one.
@@ -35,6 +36,7 @@ impl Triage {
                             .rounded(px(6.))
                             .cursor_pointer()
                             .hover(|s| s.bg(FILL_2))
+                            .active(|s| s.bg(FILL_3))
                             .child(i18n::t("Open session"))
                             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(TriageEvent::OpenSession(id.clone())))),
                     )
@@ -86,8 +88,12 @@ impl Triage {
         Some(dock().children(ideas).child(field).child(context_line(context).mt(px(6.))))
     }
 
-    pub(crate) fn docked(&self) -> bool {
+    fn docked(&self) -> bool {
         !self.side.observe_only && self.list.open.is_some()
+    }
+
+    pub(crate) fn ask_box_shows(&self) -> bool {
+        self.docked() && (self.reading || logic::list_width(self.side.window, self.side.page).is_some())
     }
 
     pub(super) fn askable(&self) -> bool {
@@ -113,7 +119,7 @@ impl Triage {
 }
 
 fn dock() -> Div {
-    div().flex_none().w_full().max_w(px(READABLE + 2. * PAD)).mx_auto().px(px(PAD)).pt(px(8.)).pb(px(14.)).flex().flex_col()
+    div().flex_none().w_full().max_w(px(READABLE + 2. * INSET)).mx_auto().px(px(INSET)).pt(px(8.)).pb(px(14.)).flex().flex_col()
 }
 
 fn context_line(line: Div) -> Div {

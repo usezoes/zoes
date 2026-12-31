@@ -27,7 +27,7 @@ impl Desktop {
 
     fn load_triage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let reachable = self.projects(cx).into_iter().filter(|p| self.reachable(p)).collect();
-        let machines = machines(channel::this_machine!(), reachable, |host| self.host_name(host));
+        let machines = machines(i18n::t(channel::this_machine!()), reachable, |host| self.host_name(host));
         let gh = self.github.accounts.gh(None);
         self.github.triage.update(cx, |t, cx| t.load(machines, gh, window, cx));
     }

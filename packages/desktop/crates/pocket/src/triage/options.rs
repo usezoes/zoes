@@ -55,7 +55,6 @@ pub(super) enum Choice {
     Pick(Filter, String),
 }
 
-/// What `filter` asks for, as a chip says it. What a person, a repository or a label is called stays as it is.
 pub(super) fn value(filter: &Filter) -> String {
     let said = filter.value();
     match filter {

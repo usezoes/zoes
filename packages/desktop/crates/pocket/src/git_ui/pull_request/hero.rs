@@ -25,7 +25,9 @@ fn prop(id: impl Into<ElementId>, glyph: &str, label: &'static str) -> Stateful<
         .text_size(px(13.))
         .line_height(px(18.))
         .text_color(TEXT)
-        .child(div().w(px(112.)).h(px(20.)).flex_none().flex().items_center().gap(px(9.)).text_color(TEXT_2).child(icon(glyph, 14., TEXT_3)).child(label))
+        .child(
+            div().w(px(112.)).h(px(20.)).flex_none().flex().items_center().gap(px(9.)).text_color(TEXT_2).child(icon(glyph, 14., TEXT_3)).child(i18n::t(label)),
+        )
 }
 
 fn pressable(d: Stateful<Div>) -> Stateful<Div> {
@@ -214,7 +216,6 @@ impl PrSide {
         self.facts(rows, pr, repo, cx)
     }
 
-    /// Points right over folded checks and turns down as they open.
     pub(super) fn checks_chevron(&self) -> AnyElement {
         let open = self.track.checks_open;
         flipped(icon("chevron-right", 13., TEXT_3), "pr-checks-chevron", self.track.flips("checks"), 180, move |i, t| {

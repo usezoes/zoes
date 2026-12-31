@@ -190,6 +190,7 @@ impl Triage {
             .bg(FILL_1)
             .cursor_pointer()
             .hover(|s| s.bg(FILL_2))
+            .active(|s| s.bg(FILL_3))
             .text_size(px(12.5))
             .child(icon(if folded { "chevron-right" } else { "chevron-down" }, 12., TEXT_3))
             .child(div().flex_1().min_w_0().truncate().text_ellipsis_middle().font_family(MONO).text_size(px(12.)).text_color(TEXT).child(file.path.clone()))

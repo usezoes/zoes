@@ -13,7 +13,7 @@ pub(super) enum Tab {
     Files,
 }
 
-/// A tab's count, which holds a digit's room until it is known.
+/// Holds a digit's room until the count is known.
 pub(super) fn tab_count(n: String) -> Div {
     div().min_w(px(8.)).text_size(px(12.)).font_weight(FontWeight::NORMAL).text_color(TEXT_3).child(n)
 }
@@ -78,7 +78,7 @@ impl Triage {
             .text_size(px(13.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(if on { TEXT } else { TEXT_3 })
-            .when(!on, |d| d.hover(|s| s.text_color(TEXT_BODY)))
+            .when(!on, |d| d.hover(|s| s.text_color(TEXT_BODY)).active(|s| s.text_color(TEXT)))
             .child(i18n::t(label))
             .children(count.map(tab_count))
             .when(on, |d| d.child(div().absolute().left_0().right_0().bottom(px(-1.)).h(px(2.)).rounded(px(1.)).bg(TEXT)))

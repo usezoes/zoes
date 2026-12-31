@@ -17,6 +17,7 @@ mod side;
 use crate::git_ui::gh_accounts::Gh;
 use crate::git_ui::pull_request::{Branch, Page, PrEvent, PrFrame, PrSide, PrView};
 use crate::util::{now_ms, run_login};
+pub(crate) use dock::ASK_BOX;
 use files::Files;
 use git::github::{self, Pr};
 use git::triage::{Item, View, parse_terms};

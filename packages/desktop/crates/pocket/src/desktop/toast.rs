@@ -2,8 +2,9 @@ use crate::add_to_chat::toast::added;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
 use crate::explorer::toast::{Notice, notice};
-use crate::git_ui::pull_request::PrSide;
+use crate::git_ui::pull_request::{INSET, PrSide};
 use crate::region::notify_after_draw;
+use crate::triage::ASK_BOX;
 use gpui_kit::*;
 use theme::*;
 use ui::Variant;
@@ -11,16 +12,13 @@ use workspace::Tab;
 
 /// The pane tab strip's height.
 const STRIP: f32 = 40.;
-/// How tall the Pull requests page's ask box and the line under it are, with an empty box.
-const DOCK: f32 = 96.;
 /// How long a toast telling a small result stays.
 const TOLD_FOR: std::time::Duration = std::time::Duration::from_secs(2);
 
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Frame {
     pub over_chat: bool,
-    /// The Pull requests page's ask box shows.
-    pub over_dock: bool,
+    pub over_ask_box: bool,
     pub deleting: Option<String>,
     pub added: Option<String>,
     pub tree: Option<Notice>,
@@ -123,11 +121,11 @@ impl Toasts {
     }
 
     /// Floats `toast` `offset` in from the main area's bottom-right corner, or from its top-right under the pane strip while a chat shows, clear of the chat's composer.
-    /// On the Pull requests page it stays over the ask box: at the top it would cover the title of the PR opening next.
     pub(crate) fn float<E: Styled>(&self, toast: E, offset: f32) -> E {
         let toast = toast.absolute().right(px(16.));
         match () {
-            _ if self.frame.over_dock => toast.right(px(20.)).bottom(px(DOCK + offset)),
+            // Not at the top: it would cover the title of the PR that opens next.
+            _ if self.frame.over_ask_box => toast.right(px(INSET)).bottom(px(ASK_BOX + offset)),
             _ if self.frame.over_chat => toast.top(px(STRIP + offset)),
             _ => toast.bottom(px(offset)),
         }
@@ -284,7 +282,7 @@ impl Desktop {
         let shown = self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)).map(|w| w.shown()).unwrap_or_default();
         let frame = Frame {
             over_chat: over_chat(shown.iter().map(|(_, t)| *t), |t| self.chat_shown(t)),
-            over_dock: self.screen == Screen::PullRequests && self.github.triage.read(cx).docked(),
+            over_ask_box: self.screen == Screen::PullRequests && self.github.triage.read(cx).ask_box_shows(),
             deleting: self.removals.label(),
             added: self.chat.read(cx).added().map(|p| self.agent_name(p)),
             tree: self.explorer.read(cx).notice.as_ref().map(|(n, _)| n.clone()),

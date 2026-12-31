@@ -94,7 +94,6 @@ impl Listing {
         self.open.iter().chain(self.found.values().flat_map(|f| &f.items)).find(|i| i.url == url)
     }
 
-    /// How many `View::ALL[view]` holds; `None` while no account was read, when none listed isn't none there.
     pub(super) fn count(&self, view: usize) -> Option<usize> {
         (!self.found.is_empty()).then(|| self.counts[view])
     }
@@ -104,7 +103,6 @@ impl Listing {
         self.terms != self.view.terms()
     }
 
-    /// Whether the list is still the view's own, however much narrower.
     pub(super) fn on_view(&self) -> bool {
         self.view.terms().iter().all(|t| self.terms.contains(t))
     }

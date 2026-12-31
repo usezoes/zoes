@@ -5,7 +5,7 @@ fn bar(width: DefiniteLength, height: f32) -> Div {
     div().w(width).h(px(height)).flex_none().rounded(px(5.)).bg(FILL_3)
 }
 
-/// What holds the list's place until it is first read: each block where a row has its glyph, title, age, standing and repository.
+/// Holds the list's place until it is first read. Copies `row.rs`'s sizes: change both.
 pub(super) fn rows() -> Div {
     let row = |(title, standing, repo): (f32, f32, f32)| {
         let first = div().h(px(18.)).flex().items_center().justify_between().child(bar(relative(title), 11.)).child(bar(px(20.).into(), 9.));

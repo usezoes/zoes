@@ -15,7 +15,7 @@ mod timeline;
 
 pub(crate) use card::{glyph_slot, review_icon, row, small};
 pub(crate) use images::Saved;
-pub(crate) use page::READABLE;
+pub(crate) use page::{INSET, READABLE};
 
 use crate::git_ui::pull_requests::PrItem;
 use crate::sidebar::fold::Closing;
@@ -36,7 +36,7 @@ pub(crate) use timeline::said;
 
 const NOTICE: Duration = Duration::from_millis(4000);
 
-/// What `gh` is busy with, which tells the Pull requests page's button that started it from the rest.
+/// Compared to find the button at work: translate only where shown.
 pub(crate) const APPROVING: &str = "Approving…";
 pub(crate) const MERGING: &str = "Merging…";
 pub(crate) const READYING: &str = "Marking ready…";
