@@ -65,6 +65,7 @@ struct MarkdownImage: View {
 
     private struct Ask: Equatable {
         let source: String
+        let scope: String
         let online: Bool
         let attempt: Int
     }
@@ -114,7 +115,7 @@ struct MarkdownImage: View {
                 sized(Image(platformImage: platform).resizable(), aspect: platform.size.width / max(platform.size.height, 1))
             } else {
                 placeholder(failed ? "photo.badge.exclamationmark" : "photo")
-                    .task(id: Ask(source: image.source, online: repo.online, attempt: attempt)) {
+                    .task(id: Ask(source: image.source, scope: repo.scope, online: repo.online, attempt: attempt)) {
                         let loaded = await RepoImageCache.load(repo, image.source)
                         if !Task.isCancelled { landed(loaded) }
                     }

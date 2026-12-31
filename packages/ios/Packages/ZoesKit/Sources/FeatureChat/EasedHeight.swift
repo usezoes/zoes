@@ -16,7 +16,7 @@ struct EasedHeight: ViewModifier {
     }
 
     /// Only a text change eases, not a new width, nor the first layout unless `opening`.
-    static func eases(from old: CGSize?, to new: CGSize, opening: Bool) -> Bool {
+    nonisolated static func eases(from old: CGSize?, to new: CGSize, opening: Bool) -> Bool {
         guard let old else { return opening }
         return old.width == new.width
     }
