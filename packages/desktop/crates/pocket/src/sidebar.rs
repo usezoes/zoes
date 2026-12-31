@@ -419,6 +419,7 @@ impl Desktop {
                 cx.notify();
             }
             SidebarEvent::NewSession => self.start_session_action(window, cx),
+            SidebarEvent::PullRequests => self.go_to_screen(Screen::PullRequests, window, cx),
             SidebarEvent::ToggleLane(lane) => {
                 self.store.sections.toggle_lane(*lane);
                 if self.store.sections.lane_folded(*lane) {
@@ -572,6 +573,7 @@ impl Desktop {
                 inbox: Inbox::hung_from(&self.sidebar.read(cx).inbox, cx),
             }),
             new_keys: crate::settings::hint(&crate::actions::StartSession, cx),
+            pull_requests: self.screen == Screen::PullRequests,
             update: self.updates.update.clone(),
             star: self.star.read(cx).visible().then(|| self.star.clone()),
             menu: self.row_menu.as_ref().filter(|m| !matches!(m, RowMenu::Session(_))).and(self.menu_frame(cx)),

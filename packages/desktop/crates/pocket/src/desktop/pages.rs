@@ -54,6 +54,11 @@ pub(crate) fn offered(agents: &Agents) -> impl Iterator<Item = &'static Page> + 
     PAGES.iter().filter(|p| (p.offered)(agents))
 }
 
+/// The pages with a button on the rail: Pull requests has a row under New session instead.
+pub(crate) fn on_rail(agents: &Agents) -> impl Iterator<Item = &'static Page> + '_ {
+    offered(agents).filter(|p| p.screen != Screen::PullRequests)
+}
+
 impl Desktop {
     /// Goes to `screen`, as its nav row, rail button or palette entry does.
     pub(crate) fn go_to_screen(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
@@ -119,7 +124,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{by_action, offered};
+    use super::{by_action, offered, on_rail};
     use crate::desktop::chrome::Screen;
     use agents::{Agents, Event};
 
@@ -133,6 +138,11 @@ mod tests {
         let mut a = Agents::default();
         a.apply(Event::Connected { scopes: vec![], caps: vec!["board.v1".into(), "automations.v1".into()], version: String::new() });
         assert_eq!(screens(&a), [Screen::Activity, Screen::Board, Screen::Automations, Screen::PullRequests]);
+    }
+
+    #[test]
+    fn pull_requests_has_its_own_row_and_no_button_on_the_rail() {
+        assert_eq!(on_rail(&Agents::default()).map(|p| p.screen).collect::<Vec<_>>(), [Screen::Activity]);
     }
 
     #[test]

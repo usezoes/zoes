@@ -11,7 +11,7 @@ One page lists the pull requests of every GitHub account `gh` is signed in to, o
 
 ## How to get to it (user POV)
 
-- Click the pull request icon at the foot of the sidebar. Its id, `nav-pull requests`, has a space, which `click` can't take: click the middle of its box in `impl-<name>.layout.json` (`click 151 872` at 1440×900).
+- Click **Pull requests** under New session in the sidebar (`click #aside-pull-requests`).
 - Press Cmd+K, type `pull requests`, press Enter.
 
 ## Driving it with drive.sh
