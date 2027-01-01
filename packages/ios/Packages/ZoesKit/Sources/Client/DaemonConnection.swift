@@ -119,6 +119,7 @@ public actor DaemonConnection {
     private var watchdog: Task<Void, Never>?
     /// The ping waiting for the link to answer, by when it went.
     private var checking: ContinuousClock.Instant?
+    private var checkEnds = ContinuousClock.now
     /// Bytes received since the ping went: a reply still arriving holds the pong back, as pocketd writes it whole first.
     private var arriving: NWConnection.PendingDataTransferReport?
     private var path: NWPathMonitor?
@@ -168,10 +169,12 @@ public actor DaemonConnection {
         ping(within: config.pongTimeout)
     }
 
-    /// Takes the place of a ping already out, whose longer wait would hold this one up.
+    /// Takes the place of a ping already out that ends later, or whose wait ran out while the app was suspended.
     private func ping(within limit: Duration) {
         guard isOnline, let connection else { return }
         let sent = ContinuousClock.now
+        if checking != nil, (sent...sent + limit).contains(checkEnds) { return }
+        checkEnds = sent + limit
         checking = sent
         arriving = connection.startDataTransferReport()
         let generation = generation

@@ -306,6 +306,20 @@ struct DaemonConnectionTests {
         #expect(await recorder.wait(seconds: 2) { $0.contains { $0.closed != nil } })
     }
 
+    @Test("network changes that keep coming don't put off finding a socket dead")
+    func repeatedRevivals() async throws {
+        let server = try await TestServer(answersPings: false, script: helloThenAck)
+        defer { server.stop() }
+        let (connection, recorder) = await connect(server, revivalTimeout: .milliseconds(400))
+        defer { Task { await connection.stop() } }
+        #expect(await recorder.wait { $0.contains(where: \.isConnected) })
+        for _ in 0..<50 where await !recorder.events.contains(where: { $0.closed != nil }) {
+            await connection.foregrounded(after: .seconds(1))
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(await recorder.events.contains { $0.closed != nil })
+    }
+
     @Test("coming back after a short background keeps the socket")
     func foregroundedSoon() async throws {
         let server = try await TestServer(script: helloThenAck)

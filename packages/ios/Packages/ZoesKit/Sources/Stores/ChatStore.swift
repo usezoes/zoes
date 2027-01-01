@@ -105,7 +105,7 @@ public final class ChatStore: HostStore {
     /// An older page landed since the last refold: its text is history, not output to let out.
     @ObservationIgnored var olderLanded = false
     /// The newest seq held when the link dropped. Items streamed in since may sit past a gap, so the next latest page
-    /// checks for one from here.
+    /// checks for one from here. 0 when nothing was held.
     @ObservationIgnored var heldAtDrop: Int?
     /// What's held is all there is up to now: a page landed on this connection, and every item since streams in.
     @ObservationIgnored var current = false
@@ -319,7 +319,7 @@ public final class ChatStore: HostStore {
     public func disconnected() {
         save()
         current = false
-        if heldAtDrop == nil { heldAtDrop = items.last?.seq }
+        if heldAtDrop == nil { heldAtDrop = items.last?.seq ?? 0 }
         loadingOlder = false
         online = false
     }
@@ -538,7 +538,7 @@ public final class ChatStore: HostStore {
     /// A failure is tried once more while the chat is on screen; a second one sets `loadFailed`.
     func fetch(retrying: Bool = false) {
         let after = heldAtDrop ?? items.last?.seq
-        let since = loaded ? items.first.map { max($0.seq - 1, 0) } : nil
+        let since = loaded && after != 0 ? items.first.map { max($0.seq - 1, 0) } : nil
         loadFailed = false
         fetching += 1
         let ask = ClientMessage.AgentTimeline(agentId: agentId, sinceSeq: since, limit: since == nil ? Self.firstPage : Self.page)
