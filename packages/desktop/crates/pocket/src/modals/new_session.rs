@@ -756,6 +756,7 @@ impl Desktop {
                 crate::composer::quotes::retoken(&prompt, &held, cx);
                 self.pill_typed_command(Prompt::Launch, window, cx);
                 self.draft_changed(Prompt::Launch, cx);
+                self.chats.composer.update(cx, |c, cx| c.input_changed(cx));
             }
             NewFormEvent::Suggest(i) => _ = self.suggest_pick(Prompt::Launch, *i, window, cx),
             NewFormEvent::Project(key) => {

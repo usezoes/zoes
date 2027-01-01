@@ -344,6 +344,7 @@ impl ComposerState {
                     crate::composer::quotes::retoken(&this.chats.input, &held, cx);
                     this.pill_typed_command(Prompt::Chat, window, cx);
                     this.draft_changed(Prompt::Chat, cx);
+                    this.chats.composer.update(cx, |c, cx| c.input_changed(cx));
                     this.chat_guess(cx);
                 }
                 _ => {}
