@@ -111,8 +111,10 @@ impl Desktop {
                 this.update(cx, |d, cx| {
                     // A finished refresh_git has listed them already.
                     if d.git_refresh.done == 0 {
+                        // `look_up_trees` began after this read, so what it listed is newer.
+                        let newer = d.tree_lookups.since(0).contains(&p);
                         let known = d.worktrees.entry(p).or_default();
-                        if let Ok(trees) = trees {
+                        if let Some(trees) = trees.ok().filter(|_| !newer) {
                             *known = trees;
                         }
                         d.know_host_trees();
