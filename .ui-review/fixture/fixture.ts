@@ -37,6 +37,7 @@
 // repositories; devbox's app-ios is a project, the twin of this Mac's, and 10.0.4.12 (retrying) holds one called api.
 // With FIXTURE_HOST_FILES, devbox's git holds a clone unanswered, as one over a slow link would; FIXTURE_CLONE_DONE=1 lets it succeed.
 // FIXTURE_HOST_DELAY_MS delays each of devbox's replies, as a host over a real link answers.
+// FIXTURE_HOST_TREES=slow|dropped has devbox take 20s to answer "git worktree list", or drop the connection at each; its pocketd still lists them at once.
 // FIXTURE_HOST_AGENTS=1 (with FIXTURE_HOST_FILES) also serves devbox's agent websocket, logged to pocketd-frames-devbox-ws.jsonl: a create there
 // starts an agent and echoes its prompt. devbox lists no terminals, so its chat doesn't open.
 // FIXTURE_HOST_BROWSER=1 (with FIXTURE_HOST_AGENTS and FIXTURE_ONE_SIDEBAR) has devbox's agent "search" use the desktop's browser once its chat is on
@@ -1700,6 +1701,12 @@ if (process.env.FIXTURE_HOST_FILES) {
           reply({ ev: "exec", code, stdout: Buffer.from(stdout).toString("base64"), stderr: Buffer.from(stderr).toString("base64") });
         } else if (op.op === "exec") {
           const out = hostGit(op.argv);
+          const listing = op.argv.includes("worktree") && op.argv.includes("list");
+          if (listing && process.env.FIXTURE_HOST_TREES === "dropped") return c.destroy();
+          if (listing && process.env.FIXTURE_HOST_TREES === "slow") {
+            setTimeout(() => send({ ev: "exec", stdout: Buffer.from(out ?? "").toString("base64") }), 20_000);
+            continue;
+          }
           reply(out === null ? { ev: "exec", code: 128, stderr: Buffer.from("fatal: not a git repository\n").toString("base64") } : { ev: "exec", stdout: Buffer.from(out).toString("base64") });
         } else if (ONE_SIDEBAR && op.op === "attach") reply({ ev: "snapshot", cols: 140, rows: ROWS, data: "" });
         else if (ONE_SIDEBAR && ["detach", "resize"].includes(op.op)) reply({});
