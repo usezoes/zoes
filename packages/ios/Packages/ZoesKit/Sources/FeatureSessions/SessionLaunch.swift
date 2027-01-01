@@ -37,6 +37,11 @@ package final class SessionLaunch {
 
     package var rootStarting: Bool { root?.requestId != nil }
 
+    package func rootStarts(_ route: Route) -> Bool {
+        guard case .starting(_, let id) = route else { return false }
+        return root?.requestId == id
+    }
+
     package func renewRoot() {
         root?.stopWatching()
         root = nil

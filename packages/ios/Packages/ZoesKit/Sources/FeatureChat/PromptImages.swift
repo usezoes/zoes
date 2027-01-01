@@ -104,7 +104,7 @@ private struct ImageTile: View {
         // Filled, a phone's tall screenshot needs its long side well past the tile's.
         guard let thumbnail = await Task.detached(operation: { ZoomableImage.decode(data, maxPixels: 512) }).value, !Task.isCancelled else { return }
         let image = PromptImage(data: data, thumbnail: thumbnail)
-        PromptImage.cache.setObject(image, forKey: key, cost: data.count)
+        PromptImage.cache.setObject(image, forKey: key, cost: data.count + thumbnail.bytesPerRow * thumbnail.height)
         loaded = image
     }
 }

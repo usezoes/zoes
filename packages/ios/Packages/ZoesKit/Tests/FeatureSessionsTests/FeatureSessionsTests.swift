@@ -757,6 +757,7 @@ struct NewSessionProjectTests {
         #expect(!launch.rootStarting)
         view.form.requestId = "r"
         #expect(launch.rootStarting)
+        #expect(launch.rootStarts(.starting(mac: host.mac, requestId: "r")) && !launch.rootStarts(.starting(mac: host.mac, requestId: "other")))
         let id = launch.rootId
         launch.renewRoot()
         #expect(launch.rootId != id && !launch.rootStarting)
