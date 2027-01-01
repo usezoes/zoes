@@ -473,6 +473,7 @@ func (l *Launcher) filled(w Who, f registry.File, s proto.LaunchSpec, path strin
 		if err := l.reg.AgentWorktree(path, agents); err != nil {
 			log.Printf("launch: recording %s as an agent's: %v", path, err)
 		}
+		worktree.MarkAgents(path, agents)
 	}
 	if on(n.Copy) {
 		progress(proto.StepCopy, "")

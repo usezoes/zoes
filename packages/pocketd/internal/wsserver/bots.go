@@ -63,6 +63,7 @@ func (c *conn) helloBots() {
 		c.send(f)
 	}
 	c.send(proto.NewGroupList(c.s.Bots.Groups()))
+	c.sendFolders()
 	for _, d := range c.s.Bots.GroupsDoing() {
 		c.send(d)
 	}
@@ -227,6 +228,36 @@ func (c *conn) later(id string, do func() error) error {
 	return nil
 }
 
+func (c *conn) sendFolders() {
+	folders, err := c.s.Bots.Folders()
+	if err != nil {
+		log.Printf("bots: reading their folders: %v", err)
+		return
+	}
+	c.send(proto.NewBotFolders(folders))
+}
+
+// folderVerb serves bots.folder.*, as botVerb does the other bots.*.
+func (c *conn) folderVerb(m proto.ClientMessage) error {
+	if !c.servesBots() {
+		return proto.ErrMalformed
+	}
+	v, bots := *m.Folder, c.s.Bots
+	var err error
+	switch m.Type {
+	case "bots.folder.set":
+		err = bots.SetFolder(v.Edit)
+	case "bots.folder.delete":
+		err = bots.DeleteFolder(v.Name)
+	case "bots.folder.put":
+		err = bots.PutInFolder(v.Members, v.Name)
+	}
+	if err == nil {
+		c.send(proto.NewAck(m.ID))
+	}
+	return err
+}
+
 // groupVerb serves groups.*, as botVerb does bots.*.
 func (c *conn) groupVerb(m proto.ClientMessage) error {
 	if !c.servesBots() {
@@ -305,6 +336,17 @@ func (s *Server) newBot(id string, n proto.NewBot) recipe {
 		greetIn: n.GreetIn,
 	}
 }
+
+// MakeBot makes the bot id for another one.
+func (s *Server) MakeBot(id string, n proto.NewBot) error {
+	if _, fl := s.createBot(launch.Who{Owner: true, Key: "bots"}, id, s.newBot(id, n)); fl != nil {
+		return &orch.Failure{Code: fl.Code, Message: cmp.Or(fl.Message, fl.Code)}
+	}
+	return nil
+}
+
+// ChangeBot changes the bot id for another one; the user has agreed to what bots.Widens.
+func (s *Server) ChangeBot(id string, e proto.BotEdit) error { return s.updateBot(id, e) }
 
 func (s *Server) copyBot(id string, c proto.BotCopy) recipe {
 	return recipe{
@@ -408,12 +450,17 @@ func (s *Server) startBot(w launch.Who, b proto.Bot) launch.Result {
 func (s *Server) StartBots() {
 	list, _ := s.Bots.List()
 	for _, b := range list {
-		if _, err := s.Agents.Get(b.AgentID); err == nil {
-			continue
-		}
-		if r := s.startBot(launch.Who{Owner: true, Key: "bots"}, b); r.Err != nil {
-			log.Printf("bot %s has no chat: %s", b.ID, r.Err.Message)
-		}
+		s.reviveBot(b)
+	}
+}
+
+// reviveBot starts a chat for the bot if it has none.
+func (s *Server) reviveBot(b proto.Bot) {
+	if _, err := s.Agents.Get(b.AgentID); err == nil {
+		return
+	}
+	if r := s.startBot(launch.Who{Owner: true, Key: "bots"}, b); r.Err != nil {
+		log.Printf("bot %s has no chat: %s", b.ID, r.Err.Message)
 	}
 }
 
@@ -455,11 +502,22 @@ func (s *Server) updateBot(id string, e proto.BotEdit) error {
 }
 
 // deleteBot closes the bot's sessions and drops the rest of it. A thread's worktree with uncommitted work stays.
-func (s *Server) deleteBot(id string) error {
-	if _, ok := s.Bots.Get(id); !ok {
+func (s *Server) deleteBot(id string) (err error) {
+	b, ok := s.Bots.Get(id)
+	if !ok {
 		return nil
 	}
+	// Before anything ends: with the Keychain locked, the bot stays as it is.
+	if err := s.Bots.DropSecrets(id); err != nil {
+		return err
+	}
 	sessions := s.Bots.End(id)
+	defer func() {
+		if err != nil {
+			s.Bots.Keep(id)
+			s.reviveBot(b)
+		}
+	}()
 	for _, x := range sessions {
 		if err := s.closeSession(x); err != nil {
 			log.Printf("bot %s: closing session %s: %v", id, x, err)

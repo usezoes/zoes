@@ -395,7 +395,7 @@ func (b *Bots) wont(e *exchange) string {
 // waitsForParts is whether something started for e has yet to be told to the bot that works on it; mu is held.
 func (b *Bots) waitsForParts(e *exchange) bool {
 	for _, t := range b.threads {
-		if t.within == e.ID && (t.owed || t.untold != nil) {
+		if t.within == e.ID && (t.Owed || t.untold != nil) {
 			return true
 		}
 	}
@@ -411,20 +411,13 @@ func (b *Bots) Ask(bot, to, text string, reply bool) (proto.Bot, error) {
 	if !ok {
 		return proto.Bot{}, ErrUnknown
 	}
-	list, _ := b.List()
-	named := slices.DeleteFunc(slices.Clone(list), func(y proto.Bot) bool {
-		return y.ID != to && !strings.EqualFold(y.Name, strings.TrimPrefix(strings.TrimSpace(to), "@"))
-	})
 	if text = strings.TrimSpace(text); text == "" || len(text) > maxAsk {
 		return refuse(orch.CodeInvalid, fmt.Sprintf("message can't be empty or longer than %d bytes", maxAsk))
 	}
-	switch {
-	case len(named) == 0:
-		return refuse(orch.CodeNotFound, "There is no such bot. bot_list shows them")
-	case len(named) > 1:
-		return refuse(orch.CodeInvalid, "More than one bot has that name. Use the id bot_list gives")
+	y, err := b.named(to)
+	if err != nil {
+		return proto.Bot{}, err
 	}
-	y := named[0]
 	if y.AgentID == "" && y.ID != bot && !y.Paused {
 		return refuse(orch.CodeUnavailable, y.Name+" is still starting; try again in a moment")
 	}
@@ -435,7 +428,6 @@ func (b *Bots) Ask(bot, to, text string, reply bool) (proto.Bot, error) {
 	now := *b.turnNow(mainOf(bot))
 	why := b.refusal(now, y)
 	e := &exchange{ID: newID("ex_"), Asker: bot, Asked: y.ID, Name: y.Name, Root: now.Root, Within: now.Within, Text: text, Reply: reply, State: exWaiting, CreatedAt: time.Now().UnixMilli()}
-	var err error
 	if why == "" {
 		err = b.addExchange(e)
 	}

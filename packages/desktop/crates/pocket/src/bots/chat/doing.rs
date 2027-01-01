@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use theme::*;
 
 /// How tall the row under a chat's messages is, which is kept for this line while nothing shows in it, so that nothing
-/// moves as an agent begins and ends its work. It holds two lines of text.
+/// moves as an agent begins and ends its work.
 const HEIGHT: f32 = 36.;
 const FACE: f32 = 32.;
 /// How long a line stands before another takes its place, so that quick steps can be read.
@@ -39,9 +39,9 @@ pub(super) struct Doing {
 }
 
 impl Doing {
-    /// Takes what the agent of `looks` does now, in words and as its mascot does it, `None` once it rests, and says how
+    /// Takes what the agent of `bot`, which has the `looks`, does now, in words and as its mascot does it, `None` once it rests, and says how
     /// soon the line changes though nothing else does.
-    pub(super) fn set(&mut self, doing: Option<(String, Act)>, looks: Looks, now: Instant) -> Option<Duration> {
+    pub(super) fn set(&mut self, doing: Option<(String, Act)>, bot: &str, looks: Looks, now: Instant) -> Option<Duration> {
         let since = |at: Instant| now.saturating_duration_since(at);
         let Some((text, act)) = doing else {
             self.line.as_ref()?;
@@ -53,10 +53,10 @@ impl Doing {
         };
         self.ended = None;
         self.act = act;
-        self.mascot.get_or_insert_with(|| Rc::new(RefCell::new(Actor::on(looks, act)))).borrow_mut().play(looks, act, face::clock());
+        self.mascot.get_or_insert_with(|| Rc::new(RefCell::new(Actor::on(bot, looks, act)))).borrow_mut().play(looks, act, face::clock());
         self.began.get_or_insert(now);
         match &mut self.line {
-            Some(line) if goes_on(&line.text, &text) => line.text = text,
+            Some(line) if text.starts_with(&line.text) => line.text = text,
             Some(line) if since(line.since) < STAND => return Some(STAND - since(line.since)),
             line => *line = Some(Line { text, since: now }),
         }
@@ -90,13 +90,6 @@ impl Doing {
     }
 }
 
-/// Whether `next` is `line` with more said. pocketd sends the end of a long thought, so its start may be gone.
-fn goes_on(line: &str, next: &str) -> bool {
-    let next = next.trim_start_matches('…');
-    let head = next.char_indices().nth(24).map_or(next, |(at, _)| &next[..at]);
-    next.starts_with(line) || line.contains(head)
-}
-
 /// The mascot `face`, `pop` of the way in, beside `text` `enter` of the way in; `t` is how far its light
 /// is, `None` for a line that holds still.
 fn drawn(text: &str, face: Div, moving: Option<f32>, pop: f32, enter: f32, shown: f32) -> Div {
@@ -114,10 +107,9 @@ fn drawn(text: &str, face: Div, moving: Option<f32>, pop: f32, enter: f32, shown
         .items_center()
         .gap(px(8.))
         .text_size(px(13.))
-        .line_height(px(HEIGHT / 2.))
         .text_color(TEXT)
         .child(face)
-        .child(div().min_w_0().relative().top(px(5. * (1. - enter))).opacity(enter).line_clamp(2).text_ellipsis().child(label))
+        .child(div().min_w_0().relative().top(px(5. * (1. - enter))).opacity(enter).truncate().child(label))
 }
 
 /// `text` dimmed, with a band of light `t` of the way across it.
@@ -138,14 +130,19 @@ fn band(x: f32, t: f32) -> f32 {
     (1. - (x - (-0.35 + 1.7 * t)).abs() / 0.35).max(0.)
 }
 
-/// What an agent of `provider` does at `item`, in words and as its mascot does it; `None` for what has no words.
+/// What an agent of `provider` does at `item`, in words and as its mascot does it; `None` for a thought, which is
+/// too long for a line, and for what has no words.
 pub(in crate::bots) fn said(item: &Item, provider: &str) -> Option<(String, Act)> {
     let done = chat::for_provider(provider).transcript(std::slice::from_ref(item));
     done.turns.iter().flat_map(|t| &t.blocks).find_map(|b| match b {
-        Block::Thinking(m) => Some((m.text.clone(), Act::Thinking)),
         Block::Tool(call) => Some((tool(call), act(call))),
         _ => None,
     })
+}
+
+/// The same of one at work, which thinks while `item` says nothing else.
+pub(super) fn at_work(item: Option<&Item>, provider: &str) -> (String, Act) {
+    item.and_then(|item| said(item, provider)).unwrap_or_else(|| (i18n::t("Thinking it through…").into(), Act::Thinking))
 }
 
 fn act(call: &ToolCall) -> Act {
@@ -186,6 +183,11 @@ fn tool(call: &ToolCall) -> String {
             "bot_send" | "group_ask" => i18n::t("Writing to a teammate").into(),
             "react" => i18n::t("Reacting to your message").into(),
             "bot_list" => i18n::t("Looking who can help").into(),
+            "bot_read" => i18n::t("Reading how a bot is set up").into(),
+            "bot_create" => i18n::t("Setting up a new bot").into(),
+            "bot_update" => i18n::t("Changing a bot").into(),
+            "bot_folder_save" | "bot_folder_delete" => i18n::t("Changing the folders").into(),
+            "bot_move" => i18n::t("Moving bots").into(),
             "remember" => i18n::t("Writing to its memory").into(),
             name => i18n::tf("Using {}", &[&name.replace('_', " ")]),
         },
@@ -205,7 +207,7 @@ mod tests {
     }
 
     fn set(d: &mut Doing, text: Option<&str>, now: Instant) -> Option<Duration> {
-        d.set(text.map(|t| (t.into(), Act::Working)), Looks::nth(0), now)
+        d.set(text.map(|t| (t.into(), Act::Working)), "b1", Looks::nth(0), now)
     }
 
     fn said(item: &Item, provider: &str) -> Option<String> {
@@ -224,18 +226,6 @@ mod tests {
         assert_eq!(set(&mut d, Some("Run the tests"), at(200, t0)), Some(Duration::from_millis(500)));
         assert_eq!(text(&d), "Read the queue");
         assert_eq!((set(&mut d, Some("Run the tests"), at(700, t0)), text(&d)), (None, "Run the tests"));
-    }
-
-    #[test]
-    fn a_long_thought_whose_start_is_cut_goes_on_in_place() {
-        let (mut d, t0) = (Doing::default(), Instant::now());
-        set(&mut d, Some("The ack comes late. The queue calls the last chunk sent too early"), t0);
-        let next = "The queue calls the last chunk sent too early, so it waits";
-        assert_eq!((set(&mut d, Some(next), at(100, t0)), text(&d)), (None, next));
-        let next = "…the last chunk sent too early, so it waits for a reply";
-        assert_eq!((set(&mut d, Some(next), at(200, t0)), text(&d)), (None, next));
-        assert!(d.line.as_ref().is_some_and(|l| l.since == t0));
-        assert!(set(&mut d, Some("Run the tests"), at(300, t0)).is_some());
     }
 
     #[test]
@@ -262,8 +252,6 @@ mod tests {
         let item: Item = serde_json::from_value(sent["item"].clone()).unwrap();
         for provider in ["claude", "codex"] {
             assert_eq!(said(&item, provider).as_deref(), Some("Read issue 1020"));
-            let draft = json!({"kind": "thinking", "id": "7", "seq": 7, "ts": 9, "text": "Checking the ack"});
-            assert_eq!(said(&serde_json::from_value(draft).unwrap(), provider).as_deref(), Some("Checking the ack"));
         }
         let shell = json!({"kind": "tool", "id": "9", "seq": 9, "ts": 9, "call": {"toolUseId": "t2", "name": "shell", "detail": {"kind": "shell", "command": "go test ./..."}, "status": "running"}});
         assert_eq!(said(&serde_json::from_value(shell).unwrap(), "codex").as_deref(), Some("go test ./..."));
@@ -283,7 +271,7 @@ mod tests {
             "Starting a thread"
         );
         assert_eq!(of(tool("mcp__linear__list_issues", json!({"kind": "other", "name": "mcp__linear__list_issues", "input": null}))), "Using list issues");
-        assert_eq!(of(serde_json::from_value(json!({"id": "2", "kind": "thinking", "text": "The ack comes late"})).unwrap()), "The ack comes late");
+        assert_eq!(said(&serde_json::from_value(json!({"id": "2", "kind": "thinking", "text": "The ack comes late"})).unwrap(), "claude"), None);
     }
 
     #[test]
@@ -298,6 +286,5 @@ mod tests {
         assert_eq!(of("Edit", json!({"kind": "edit", "path": "a.rs"}), "running"), Act::Editing);
         assert_eq!(of("Grep", json!({"kind": "search", "query": "ack"}), "running"), Act::Searching);
         assert_eq!(of("mcp__zoes__bot_thread_send", json!({"kind": "other", "input": null}), "running"), Act::Delegating);
-        assert_eq!(super::said(&serde_json::from_value(json!({"id": "2", "kind": "thinking", "text": "Hm"})).unwrap(), "claude").unwrap().1, Act::Thinking);
     }
 }

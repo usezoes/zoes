@@ -30,6 +30,12 @@ type botHost interface {
 	AskMay(ctx context.Context, session, tool string, what proto.ToolDetail) broker.Answer
 	// AskSkill asks the user whether session's bot may have the skill it proposes, and waits for the answer.
 	AskSkill(ctx context.Context, session string, p proto.BotSkillProposal) broker.Answer
+	// AskBot asks the user whether session may change the bot d, and waits for the answer.
+	AskBot(ctx context.Context, session string, d proto.BotDraft) broker.Answer
+	// MakeBot makes the bot id and starts its main chat.
+	MakeBot(id string, n proto.NewBot) error
+	// ChangeBot changes the bot id, and its running chat with it.
+	ChangeBot(id string, e proto.BotEdit) error
 }
 
 // roleOf is what session is to its bot, "" for one that isn't a bot's.
@@ -143,6 +149,9 @@ var botNames = func() []string {
 	return names
 }()
 
+// botSettings are what bot_create and bot_update both take, in JSON Schema.
+const botSettings = `"project":{"type":"string","description":"The absolute path or the name of the project it works on. Empty for none."},"agent":{"type":"string","description":"The coding agent it runs on, such as claude or codex."},"model":{"type":"string","description":"One of the agent's models. Empty for its usual one."},"effort":{"type":"string","description":"How much the model thinks. Empty for its usual."},"access":{"type":"string","enum":["ask","edits","auto","full"],"description":"What it may do without asking, from least to most."}`
+
 // botTools are what the sessions of a bot have: its memory, and its threads.
 func botTools() []Tool {
 	main, chats := []bots.Role{bots.RoleMain}, []bots.Role{bots.RoleMain, bots.RoleSeat}
@@ -175,6 +184,30 @@ func botTools() []Tool {
 			Description: "Ask another bot for something. It returns at once; Zoes brings you the answer in a later turn. It can't see this chat, so the message is all it knows.",
 			Schema:      `{"type":"object","required":["bot","message"],"properties":{"bot":{"type":"string","description":"Its id or name from bot_list."},"message":{"type":"string"},"expects_answer":{"type":"boolean","description":"False for something it should only know. True when left out."}}}`,
 			Run:         botSend},
+		{Name: "bot_read", Group: "A", Bots: true, Roles: main,
+			Description: "Read how one of the user's bots is set: its name, its whole purpose, project, agent, model, effort and access. It also says what a bot can be set to. Read a bot before you change it.",
+			Schema:      `{"type":"object","properties":{"bot":{"type":"string","description":"Its id or name from bot_list. Leave it out for yourself."}}}`,
+			Run:         botRead},
+		{Name: "bot_create", Group: "A", Bots: true, Roles: main,
+			Description: "Make a new bot for the user, when they ask for one. It is made at once, and the chat says so. It then says hello to the user and asks what to start with, unless you give it a message. What you leave out is as it is for you. It can't get more access than you have.",
+			Schema:      `{"type":"object","required":["name","purpose"],"properties":{"name":{"type":"string","description":"What the user calls it, such as QA Leader. No other bot has it."},"purpose":{"type":"string","maxLength":` + strconv.Itoa(proto.MaxPurpose) + `,"description":"Who it is, what it is for and how it works, in Markdown, written to it as you. No title: Zoes puts its name on top. It is told this in every chat and knows nothing else of this one. In the language the user writes in. No passwords or keys."},"message":{"type":"string","description":"The work it starts on at once, only when the user named some. It can't see this chat, so this is all it knows of it. Zoes brings you its answer."},` + botSettings + `}}`,
+			Run:         botCreate},
+		{Name: "bot_update", Group: "A", Bots: true, Roles: main,
+			Description: "Change one of the user's bots, or yourself, when the user asks for it. It is changed at once, and the chat says so; only for more access or another project this waits for their yes on a card. Read it with bot_read first. What you leave out stays. You can't change a bot that may do more than you, or give one more access than you have.",
+			Schema:      `{"type":"object","required":["bot"],"properties":{"bot":{"type":"string","description":"Its id or name from bot_list, or your own name."},"name":{"type":"string","description":"Its new name."},"purpose":{"type":"string","maxLength":` + strconv.Itoa(proto.MaxSoul) + `,"description":"The whole of its new purpose, in the place of the one bot_read shows: keep what should stay. No passwords or keys."},` + botSettings + `}}`,
+			Run:         botUpdate},
+		{Name: "bot_folder_save", Group: "A", Bots: true, Roles: main,
+			Description: "Make a folder in the user's list of bots, or change one: its name, color and icon. Groups of bots can be in one too. It is done at once. bot_list shows the folders there are.",
+			Schema:      `{"type":"object","properties":{"folder":{"type":"string","description":"The name of the folder to change. Leave it out to make one."},"name":{"type":"string","description":"What it is called, or its new name."},"color":{"type":"string","enum":["` + strings.Join(proto.FolderColors, `","`) + `"]},"icon":{"type":"string","description":"One emoji in the place of the folder's icon, or empty for the folder in its color. Only when the user asks for one."},"bots":{"type":"array","items":{"type":"string"},"description":"The bots and groups to move into it, by id or name."}}}`,
+			Run:         botFolderSave},
+		{Name: "bot_folder_delete", Group: "A", Bots: true, Roles: main,
+			Description: "Delete a folder in the user's list of bots, when they ask for it. Its bots and groups stay, in no folder.",
+			Schema:      `{"type":"object","required":["folder"],"properties":{"folder":{"type":"string","description":"Its name."}}}`,
+			Run:         botFolderDelete},
+		{Name: "bot_move", Group: "A", Bots: true, Roles: main,
+			Description: "Move bots and groups into a folder of the user's list, or out of the one they are in. Each is in one folder at most.",
+			Schema:      `{"type":"object","required":["bots"],"properties":{"bots":{"type":"array","minItems":1,"items":{"type":"string"},"description":"Their ids or names. Your own works too."},"folder":{"type":"string","description":"The folder's name. Leave it out to take them out of theirs."}}}`,
+			Run:         botMove},
 		{Name: "group_ask", Group: "A", Bots: true, Roles: seat,
 			Description: "Ask one or more members of this group to do something. It returns at once; Zoes brings you all their answers together in a later turn. They read what was said in the group too.",
 			Schema:      `{"type":"object","required":["bots","message"],"properties":{"bots":{"type":"array","minItems":1,"maxItems":7,"items":{"type":"string"},"description":"The members' names."},"message":{"type":"string","description":"What each of them should do."}}}`,
@@ -341,7 +374,12 @@ func react(_ context.Context, c *Call) (any, error) {
 }
 
 func botList(_ context.Context, c *Call) (any, error) {
-	return map[string]any{"bots": c.Host.(botHost).BotChats().Mates(c.Caller.BotID)}, nil
+	chats := c.Host.(botHost).BotChats()
+	folders, err := chats.Filed()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"bots": chats.Mates(c.Caller.BotID), "folders": folders}, nil
 }
 
 func botSend(_ context.Context, c *Call) (any, error) {

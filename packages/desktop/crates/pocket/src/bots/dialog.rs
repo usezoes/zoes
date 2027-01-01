@@ -1,5 +1,6 @@
 use super::automate::check_waits;
 use super::create::{Draft, clipped};
+use super::folders::{COLORS, folder_mark, swatches};
 use super::group::Making;
 use super::logic::{PULL_EVENTS, When};
 use super::menu::{Field, Menu};
@@ -10,10 +11,11 @@ use crate::spaces::Space;
 use agents::automations::Automation;
 use agents::bot_tools::{Server, Skill};
 use agents::bots::Verb;
+use agents::folders::Folder;
 use gpui_kit::component::input::{Input, Textarea};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use store::bots::COLORS;
 use theme::*;
 
 pub(super) const WIDE: f32 = 500.;
@@ -44,9 +46,10 @@ pub(crate) enum Dialog {
         form: Form,
     },
     Folder {
-        /// The one it edits.
-        id: Option<u32>,
-        color: u32,
+        /// The name of the one it edits.
+        was: Option<String>,
+        color: String,
+        icon: String,
         /// The bot that goes into a new one.
         bot: Option<String>,
     },
@@ -71,10 +74,7 @@ impl Desktop {
                 (name, text, ["release-notes", "Group the merged pull requests under Added and Fixed"])
             }
             Dialog::Server { was, .. } => (was.as_ref().map(|s| s.name.clone()).unwrap_or_default(), String::new(), ["linear", ""]),
-            Dialog::Folder { id, .. } => {
-                let name = id.and_then(|id| self.store.bots.folders.iter().find(|f| f.id == id)).map(|f| f.name.clone());
-                (name.unwrap_or_default(), String::new(), ["Product", ""])
-            }
+            Dialog::Folder { was, .. } => (was.clone().unwrap_or_default(), String::new(), ["Product", ""]),
             Dialog::Rename(id) => (title(self, id), String::new(), ["", ""]),
             Dialog::Delete(_) | Dialog::DeleteThread(_) | Dialog::DeleteGroup(_) => (String::new(), String::new(), ["", ""]),
             Dialog::Group(_) => (String::new(), String::new(), ["New group chat", ""]),
@@ -99,10 +99,20 @@ impl Desktop {
         cx.notify();
     }
 
-    pub(super) fn open_folder_dialog(&mut self, id: Option<u32>, bot: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let was = id.and_then(|id| self.store.bots.folders.iter().find(|f| f.id == id)).map(|f| f.color);
-        let color = was.unwrap_or(COLORS[self.store.bots.folders.len() % COLORS.len()]);
-        self.open_bot_dialog(Dialog::Folder { id, color, bot }, window, cx);
+    pub(super) fn open_folder_dialog(&mut self, was: Option<String>, bot: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let folders = self.agents.bots.folders();
+        let (color, icon) = match was.as_ref().and_then(|was| folders.iter().find(|f| f.is(was))) {
+            Some(f) => (f.color.clone(), f.icon.clone()),
+            None => (COLORS[folders.len() % COLORS.len()].0.into(), String::new()),
+        };
+        self.open_bot_dialog(Dialog::Folder { was, color, icon, bot }, window, cx);
+    }
+
+    /// Has `change` set the emoji and the color of the folder in the dialog.
+    pub(super) fn set_folder(&mut self, change: impl FnOnce(&mut String, &mut String)) {
+        if let Some(Dialog::Folder { icon, color, .. }) = &mut self.bots.dialog {
+            change(icon, color);
+        }
     }
 
     /// Whether the dialog's button would do anything as it stands.
@@ -135,13 +145,8 @@ impl Desktop {
             }
             Dialog::Skill { bot, was, .. } => return self.save_skill(&bot, was.as_deref(), cx),
             Dialog::Server { bot, was, web, .. } => return self.save_server(&bot, was.as_deref(), web, cx),
-            Dialog::Folder { id, color, bot } => {
-                let bots = &mut self.store.bots;
-                bots.save_folder(id, &name, color);
-                if let (Some(bot), Some(folder)) = (bot, bots.folders.last().map(|f| f.id)) {
-                    bots.put(&bot, Some(folder));
-                }
-                self.store.save();
+            Dialog::Folder { was, color, icon, bot } => {
+                self.save_folder_as(was, Folder { name, color, icon, members: Vec::new() }, bot.as_deref(), cx);
             }
             Dialog::Rename(id) => {
                 self.ask_thread(Verb::ThreadRename { thread_id: id, title: name }, cx);
@@ -278,31 +283,27 @@ impl Desktop {
             }
             Dialog::Skill { bot, was, form } => self.skill_dialog(&bot, was.as_deref(), &form, cx),
             Dialog::Server { bot, was, web, form } => self.server_dialog(&bot, was.as_deref(), web, &form, cx),
-            Dialog::Folder { id, color, .. } => {
-                let swatches = COLORS.into_iter().enumerate().map(|(i, c)| {
-                    div()
-                        .id(("folder-color", i))
-                        .size(px(30.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .cursor_pointer()
-                        .when(c == color, |d| d.border(px(1.5)).border_color(TEXT))
-                        .child(ui::swatch(c, 22., 11.))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            if let Some(Dialog::Folder { color, .. }) = &mut this.bots.dialog {
-                                *color = c;
-                            }
-                            cx.notify();
-                        }))
-                });
+            Dialog::Folder { was, color, icon, .. } => {
+                let mark = div()
+                    .id("folder-icon")
+                    .size(px(38.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(11.))
+                    .cursor_pointer()
+                    .bg(FILL_2)
+                    .hover(|d| d.bg(FILL_3))
+                    .child(folder_mark(&icon, &color, 20.))
+                    .tooltip(|window, cx| Tooltip::new(i18n::t("Choose an icon")).build(window, cx));
+                let mark = self.hang_bot_menu(Menu::FolderIcon, mark, 42., false, cx).flex_none();
+                let name = div().flex().gap(px(8.)).child(mark).child(self.name_box().flex_1().min_w_0());
                 let body = vec![
-                    field("Name", self.name_box()).into_any_element(),
-                    div().flex().gap(px(10.)).children(swatches).into_any_element(),
-                    footer(None, self.dialog_buttons(if id.is_some() { "Save" } else { "Create" }, ui::Variant::Primary, cx)),
+                    field("Name", name).into_any_element(),
+                    swatches(&color, cx).into_any_element(),
+                    footer(None, self.dialog_buttons(if was.is_some() { "Save" } else { "Create" }, ui::Variant::Primary, cx)),
                 ];
-                ui::modal(if id.is_some() { "Folder" } else { "New folder" }, NARROW, 120., self.dialog_close(cx), body)
+                ui::modal(if was.is_some() { "Folder" } else { "New folder" }, NARROW, 120., self.dialog_close(cx), body)
             }
             Dialog::Rename(_) => {
                 let body = vec![self.name_box().into_any_element(), footer(None, self.dialog_buttons("Rename", ui::Variant::Primary, cx))];

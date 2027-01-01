@@ -3,6 +3,7 @@
 use crate::automations::{Automation, Automations, Run};
 use crate::bot_chat::{Chat, From, Message, Said, Waiting};
 use crate::bot_tools::{self, ServerTool, Tools};
+use crate::folders::Folder;
 use crate::groups::{self, Fact, Group, GroupWork};
 use crate::ids::{BOT, BOT_CREATE, BOT_FIND, BOT_OLDER, BOT_REMEMBER, BOT_SEND, BOT_TEST, BOT_THREAD, BOT_TIDY, BOT_TOOL, GROUP_CREATE, NEXT};
 use crate::outbox::Outbox;
@@ -59,6 +60,8 @@ pub struct Thread {
     pub error: String,
     /// Empty for the session's own.
     pub title: String,
+    /// The chat that started it hasn't had its report.
+    pub owed: bool,
     pub done: bool,
     /// Unix ms.
     pub created_at: i64,
@@ -178,12 +181,12 @@ pub struct Hold {
     pub threads: Vec<Thread>,
     /// `None` from a pocketd that keeps none.
     groups: Option<Vec<Group>>,
+    /// In the order they were made.
+    pub(crate) folders: Vec<Folder>,
     /// By the group.
     group_work: HashMap<String, GroupWork>,
     /// What was said, by the bot whose main chat, the thread or the group it was said in.
     chats: HashMap<String, Chat>,
-    /// What the agent did before a message, by the message.
-    steps: HashMap<String, Vec<Item>>,
     /// What each chat's agent does now, by the chat: its latest thought, or the tool it runs.
     doing: HashMap<String, Item>,
     /// The bots' and the groups' automations; the other automations are the Automations page's.
@@ -215,7 +218,7 @@ impl Hold {
 
 /// Every pocketd's bots, this Mac's under "" and a host's under its id.
 #[derive(Default)]
-pub struct Bots(BTreeMap<String, Hold>);
+pub struct Bots(pub(crate) BTreeMap<String, Hold>);
 
 impl Bots {
     pub(crate) fn apply(&mut self, source: &str, event: BotEvent) {
@@ -230,6 +233,7 @@ impl Bots {
                 hold.groups = Some(groups);
                 hold.drop_gone_chats();
             }
+            BotEvent::Folders { folders, .. } => hold.folders = folders,
             BotEvent::GroupSaid { group, message } => {
                 if let Some(c) = hold.chats.get_mut(&group) {
                     c.put(*message);
@@ -271,7 +275,6 @@ impl Bots {
                 }
                 hold.waiting = messages;
             }
-            BotEvent::Steps { message, items } => _ = hold.steps.insert(message, items),
             BotEvent::FollowUps { bot, items } => _ = hold.follow_ups.insert(bot, items),
             BotEvent::Tidied { bot, .. } => _ = hold.tidying.remove(&bot),
             BotEvent::Created { .. }
@@ -387,11 +390,6 @@ impl Bots {
         self.0.values().find_map(|h| h.doing.get(chat))
     }
 
-    /// What the agent did before `message`, once asked for.
-    pub fn steps(&self, message: &str) -> Option<&[Item]> {
-        self.0.values().find_map(|h| h.steps.get(message)).map(Vec::as_slice)
-    }
-
     pub(crate) fn automate(&mut self, source: &str, automations: Vec<Automation>, runs: Vec<Run>) {
         let mut snapshot = Automations::default();
         snapshot.apply(None, automations, runs);
@@ -496,6 +494,11 @@ pub enum BotEvent {
     },
     /// Every group.
     Groups(Vec<Group>),
+    /// Every folder of the pocketd `source`, "" for this Mac's.
+    Folders {
+        source: String,
+        folders: Vec<Folder>,
+    },
     /// What the user asked for isn't done: to start the thread `of`, or to have the bot `of` remember something.
     Refused {
         of: String,
@@ -548,10 +551,6 @@ pub enum BotEvent {
     Unsent {
         message: String,
         reason: String,
-    },
-    Steps {
-        message: String,
-        items: Vec<Item>,
     },
     Created {
         bot: String,
@@ -811,8 +810,6 @@ pub enum Verb {
         #[serde(skip_serializing_if = "String::is_empty")]
         thread_id: String,
     },
-    #[serde(rename = "bots.steps.get")]
-    Steps { message_id: String },
     /// Puts the user's `emoji` on a message in the place of the one there, or takes it off for "".
     #[serde(rename = "bots.react")]
     React { message_id: String, emoji: String },
@@ -835,11 +832,10 @@ struct Frame {
     agent_id: String,
     bots: Vec<Bot>,
     threads: Vec<Thread>,
+    folders: Vec<Folder>,
     thread_id: String,
     messages: Vec<Message>,
     older: bool,
-    message_id: String,
-    items: Vec<Item>,
     item: Option<Box<Item>>,
     soul: String,
     lines: Vec<MemoryLine>,
@@ -922,10 +918,10 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
     let chat = if f.thread_id.is_empty() { &f.bot_id } else { &f.thread_id };
     let event = match kind {
         "bots.list" => BotEvent::List { bots: f.bots, threads: f.threads },
+        "bots.folders" => BotEvent::Folders { source: String::new(), folders: f.folders },
         "bots.chat" => paged(&f.id, chat.clone(), f.messages, f.older),
         "bots.doing" => BotEvent::Doing { chat: chat.clone(), item: f.item },
         "bots.message" => BotEvent::Said { bot: f.bot_id, message: serde_json::from_value(f.message).ok()? },
-        "bots.steps" => BotEvent::Steps { message: f.message_id, items: f.items },
         "bots.created" => BotEvent::Created { bot: f.bot_id, agent: f.agent_id },
         "bots.memory" => BotEvent::Memory { bot: f.bot_id, memory: Memory { soul: f.soul, lines: f.lines, tidies: f.tidies } },
         "bots.memory.changed" => BotEvent::MemoryChanged(f.bot_id),
@@ -1015,7 +1011,8 @@ mod tests {
     fn every_bot_message_reaches_its_decoder_through_the_links_own_frame() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../pocketd/internal/proto/testdata/golden/server");
         let names = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap());
-        let bots: Vec<String> = names.filter(|n| n.starts_with("bots_")).collect();
+        // The phone alone asks for a message's steps.
+        let bots: Vec<String> = names.filter(|n| n.starts_with("bots_") && n != "bots_steps.json").collect();
         assert!(bots.len() > 5);
         bots.iter().for_each(|name| _ = event(name));
     }
@@ -1146,7 +1143,6 @@ mod tests {
             ("bots_pin.json", Verb::Pin { message_id: "a2/7".into(), pinned: true }),
             ("bots_stop.json", Verb::Stop { thread_id: String::new() }),
             ("bots_goOn.json", Verb::GoOn { thread_id: String::new() }),
-            ("bots_steps_get.json", Verb::Steps { message_id: "a2/7".into() }),
             ("bots_react.json", Verb::React { message_id: "a2/7".into(), emoji: "🎉".into() }),
             ("bots_thread_rename.json", Verb::ThreadRename { thread_id: "bt1".into(), title: "Uploads stall".into() }),
             ("bots_thread_done.json", Verb::ThreadDone { thread_id: "bt1".into(), done: true }),
@@ -1245,7 +1241,9 @@ mod tests {
                 crate::bot_chat::Says::Text
             ]
         );
-        assert!(all[1..].iter().all(|m| m.peer_id == "b2" && m.title == "Tally"));
+        assert!(all[1..7].iter().all(|m| m.peer_id == "b2" && m.title == "Tally"));
+        assert_eq!((all[7].kind, all[8].kind), (crate::bot_chat::Says::Made, crate::bot_chat::Says::Changed));
+        assert!(all[7..].iter().all(|m| m.peer_id == "b3" && m.relayed(true)));
         assert_eq!((all[4].error.as_str(), all[5].from, all[6].told), ("The user paused it", From::Teammate, true));
     }
 

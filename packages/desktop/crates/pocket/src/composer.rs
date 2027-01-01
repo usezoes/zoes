@@ -155,13 +155,8 @@ impl Composer {
                 let prompt = prompt.clone();
                 move |_, window, cx| prompt.update(cx, |s, cx| s.focus(window, cx))
             })
-            .children(cards)
-            .children(attached)
-            .child(prompt_text().child(crate::chat::composer::voice::hinted(
-                div().child(textarea).child(marks_overlay(prompt.clone())),
-                hint,
-                prompt.read(cx).value().is_empty(),
-            )))
+            .child(ui::eased_height("composer-over", div().children(cards).children(attached)).rising())
+            .child(prompt_text().child(ui::eased_height("composer-field", div().child(textarea).child(marks_overlay(prompt)))))
             .child(bar)
     }
 
@@ -406,13 +401,7 @@ impl Draft {
 
     /// Holds `quote`, once, and returns the token that types it.
     pub(crate) fn add_quote(&mut self, quote: &crate::add_to_chat::Quote) -> InlineToken {
-        if let Some(held) = self.quotes.iter().find(|h| h.quote == *quote) {
-            return quotes::token(held);
-        }
-        let held = quotes::HeldQuote { id: quotes::next_id(&self.quotes), quote: quote.clone() };
-        let token = quotes::token(&held);
-        self.quotes.push(held);
-        token
+        quotes::hold(&mut self.quotes, quote)
     }
 
     /// Empties the draft once sent. A command this app runs itself takes no quote, so the quotes stay for the next prompt.

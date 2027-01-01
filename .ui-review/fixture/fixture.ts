@@ -121,14 +121,13 @@
 // FIXTURE_LONG_REPLY=1 answers a prompt starting "Explain" with a reply taller than the pane, streamed over 9s.
 // FIXTURE_CLOUD=in|out|failed|kicked: signed in (default), signed out, signed out after a failed sign-in, or signed out by another device at 09:12.
 // The "agents" and "agents-chat" scenarios' pocketd says all ten agents are installed; any other names none, as one older than the eight new ones.
-import { appendFileSync, constants, cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createServer as createHttpServer } from "node:http";
+import { appendFileSync, copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { PDFS } from "./pdfs";
 import { QUIET } from "./quiet";
 import { HOST_AGENT, hostHello, hostVerb as hostBotVerb } from "./bots-box.ts";
-import { BOT_AGENTS, BOT_ASKS, botPr, botVerbs } from "./bots.ts";
+import { BOT_AGENTS, BOT_ASKS, LINKED_PRS, botPr, botVerbs } from "./bots.ts";
 
 // FIXTURE_BOTS=box is in bots-box.ts, and devbox has a bot then too with FIXTURE_HOST_FILES and FIXTURE_HOST_AGENTS.
 // FIXTURE_LIMIT=1 has Scout and one of its threads wait for their usage limit until 18:00, or Scout in the group with FIXTURE_BOTS=groups, and gives two automations a check, one the user has yet to agree to.
@@ -464,7 +463,8 @@ if (process.env.FIXTURE_GH_STUB || GH_PRS || BOTS || mergedTrees.length) {
 echo "$* (in $PWD)" >> "$HOME/gh.log"
 ${GH_PRS ? `[ "$1" = --version ] || ${ghKnobs} exec "${process.execPath}" "${join(import.meta.dir, "gh-prs.ts")}" "$@"` : ""}
 case "$1 $2" in
-  "pr view") f="$HOME/prs/$(basename "$PWD").json"; [ -f "$f" ] && exec cat "$f"; echo "${BOTS === "ship" ? "no pull requests found" : "stub: gh $*"}" >&2; exit 1;;
+  "pr view") case "$3" in http*) sleep 1; f="$HOME/prs/by-url/$(basename "$3").json"; [ -f "$f" ] && exec cat "$f"; echo "GraphQL: Could not resolve to a PullRequest" >&2; exit 1;; esac
+    f="$HOME/prs/$(basename "$PWD").json"; [ -f "$f" ] && exec cat "$f"; echo "${BOTS === "ship" ? "no pull requests found" : "stub: gh $*"}" >&2; exit 1;;
   "--version "*) echo "gh version 2.81.0 (2026-01-01)";;
   "auth status") printf 'github.com\\n  ✓ Logged in to github.com account me (keyring)\\n  - Active account: true\\n';;
   "auth token") echo stubtoken;;
@@ -482,12 +482,21 @@ esac
   write(join(home, "merged"), mergedTrees.join("\n") + "\n");
   write(join(home, "bin", "gh"), script);
   for (const a of scenario.agents) if (a.branch && botPr(a.id, a.branch) && !(BOTS === "ship" && a.id === "stall")) write(join(home, "prs", `${a.branch.replace("/", "-")}.json`), JSON.stringify(botPr(a.id, a.branch)));
+  if (BOTS === "rich") for (const p of LINKED_PRS) write(join(home, "prs", "by-url", `${p.number}.json`), JSON.stringify(p));
   Bun.spawnSync(["chmod", "+x", join(home, "bin", "gh")]);
   write(join(home, ".config", "fish", "config.fish"), "set -gx PATH $HOME/bin $PATH\n");
   for (const f of [".zprofile", ".profile", ".bash_profile"]) write(join(home, f), 'export PATH="$HOME/bin:$PATH"\n');
 }
 const now = Date.now();
 for (const a of scenario.agents) if (a.botId && a.cwd) mkdirSync((a.cwd = a.cwd.replace(arg, dir)), { recursive: true });
+if (process.env.FIXTURE_FILES) {
+  // What the messages of `named` in ./bots.ts name from where their bot works.
+  const at = scenario.agents.find((a) => a.botId === "b1")!.cwd!;
+  write(join(at, "release-notes.md"), "# 4.12.1\n\n- Notes open again when you are offline\n- Uploads no longer stop at 99%\n\n| Report | Fixed in |\n| --- | --- |\n| 1182 | #398 |\n");
+  write(join(at, "queue.go"), "package queue\n\n// Accept keeps h until the phone has it.\nfunc (s *Store) Accept(h Hook) error {\n\tif err := s.db.Put(h, 3); err != nil {\n\t\treturn err\n\t}\n\treturn s.reply(h.ID)\n}\n");
+  write(join(at, "crashes.html"), "<body style='font:16px system-ui;padding:40px'><h1>Crashes by day</h1><p>All of them come from one screen.</p></body>");
+  copyFileSync(join(import.meta.dir, "files/q3-report.pdf"), join(at, "Q3 report.pdf"));
+}
 if (process.env.FIXTURE_LOOSE) {
   for (const d of ["Downloads", "notes"]) mkdirSync(join(home, d), { recursive: true });
   scenario.agents.push({ id: "loose", title: "Sort the downloads folder", provider: "claude", repo: "", cwd: join(home, "Downloads"), status: "running", ago: 2 });
@@ -2589,7 +2598,7 @@ const drive = async (agentId: string, dark: boolean) => {
   }
 };
 
-const bots = botVerbs(!!BOTS && BOTS !== "2", repoPath("app-android"), now, (id) => {
+const bots = botVerbs(!!BOTS && BOTS !== "2", repoPath("app-android"), join(dir, "pocket", "bots", "b1"), now, (id) => {
   const { branch } = scenario.agents.find((a) => a.id === id)!;
   write(join(home, "prs", `${branch!.replace("/", "-")}.json`), JSON.stringify(botPr(id, branch!)));
 }, (id, dark) => {
@@ -2643,7 +2652,7 @@ Bun.serve({
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";
         const [botAutomations, botRuns] = BOTS && f.caps?.includes("bots.v3") ? bots.automations() : [[], []];
         ws.send(JSON.stringify({ type: "automations", automations: none ? [] : [...AUTOMATIONS, ...botAutomations], runs: none ? [] : [...RUNS, ...botRuns] }));
-        if (BOTS) [bots.list(), bots.groups(), bots.waits(), ...bots.doing(), ...bots.kept()].forEach((m) => ws.send(JSON.stringify(m)));
+        if (BOTS) [bots.list(), bots.groups(), bots.filed(), bots.waits(), ...bots.doing(), ...bots.kept()].forEach((m) => ws.send(JSON.stringify(m)));
         if (boardMode === "loading") setTimeout(() => ws.send(boardSnapshot()), 8000);
         else ws.send(boardSnapshot());
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));

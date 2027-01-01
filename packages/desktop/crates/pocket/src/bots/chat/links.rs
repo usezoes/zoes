@@ -1,17 +1,26 @@
 //! A link in a message, led by the icon of what it opens.
 
+use super::page_card::icon_of;
+use super::preview::{LINGER, LinkKey, OpenCard, Previews, REST};
 use crate::chat::markdown::{Open, Press, press};
 use crate::chat::pr_link::PrRef;
 use crate::git_ui::pull_requests::{PullRequests, glyph};
+use agents::bot_chat::Message;
+use gpui_kit::base::HoverCard;
 use gpui_kit::base::text::{InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin, markdown_ast};
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use theme::*;
 
 /// The longest text a link is drawn with its icon for. The two can't break over a line, so together they have to fit the
 /// narrowest place a message is shown in; a longer one is a plain link, which can.
 const LONGEST: usize = 44;
+
+/// How much of its ink the line under a link has.
+pub(super) const RULE: f32 = 0.35;
 
 /// The icon of what `url` opens, for one no worktree knows more about.
 pub(super) fn lead(url: &str) -> &'static str {
@@ -50,17 +59,33 @@ fn label(url: &str, text: &str) -> Option<String> {
 }
 
 type Glyph = (&'static str, Token);
+/// Told that the card of a link opened or shut.
+pub(super) type Turn = Arc<dyn Fn(&LinkKey, bool, &mut App) + Send + Sync>;
 
 pub(super) struct Links {
+    /// The id of the message they are in.
+    message: String,
     open: Open,
-    /// The pull requests the worktrees know, each as the icon of where it stands.
+    /// What a link is written in.
+    pub(super) ink: Hsla,
+    /// The pull requests that are known, each as the icon of where it stands.
     prs: Arc<[(PrRef, Glyph)]>,
+    /// The pages that were read, each with its icon.
+    pages: Arc<[(String, Arc<RenderImage>)]>,
+    turn: Turn,
+    card: Option<OpenCard>,
+    /// Whether a card opens without a wait.
+    warm: bool,
 }
 
 impl Links {
-    pub(super) fn new(text: &str, prs: &PullRequests, open: Open) -> Self {
+    pub(super) fn new(m: &Message, ink: Hsla, prs: &PullRequests, previews: &Previews, card: Option<OpenCard>, turn: Turn, open: Open) -> Self {
+        let text = &m.text;
         let named = |url: &str| PrRef::parse(url).filter(|_| text.contains("/pull/"));
-        Self { open, prs: prs.all().filter_map(|(_, pr)| Some((named(&pr.url)?, glyph(pr)))).collect() }
+        let trees = prs.all().filter_map(|(_, pr)| Some((named(&pr.url)?, glyph(pr))));
+        let read = previews.known().filter(|_| text.contains("/pull/")).map(|(at, pr)| (at.clone(), glyph(pr)));
+        let pages = previews.pages.icons().filter(|(url, _)| text.contains(url.as_str())).map(|(url, icon)| (url.clone(), icon.clone())).collect();
+        Self { message: m.id.clone(), open, ink, pages, prs: trees.chain(read).collect(), turn, card, warm: previews.warm(Instant::now()) }
     }
 }
 
@@ -68,6 +93,7 @@ struct Link {
     url: String,
     label: SharedString,
     pr: Option<PrRef>,
+    at: usize,
 }
 
 impl MarkdownPlugin for Links {
@@ -85,10 +111,16 @@ impl MarkdownPlugin for Links {
         let label = label(&link.url, &text)?;
         // What a copy gets: the words written, or the whole address where they were one.
         let copied = if label == text { text } else { link.url.clone() };
-        Some(MarkdownNode::new("bot-link", Link { pr: PrRef::parse(&link.url), url: link.url.clone(), label: label.into() }).text(copied))
+        Some(
+            MarkdownNode::new(
+                "bot-link",
+                Link { pr: PrRef::parse(&link.url), at: link.position.as_ref().map_or(0, |p| p.start.offset), url: link.url.clone(), label: label.into() },
+            )
+            .text(copied),
+        )
     }
 
-    fn render_inline(&self, node: &MarkdownNode, cx: &InlineRenderContext, window: &mut Window, _: &mut App) -> Option<InlineElement> {
+    fn render_inline(&self, node: &MarkdownNode, cx: &InlineRenderContext, window: &mut Window, app: &mut App) -> Option<InlineElement> {
         let link = node.data::<Link>()?;
         let known = link.pr.as_ref().and_then(|at| self.prs.iter().find(|(pr, _)| pr.same(at)));
         let (name, ink) = known.map_or((lead(&link.url), TEXT_3), |(_, glyph)| *glyph);
@@ -97,12 +129,17 @@ impl MarkdownPlugin for Links {
         let (ascent, descent) = (text.ascent(face, cx.font_size()), px(f32::from(text.descent(face, cx.font_size())).abs()));
         let (open, url) = (self.open.clone(), link.url.clone());
         let (menu, menu_url) = (self.open.clone(), link.url.clone());
-        let tip = SharedString::from(link.url.clone());
+        let (tip, carded) = (SharedString::from(link.url.clone()), link.pr.is_some() || web::card::is_open(&link.url));
+        let mark = match self.pages.iter().find(|(url, _)| *url == link.url) {
+            Some((_, mark)) => icon_of(mark.clone(), 13.).into_any_element(),
+            None => icon(name, 13., ink).into_any_element(),
+        };
         let words = div()
             .underline()
             .text_decoration_1()
-            .text_decoration_color(LINK_RULE)
-            .group_hover("bot-link", |s| s.text_decoration_color(TEXT_2))
+            .text_color(self.ink)
+            .text_decoration_color(self.ink.opacity(RULE))
+            .group_hover("bot-link", |s| s.text_decoration_color(self.ink))
             .child(link.label.clone());
         let drawn = div()
             .id(SharedString::from(format!("link-{}", link.url)))
@@ -113,15 +150,29 @@ impl MarkdownPlugin for Links {
             .line_height(ascent + descent)
             .whitespace_nowrap()
             .cursor_pointer()
-            .child(icon(name, 13., ink))
+            .child(mark)
             .child(words)
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .when(!carded, |d| d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)))
             .on_click(move |_, window, cx| open(&url, Press::Follow, window, cx))
             .on_aux_click(move |event, window, cx| {
                 cx.stop_propagation();
                 menu(&menu_url, press(event), window, cx);
             });
-        Some(InlineElement::new(drawn).with_baseline(ascent))
+        if !carded {
+            return Some(InlineElement::new(drawn).with_baseline(ascent));
+        }
+        let key = LinkKey { message: self.message.clone(), at: link.at, url: link.url.clone() };
+        let card = self.card.clone().filter(|c| c.link == key);
+        let (turn, open, still) = (self.turn.clone(), self.open.clone(), app.reduce_motion());
+        let hover = HoverCard::new(SharedString::from(format!("link-card-{} {}", key.at, key.url)))
+            .anchor(Anchor::BottomLeft)
+            .open_delay(if self.warm { Duration::ZERO } else { REST })
+            .close_delay(LINGER)
+            .on_open_change(move |open, _, cx| turn(&key, *open, cx))
+            .trigger(drawn)
+            // One that another took over from is still to shut.
+            .content(move |_, _, _| div().id("link-card").children(card.map(|c| c.drawn(&open, still))));
+        Some(InlineElement::new(hover).with_baseline(ascent))
     }
 }
 

@@ -12,7 +12,7 @@ use theme::*;
 use workspace::tree::{Pane, PaneId, Target};
 use workspace::{Place, Tab};
 
-pub(super) const GAP: f32 = 2.;
+pub(crate) const GAP: f32 = 2.;
 /// The + menu's top: 6px below a 24px + centred in the strip.
 pub(super) const MENU_TOP: f32 = 30.;
 
@@ -25,7 +25,7 @@ pub(super) fn opens_leftward(x: f32, window: f32) -> bool {
 pub(super) struct DragTab;
 
 /// Each of a strip's `n` tabs' left edge and width on screen, in the window; fewer before the strip is first drawn.
-pub(super) fn slots(scroll: &ScrollHandle, n: usize) -> Vec<(f32, f32)> {
+pub(crate) fn slots(scroll: &ScrollHandle, n: usize) -> Vec<(f32, f32)> {
     let scrolled = f32::from(scroll.offset().x);
     (0..n).map_while(|i| scroll.bounds_for_item(i)).map(|b| (f32::from(b.left()) + scrolled, f32::from(b.size.width))).collect()
 }

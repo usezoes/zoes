@@ -589,7 +589,12 @@ pub fn view(run: impl Fn(&[String]) -> Result<String, String>) -> Result<Option<
         Ok(json) => serde_json::from_str::<Value>(&json).ok().and_then(|v| u32::try_from(v["number"].as_u64()?).ok()).ok_or(GhProblem::Failed)?,
         Err(e) => return view_result(Err(e)),
     };
-    view_result(run(&["gh", "pr", "view", &number.to_string(), "--json", VIEW_FIELDS].map(String::from)))
+    view_result(run(&view_argv(&number.to_string())))
+}
+
+/// Reads the PR `which`, a number in the repo `gh` runs in or a URL.
+pub fn view_argv(which: &str) -> [String; 6] {
+    ["gh", "pr", "view", which, "--json", VIEW_FIELDS].map(String::from)
 }
 
 /// Reads what `gh pr view` returned through `daemon::run_login`: `Ok(None)` only when `gh` found no PR for the branch.

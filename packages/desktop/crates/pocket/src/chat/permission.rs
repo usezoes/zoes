@@ -128,7 +128,8 @@ impl ComposerState {
             .child(div().flex_none().pt(px(2.)).child(icon(glyph, 14., TEXT_2)))
             .child(div().flex_none().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(verb.to_string()))
             .child(div().flex_1().min_w_0().max_h(px(120.)).overflow_hidden().font_family(MONO).text_size(px(13.)).text_color(TEXT).child(what.to_string()));
-        let reply = replying.then(|| div().mx(px(-6.)).text_size(px(14.)).child(Textarea::new(&self.answer).appearance(false)));
+        let reply =
+            replying.then(|| div().mx(px(-6.)).text_size(px(14.)).child(ui::eased_height("reply-field", Textarea::new(&self.answer).appearance(false))));
         let (keys, key_request) = (agent.to_string(), ask.request_id.clone());
         let footer = answerable.then(|| {
             let (deny, allow, send) = ((agent.to_string(), ask.request_id.clone()), (agent.to_string(), ask.request_id.clone()), agent.to_string());

@@ -30,7 +30,7 @@ click #pick-ask-g1-patch-0
 wait 1200
 shot group-answered
 wait 2500
-click #bots-new
+right-click 150 700
 wait 300
 click #group-new
 wait 600

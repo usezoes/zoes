@@ -1,0 +1,10 @@
+# A mail address in what a bot wrote, in the bot's color.
+fixture sessions
+env FIXTURE_BOTS=rich
+click #nav-bots
+wait 1200
+click #bot-b2
+wait 1200
+scroll #talk-b2 0 4000
+wait 600
+shot addr-reply

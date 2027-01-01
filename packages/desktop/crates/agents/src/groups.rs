@@ -142,8 +142,6 @@ pub enum GroupVerb {
     /// Has every bot that waits for its usage limit go on now.
     #[serde(rename = "groups.goOn")]
     GoOn {},
-    #[serde(rename = "groups.steps.get")]
-    Steps { message_id: String },
     /// As `bots.react`.
     #[serde(rename = "groups.react")]
     React { message_id: String, emoji: String },
@@ -183,8 +181,6 @@ struct Frame {
     messages: Vec<Message>,
     older: bool,
     message: Message,
-    message_id: String,
-    items: Vec<Item>,
     facts: Vec<Fact>,
     #[serde(flatten)]
     work: GroupWork,
@@ -197,7 +193,6 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<BotEvent> {
         "groups.chat" => paged(&f.id, f.group_id, f.messages, f.older),
         "groups.message" => BotEvent::GroupSaid { group: f.group_id, message: Box::new(f.message) },
         "groups.doing" => BotEvent::GroupDoing { group: f.group_id, work: f.work },
-        "groups.steps" => BotEvent::Steps { message: f.message_id, items: f.items },
         "groups.facts" => BotEvent::Facts { group: f.group_id, facts: f.facts },
         "groups.facts.changed" => BotEvent::FactsChanged(f.group_id),
         _ => return None,
@@ -238,7 +233,7 @@ fn lay_out<'a>(messages: impl Iterator<Item = (usize, &'a Message)>) -> Vec<Row>
     for (ix, m) in messages.filter(|(_, m)| m.has_row(false)) {
         let paused = before.is_none_or(|(_, at)| m.at - at >= PAUSE);
         if paused && m.at > 0 {
-            rows.push(Row::Time(m.at));
+            rows.push(Row::Time { ix, at: m.at });
         }
         let who = m.speaker();
         let near = !paused && who.is_some() && before.is_some_and(|(last, _)| last == who);
@@ -329,17 +324,29 @@ pub fn naming(text: &str) -> Option<(usize, &str)> {
     (starts && !word.contains(char::is_whitespace)).then_some((at, word))
 }
 
-/// Where `text` names one of `names`, or everyone, with an `@`.
+/// Whether `a` and `b` are one name, whatever their case.
+pub fn same_name(a: &str, b: &str) -> bool {
+    said(b, a) == Some(b.len())
+}
+
+/// How much of the start of `text` is `name`, whatever its case.
+fn said(text: &str, name: &str) -> Option<usize> {
+    let mut rest = text.chars();
+    name.chars().all(|n| rest.next().is_some_and(|r| r == n || r.to_lowercase().eq(n.to_lowercase()))).then(|| text.len() - rest.as_str().len())
+}
+
+/// Where `text` names one of `names`, or everyone, with an `@`. A quoted line calls nobody.
 pub fn named(text: &str, names: &[&str]) -> Vec<std::ops::Range<usize>> {
     let mut names: Vec<&str> = names.iter().copied().chain(["all", "everyone"]).filter(|n| !n.is_empty()).collect();
     names.sort_by_key(|n| std::cmp::Reverse(n.len()));
     let ends = |rest: &str| rest.chars().next().is_none_or(|c| !c.is_alphanumeric() && c != '_');
-    let found = text.match_indices('@').filter(|(at, _)| text[..*at].chars().next_back().is_none_or(|c| !c.is_alphanumeric() && c != '_'));
+    let quoted = |at: usize| text[text[..at].rfind('\n').map_or(0, |n| n + 1)..].starts_with('>');
+    let starts = |at: usize| text[..at].chars().next_back().is_none_or(|c| !c.is_alphanumeric() && c != '_');
+    let found = text.match_indices('@').filter(|(at, _)| starts(*at) && !quoted(*at));
     found
         .filter_map(|(at, _)| {
             let rest = &text[at + 1..];
-            let fits = |n: &&&str| rest.get(..n.len()).is_some_and(|r| r.eq_ignore_ascii_case(n)) && ends(&rest[n.len()..]);
-            names.iter().find(fits).map(|n| at..at + 1 + n.len())
+            names.iter().filter_map(|n| said(rest, n)).find(|n| ends(&rest[*n..])).map(|n| at..at + 1 + n)
         })
         .collect()
 }
@@ -424,7 +431,6 @@ mod tests {
         assert_eq!((group.as_str(), message.author.as_str(), message.error.as_str()), ("g1", "b2", "The user paused it"));
         let BotEvent::Chat { chat, messages, older, .. } = event("groups_chat.json") else { panic!("no chat") };
         assert_eq!((chat.as_str(), messages[1].to.as_slice(), messages[2].under.as_str(), older), ("g1", &["b2".to_string()][..], "exp_1", true));
-        assert!(matches!(event("groups_steps.json"), BotEvent::Steps { items, .. } if items.len() == 1));
         let BotEvent::Facts { group, facts } = event("groups_facts.json") else { panic!("no facts") };
         assert_eq!((group.as_str(), facts[0].by.as_str(), facts[1].id.as_str(), facts[1].text.as_str()), ("g1", "user", "f2", "Always give times in UTC"));
         assert_eq!(event("groups_facts_empty.json"), BotEvent::Facts { group: "g1".into(), facts: vec![] });
@@ -450,7 +456,6 @@ mod tests {
             ("groups_pin.json", GroupVerb::Pin { message_id: "a8/2".into(), pinned: false }),
             ("groups_stop.json", GroupVerb::Stop {}),
             ("groups_goOn.json", GroupVerb::GoOn {}),
-            ("groups_steps_get.json", GroupVerb::Steps { message_id: "a8/2".into() }),
             ("groups_facts_get.json", GroupVerb::Facts {}),
             ("groups_fact_set_new.json", GroupVerb::SetFact { fact_id: String::new(), text: "We ship on Fridays".into() }),
             ("groups_fact_set.json", GroupVerb::SetFact { fact_id: "f1".into(), text: "We ship on Mondays".into() }),
@@ -561,6 +566,9 @@ mod tests {
         let found = |text: &'static str| named(text, &names).into_iter().map(|r| &text[r]).collect::<Vec<_>>();
         assert_eq!(found("@pat two and @Pat, @ALL"), ["@pat two", "@Pat", "@ALL"]);
         assert!(found("me@pat.com @Patrick @é").is_empty());
+        assert_eq!(named("@đạt, @ĐẠT", &["Đạt"]).len(), 2, "a name pocketd calls shows as one");
+        assert!(same_name("đạt", "Đạt") && !same_name("Đạt", "Đạt 2") && !same_name("Đạt 2", "Đạt"));
+        assert_eq!(found("> @Pat Two did\n\n@Pat ok?"), ["@Pat"], "a quoted line calls nobody");
     }
 
     #[test]

@@ -519,8 +519,8 @@ impl Desktop {
         match markdown::target(link, cwd, &self.host_agents.home_of(cwd)) {
             markdown::Target::Web(url) if self.store.terminal.system_browser => cx.open_url(&url),
             markdown::Target::Web(url) => self.open_browser(Some(url), window, cx),
+            markdown::Target::Mail(url) => cx.open_url(&url),
             markdown::Target::Session(id) => self.delegated_open(&id, window, cx),
-            markdown::Target::File(path) if self.show_if_changed(&path, cx) => {}
             markdown::Target::File(path) => self.chat_open_file(agent, path, cwd, window, cx),
         }
     }

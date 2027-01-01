@@ -608,6 +608,28 @@ func TestWhatAnAgentWritesGrowsOneMessageAndCountsItsSteps(t *testing.T) {
 	}
 }
 
+func TestAThreadIsAtWorkFromItsStartUntilItsReportThoughItsSessionReadsIdle(t *testing.T) {
+	a, bot, _ := scoutAtWork(t)
+	owed := func() bool { return a.b.Threads(bot)[0].Owed }
+	state := func() string { return a.b.Overview("main", false)[0].State }
+	th := a.start(t, bot, "login")
+	a.set("s-login", "idle")
+	if !owed() || state() != "working" {
+		t.Fatalf("before its first turn: owed %v, %s", owed(), state())
+	}
+	a.says("s-login", "Done.", orch.TurnChange{})
+	a.told(t, "Done.")
+	if owed() || state() != "idle" {
+		t.Fatalf("once it reported: owed %v, %s", owed(), state())
+	}
+	if err := a.b.SendThread("main", th.ID, "again"); err != nil {
+		t.Fatal(err)
+	}
+	if !owed() || state() != "working" {
+		t.Fatalf("given more work: owed %v, %s", owed(), state())
+	}
+}
+
 func TestAThreadStoppedWhileItStartsStopsAsSoonAsItHasStarted(t *testing.T) {
 	for by, stop := range map[string]func(b *Bots, bot, thread string) error{"the bot": (*Bots).StopThread, "the user": (*Bots).StopTurn} {
 		t.Run(by, func(t *testing.T) {

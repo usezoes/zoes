@@ -34,6 +34,8 @@ impl Phase {
             Some(Status::Failed) => Phase::Failed,
             None if !thread.error.is_empty() => Phase::Failed,
             None if thread.agent_id.is_empty() => Phase::Working,
+            // Between turns, or before the first.
+            _ if thread.owed => Phase::Working,
             _ => Phase::Idle,
         }
     }
@@ -137,16 +139,6 @@ impl<'a> ThreadNow<'a> {
     }
 }
 
-/// How long an agent has worked `since`, in unix ms; `None` in the first minute.
-pub(crate) fn run_time(since: i64, now: i64) -> Option<String> {
-    match (now - since) / 60_000 {
-        ..1 => None,
-        m if m < 60 => Some(i18n::tf("{}m", &[&m.to_string()])),
-        m if m < 24 * 60 => Some(i18n::tf("{}h", &[&(m / 60).to_string()])),
-        m => Some(i18n::tf("{}d", &[&(m / (24 * 60)).to_string()])),
-    }
-}
-
 /// The session of a bot that `id` is, or that works through the sessions that delegated `id`.
 pub(crate) fn bot_session<'a>(list: &'a [Summary], id: &str) -> Option<&'a Summary> {
     let find = |id: &str| list.iter().find(|a| a.id == id);
@@ -210,7 +202,7 @@ pub(crate) enum Tab {
     Thread(String),
 }
 
-/// A bot's row of tabs. The chat is always its first, and can't be closed.
+/// A bot's row of tabs. The chat can't be closed.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Tabs {
     open: Vec<Tab>,
@@ -230,10 +222,6 @@ impl Tabs {
 
     pub(crate) fn at(&self) -> &Tab {
         &self.open[self.at]
-    }
-
-    pub(crate) fn index(&self) -> usize {
-        self.at
     }
 
     /// Goes to `tab`, opened last if it wasn't.
@@ -256,9 +244,21 @@ impl Tabs {
         self.at = self.at.saturating_sub(before).min(self.open.len() - 1);
     }
 
+    /// Puts the tabs in the order `order` has them.
+    pub(crate) fn arrange(&mut self, order: &[Tab]) {
+        sort_like(&mut self.open, &mut self.at, order);
+    }
+
     pub(crate) fn step(&mut self, by: isize) {
         self.at = (self.at as isize + by).rem_euclid(self.open.len() as isize) as usize;
     }
+}
+
+/// Puts `open` in the order `order` has them, those it lacks last; `at` stays on the one it was on.
+pub(super) fn sort_like<T: Clone + PartialEq>(open: &mut [T], at: &mut usize, order: &[T]) {
+    let shown = open.get(*at).cloned();
+    open.sort_by_key(|t| order.iter().position(|o| o == t).unwrap_or(usize::MAX));
+    *at = open.iter().position(|t| Some(t) == shown.as_ref()).unwrap_or(*at);
 }
 
 /// Where a remembered line came from.
@@ -452,6 +452,15 @@ mod tests {
     }
 
     #[test]
+    fn a_thread_works_from_its_start_until_its_report_whatever_its_session_does_between_turns() {
+        let of = |owed, done, session: Option<&Summary>| Phase::of(&Thread { agent_id: "a".into(), owed, done, ..Default::default() }, session, true);
+        let (idle, asks) = (agent("a", "b", "idle"), agent("a", "b", "needsYou"));
+        let failed = Summary { failed: true, ..agent("a", "b", "done") };
+        assert_eq!([of(true, false, None), of(true, false, Some(&idle)), of(false, false, Some(&idle))], [Phase::Working, Phase::Working, Phase::Idle]);
+        assert_eq!([of(true, false, Some(&asks)), of(true, false, Some(&failed)), of(true, true, Some(&idle))], [Phase::Needs, Phase::Failed, Phase::Done]);
+    }
+
+    #[test]
     fn a_thread_at_its_usage_limit_goes_on_by_itself_and_needs_nobody() {
         let limited = |done| Thread { agent_id: "a".into(), limited_until: 9, done, ..Default::default() };
         let failed = Summary { failed: true, ..agent("a", "b", "done") };
@@ -510,7 +519,7 @@ mod tests {
     }
 
     #[test]
-    fn the_chat_stays_first_and_a_closed_tab_leaves_the_one_before_it() {
+    fn the_chat_cannot_be_closed_and_a_closed_tab_leaves_the_one_before_it() {
         let mut t = Tabs::default();
         let thread = |id: &str| Tab::Thread(id.into());
         t.open(thread("a"));
@@ -528,18 +537,25 @@ mod tests {
     }
 
     #[test]
-    fn a_run_is_timed_from_its_first_minute_in_its_largest_unit() {
-        let after = |minutes: i64| run_time(1, 1 + minutes * 60_000);
-        assert_eq!([0, 1, 59, 90, 24 * 60].map(after), [None, Some("1m".into()), Some("59m".into()), Some("1h".into()), Some("1d".into())]);
-    }
-
-    #[test]
     fn a_tab_closed_before_the_one_on_screen_leaves_that_one_there() {
         let mut t = Tabs::default();
         t.open(Tab::Thread("a".into()));
         t.open(Tab::Thread("b".into()));
         t.retain(|t| *t != Tab::Thread("a".into()));
         assert_eq!(t.at(), &Tab::Thread("b".into()));
+    }
+
+    #[test]
+    fn tabs_put_in_another_order_stay_on_the_one_on_screen_and_step_as_they_lie() {
+        let thread = |id: &str| Tab::Thread(id.into());
+        let mut t = Tabs::default();
+        ["a", "b", "c"].iter().for_each(|id| t.open(thread(id)));
+        t.open(thread("a"));
+        t.arrange(&[thread("b"), thread("a"), Tab::Chat]);
+        assert_eq!(t.iter().collect::<Vec<_>>(), [&thread("b"), &thread("a"), &Tab::Chat, &thread("c")]);
+        assert_eq!(t.at(), &thread("a"));
+        t.step(1);
+        assert_eq!(t.at(), &Tab::Chat);
     }
 
     #[test]

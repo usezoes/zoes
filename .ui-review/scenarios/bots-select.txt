@@ -1,0 +1,31 @@
+# Text selected in a bot's chat: the pill over it, what it puts in the box, by the pill and by ⌘L, deleted, sent, and in dark.
+fixture sessions
+env FIXTURE_BOTS=rich
+click #nav-bots
+wait 2500
+hand-pan 500 274 -90 73
+wait 300
+shot select-pill
+click #chat-select-add
+wait 300
+shot select-quoted
+hand-pan 630 583 200 24
+wait 300
+shot select-mine
+key cmd-l
+wait 300
+shot select-two
+key backspace
+key backspace
+wait 300
+shot select-dropped
+wait 100
+type Is that all of them?
+key enter
+wait 900
+shot select-sent
+dark
+wait 400
+hand-pan 870 612 70 88
+wait 300
+shot select-dark

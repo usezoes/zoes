@@ -28,6 +28,8 @@ public enum BotSays: String, Sendable {
     case answer
     /// A teammate waits for the user, in its own chat.
     case waits
+    /// The bot made the bot `peerId`, or changed it.
+    case made, changed
     case unknown
 }
 
@@ -102,7 +104,7 @@ extension BotMessage {
 
     /// Whether it passed between a thread and the main chat or another thread, or between two bots, not to or from the user.
     public func relayed(_ main: Bool) -> Bool {
-        says == .passed || [.main, .thread, .teammate].contains(who) || answers(main)
+        [.passed, .made, .changed].contains(says) || [.main, .thread, .teammate].contains(who) || answers(main)
     }
 
     /// Whether it is a line that says how something ended: a permission that was answered, or a thread's own stop.
@@ -118,8 +120,12 @@ extension BotMessage {
         return who == .user ? .right : .left
     }
 
-    /// Whether the chat has a row for it: what a thread was asked is on its card in the main chat.
-    public func hasRow(_ main: Bool) -> Bool { says != .unknown && who != .unknown && !(main && who == .main) }
+    /// Whether the chat has a row for it: what a thread was asked is on its card in the main chat, and a permission that
+    /// went away unanswered is nothing to read.
+    public func hasRow(_ main: Bool) -> Bool {
+        let gone = says == .ask && isLine(main) && answer == nil
+        return says != .unknown && who != .unknown && !(main && who == .main) && !gone
+    }
 
     /// The one question it asks, unless that takes several answers.
     public var pick: Question? {

@@ -3,6 +3,8 @@ package worktree
 
 import (
 	"cmp"
+	"errors"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -20,7 +22,7 @@ type Worktree struct {
 	Main               bool
 	// Made: Zoes made it, whatever folder it is in.
 	Made bool
-	// Task: Zoes placed it for a task another session handed over, so it shows only once tracked.
+	// Task: Zoes made it for an agent's session or a task another session handed over, so it shows only once tracked.
 	Task bool
 }
 
@@ -29,7 +31,8 @@ type Worktree struct {
 // It keeps the old name: desktops and hosts' pocketds from before the rename read only this file.
 const Marker = "anywhere"
 
-// TaskMarker is the file next to Marker in the git folder of a Worktree placed for a task (move.PlaceTask).
+// TaskMarker is the file next to Marker in the git folder of a Worktree placed for a task (move.PlaceTask) or made for
+// an agent's session. Another Zoes on this machine lists the same repo, and only this tells it whose the Worktree is.
 const TaskMarker = "zoes-task"
 
 // markerPath is where tree's Marker goes; "" when tree isn't a linked worktree.
@@ -86,6 +89,23 @@ func marked(tree string) bool {
 func taskMarked(tree string) bool {
 	_, err := os.Stat(gitFile(tree, TaskMarker))
 	return err == nil
+}
+
+// MarkAgents marks tree as made for an agent's session, or takes that back.
+func MarkAgents(tree string, agents bool) {
+	path := gitFile(tree, TaskMarker)
+	if path == "" {
+		return
+	}
+	var err error
+	if agents {
+		err = os.WriteFile(path, nil, 0o644)
+	} else if err = os.Remove(path); errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	if err != nil {
+		log.Printf("worktree: marking %s: %v", tree, err)
+	}
 }
 
 // Claim marks the Worktrees in a project's worktrees folder that hold one of

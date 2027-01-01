@@ -3,7 +3,7 @@
 mod compose;
 mod faces;
 mod facts;
-mod feed;
+pub(in crate::bots) mod feed;
 mod make;
 mod side;
 mod tail;
@@ -15,13 +15,14 @@ pub(super) use side::Side;
 use super::beside::ChatPane;
 use super::chat::Kind;
 use super::face::{Looks, face};
+use super::logic::Tab;
 use super::panel::{RESPONSE, gone, panel_toggle};
+use super::tab_row::{Item, RowTab};
 use super::{Bots, Desktop};
 use crate::glide::Glide;
 use crate::status::Status;
 use agents::Summary;
 use agents::groups::{Group, GroupVerb};
-use compose::Naming;
 use facts::Remembered;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -46,7 +47,6 @@ pub(super) struct Groups {
     purpose: Entity<TextareaState>,
     /// What the two fields were filled with.
     filled: Option<Filled>,
-    naming: Naming,
     memory: Remembered,
 }
 
@@ -69,7 +69,7 @@ impl Groups {
         ];
         subs.extend(memory_subs);
         let glide = Glide::from(0.).response(RESPONSE);
-        (Self { side: None, was: None, glide, name, purpose, filled: None, naming: Naming::default(), memory }, subs)
+        (Self { side: None, was: None, glide, name, purpose, filled: None, memory }, subs)
     }
 
     pub(super) fn show(&mut self, side: Side) {
@@ -87,14 +87,13 @@ impl Groups {
 
     /// Forgets the panel at once, as another chat takes the group's place.
     pub(super) fn leave(&mut self) {
-        (self.side, self.was, self.naming) = (None, None, Naming::default());
+        (self.side, self.was) = (None, None);
         self.memory.leave();
     }
 }
 
 /// A bot as a group shows it, though it was deleted since.
 struct Who {
-    id: String,
     name: String,
     looks: Looks,
     provider: String,
@@ -151,12 +150,16 @@ impl Desktop {
         held.or_else(|| self.agents.bots.group(of)?.member(bot).map(|m| m.name.clone()))
     }
 
+    pub(super) fn looks_in(&self, g: &Group, bot: &str) -> Looks {
+        self.who(g, bot).looks
+    }
+
     fn who(&self, g: &Group, bot: &str) -> Who {
         if let Some(b) = self.agents.bots.get(bot) {
-            return Who { id: b.id.clone(), name: b.name.clone(), looks: Looks::of(b), provider: b.provider.clone() };
+            return Who { name: b.name.clone(), looks: Looks::of(b), provider: b.provider.clone() };
         }
         let (name, looks) = g.member(bot).map_or((String::new(), Looks::named("", "")), |m| (m.name.clone(), Looks::named(&m.shape, &m.color)));
-        Who { id: bot.into(), name, looks, provider: String::new() }
+        Who { name, looks, provider: String::new() }
     }
 
     /// The looks of each bot in `g`, for its row in the list.
@@ -164,7 +167,7 @@ impl Desktop {
         g.bots().map(|b| self.who(g, b).looks).collect()
     }
 
-    fn group_face(&self, g: &Group, side: f32) -> Div {
+    pub(super) fn group_face(&self, g: &Group, side: f32) -> Div {
         let looks = self.group_faces(g);
         cluster(looks.len(), side, |i, side| face(looks[i], side))
     }
@@ -197,7 +200,7 @@ impl Desktop {
             div().min_w_0().ml(px(6.)).truncate().text_size(px(12.5)).text_color(TEXT_3).child(names).into_any_element()
         });
         let chat = ChatPane {
-            tabs: self.group_tab(g, shows, cx),
+            tabs: vec![self.group_tab(g, shows, cx)],
             after: names,
             body: shows.then(|| self.group_talk(g, window, cx).into_any_element()),
             panel: panel_toggle("group-panel-toggle", self.group_side_open()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -215,10 +218,8 @@ impl Desktop {
     }
 
     /// The group in its strip, lit while its chat `shows`: a press brings the chat back, or tells what the group is.
-    fn group_tab(&self, g: &Group, shows: bool, cx: &mut Context<Self>) -> AnyElement {
-        ui::control(div().id("group-about"))
-            .flex_initial()
-            .min_w(px(96.))
+    fn group_tab(&self, g: &Group, shows: bool, cx: &mut Context<Self>) -> RowTab {
+        let face = ui::control(div().id("group-about"))
             .max_w(px(NAME_MAX))
             .h(px(28.))
             .px(px(8.))
@@ -240,8 +241,8 @@ impl Desktop {
                     this.turn_to_chat();
                     this.focus_bot_body(window, cx);
                 }
-            }))
-            .into_any_element()
+            }));
+        RowTab { item: Item::Chat(Tab::Chat), least: Some(96.), face }
     }
 
     /// Shows `side`, or shuts the panel when that is what it shows.

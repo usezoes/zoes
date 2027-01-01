@@ -10,16 +10,30 @@ pub(crate) struct Selectable {
     layout: TextLayout,
     child: AnyElement,
     order: u64,
+    as_painted: bool,
+    ink: Hsla,
 }
 
 pub(crate) fn selectable(id: impl Into<ElementId>, text: SharedString, layout: TextLayout, child: impl IntoElement) -> Selectable {
-    Selectable { id: id.into(), text, layout, child: child.into_any_element(), order: 0 }
+    Selectable { id: id.into(), text, layout, child: child.into_any_element(), order: 0, as_painted: false, ink: SELECTION.into() }
 }
 
 impl Selectable {
     /// Where it sits among the window's selectable text, for a copy to join in reading order; text left at 0 is joined in no set order.
     pub(crate) fn ordered(mut self, order: u64) -> Self {
         self.order = order;
+        self
+    }
+
+    /// Has a copy join it where it is painted, also among a `TextView`'s text.
+    pub(crate) fn in_paint_order(mut self) -> Self {
+        self.as_painted = true;
+        self
+    }
+
+    /// Its selection's colour, where the usual one doesn't show.
+    pub(crate) fn selected_in(mut self, ink: Hsla) -> Self {
+        self.ink = ink;
         self
     }
 }
@@ -65,14 +79,9 @@ impl Element for Selectable {
     ) -> Hitbox {
         self.child.prepaint(window, cx);
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
-        handle.register(
-            TextSelectionRegistration::new(hitbox.clone(), bounds)
-                .with_text_bounds(vec![bounds])
-                .with_document_order(self.order)
-                .with_rendered_element(handle, window, cx),
-            window,
-            cx,
-        );
+        let place = TextSelectionRegistration::new(hitbox.clone(), bounds).with_text_bounds(vec![bounds]).with_rendered_element(handle, window, cx);
+        let place = if self.as_painted { place.in_paint_order() } else { place.with_document_order(self.order) };
+        handle.register(place, window, cx);
         hitbox
     }
 
@@ -92,7 +101,7 @@ impl Element for Selectable {
         for range in projection.ranges().iter().flatten() {
             let (Some(start), Some(end)) = (self.layout.position_for_index(range.start), self.layout.position_for_index(range.end)) else { continue };
             for band in bands(start, end, bounds, line) {
-                window.paint_quad(fill(band, Hsla::from(SELECTION)));
+                window.paint_quad(fill(band, self.ink));
             }
         }
         self.child.paint(window, cx);

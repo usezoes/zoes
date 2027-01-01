@@ -72,6 +72,9 @@ type Host struct {
 	Envs  mcp.Environments
 	// PRs is the pull request of each tree's branch, as gh last told; nil tells none.
 	PRs func(ctx context.Context, tree string) *proto.PR
+	// NewBot makes a bot and starts its chat, and EditBot changes one with its running chat.
+	NewBot  func(id string, n proto.NewBot) error
+	EditBot func(id string, e proto.BotEdit) error
 	// CloseTerminal ends a terminal here and its processes; nil leaves terminals be.
 	CloseTerminal func(id string)
 	// Room is bots.Sessions.Free; nil always has some.

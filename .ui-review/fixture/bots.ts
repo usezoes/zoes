@@ -14,8 +14,18 @@ const MATES = process.env.FIXTURE_BOTS === "mates";
 const GROUPS = process.env.FIXTURE_BOTS === "groups";
 const BOX = process.env.FIXTURE_BOTS === "box";
 const LATE = process.env.FIXTURE_LATE === "1";
+/** FIXTURE_CALM=<ms>: the second bot asks nothing, so that what is typed to it is said, and what was sent comes back that much later. */
+const CALM = Number(process.env.FIXTURE_CALM ?? 0);
 const LIMIT = process.env.FIXTURE_LIMIT === "1";
 const SKILL = process.env.FIXTURE_SKILL === "1";
+/** FIXTURE_DRAFT=1: the first bot made a bot, changed it, and asks to have another reach more. */
+const DRAFT = process.env.FIXTURE_DRAFT === "1";
+/** FIXTURE_FILES=1: the first bot, and the group, name files that are there and files that aren't. */
+const FILES = process.env.FIXTURE_FILES === "1";
+const named = (at: string) => [
+  { from: "user", ago: 1, text: "Where is all of it?" },
+  { from: "bot", author: "b1", ago: 0.5, text: `The notes are in \`${at}/release-notes.md\`, and the fix is \`queue.go:4\`.\n\n- [Crashes by day](${at}/crashes.html)\n- \`${at}/Q3 report.pdf\`\n- \`${at}/gone.md\` was deleted, and so was [the old plan](${at}/plan.md)\n\nThe folder is \`${at}/\`.` },
+];
 
 const said = (id: string, kind: string, text: string) => ({ id, kind, text });
 const done = (id: string) => ({ id, kind: "result", ok: true, durationMs: 42_000, usage: { inputTokens: 9000, outputTokens: 900 } });
@@ -57,7 +67,7 @@ export const BOT_AGENTS: any[] = BOX ? box.AGENTS : RICH ? rich.AGENTS : MATES ?
     id: "share-sheet", botId: "b1", title: "Share sheet loses the image", provider: "claude", repo: "app-android", branch: "fix/share-image", status: "idle", ago: 1500,
     items: [said("h1", "user", "Sharing a note loses its image."), said("h2", "assistant", "Merged."), done("h3")],
   },
-  { id: "tally", botId: "b2", title: "Tally", provider: "codex", repo: "", status: "idle", ago: 190, waiting: "question", items: [said("t1", "user", "What did we ship last week?"), said("t2", "assistant", "Eleven pull requests: six fixes, three features, two docs."), done("t3")] },
+  { id: "tally", botId: "b2", title: "Tally", provider: "codex", repo: "", status: "idle", ago: 190, waiting: CALM ? undefined : "question", items: [said("t1", "user", "What did we ship last week?"), said("t2", "assistant", "Eleven pull requests: six fixes, three features, two docs."), done("t3")] },
   { id: "pico", botId: "b3", title: "Pico", provider: "claude", repo: "", status: "idle", ago: 3000, items: [said("p1", "user", "Draft the launch post."), said("p2", "assistant", "Here is a first draft."), done("p3")] },
 ];
 
@@ -141,6 +151,12 @@ const pr = (number: number, title: string, branch: string, state: string, additi
   number, title, url: `https://github.com/acme/app-android/pull/${number}`, state, isDraft: false, statusCheckRollup: [], reviewDecision: "", latestReviews: [], reviewRequests: [], mergeable: "MERGEABLE",
   mergeStateStatus: "CLEAN", headRefName: branch, headRefOid: "0", baseRefName: "main", body: "", author: { login: "me" }, createdAt: new Date(Date.now() - hours * 3_600_000).toISOString(), labels: [], additions, deletions, commits: [], comments: [], reviews: [],
 });
+/** What `gh pr view <url>` prints a second after it is asked, for links to pull requests no worktree has. It can't read any other. */
+export const LINKED_PRS = [
+  { ...pr(384, "Draw only the lines of a diff that are on screen", "perf/diff", "MERGED", 214, 96, 70), author: { login: "ada" } },
+  { ...pr(395, "Send an upload's last part again when the relay drops it", "fix/upload", "OPEN", 41, 7, 5), author: { login: "lin" }, reviewDecision: "APPROVED", latestReviews: [{ author: { login: "ada" }, state: "APPROVED" }],
+    statusCheckRollup: [{ __typename: "CheckRun", name: "build", status: "COMPLETED", conclusion: "SUCCESS" }, { __typename: "CheckRun", name: "android", status: "COMPLETED", conclusion: "FAILURE" }] },
+];
 /** What `gh pr view` prints in the worktree of the thread `id`. */
 export const botPr = (id: string, branch: string) => {
   if (SHIP || WORST) {
@@ -164,7 +180,7 @@ const WORK: [number, object | undefined][] = [
 type Bot = { id: string; name: string; project?: string; provider: string; model?: string; effort?: string; access: string; agentId?: string; paused?: boolean; limitedUntil?: number; shape?: string; color?: string; notifyNeeds?: boolean; notifyDone?: boolean; queue?: boolean; tidy?: string; followUps?: boolean; checkIn?: boolean; checkedAt?: number };
 
 /** `opened` has `gh` know of the pull request of a session from then on. `demo` has an agent open a page and work through it, and gives its address. */
-export const botVerbs = (seeded: boolean, project: string, now: number, opened: (agentId: string) => void, demo: (agentId: string, dark: boolean) => string) => {
+export const botVerbs = (seeded: boolean, project: string, botDir: string, now: number, opened: (agentId: string) => void, demo: (agentId: string, dark: boolean) => string) => {
   let bots: Bot[] = !seeded ? [] : BOX ? box.BOTS : RICH ? rich.BOTS : MATES ? mates.BOTS : GROUPS ? groups.BOTS : SHIP ? ship.BOTS : WORST ? worst.BOTS : [
     { id: "b1", name: "Scout", project, provider: "claude", model: "opus", access: "auto", agentId: "scout", notifyNeeds: true, notifyDone: true },
     { id: "b2", name: "Tally", provider: "codex", access: "ask", agentId: "tally", notifyNeeds: true, shape: "cloud", color: "green" },
@@ -187,8 +203,8 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
   let seq = 0;
   let refused = false;
   const busy = new Set<string>();
-  const messages: any[] = !seeded ? [] : Object.entries(chats())
-    .flatMap(([chat, all]) => all.map((m, i) => ({ kind: "text", ...(/^[bw]t-/.test(chat) ? { threadId: chat, botId: "b1", ...(!i && { main: true }) } : { botId: chat }), ...m })))
+  const messages: any[] = !seeded ? [] : Object.entries(chats()).map(([chat, all]) => [chat, FILES && chat === "b1" ? [...all, ...named(botDir)] : all] as const)
+    .flatMap(([chat, all]) => all.filter((m) => !CALM || chat !== "b2" || m.ago > 6).map((m, i) => ({ kind: "text", ...(/^[bw]t-/.test(chat) ? { threadId: chat, botId: "b1", ...(!i && { main: true }) } : { botId: chat }), ...m })))
     .sort((a, b) => b.ago - a.ago)
     .map(({ ago, ...m }) => ({ id: `bm${++seq}`, ...m, seq, at: now - ago * MIN }));
   const memory: Record<string, { soul: string; lines: { id: string; text: string; by?: string; agentId?: string; at?: number }[]; tidies?: any[] }> = WORST ? worst.MEMORY : {
@@ -227,8 +243,22 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
     return m && { id, by: m.from === "user" ? "user" : (m.author ?? bot), text: m.text, image: m.images?.[0] };
   };
   const list = () => ({ type: "bots.list", bots, threads });
+  // FIXTURE_FOLDERS=1 starts with two folders.
+  let folders: any[] = process.env.FIXTURE_FOLDERS ? [{ name: "Product", color: "blue", members: ["b1"] }, { name: "Engineering", color: "gray", icon: "🛠️", members: ["b2", "b3"] }] : [];
+  const filed = () => ({ type: "bots.folders", folders });
   /** What agents do as a client connects. */
   const doing = () => (!seeded || BOX || RICH || WORST || SHIP || MATES || GROUPS ? [] : [{ type: "bots.doing", botId: "b1", threadId: "bt-crash", item: ISSUE }]);
+  if (DRAFT) {
+    const add = (m: object) => messages.push({ from: "bot", botId: "b1", id: `bm${++seq}`, seq, at: now, ...m });
+    const ask = (id: string, bot: any, m: object) => add({ kind: "ask", ...m, ask: { ...asks(id, "bot_update", { kind: "edit", path: bot.name }), bot } });
+    const tally = { botId: "b2", name: "Tally", provider: "codex", access: "ask", shape: "cloud", color: "green", purpose: "Counts what we ship.\nReports on Fridays." };
+    add({ from: "user", kind: "text", text: "Make a bot that looks after quality, and have Tally report on Mondays" });
+    add({ kind: "made", peerId: "b3", title: "Pico", text: "You look after quality for the app.\n\n- Read each pull request before it is merged, and say what could break.\n- Run the tests on a slow network too." });
+    add({ kind: "changed", peerId: "b3", title: "Pico", text: "- Model: default → opus\n- Effort: default → high" });
+    add({ kind: "text", text: "Pico looks after quality from now on. Tally needs the project for its report, so that one is yours to allow." });
+    ask("bot-kept", { ...tally, access: "auto", was: tally }, { closed: true, answer: { decision: "deny" } });
+    ask("bot-change", { ...tally, name: "Numbers, charts and everything else we count each week", provider: "claude", model: "opus", access: "auto", project, purpose: "Counts what we ship.\nReports on Mondays.", was: tally }, {});
+  }
   if (SKILL) {
     const { was, source, ...fresh } = PROPOSAL(now);
     const ask = (id: string, skill: object, m: object) => messages.push({ kind: "ask", from: "bot", botId: "b1", id: `bm${++seq}`, seq, at: now, ...m, ask: { ...asks(id, "skill", { kind: "edit", path: "triage" }), skill } });
@@ -260,7 +290,7 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
       say(send, botId, { from: "bot", kind: "ask", ask: request });
     }, 3000);
   };
-  const grouped = groups.groupVerbs(GROUPS || BOX, BOX ? box.TALK : groups.TALK, now, () => bots, demo, quote);
+  const grouped = groups.groupVerbs(GROUPS || BOX, BOX ? box.TALK : FILES ? [...groups.TALK, ...named(botDir)] : groups.TALK, now, () => bots, demo, quote);
   const tools = toolVerbs(WORST, now, () => bots.map((b) => b.id));
   if (LIMIT && GROUPS) grouped.list().groups[0].members[0].limitedUntil = day(0, 18);
   /** Answers `f` when it is a bots.* or groups.* message, or one about a bot's automation. */
@@ -370,6 +400,16 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
         send({ type: "ack", id: f.id });
         return send({ type: "bots.message", botId: f.botId, message: wire(m) }), true;
       }
+      case "bots.folder.set": {
+        const was = folders.find((x) => x.name === (f.was ?? f.name));
+        const to = { name: f.name, color: f.color ?? was?.color ?? "blue", icon: f.icon || undefined, members: was?.members ?? [] };
+        folders = was ? folders.map((x) => (x === was ? to : x)) : [...folders, to];
+        return send(filed()), true;
+      }
+      case "bots.folder.delete": return (folders = folders.filter((x) => x.name !== f.name)), send(filed()), true;
+      case "bots.folder.put":
+        folders = folders.map((x) => ({ ...x, members: [...x.members.filter((m: string) => !f.members.includes(m)), ...(x.name === f.name ? f.members : [])] }));
+        return send(filed()), true;
       case "bots.delete": return (bots = bots.filter((b) => b !== bot)), changed();
       case "bots.thread.done": return Object.assign(threads.find((t) => t.id === f.threadId), { done: f.done }), changed();
       case "bots.thread.rename": return Object.assign(threads.find((t) => t.id === f.threadId), { title: f.title }), changed();
@@ -386,7 +426,9 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
         const reply = quote(messages, f.botId, f.replyTo);
         if (bot!.paused || (f.threadId ? threads.find((t) => t.id === f.threadId) : bot).limitedUntil) return waiting.push({ id: f.messageId, chatId: chat, text: f.text, images: f.images, reply, at: Date.now() }), send(waits()), true;
         const queued = !!bot!.queue && busy.has(chat);
-        say(send, f.botId, { id: f.messageId, threadId: f.threadId, from: "user", text: f.text, images: f.images, reply, ...(queued && { queued }) });
+        const echo = () => say(send, f.botId, { id: f.messageId, threadId: f.threadId, from: "user", text: f.text, images: f.images, reply, ...(queued && { queued }) });
+        if (CALM) setTimeout(echo, CALM);
+        else echo();
         if (queued) return true;
         if (SHIP && f.threadId && /open a pull request/i.test(f.text)) {
           const { agentId } = threads.find((t) => t.id === f.threadId);
@@ -447,5 +489,5 @@ export const botVerbs = (seeded: boolean, project: string, now: number, opened: 
     }
     return send({ type: "ack", id: f.id }), true;
   };
-  return { list, waits, groups: grouped.list, doing, kept, verb, automations: () => [automations, runs] };
+  return { list, filed, waits, groups: grouped.list, doing, kept, verb, automations: () => [automations, runs] };
 };

@@ -52,7 +52,7 @@ type GroupVerb struct {
 	// MessageID is chosen by the client in groups.send, so that a retry says nothing twice.
 	MessageID string
 	Said      Said
-	// Emoji is the user's reaction to MessageID, one of BotReactions; "" is none.
+	// Emoji is the user's reaction to MessageID; "" is none.
 	Emoji  string
 	Pinned bool
 	Page   ChatPage
@@ -82,12 +82,12 @@ var groupVerbs = map[string]verbDecoder{
 		return f.optionalString("factId", &g.FactID) && f.get("text", &g.Text) && (g.FactID != "" || strings.TrimSpace(g.Text) != "")
 	}),
 	"groups.react": groupVerb(func(f fields, g *GroupVerb) bool {
-		return f.text("messageId", &g.MessageID) && f.get("emoji", &g.Emoji) && validReaction(g.Emoji)
+		return f.text("messageId", &g.MessageID) && f.get("emoji", &g.Emoji) && ValidEmoji(g.Emoji)
 	}),
 }
 
 func (e *GroupEdit) decode(f fields) bool {
-	return f.optionalText("name", &e.Name) && f.optionalText("purpose", &e.Purpose) && (e.Purpose == nil || len(*e.Purpose) <= maxPurpose) &&
+	return f.optionalText("name", &e.Name) && f.optionalText("purpose", &e.Purpose) && (e.Purpose == nil || len(*e.Purpose) <= MaxPurpose) &&
 		f.optionalText("lead", &e.Lead) && f.optionalFlag("notify", &e.Notify) &&
 		(!f.has("botIds") || f.get("botIds", &e.Bots) && len(e.Bots) > 0 && len(e.Bots) <= MaxGroup)
 }

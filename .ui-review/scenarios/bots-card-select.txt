@@ -1,0 +1,23 @@
+# A question that was answered, folded and opened, and text selected in it and added to the chat.
+fixture sessions
+env FIXTURE_BOTS=1
+click #nav-bots
+wait 1500
+click #thread-bt-dark
+wait 900
+shot card-folded
+click 380 245
+wait 500
+shot card-rest
+hand-pan 312 247 130 28
+wait 300
+shot card-selected
+click #chat-select-add
+wait 300
+shot card-quoted
+dark
+click #bot-tab-0
+wait 900
+hand-pan 322 533 200 0
+wait 300
+shot card-command-dark

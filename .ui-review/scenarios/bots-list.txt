@@ -1,4 +1,4 @@
-# The bots in the sidebar: the + menu, a folder made and filled from "Move to", the row under the pointer, a folded folder, dark.
+# The bots in the sidebar: the + menu, a folder made with an icon and filled from "Move to", the row under the pointer, a folded folder, dark.
 fixture sessions
 env FIXTURE_BOTS=1
 click #nav-bots
@@ -12,12 +12,20 @@ shot list-hover-2
 move #bot-b3
 wait 100
 shot list-hover-3
-click #bots-new
+right-click 150 700
 wait 400
 shot list-add
 click #bot-new-folder
 wait 600
 type Release
+click #folder-icon
+wait 500
+shot list-folder-icons
+type rocket
+wait 400
+click #pick-🚀
+wait 400
+shot list-folder-new
 key enter
 wait 800
 shot list-folder-empty
@@ -26,13 +34,13 @@ wait 400
 move #bot-move
 wait 400
 shot list-move
-click #bot-folder-1
+click #bot-folder-0
 wait 600
 right-click #bot-b2
 wait 400
 click #bot-move
 wait 300
-click #bot-folder-1
+click #bot-folder-0
 wait 600
 shot list-folder
 right-click #bot-b2
@@ -45,7 +53,7 @@ wait 600
 shot list-flyout-shut
 key escape
 wait 200
-click #folder-1
+click #folder-Release
 move #nav-home
 wait 500
 shot list-folded

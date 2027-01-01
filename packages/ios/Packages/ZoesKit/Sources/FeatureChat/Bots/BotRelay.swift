@@ -39,6 +39,8 @@ struct BotRelay: View {
             let label =
                 switch m.says {
                 case .passed: "Asked"
+                case .made: "Made the bot"
+                case .changed: "Changed the bot"
                 case .answer: "Answer from"
                 case .waits: "A question for you from"
                 case .ended: "No answer from"

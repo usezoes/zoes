@@ -1,20 +1,26 @@
 //! A bot's or a group's card: its chat, and the tools open with it, which are the code its threads changed, their pull
-//! requests, and web pages.
+//! requests, web pages, and files.
 
 use super::logic::bot_session;
 use super::menu::Menu;
 use super::page::{tab_close, tab_face, top_bar, with_caption};
 use super::panel::{CARD_W, GAP, RESPONSE};
+use super::tab_row::{Item, RowTab};
 use crate::browser::view::BESIDE;
 use crate::desktop::chrome::{Column, SEAM, Screen, move_area, seam_handle};
 use crate::desktop::{Desktop, caption};
+use crate::fs::fs_for;
+use crate::git_ui::diff::detail::BOTS_PREVIEW;
 use crate::glide::Glide;
 use crate::panels::tools::{tool_tile, tools_face, tools_pop};
 use crate::panels::{CHAT_MIN_W, TAB_INSET, expand_face};
+use crate::slide::Slide;
+use crate::util::basename;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::Instant;
 use theme::*;
 use workspace::Panel;
@@ -23,12 +29,14 @@ use workspace::tree::Axis;
 /// The narrowest the tools get beside the chat.
 pub(crate) const LEAST: f32 = 340.;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum View {
     Changes,
     Prs,
     /// By the browser tab's id.
     Web(u64),
+    /// By its path.
+    File(SharedString),
 }
 
 impl View {
@@ -43,7 +51,7 @@ impl View {
 
 /// A pane of the card.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-enum Half {
+pub(super) enum Half {
     #[default]
     Chat,
     Tools,
@@ -69,9 +77,11 @@ impl Shape {
 
 /// The tools open with one chat.
 #[derive(Default, Debug)]
-struct Views {
-    open: Vec<View>,
-    at: usize,
+pub(super) struct Views {
+    pub(super) open: Vec<View>,
+    pub(super) at: usize,
+    /// The card's tabs as the user last dragged them; empty until then.
+    pub(super) order: Vec<Item>,
     /// Whose tab was picked last.
     front: Half,
     /// Whether the user has the tools stand beside the chat.
@@ -79,13 +89,13 @@ struct Views {
 }
 
 impl Views {
-    fn at(&self) -> Option<View> {
-        self.open.get(self.at).copied()
+    pub(super) fn at(&self) -> Option<View> {
+        self.open.get(self.at).cloned()
     }
 
     /// The page a browser's key goes to: the one at hand, else the first opened.
     fn page(&self) -> Option<u64> {
-        self.at().into_iter().chain(self.open.iter().copied()).find_map(|v| if let View::Web(id) = v { Some(id) } else { None })
+        self.open.get(self.at).into_iter().chain(&self.open).find_map(|v| if let View::Web(id) = v { Some(*id) } else { None })
     }
 
     /// Shows `view`, opened last if it wasn't.
@@ -98,8 +108,8 @@ impl Views {
     }
 
     /// Closes `view`; one closed on screen leaves the one before it there, and the last one gives the chat the card.
-    fn close(&mut self, view: View) {
-        let Some(i) = self.open.iter().position(|v| *v == view) else { return };
+    fn close(&mut self, view: &View) {
+        let Some(i) = self.open.iter().position(|v| v == view) else { return };
         self.open.remove(i);
         if i <= self.at {
             self.at = self.at.saturating_sub(1);
@@ -131,7 +141,7 @@ fn floats(room: f32, split: bool) -> bool {
 
 /// The chat, as its page draws it.
 pub(super) struct ChatPane {
-    pub(super) tabs: AnyElement,
+    pub(super) tabs: Vec<RowTab>,
     /// What follows the tabs while no tool's do.
     pub(super) after: Option<AnyElement>,
     /// `None` while a tool has the card.
@@ -147,12 +157,14 @@ pub(super) struct Beside {
     room: f32,
     /// How far the tools just split off have grown to their width.
     born: Option<Glide>,
-    strip: ScrollHandle,
+    pub(super) strip: ScrollHandle,
+    /// The tab held in a row, or sliding home in it.
+    pub(super) drag: Option<(Half, Slide)>,
 }
 
 impl Default for Beside {
     fn default() -> Self {
-        Self { views: HashMap::new(), room: f32::MAX, born: None, strip: ScrollHandle::new() }
+        Self { views: HashMap::new(), room: f32::MAX, born: None, strip: ScrollHandle::new(), drag: None }
     }
 }
 
@@ -172,11 +184,11 @@ impl Desktop {
         self.group_shown().map(|g| g.id.clone()).or_else(|| self.bot_shown().map(|b| b.id.clone()))
     }
 
-    fn views(&self) -> Option<&Views> {
+    pub(super) fn views(&self) -> Option<&Views> {
         self.bots.beside.views.get(&self.chat_home()?)
     }
 
-    fn views_mut(&mut self) -> Option<&mut Views> {
+    pub(super) fn views_mut(&mut self) -> Option<&mut Views> {
         self.bots.beside.views.get_mut(&self.chat_home()?)
     }
 
@@ -194,8 +206,13 @@ impl Desktop {
         floats(self.bots.beside.room, self.views().is_some_and(|v| v.split))
     }
 
+    /// Whether the panel of the bot or the group on screen is open.
+    pub(super) fn side_open(&self) -> bool {
+        if self.group_shown().is_some() { self.group_side_open() } else { self.bot_panel_open() }
+    }
+
     fn shape(&self) -> Shape {
-        let docked = (self.bot_panel_open() || self.group_side_open()) && !self.panel_floats();
+        let docked = self.side_open() && !self.panel_floats();
         let room = self.bots.beside.room - if docked { CARD_W + GAP } else { 0. };
         self.views().map_or(Shape::Whole(Half::Chat), |v| v.shape(room, self.widths[Column::Beside as usize]))
     }
@@ -226,13 +243,46 @@ impl Desktop {
     pub(crate) fn page_beside(&self, cx: &App) -> Option<u64> {
         match self.view_shown().filter(|_| !self.link_covers(cx))? {
             View::Web(id) => Some(id),
-            View::Changes | View::Prs => None,
+            View::Changes | View::Prs | View::File(_) => None,
         }
+    }
+
+    /// The file on screen beside a bot's or a group's chat, or in its place.
+    pub(crate) fn file_beside(&self) -> Option<&str> {
+        let views = self.views().filter(|_| self.shape().shows(Half::Tools))?;
+        match views.open.get(views.at)? {
+            View::File(path) => Some(path),
+            _ => None,
+        }
+    }
+
+    /// Opens the file at `path` with the chat on screen, once it is seen to be there: a page of this machine in a browser tab.
+    pub(super) fn open_file_beside(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(home) = self.chat_home() else { return };
+        cx.spawn_in(window, async move |this, cx| {
+            let (path, there) = cx.background_spawn(async move { (path.clone(), fs_for(&path).is_file(Path::new(&path))) }).await;
+            if !there {
+                return;
+            }
+            this.update_in(cx, |this, window, cx| {
+                if !(web::IN_APP && chat::is_html(&path) && hosts::split(&path).0.is_none()) {
+                    return this.show_view(home, View::File(path.into()), cx);
+                }
+                let url = web::file_url(&path);
+                let shows = |v: &&View| matches!(v, View::Web(id) if this.browsers.tabs.get(id).is_some_and(|b| b.url == url));
+                match this.views().and_then(|v| v.open.iter().find(shows)).cloned() {
+                    Some(view) => this.show_view(home, view, cx),
+                    None => this.open_browser(Some(url), window, cx),
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Whether the panel lies over the card, and so over a page in it.
     pub(crate) fn panel_covers_page(&self) -> bool {
-        self.chat_home().is_some() && self.panel_floats() && (self.bot_panel_open() || self.group_side_open() || self.bots.panel_moving())
+        self.chat_home().is_some() && self.panel_floats() && (self.side_open() || self.bots.panel_moving())
     }
 
     /// Every browser tab beside a chat, on screen or not.
@@ -265,7 +315,7 @@ impl Desktop {
         let views = self.bots.beside.views.entry(home).or_default();
         views.show(view);
         views.front = front;
-        self.bots.beside.strip.scroll_to_item(views.at);
+        self.reveal_tab(Half::Tools);
         self.uncover_card(cx);
     }
 
@@ -323,7 +373,7 @@ impl Desktop {
             return true;
         }
         match (View::of(panel), self.views().and_then(Views::page)) {
-            (Some(view), _) if self.view_shown() == Some(view) => self.close_view(view, window, cx),
+            (Some(view), _) if self.view_shown().as_ref() == Some(&view) => self.close_view(&view, window, cx),
             (Some(_), _) => self.open_bot_tool(panel, window, cx),
             (None, Some(id)) if panel == Panel::Browser => {
                 self.show_view(home, View::Web(id), cx);
@@ -354,13 +404,12 @@ impl Desktop {
     fn split_card(&mut self, half: Half, cx: &mut Context<Self>) {
         let Some(v) = self.views_mut().filter(|v| !v.open.is_empty()) else { return };
         v.split(half);
-        let at = v.at;
-        self.bots.beside.strip.scroll_to_item(at);
+        self.reveal_tab(Half::Tools);
         self.bots.beside.born = self.views().is_some_and(|v| v.split).then(|| Glide::from(0.).response(RESPONSE));
         self.uncover_card(cx);
     }
 
-    fn close_view(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
+    fn close_view(&mut self, view: &View, window: &mut Window, cx: &mut Context<Self>) {
         let Some(v) = self.views_mut() else { return };
         v.close(view);
         let keys = !self.chat_shows() || self.browsers.focus.contains_focused(window, cx);
@@ -375,7 +424,7 @@ impl Desktop {
     pub(crate) fn close_shown_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let keys = self.browsers.focus.contains_focused(window, cx);
         let Some(view) = self.view_shown().filter(|v| !self.chat_shows() || keys && matches!(v, View::Web(_))) else { return false };
-        self.close_view(view, window, cx);
+        self.close_view(&view, window, cx);
         true
     }
 
@@ -414,21 +463,24 @@ impl Desktop {
         let wide = match shape {
             Shape::Split(wide) => wide,
             Shape::Whole(half) => {
-                let (tools, button) = if self.tools_open() {
-                    (vec![self.tool_tabs(half == Half::Tools, cx), self.beside_plus(cx)], self.split_button(cx))
+                let (tools, after, button) = if self.tools_open() {
+                    (self.tool_tabs(half == Half::Tools, cx), Some(self.beside_plus(cx)), self.split_button(cx))
                 } else {
-                    (after.into_iter().collect(), None)
+                    (Vec::new(), after, None)
                 };
-                let strip = self.pane_strip(true, [tabs].into_iter().chain(tools).collect(), button, Some(panel), cx);
+                let row = self.tab_row(Half::Chat, tabs.into_iter().chain(tools).collect(), window, cx);
+                let strip = self.pane_strip(true, row, after, button, Some(panel), cx);
                 return pane(strip, body.or(tool)).children(find).into_any_element();
             }
         };
         let whole = Some(self.whole_button(Half::Chat, cx));
-        let strip = self.pane_strip(true, [tabs].into_iter().chain(after).collect(), whole, None, cx);
+        let row = self.tab_row(Half::Chat, tabs, window, cx);
+        let strip = self.pane_strip(true, row, after, whole, None, cx);
         let left = div().flex_1().h_full().min_w_0().child(pane(strip, body).children(find));
-        let tabs = vec![self.tool_tabs(true, cx), self.beside_plus(cx)];
+        let tabs = self.tool_tabs(true, cx);
+        let (row, plus) = (self.tab_row(Half::Tools, tabs, window, cx), Some(self.beside_plus(cx)));
         let whole = Some(self.whole_button(Half::Tools, cx));
-        let strip = self.pane_strip(false, tabs, whole, Some(panel), cx);
+        let strip = self.pane_strip(false, row, plus, whole, Some(panel), cx);
         // At its full width as it grows, so what is in it is laid out once.
         let inner = div().w(px(wide - 1.)).h_full().flex_none().child(pane(strip, tool));
         // The deferred handle paints above whatever lies over the card, so it would steal its clicks.
@@ -472,12 +524,20 @@ impl Desktop {
         expand_face(half as usize as _, false).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.split_card(half, cx)))
     }
 
-    /// The strip over a pane: `tabs`, then the `button` that shares out the card, and in the card's top-right corner the Tools menu and the
+    /// The strip over a pane: its `row` of tabs and what comes `after` it, then the `button` that shares out the card, and in the card's top-right corner the Tools menu and the
     /// button of its `panel`.
-    fn pane_strip(&self, first: bool, tabs: Vec<AnyElement>, button: Option<Stateful<Div>>, panel: Option<Stateful<Div>>, cx: &mut Context<Self>) -> Div {
+    fn pane_strip(
+        &self,
+        first: bool,
+        row: AnyElement,
+        after: Option<AnyElement>,
+        button: Option<Stateful<Div>>,
+        panel: Option<Stateful<Div>>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let (pad, toggle) = if first { self.bar_start(TAB_INSET, cx) } else { (TAB_INSET, None) };
         let space = caption::drag_space(move_area(div().flex_1().min_w(px(16.)).self_stretch()));
-        let bar = top_bar(pad).children(toggle).children(tabs).child(space).children(button);
+        let bar = top_bar(pad).children(toggle).child(row).children(after).child(space).children(button);
         match panel {
             Some(panel) => with_caption(bar.child(self.bot_tools(cx)).child(panel)),
             None => bar,
@@ -489,45 +549,57 @@ impl Desktop {
             Some(View::Changes) => self.changes_beside(cx),
             Some(View::Prs) => self.prs_beside(cx),
             Some(View::Web(id)) => self.browser_view(BESIDE, id, window, cx).into_any_element(),
+            Some(View::File(path)) => {
+                let view = self.previewed(BOTS_PREVIEW, path.to_string(), cx);
+                div().flex_1().min_h_0().min_w_0().flex().flex_col().child(view).into_any_element()
+            }
             None => div().flex_1().into_any_element(),
         }
     }
 
     /// The tabs of the tools, the one they are at lit while they are `shown`.
-    fn tool_tabs(&self, shown: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn tool_tabs(&self, shown: bool, cx: &mut Context<Self>) -> Vec<RowTab> {
         let views = self.views();
         let at = views.and_then(Views::at).filter(|_| shown);
         let tabs = views.into_iter().flat_map(|v| v.open.clone()).enumerate().map(|(i, view)| {
-            let on = at == Some(view);
-            let (glyph, label, state) = match view {
+            let on = at.as_ref() == Some(&view);
+            let ink = if on { TEXT } else { TEXT_2 };
+            let (lead, label, state) = match &view {
                 View::Changes => {
                     let totals = self.chat_home().and_then(|home| self.bots.work.totals(&home)).filter(|(added, removed)| added + removed > 0);
-                    ("branch", i18n::t("Changes").to_string(), totals.map(|(added, removed)| ui::diffstat(added, removed).into_any_element()))
+                    (
+                        icon("branch", 14., ink).into_any_element(),
+                        i18n::t("Changes").to_string(),
+                        totals.map(|(added, removed)| ui::diffstat(added, removed).into_any_element()),
+                    )
                 }
-                View::Prs => ("pull-request", i18n::t("Pull requests").to_string(), None),
+                View::Prs => (icon("pull-request", 14., ink).into_any_element(), i18n::t("Pull requests").to_string(), None),
                 View::Web(id) => {
-                    let page = self.browsers.tabs.get(&id).filter(|b| !b.url.is_empty());
-                    ("globe", page.map_or_else(|| i18n::t("New tab").to_string(), |b| b.label().to_string()), None)
+                    let page = self.browsers.tabs.get(id).filter(|b| !b.url.is_empty());
+                    (icon("globe", 14., ink).into_any_element(), page.map_or_else(|| i18n::t("New tab").to_string(), |b| b.label().to_string()), None)
                 }
+                View::File(path) => (file_icon(path, false, false, 14.).into_any_element(), basename(path).to_string(), None),
             };
+            let (item, closed, dropped) = (Item::Tool(view.clone()), view.clone(), view.clone());
             let shut = tab_close(("beside-tab-close", i)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
-                this.close_view(view, window, cx);
+                this.close_view(&closed, window, cx);
             }));
-            let lead = icon(glyph, 14., if on { TEXT } else { TEXT_2 }).into_any_element();
-            tab_face(("beside-tab", i), on, lead, label, state, Some(shut))
-                .flex_none()
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    let Some(home) = this.chat_home() else { return };
-                    this.show_view(home, view, cx);
-                    if let View::Web(id) = view {
-                        this.focus_web_tab(id, window, cx);
-                    }
-                }))
-                .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _: &MouseDownEvent, window, cx| this.close_view(view, window, cx)))
+            let face = tab_face(("beside-tab", i), on, lead, label, state, Some(shut))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.go_to_tool(view.clone(), window, cx)))
+                .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _: &MouseDownEvent, window, cx| this.close_view(&dropped, window, cx)));
+            RowTab { item, least: None, face }
         });
-        let row = div().id("beside-tabs").min_w_0().flex().items_center().gap(px(2.)).overflow_x_scroll();
-        row.track_scroll(&self.bots.beside.strip).children(tabs).into_any_element()
+        tabs.collect()
+    }
+
+    /// Goes to the open tool `view`.
+    pub(super) fn go_to_tool(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(home) = self.chat_home() else { return };
+        self.show_view(home, view.clone(), cx);
+        if let View::Web(id) = view {
+            self.focus_web_tab(id, window, cx);
+        }
     }
 
     fn beside_plus(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -553,7 +625,7 @@ mod tests {
 
     fn with(views: &[View]) -> Views {
         let mut v = Views::default();
-        views.iter().for_each(|view| v.show(*view));
+        views.iter().for_each(|view| v.show(view.clone()));
         v
     }
 
@@ -562,13 +634,13 @@ mod tests {
         let mut v = with(&[View::Changes, View::Web(1), View::Web(2), View::Changes]);
         assert_eq!((v.open.len(), v.at()), (3, Some(View::Changes)));
         v.show(View::Web(2));
-        v.close(View::Changes);
+        v.close(&View::Changes);
         assert_eq!(v.at(), Some(View::Web(2)), "one closed before it leaves the one on screen");
-        v.close(View::Web(2));
+        v.close(&View::Web(2));
         assert_eq!(v.at(), Some(View::Web(1)));
-        v.close(View::Web(9));
+        v.close(&View::Web(9));
         v.split(Half::Tools);
-        v.close(View::Web(1));
+        v.close(&View::Web(1));
         assert_eq!((v.at(), v.shape(1200., None)), (None, Shape::Whole(Half::Chat)));
     }
 

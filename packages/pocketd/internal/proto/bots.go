@@ -3,6 +3,8 @@ package proto
 import (
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // CapBots gates the bots.* messages, and every session and automation of a bot. An earlier bot feature had v1 and v2.
@@ -31,8 +33,9 @@ func AboutBots(code string) bool {
 }
 
 const (
-	maxPurpose = 8 << 10
-	maxLook    = 32
+	maxLook = 32
+	// MaxPurpose bounds what a bot or a group is made for.
+	MaxPurpose = 8 << 10
 	// MaxSoul and MaxMemoryLine bound what a client or a bot writes.
 	MaxSoul       = 24 << 10
 	MaxMemoryLine = 1 << 10
@@ -115,7 +118,7 @@ type BotVerb struct {
 	// MessageID is chosen by the client in bots.send, so that a retry says nothing twice.
 	MessageID string
 	Said      Said
-	// Emoji is the user's reaction to MessageID, one of BotReactions; "" is none.
+	// Emoji is the user's reaction to MessageID; "" is none.
 	Emoji  string
 	Pinned bool
 	Page   ChatPage
@@ -135,7 +138,7 @@ type BotVerb struct {
 var botVerbs = map[string]verbDecoder{
 	"bots.create": botVerb(func(f fields, b *BotVerb) bool {
 		n := &b.New
-		return f.text("name", &n.Name) && f.optionalString("purpose", &n.Purpose) && len(n.Purpose) <= maxPurpose &&
+		return f.text("name", &n.Name) && f.optionalString("purpose", &n.Purpose) && len(n.Purpose) <= MaxPurpose &&
 			f.optionalString("project", &n.Project) && f.text("provider", &n.Provider) && f.optionalString("model", &n.Model) &&
 			f.optionalString("effort", &n.Effort) && f.get("access", &n.Access) && slices.Contains(PhoneAccesses, n.Access) &&
 			f.optionalString("shape", &n.Shape) && len(n.Shape) <= maxLook && f.optionalString("color", &n.Color) && len(n.Color) <= maxLook &&
@@ -211,7 +214,7 @@ var botVerbs = map[string]verbDecoder{
 	"bots.server.test":   botVerb(func(f fields, b *BotVerb) bool { return f.text("name", &b.Name) }),
 	"bots.tools.restart": botVerb(func(fields, *BotVerb) bool { return true }),
 	"bots.react": botVerb(func(f fields, b *BotVerb) bool {
-		return f.text("messageId", &b.MessageID) && f.get("emoji", &b.Emoji) && validReaction(b.Emoji)
+		return f.text("messageId", &b.MessageID) && f.get("emoji", &b.Emoji) && ValidEmoji(b.Emoji)
 	}),
 }
 
@@ -273,10 +276,13 @@ type BotThread struct {
 	// Error is why it never started; it has no session then.
 	Error string `json:"error,omitempty"`
 	// GroupID is the group it was started from; "" for the main chat.
-	GroupID   string `json:"groupId,omitempty"`
-	Title     string `json:"title"`
-	Done      bool   `json:"done,omitempty"`
-	CreatedAt int64  `json:"createdAt"` // unix ms
+	GroupID string `json:"groupId,omitempty"`
+	Title   string `json:"title"`
+	// Owed says the chat that started it hasn't had its report. It is at work until then, also while its session is
+	// between turns or hasn't begun its first.
+	Owed      bool  `json:"owed,omitempty"`
+	Done      bool  `json:"done,omitempty"`
+	CreatedAt int64 `json:"createdAt"` // unix ms
 }
 
 // BotList is every bot and thread, sent whole on hello and on each change.
@@ -322,6 +328,9 @@ const (
 	// SaysAnswer is what a teammate answered, and SaysWaits says that it waits for the user, in its own chat.
 	SaysAnswer = "answer"
 	SaysWaits  = "waits"
+	// SaysMade says that the bot made the bot PeerID, for what is in Text, and SaysChanged that it changed it, to that.
+	SaysMade    = "made"
+	SaysChanged = "changed"
 )
 
 // BotMessage is one message of a bot's main chat or of a thread. One added again with the same id changed.
@@ -407,10 +416,22 @@ func NewBotWaitings(messages []BotWaiting) BotWaitings {
 	return BotWaitings{"bots.waiting", messages}
 }
 
-// BotReactions are the emoji a message can be given.
+// BotReactions are the emoji a bot can give a message, and those offered first to the user, who can give any.
 var BotReactions = []string{"👍", "👎", "❤️", "😂", "🎉", "😮", "🔥", "👏", "🙏", "🤔", "👀", "✅", "🚀", "💯"}
 
-func validReaction(emoji string) bool { return emoji == "" || slices.Contains(BotReactions, emoji) }
+// maxEmoji is more than the longest emoji takes, a family or a flag of several code points.
+const maxEmoji = 64
+
+// ValidEmoji is whether emoji is "" or looks like an emoji: short, and with no words in it.
+func ValidEmoji(emoji string) bool {
+	if emoji == "" {
+		return true
+	}
+	word := func(r rune) bool {
+		return r == utf8.RuneError || unicode.IsSpace(r) || unicode.IsControl(r) || unicode.IsLetter(r) && r != 'ℹ'
+	}
+	return len(emoji) <= maxEmoji && !strings.ContainsFunc(emoji, word) && strings.ContainsFunc(emoji, func(r rune) bool { return r > unicode.MaxASCII })
+}
 
 // BotReaction is an emoji on a message. By is FromUser, or a bot's id.
 type BotReaction struct {

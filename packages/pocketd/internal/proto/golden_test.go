@@ -133,6 +133,9 @@ var serverGolden = map[string]any{
 		Options: []PermissionOption{{ID: "always", Label: "Yes, and always allow access to /w"}}, Feedback: true}),
 	"permission_request_skill": NewPermissionRequest(PermissionRequest{RequestID: "r1", AgentID: "a1", ToolName: "skill", Detail: ToolDetail{Kind: "edit", Path: "triage"},
 		Skill: &BotSkillProposal{ID: "sp1", Name: "triage", When: "When a bug report comes in", Text: "Ask for the version first.", Was: "Ask for the logs.", Source: "The wiki page on bugs", At: 6}}),
+	"permission_request_bot": NewPermissionRequest(PermissionRequest{RequestID: "r1", AgentID: "a1", ToolName: "bot_update", Detail: ToolDetail{Kind: "edit", Path: "QA Leader"},
+		Bot: &BotDraft{BotID: "b2", Name: "QA Leader", Purpose: "Check each pull request.", Project: "/w", Provider: "codex", Model: "gpt-5.5", Effort: "high", Access: "auto", Shape: "cloud", Color: "green",
+			Was: &BotDraft{BotID: "b2", Name: "QA", Purpose: "Check.", Provider: "claude", Access: "ask", Shape: "cloud", Color: "green"}}}),
 	"agent_update_delegated": NewAgentUpdate(with(func(s *AgentSummary) {
 		s.ID, s.Parent, s.Relationship, s.CreatedBy = "a2", "a1", "subagent", "agent:a1"
 		s.Delegation = &DelegationRef{TaskID: "task1", Status: "working", WorkState: "working"}
@@ -251,6 +254,8 @@ var serverGolden = map[string]any{
 		{ID: "exa_2", Seq: 16, From: FromTeammate, Kind: SaysEnded, Error: "The user paused it", PeerID: "b2", Title: "Tally", At: 19},
 		{ID: "exq_3", Seq: 17, From: FromTeammate, Kind: SaysText, Text: "Who reported it?", PeerID: "b2", Title: "Tally", At: 20},
 		{ID: "a1/12", Seq: 18, From: FromBot, Kind: SaysText, Text: "Maya did.", Told: true, PeerID: "b2", Title: "Tally", At: 21},
+		{ID: "bm_19", Seq: 19, From: FromBot, Kind: SaysMade, Text: "Check each pull request.", PeerID: "b3", Title: "QA", At: 22},
+		{ID: "bm_20", Seq: 20, From: FromBot, Kind: SaysChanged, Text: "- Model: default → opus", PeerID: "b3", Title: "QA", At: 23},
 	}, false),
 	"bots_chat_replies": NewBotChat("ch", "b1", "", []BotMessage{
 		{ID: "a1/9", Seq: 12, From: FromBot, Kind: SaysText, Text: "Both are fixed.", At: 13, PinnedAt: 15},
@@ -261,6 +266,11 @@ var serverGolden = map[string]any{
 		{ID: "m2", ChatID: "g1", Images: []string{"/Users/me/.anywhere/attachments/a.png"}, Reply: &BotQuote{ID: "m8", By: FromUser, Image: "/Users/me/.anywhere/attachments/b.png"}, At: 6},
 	}),
 	"bots_waiting_none": NewBotWaitings(nil),
+	"bots_folders": NewBotFolders([]BotFolder{
+		{Name: "Product", Color: "blue", Members: []string{"b1", "g1"}},
+		{Name: "Engineer team", Color: "gray", Icon: "🛠️", Members: []string{}},
+	}),
+	"bots_folders_none": NewBotFolders(nil),
 	"groups_list": NewGroupList([]BotGroup{
 		{ID: "g1", Name: "Release crew", Purpose: "Get 2.4 out", Lead: "b1", Notify: true, CreatedAt: 5, Members: []GroupMember{{BotID: "b1", AgentID: "a7"}, {BotID: "b2"}, {BotID: "b3", Left: true, Name: "Wren", Shape: "cloud", Color: "green"}}},
 	}),
@@ -494,7 +504,7 @@ func TestDecodeClientRejects(t *testing.T) {
 		`{"type":"bots.create","id":"1","botId":"b1","name":"","provider":"claude","access":"auto"}`,
 		`{"type":"bots.create","id":"1","botId":"b1","name":"n","access":"auto"}`,
 		`{"type":"bots.create","id":"1","botId":"b1","name":"n","provider":"claude","access":"settings"}`,
-		`{"type":"bots.create","id":"1","botId":"b1","name":"n","provider":"claude","access":"auto","purpose":"` + strings.Repeat("x", maxPurpose+1) + `"}`,
+		`{"type":"bots.create","id":"1","botId":"b1","name":"n","provider":"claude","access":"auto","purpose":"` + strings.Repeat("x", MaxPurpose+1) + `"}`,
 		`{"type":"bots.create","id":"1","name":"n","provider":"claude","access":"auto"}`,
 		`{"type":"bots.duplicate","id":"1","botId":"b2","name":"n"}`,
 		`{"type":"bots.duplicate","id":"1","botId":"b2","from":"b1"}`,
@@ -507,6 +517,11 @@ func TestDecodeClientRejects(t *testing.T) {
 		`{"type":"bots.update","id":"1","botId":"b1","name":""}`,
 		`{"type":"bots.update","id":"1","botId":"b1","access":"settings"}`,
 		`{"type":"bots.pause","id":"1","botId":"b1"}`,
+		`{"type":"bots.folder.set","id":"1","name":""}`,
+		`{"type":"bots.folder.set","id":"1","name":"n","color":"#fff"}`,
+		`{"type":"bots.folder.set","id":"1","name":"n","icon":"ops"}`,
+		`{"type":"bots.folder.delete","id":"1"}`,
+		`{"type":"bots.folder.put","id":"1","name":"n","members":[]}`,
 		`{"type":"bots.memory.set","id":"1","botId":"b1","text":""}`,
 		`{"type":"bots.memory.undo","id":"1","botId":"b1"}`,
 		`{"type":"bots.tidy.undo","id":"1","botId":"b1"}`,

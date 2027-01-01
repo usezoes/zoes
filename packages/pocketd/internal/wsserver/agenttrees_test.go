@@ -28,6 +28,7 @@ func agentTree(t *testing.T, b *bench, name string) string {
 	if err := b.s.Registry.AgentWorktree(c.Path, true); err != nil {
 		t.Fatal(err)
 	}
+	worktree.MarkAgents(c.Path, true)
 	return c.Path
 }
 

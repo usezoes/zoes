@@ -59,7 +59,7 @@ private struct SteadyLine: View {
                 if !Task.isCancelled { shown = nil }
                 return
             }
-            if let line = shown?.text, !BotDoing.goesOn(line, text) {
+            if let line = shown?.text, !text.hasPrefix(line) {
                 try? await Task.sleep(for: .seconds(max(0.7 - Date().timeIntervalSince(since), 0)))
                 guard !Task.isCancelled else { return }
                 since = .now

@@ -101,6 +101,7 @@ func (s *Server) forgetAgentTree(tree, why string) {
 	if err := s.Registry.AgentWorktree(tree, false); err != nil {
 		log.Printf("worktree: %v", err)
 	}
+	worktree.MarkAgents(tree, false)
 	if p := s.Workspace.Projects; p != nil {
 		p.Changed()
 	}

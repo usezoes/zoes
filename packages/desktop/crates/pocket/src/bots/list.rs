@@ -1,4 +1,5 @@
-use super::face::{Act, Looks, Stir, face, mascot, posing};
+use super::face::{Act, Looks, Stir, face, mascot};
+use super::folders::folder_mark;
 use super::group::cluster;
 use super::logic::{Line, Phase, failed_for_good, line};
 use super::menu::{Menu, more_button};
@@ -11,20 +12,17 @@ use crate::status::Status;
 use crate::util::{ago, now_ms};
 use agents::bot_chat::{Chat, Message};
 use agents::bots::Bot;
+use agents::folders::Folder;
 use agents::groups::Group;
 use agents::{Permission, Summary};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use store::bots::Folder;
 use theme::*;
 use workspace::tree::Axis;
 
 /// How clear the face and name of a bot that is paused or offline are.
 const AWAY: f32 = 0.5;
-/// How many faces a folded folder shows, and how large.
-const STACKED: usize = 4;
-const STACKED_FACE: f32 = 18.;
 
 /// A bot dragged by its row, drawn at the pointer.
 #[derive(Clone)]
@@ -81,17 +79,17 @@ impl Row {
         let line = line(d.away(&bot.id), status, chat.map_or("", |a| &a.error), last, &phases, ask);
         let unread = status == Some(Status::Done) && !d.agents.bots.chat(&bot.id).is_some_and(Chat::worked_for_teammate);
         let latest = threads.iter().map(|t| t.moved_at()).chain(chat.map(|a| a.updated_at)).max().unwrap_or_default();
-        let works = status == Some(Status::Working) || phases.contains(&Phase::Working);
+        let work = d.bot_work(bot, &threads);
         Self {
             id: bot.id.clone(),
             name: bot.name.clone(),
             looks: vec![Looks::of(bot)],
             busy: Vec::new(),
-            act: act(&line, failed_for_good(status, bot.limited_until), works, unread),
+            act: act(&line, failed_for_good(status, bot.limited_until), work, unread),
             when: ago(latest, now),
             unread,
             waits: d.waits_in(&bot.id).len(),
-            works,
+            works: work.is_some(),
             line,
         }
     }
@@ -117,7 +115,7 @@ impl Row {
             name: d.group_name(g),
             looks: d.group_faces(g),
             busy: g.bots().map(at_work).collect(),
-            act: act(&line, false, false, unread),
+            act: act(&line, false, None, unread),
             when: ago(latest, now),
             unread,
             waits: d.waits_in(&g.id).len(),
@@ -162,25 +160,23 @@ fn point(at: &mut Option<SharedString>, key: &SharedString, over: bool) -> bool 
     true
 }
 
-/// How a bot looks while its row says `line`.
-fn act(line: &Line, failed: bool, works: bool, unread: bool) -> Act {
+/// How a bot looks while its row says `line`, `work` being what it does at work.
+fn act(line: &Line, failed: bool, work: Option<Act>, unread: bool) -> Act {
     match line {
         Line::Offline | Line::Paused => Act::Asleep,
-        Line::Limited(_) if !works => Act::Asleep,
+        Line::Limited(_) if work.is_none() => Act::Asleep,
         Line::Asks(..) | Line::Need(_) => Act::Asking,
         _ if failed => Act::Sad,
-        _ if works => Act::Busy,
-        _ if unread => Act::Glad,
-        _ => Act::Rest,
+        _ => work.unwrap_or(if unread { Act::Glad } else { Act::Rest }),
     }
 }
 
-/// The faces a folded folder shows of the bots in it, those that need the user first.
-fn stacked<'a>(held: &[&'a Row]) -> Vec<&'a Row> {
-    let mut rows = held.to_vec();
-    rows.sort_by_key(|r| [Act::Asking, Act::Sad, Act::Busy, Act::Glad].iter().position(|a| *a == r.act).unwrap_or(usize::MAX));
-    rows.truncate(STACKED);
-    rows
+/// The dot of a folded folder: one of the bots in it waits for the user, or said something new.
+fn calls(held: &[&Row]) -> Option<Token> {
+    if held.iter().any(|r| r.act == Act::Asking) {
+        return Some(WAITING_DOT);
+    }
+    held.iter().any(|r| r.unread).then_some(ACCENT_FILL)
 }
 
 fn says(row: &Row, host: impl Fn() -> String) -> String {
@@ -270,11 +266,11 @@ impl Desktop {
         let now = now_ms();
         let shown = self.group_shown().map(|g| &g.id).or_else(|| self.bot_shown().map(|b| &b.id)).filter(|_| !self.bots.all).cloned();
         let rows = self.bots_rows(now);
-        let folders = self.store.bots.folders.clone();
+        let folders = self.agents.bots.folders();
         let listed: Vec<AnyElement> = folders
             .iter()
             .map(|f| {
-                let held: Vec<&Row> = rows.iter().filter(|(at, _)| *at == Some(f.id)).map(|(_, r)| r).collect();
+                let held: Vec<&Row> = rows.iter().filter(|(at, _)| at.as_ref().is_some_and(|at| f.is(at))).map(|(_, r)| r).collect();
                 self.folder_section(f, &held, shown.as_deref(), cx).into_any_element()
             })
             .collect();
@@ -294,10 +290,9 @@ impl Desktop {
             .children(listed)
             .when(rows.is_empty(), |d| d.child(div().absolute().top(px(8.)).left(px(10.)).text_size(px(12.5)).text_color(TEXT_3).child(i18n::t("No bots yet"))))
             .relative()
+            .on_mouse_down(MouseButton::Right, Self::opens_menu(Menu::Add, cx))
             .on_drop(cx.listener(|this, d: &DragBot, _, cx| {
-                this.store.bots.put(&d.id, None);
-                this.save_soon(cx);
-                cx.notify();
+                this.put_in_folder(&d.id, "", cx);
             }));
         let col = Column::Projects;
         let seam = seam_grip(("resize-column", col as usize), Axis::Row, move |this: &mut Self, cx| this.reset_width(col, cx), cx)
@@ -330,68 +325,63 @@ impl Desktop {
     }
 
     /// Every bot and group in the order the list shows them, with the folder each is in.
-    fn bots_rows(&self, now: i64) -> Vec<(Option<u32>, Row)> {
+    fn bots_rows(&self, now: i64) -> Vec<(Option<String>, Row)> {
         let groups = self.agents.bots.groups().map(|g| Row::of_group(self, g, now));
         let rows = groups.chain(self.agents.bots.iter().map(|b| Row::new(self, b, now))).collect();
-        self.store.bots.sorted(rows, |r: &Row| &r.id).into_iter().map(|r| (self.store.bots.folder_of(&r.id), r)).collect()
+        self.store.bots.sorted(rows, |r: &Row| &r.id).into_iter().map(|r| (self.agents.bots.folder_of(&r.id).map(|f| f.name.clone()), r)).collect()
     }
 
     fn bots_list_buttons(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let tipped = |b: Stateful<Div>, tip: &'static str| b.tooltip(move |window, cx| Tooltip::new(i18n::t(tip)).build(window, cx));
-        let new = ui::icon_button("bots-new", "plus");
+        let new = ui::icon_button("bots-new", "plus").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_bot(window, cx)));
+        let new = tipped(new, "New bot").into_any_element();
         if self.agents.bots.iter().next().is_none() {
-            return vec![tipped(new, "New bot").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_bot(window, cx))).into_any_element()];
+            return vec![new];
         }
         let grid =
             ui::icon_button("bots-all", "layout-grid").when(self.bots.all, |d| d.bg(FILL_3)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 (this.bots.all, this.bots.hovered) = (!this.bots.all, None);
                 this.focus_bot_body(window, cx);
             }));
-        let adding = self.bots.menu == Some(Menu::Add);
-        let new = tipped(new, "New").when(adding, |d| d.bg(FILL_3));
-        vec![tipped(grid, "All bots").into_any_element(), self.hang_bot_menu(Menu::Add, new, 32., true, cx).into_any_element()]
+        vec![tipped(grid, "All bots").into_any_element(), new]
     }
 
     fn folder_section(&self, f: &Folder, held: &[&Row], shown: Option<&str>, cx: &mut Context<Self>) -> Div {
-        let id = f.id;
-        let group = SharedString::from(format!("bots-folder-{id}"));
-        let open = !f.folded;
-        let menu = Menu::Folder(id);
-        let open_here = self.bots.menu.as_ref() == Some(&menu);
-        let more = more_button(("folder-more", id as usize), group.clone(), open_here);
-        let faces = div().flex().flex_none().when(open_here, |d| d.invisible()).group_hover(group.clone(), |s| s.invisible()).children(
-            stacked(held).into_iter().map(|r| {
-                div().when(r.away(), |d| d.opacity(AWAY)).child(match r.looks.as_slice() {
-                    [one] => posing(*one, r.act, STACKED_FACE),
-                    all => still_faces(all, STACKED_FACE),
-                })
-            }),
-        );
+        let (fold, drop) = (f.name.clone(), f.name.clone());
+        let group = SharedString::from(format!("bots-folder-{}", f.name));
+        let open = !self.store.bots.shut.contains(&f.name);
+        let menu = Menu::Folder(f.name.clone());
+        let at_rest = (!open).then(|| {
+            let count = div().text_size(px(13.)).child(held.len().to_string());
+            div().flex().items_center().gap(px(8.)).children(calls(held).map(|c| ui::dot(7., c))).child(count).group_hover(group.clone(), |s| s.invisible())
+        });
+        let chevron = icon(if open { "chevron-down" } else { "chevron-right" }, 14., TEXT_2);
+        let chevron = div().absolute().inset_0().flex().items_center().justify_end().invisible().group_hover(group.clone(), |s| s.visible()).child(chevron);
         let head = div()
-            .id(("folder", id as usize))
-            .h(px(28.))
+            .id(SharedString::from(format!("folder-{}", f.name)))
+            .group(group)
+            .h(px(32.))
             .px(px(8.))
             .flex()
             .items_center()
-            .gap(px(5.))
-            .rounded(px(8.))
+            .gap(px(7.))
+            .rounded(px(10.))
             .cursor_pointer()
             .text_color(TEXT_3)
-            .hover(|s| s.bg(FILL_1).text_color(TEXT))
-            .child(icon(if open { "chevron-down" } else { "chevron-right" }, 12., TEXT_3))
-            .child(icon("folder", 13., rgba(f.color)))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).font_weight(FontWeight::MEDIUM).child(f.name.clone()))
-            .when(!open, |d| d.child(faces))
+            .when(self.bots.menu.as_ref() == Some(&menu), |d| d.bg(FILL_2))
+            .hover(|s| s.bg(FILL_2))
+            .active(|s| s.bg(FILL_3))
+            .children((!f.icon.is_empty()).then(|| folder_mark(&f.icon, &f.color, 16.)))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(13.5)).child(f.name.clone()))
+            .child(div().relative().flex_none().min_w(px(14.)).h_full().flex().items_center().justify_end().children(at_rest).child(chevron))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.store.bots.toggle_folder(id);
+                this.store.bots.toggle_folder(&fold);
                 this.save_soon(cx);
                 cx.notify();
             }))
-            .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.bot_menu_at(Menu::Folder(id), e.position, cx)));
-        let head =
-            div().group(group).relative().child(head).child(div().absolute().top(px(2.)).right(px(4.)).child(self.hang_bot_menu(menu, more, 28., true, cx)));
+            .on_mouse_down(MouseButton::Right, Self::opens_menu(menu, cx));
         let rows: Vec<AnyElement> = if open { held.iter().map(|r| self.bot_row(r, shown == Some(&r.id), cx).into_any_element()).collect() } else { Vec::new() };
-        let hint = div().pl(px(25.)).pr(px(8.)).pt(px(4.)).pb(px(8.)).text_size(px(12.)).text_color(TEXT_4).child(i18n::t("Drag bots here"));
+        let hint = div().px(px(8.)).pt(px(2.)).pb(px(8.)).text_size(px(12.)).text_color(TEXT_4).child(i18n::t("Drag bots here"));
         div()
             .flex_none()
             .flex()
@@ -403,9 +393,7 @@ impl Desktop {
             .children(rows)
             .drag_over::<DragBot>(|s, _, _, _| s.bg(ACCENT_TINT))
             .on_drop(cx.listener(move |this, d: &DragBot, _, cx| {
-                this.store.bots.put(&d.id, Some(id));
-                this.save_soon(cx);
-                cx.notify();
+                this.put_in_folder(&d.id, &drop, cx);
             }))
     }
 
@@ -432,13 +420,18 @@ impl Desktop {
             .child(self.row_face(row, &group, 32., cx))
             .child(two_lines(row, Some((group.clone(), open_here)), || self.bot_host_name(&row.id)))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_bot(&open, window, cx)))
-            .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.bot_menu_at(Menu::Bot(context.clone()), e.position, cx)))
+            .on_mouse_down(MouseButton::Right, Self::opens_menu(Menu::Bot(context), cx))
             .on_drag(DragBot { id: row.id.clone(), name: row.name.clone(), looks: row.looks.clone() }, |d, _, _, cx| cx.new(|_| d.clone()))
             .drag_over::<DragBot>(|s, _, _, _| s.bg(ACCENT_TINT))
             .on_drop(cx.listener(move |this, d: &DragBot, _, cx| {
                 let listed: Vec<String> = this.bots_rows(now_ms()).into_iter().map(|(_, r)| r.id).collect();
                 this.store.bots.put_before(&d.id, &before, &listed);
                 this.save_soon(cx);
+                let name = |bot: &str| this.agents.bots.folder_of(bot).map(|f| f.name.clone()).unwrap_or_default();
+                let to = name(&before);
+                if to != name(&d.id) {
+                    this.put_in_folder(&d.id, &to, cx);
+                }
                 cx.notify();
             }));
         div()
@@ -453,7 +446,7 @@ impl Desktop {
     fn row_face(&self, row: &Row, key: &SharedString, side: f32, cx: &App) -> Div {
         let (pointed, still) = (self.bots.hovered.as_ref() == Some(key), cx.reduce_motion() || self.capturing);
         let face = match row.looks.as_slice() {
-            [one] if row.busy.is_empty() => div().child(mascot(format!("face-{}", row.id), *one, row.act, side, still).stir(row.stir(pointed))),
+            [one] if row.busy.is_empty() => div().child(mascot(format!("face-{}", row.id), *one, row.act, side, still).of(&row.id).stir(row.stir(pointed))),
             all => cluster(all.len(), side, |i, side| {
                 let (act, stir) = if row.busy[i] { (Act::Busy, Stir::Works) } else { (Act::Rest, Stir::None) };
                 mascot(format!("face-{}-{i}", row.id), all[i], act, side, still).stir(if pointed { Stir::Pointed } else { stir })
@@ -479,9 +472,9 @@ impl Desktop {
     pub(super) fn bots_grid(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let now = now_ms();
         let rows = self.bots_rows(now);
-        let folders = &self.store.bots.folders;
+        let folders = self.agents.bots.folders();
         let mut sections: Vec<(String, Vec<&Row>)> =
-            folders.iter().map(|f| (f.name.clone(), rows.iter().filter(|(at, _)| *at == Some(f.id)).map(|(_, r)| r).collect())).collect();
+            folders.iter().map(|f| (f.name.clone(), rows.iter().filter(|(at, _)| at.as_ref().is_some_and(|at| f.is(at))).map(|(_, r)| r).collect())).collect();
         let loose = if folders.is_empty() { String::new() } else { i18n::t("Not in a folder").to_string() };
         sections.push((loose, rows.iter().filter(|(at, _)| at.is_none()).map(|(_, r)| r).collect()));
         let cards = |held: Vec<&Row>, cx: &mut Context<Self>| {
@@ -528,14 +521,15 @@ impl Desktop {
             .child(self.row_face(row, &key, 44., cx))
             .child(two_lines(row, None, || self.bot_host_name(&row.id)))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_bot(&open, window, cx)))
-            .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.bot_menu_at(Menu::Bot(context.clone()), e.position, cx)))
+            .on_mouse_down(MouseButton::Right, Self::opens_menu(Menu::Bot(context), cx))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::face::Looks;
-    use super::{Act, Line, Row, Stir, act, point, stacked};
+    use super::{Act, Line, Row, Stir, act, calls, point};
+    use theme::{ACCENT_FILL, WAITING_DOT};
 
     fn row(id: &str, act: Act) -> Row {
         Row {
@@ -553,22 +547,22 @@ mod tests {
     }
 
     #[test]
-    fn a_folded_folder_shows_who_needs_the_user_first_and_no_more_than_fit() {
-        let rows = [row("rest", Act::Rest), row("glad", Act::Glad), row("off", Act::Asleep), row("busy", Act::Busy), row("asks", Act::Asking)];
-        let ids: Vec<&str> = stacked(&rows.iter().collect::<Vec<_>>()).iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(ids, ["asks", "busy", "glad", "rest"]);
+    fn a_folded_folder_says_that_a_bot_in_it_waits_before_that_one_is_unread() {
+        let (rest, unread, asks) = (row("rest", Act::Rest), Row { unread: true, ..row("new", Act::Glad) }, row("asks", Act::Asking));
+        assert_eq!([calls(&[&rest]), calls(&[&rest, &unread]), calls(&[&unread, &asks])], [None, Some(ACCENT_FILL), Some(WAITING_DOT)]);
     }
 
     #[test]
     fn a_bots_face_says_what_its_row_does_most_urgent_first() {
-        assert_eq!(act(&Line::Paused, true, true, true), Act::Asleep);
-        assert_eq!(act(&Line::Need(1), true, true, false), Act::Asking);
-        assert_eq!([act(&Line::Limited(9), false, false, true), act(&Line::Limited(9), false, true, false)], [Act::Asleep, Act::Busy]);
-        assert_eq!(act(&Line::Failed("No space left".into()), true, true, true), Act::Sad);
-        assert_eq!(act(&Line::Asks("Which?".into(), 1), false, true, true), Act::Asking);
-        assert_eq!(act(&Line::Said("On it".into()), false, true, true), Act::Busy);
-        assert_eq!(act(&Line::Said("Done".into()), false, false, true), Act::Glad);
-        assert_eq!(act(&Line::Said("Done".into()), false, false, false), Act::Rest);
+        const WORK: Option<Act> = Some(Act::Running);
+        assert_eq!(act(&Line::Paused, true, WORK, true), Act::Asleep);
+        assert_eq!(act(&Line::Need(1), true, WORK, false), Act::Asking);
+        assert_eq!([act(&Line::Limited(9), false, None, true), act(&Line::Limited(9), false, WORK, false)], [Act::Asleep, Act::Running]);
+        assert_eq!(act(&Line::Failed("No space left".into()), true, WORK, true), Act::Sad);
+        assert_eq!(act(&Line::Asks("Which?".into(), 1), false, WORK, true), Act::Asking);
+        assert_eq!(act(&Line::Said("On it".into()), false, WORK, true), Act::Running);
+        assert_eq!(act(&Line::Said("Done".into()), false, None, true), Act::Glad);
+        assert_eq!(act(&Line::Said("Done".into()), false, None, false), Act::Rest);
     }
 
     #[test]

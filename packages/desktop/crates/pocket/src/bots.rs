@@ -10,6 +10,7 @@ mod duplicate;
 mod face;
 mod find;
 mod fold;
+mod folders;
 mod follow;
 mod group;
 mod list;
@@ -17,12 +18,14 @@ mod logic;
 mod memory;
 mod menu;
 mod model;
+mod naming;
 mod outbox;
 mod page;
 mod panel;
 mod pictures;
 mod prs;
 mod settings;
+mod tab_row;
 mod threads;
 mod tidied;
 mod tools;
@@ -36,6 +39,7 @@ use crate::status::Status;
 use agents::bot_chat::Message;
 use agents::bots::{Bot, BotEvent, Edit, Memory, Verb};
 use agents::{Agents, Summary};
+use beside::Half;
 pub(crate) use beside::LEAST as BESIDE_LEAST;
 use dialog::Dialog;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
@@ -80,8 +84,7 @@ pub(crate) struct Bots {
     pub(crate) menu: Option<Menu>,
     /// Where the menu was asked for with a right click; `None` hangs it from its button.
     menu_at: Option<Point<Pixels>>,
-    /// Shuts the bot menu's flyout once the pointer has left its row for long enough.
-    flyout: Option<Task<()>>,
+    flyout: menu::Flyout,
     /// The row or card under the pointer, whose mascot stirs.
     hovered: Option<SharedString>,
     /// The menu of the models the bot on screen can run.
@@ -111,8 +114,11 @@ pub(crate) struct Bots {
     prs: prs::Prs,
     made: chat::Made,
     groups: group::Groups,
+    naming: naming::Naming,
     beside: beside::Beside,
     find: find::Find,
+    emoji: chat::emoji::Emoji,
+    previews: chat::preview::Previews,
     going: outbox::Going,
     pictures: Entity<pictures::Pictures>,
 }
@@ -146,11 +152,13 @@ impl Bots {
         let models = model::picker(window, cx);
         let (groups, group_subs) = group::Groups::new(window, cx);
         let (find, find_sub) = find::Find::new(window, cx);
+        let (emoji, emoji_sub) = chat::emoji::Emoji::new(window, cx);
         let (tools, tool_subs) = tools::ToolsState::new(window, cx);
         let copies = store.home().join("host-images");
         let pictures = cx.new(|_| pictures::Pictures::new(copies));
         let mut subs = vec![
             find_sub,
+            emoji_sub,
             cx.subscribe_in(&models, window, Desktop::on_bot_models),
             cx.observe(&models, |_, _, cx| cx.notify()),
             cx.subscribe(&models.read(cx).search.clone(), |_, _, _: &InputEvent, cx| cx.notify()),
@@ -188,7 +196,7 @@ impl Bots {
             glide: Glide::from(if store.bots.side_shut { 0. } else { 1. }).response(panel::RESPONSE),
             menu: None,
             menu_at: None,
-            flyout: None,
+            flyout: menu::Flyout::default(),
             hovered: None,
             models,
             dialog: None,
@@ -210,8 +218,11 @@ impl Bots {
             prs: prs::Prs::default(),
             made: chat::Made::default(),
             groups,
+            naming: naming::Naming::default(),
             beside: beside::Beside::default(),
             find,
+            emoji,
+            previews: Default::default(),
             going: outbox::Going::default(),
             pictures,
         };
@@ -312,7 +323,7 @@ impl Desktop {
     }
 
     /// The chat the page's body shows: a bot's main chat by the bot's id, a thread or a group by its own.
-    fn bot_body_chat(&self) -> Option<String> {
+    pub(crate) fn bot_body_chat(&self) -> Option<String> {
         if let Some(g) = self.group_shown().filter(|_| !self.bots.all) {
             return Some(g.id.clone());
         }
@@ -357,9 +368,7 @@ impl Desktop {
         if self.bots.menu == Some(menu::Menu::Find) {
             self.bots.menu = None;
         }
-        if let Some(bot) = self.bot_shown() {
-            self.bots.strip.scroll_to_item(tabs_of(&self.bots, &self.agents, &bot.id).index());
-        }
+        self.reveal_tab(Half::Chat);
         let chat = self.bot_body_chat();
         self.focus_bot_chat(chat.as_deref(), window, cx);
     }
@@ -608,6 +617,7 @@ impl Desktop {
             // A new link lists them again, and what changed while there was none is in no other event.
             BotEvent::List { .. } => self.ask_panel(),
             BotEvent::Groups(_) => self.group_made(window, cx),
+            BotEvent::Folders { source, .. } => self.hand_over_folders(&source),
             BotEvent::GroupNotCreated { group, reason } => self.group_not_made(&group, reason, cx),
             BotEvent::Sent(message) => self.settle_held(&message, None, cx),
             BotEvent::Unsent { message, reason } => self.settle_held(&message, Some(&reason), cx),
@@ -618,7 +628,6 @@ impl Desktop {
             | BotEvent::Doing { .. }
             | BotEvent::GroupSaid { .. }
             | BotEvent::GroupDoing { .. }
-            | BotEvent::Steps { .. }
             | BotEvent::FollowUps { .. } => {}
         }
         cx.notify();

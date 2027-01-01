@@ -39,6 +39,9 @@ pub enum Says {
     Answer,
     /// A teammate waits for the user, in its own chat.
     Waits,
+    /// The bot made the bot `peer_id`, or changed it.
+    Made,
+    Changed,
     #[serde(other)]
     Unknown,
 }
@@ -70,8 +73,6 @@ pub struct Message {
     pub to: Vec<String>,
     /// In a group, the message in which one bot asked others for what this is part of.
     pub under: String,
-    /// How many tool calls came before it.
-    pub steps: usize,
     /// A thread's answer that the main chat was told of, or the bot's that `peer_id` was.
     pub told: bool,
     /// A message of the user's the bot didn't get, for the reason in `error`.
@@ -143,9 +144,6 @@ pub struct Waiting {
     pub said: Said,
 }
 
-/// The emoji a message can be given, as pocketd takes them.
-pub const REACTIONS: [&str; 14] = ["👍", "👎", "❤️", "😂", "🎉", "😮", "🔥", "👏", "🙏", "🤔", "👀", "✅", "🚀", "💯"];
-
 /// An emoji on a message, `by` "user" or a bot's id.
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -216,9 +214,10 @@ impl Message {
         main && self.kind == Says::Text && self.from == From::Bot && !self.thread_id.is_empty()
     }
 
-    /// Whether it passed between a thread and the main chat or another thread, or between two bots, not to or from the user.
+    /// Whether it passed between a thread and the main chat or another thread, or between two bots, not to or from the user, or says what
+    /// became of a bot.
     pub fn relayed(&self, main: bool) -> bool {
-        self.kind == Says::Passed || matches!(self.from, From::Main | From::Thread | From::Teammate) || self.answers(main)
+        matches!(self.kind, Says::Passed | Says::Made | Says::Changed) || matches!(self.from, From::Main | From::Thread | From::Teammate) || self.answers(main)
     }
 
     /// Whether it is a line that says how something ended: a permission that was answered, or a thread's own stop.
@@ -242,9 +241,11 @@ impl Message {
         }
     }
 
-    /// Whether the chat has a row for it: what a thread was asked is on its card in the main chat.
+    /// Whether the chat has a row for it: what a thread was asked is on its card in the main chat, and a permission that
+    /// went away unanswered is nothing to read.
     pub(crate) fn has_row(&self, main: bool) -> bool {
-        self.kind != Says::Unknown && self.from != From::Unknown && !(main && self.from == From::Main)
+        let gone = self.kind == Says::Ask && self.is_line(main) && self.answer.is_none();
+        self.kind != Says::Unknown && self.from != From::Unknown && !(main && self.from == From::Main) && !gone
     }
 
     /// What it asks, while the bot waits for the user.
@@ -363,11 +364,6 @@ impl Chat {
         self.messages.iter().find(|m| m.from == From::Main && m.thread_id == thread)
     }
 
-    /// When its agent was last given work, in unix ms: another thread's word to it isn't any.
-    pub fn asked_at(&self) -> Option<i64> {
-        self.messages.iter().rev().find(|m| matches!(m.from, From::User | From::Main)).map(|m| m.at)
-    }
-
     /// Whether its bot last worked for a teammate, which hears of it, and not for the user.
     pub fn worked_for_teammate(&self) -> bool {
         let mut own = self.messages.iter().rev().filter(|m| m.thread_id.is_empty());
@@ -385,7 +381,7 @@ impl Chat {
         rows.iter().position(|r| match r {
             Row::Said { ix, .. } => *ix == at,
             Row::Answers { first, last, .. } => (*first..=*last).contains(&at),
-            Row::Time(_) | Row::Answered(_) => false,
+            Row::Time { .. } | Row::Answered(_) => false,
         })
     }
 
@@ -398,8 +394,8 @@ impl Chat {
 /// One row of a chat.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Row {
-    /// When the messages under it were said, in unix ms.
-    Time(i64),
+    /// When the message `ix` under it was said, in unix ms.
+    Time { ix: usize, at: i64 },
     /// The message `ix`.
     Said { ix: usize, gap: Gap },
     /// The threads' answers among the messages `first` to `last`, as one line.
@@ -433,7 +429,7 @@ pub fn rows(messages: &[Message], main: bool) -> Vec<Row> {
     for (ix, m) in messages.iter().enumerate().filter(|(_, m)| m.has_row(main)) {
         let paused = before.is_none_or(|b| m.at - b.at >= PAUSE);
         if paused && m.at > 0 {
-            rows.push(Row::Time(m.at));
+            rows.push(Row::Time { ix, at: m.at });
         }
         let gap = match before.filter(|_| !paused) {
             Some(b) if b.answers(main) && m.from == From::Bot => Gap::After,
@@ -449,7 +445,7 @@ pub fn rows(messages: &[Message], main: bool) -> Vec<Row> {
         if m.answers(main) && (rows.len() - run >= MANY || matches!(rows[run], Row::Answers { .. })) {
             let (first, gap) = match rows[run] {
                 Row::Said { ix, gap } | Row::Answers { first: ix, gap, .. } => (ix, gap),
-                Row::Time(_) | Row::Answered(_) => unreachable!("a run starts at an answer"),
+                Row::Time { .. } | Row::Answered(_) => unreachable!("a run starts at an answer"),
             };
             rows.truncate(run);
             rows.push(Row::Answers { first, last: ix, gap });
@@ -472,7 +468,7 @@ pub fn reports(messages: &[Message], main: bool) -> HashSet<String> {
 /// A row's name, the same while the messages around it change.
 pub fn row_id(messages: &[Message], row: Row) -> String {
     match row {
-        Row::Time(at) => format!("at {at}"),
+        Row::Time { ix, .. } => format!("over {}", messages[ix].id),
         Row::Said { ix, .. } => messages[ix].id.clone(),
         Row::Answered(ix) => format!("{} answered", messages[ix].id),
         Row::Answers { first, last, .. } => format!("{} to {}", messages[first].id, messages[last].id),
@@ -604,9 +600,19 @@ mod tests {
         ];
         let near = |r: &Row| matches!(r, Row::Said { gap: Gap::Near, .. });
         let rows = rows(&list, true);
-        assert_eq!(rows.iter().filter(|r| matches!(r, Row::Time(_))).count(), 2);
+        assert_eq!(rows.iter().filter(|r| matches!(r, Row::Time { .. })).count(), 2);
         let close: Vec<String> = rows.iter().filter(|r| near(r)).map(|r| row_id(&list, *r)).collect();
         assert_eq!(close, ["c"]);
+    }
+
+    #[test]
+    fn the_time_over_a_message_just_sent_stays_the_same_row_once_pocketd_says_when_it_came() {
+        let ids = |at: i64| {
+            let list = [says("a", 1, From::Bot, 0), Message { at, ..says("b", 2, From::User, 0) }];
+            rows(&list, true).iter().map(|r| row_id(&list, *r)).collect::<Vec<_>>()
+        };
+        let sent = ids(PAUSE * 2);
+        assert_eq!((sent.len(), &sent), (4, &ids(PAUSE * 2 + 40)));
     }
 
     #[test]
@@ -617,9 +623,16 @@ mod tests {
             rows(&list, main).iter().filter(|r| matches!(r, Row::Said { gap: Gap::Near, .. })).count()
         };
         assert_eq!(near(ask.clone(), true), 2);
-        assert_eq!(near(Message { closed: true, ..ask }, true), 0);
+        assert_eq!(near(Message { closed: true, answer: Some(Answer::default()), ..ask }, true), 0);
         let ended = Message { kind: Says::Ended, ..says("b", 2, From::Bot, 0) };
         assert_eq!((near(ended.clone(), true), near(ended, false)), (2, 0));
+    }
+
+    #[test]
+    fn a_permission_that_went_away_unanswered_leaves_no_row_and_no_time() {
+        let ask = Message { kind: Says::Ask, ask: Some(Permission::default()), closed: true, ..says("b", 2, From::Bot, 40) };
+        let of = |ask: Message| rows(&[says("a", 1, From::Bot, 0), ask], false).len();
+        assert_eq!((of(ask.clone()), of(Message { answer: Some(Answer::default()), ..ask })), (2, 4));
     }
 
     #[test]
@@ -691,15 +704,6 @@ mod tests {
         list.into_iter().for_each(|m| c.put(m));
         assert_eq!((c.brief("t"), c.brief("other")), (Some(&brief), None));
         assert_eq!(c.last_said().map(|m| m.id.as_str()), Some("u"), "a thread's words aren't the main chat's");
-    }
-
-    #[test]
-    fn an_agent_works_since_the_user_or_the_main_chat_last_wrote() {
-        let mut c = Chat::default();
-        [says("a", 1, From::Main, 1), says("b", 2, From::User, 5), says("c", 3, From::Bot, 9), says("d", 4, From::Thread, 9)]
-            .into_iter()
-            .for_each(|m| c.put(m));
-        assert_eq!(c.asked_at(), Some(5 * 60_000 + 1));
     }
 
     #[test]

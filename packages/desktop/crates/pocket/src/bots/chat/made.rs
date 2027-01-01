@@ -78,11 +78,6 @@ impl Made {
         }
     }
 
-    /// Whether `tree` holds a change to `file`, as far as git was asked.
-    pub(in crate::bots) fn changed(&self, tree: &str, file: &str) -> bool {
-        self.trees.get(tree).and_then(|t| t.code.as_ref()).is_some_and(|c| c.files.iter().any(|f| f.path == file))
-    }
-
     fn just_asked(&self, thread: &str, now: Instant) -> bool {
         self.asked.get(thread).is_some_and(|at| now.duration_since(*at) < TAKEN_UP)
     }

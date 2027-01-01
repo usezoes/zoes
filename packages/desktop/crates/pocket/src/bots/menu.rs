@@ -1,7 +1,8 @@
 use super::Page;
 use super::beside::TOOLS;
-use super::chat::PICKER;
+use super::chat::{EMOJI_W, QUICK_W};
 use super::dialog::Dialog;
+use super::folders::folder_mark;
 use super::group::Side;
 use crate::composer::launch::{access_rows, switch_choices};
 use crate::desktop::Desktop;
@@ -24,8 +25,9 @@ pub(crate) enum Menu {
     Bot(String),
     /// `Bot` with the folders its "Move to" offers beside it.
     Move(String),
+    /// What there is to make, from a right click on the list.
     Add,
-    Folder(u32),
+    Folder(String),
     Thread(String),
     /// The tools to open beside a chat, from the + after its tabs.
     NewTab,
@@ -38,12 +40,24 @@ pub(crate) enum Menu {
     Project,
     Tidy,
     Changes,
-    /// The emoji for a message.
-    React {
-        /// The bot or group it is of.
+    /// What a right click on a message of the bot or group `of` offers.
+    Message {
+        chat: String,
         of: String,
         message: String,
     },
+    /// A few emoji for a message of the bot or group `of`.
+    React {
+        of: String,
+        message: String,
+    },
+    /// All the emoji for it, in the place of `React` or `Message`.
+    Emoji {
+        of: String,
+        message: String,
+    },
+    /// All the emoji, for the folder in the dialog.
+    FolderIcon,
     /// The search of the chat on screen, which ⌘F opens.
     Find,
     /// The dialog's own pickers.
@@ -61,6 +75,7 @@ impl Menu {
     pub(super) fn home(&self) -> Menu {
         match self {
             Menu::Move(bot) => Menu::Bot(bot.clone()),
+            Menu::Emoji { of, message } => Menu::React { of: of.clone(), message: message.clone() },
             menu => menu.clone(),
         }
     }
@@ -69,7 +84,8 @@ impl Menu {
         match self {
             Menu::Access => 280.,
             Menu::Changes => 300.,
-            Menu::React { .. } => PICKER + 2. * PAD,
+            Menu::Message { .. } | Menu::React { .. } => QUICK_W + 2. * PAD,
+            Menu::Emoji { .. } | Menu::FolderIcon => EMOJI_W,
             _ => 220.,
         }
     }
@@ -81,28 +97,60 @@ const GAP: f32 = 4.;
 /// How long the flyout stays while the pointer crosses another row on its way there.
 const CROSSES: std::time::Duration = std::time::Duration::from_millis(180);
 
+/// The menu that flies out of the one open, and the pointer on its way there.
+#[derive(Default)]
+pub(super) struct Flyout {
+    at: Rc<Cell<Option<Bounds<Pixels>>>>,
+    trail: Trail,
+    /// Shuts it unless the pointer arrives in time.
+    shuts: Option<Task<()>>,
+}
+
+/// Where the pointer was some way back, as one move of the mouse is too short to tell where it is going.
+#[derive(Default)]
+struct Trail {
+    from: Point<Pixels>,
+    at: Point<Pixels>,
+}
+
+impl Trail {
+    fn moved(&mut self, to: Point<Pixels>) {
+        if (to - self.at).magnitude() >= 8. {
+            (self.from, self.at) = (self.at, to);
+        }
+    }
+}
+
+/// Whether the pointer went from `from` to `now` towards the near edge of `menu`.
+fn heads_to(menu: Bounds<Pixels>, from: Point<Pixels>, now: Point<Pixels>) -> bool {
+    let near = if from.x < menu.left() { menu.left() } else { menu.right() };
+    let gone = (now.x - from.x) / (near - from.x);
+    let edge = |y: Pixels| from.y + (y - from.y) * gone;
+    gone > 0. && (edge(menu.top())..=edge(menu.bottom())).contains(&now.y)
+}
+
 /// How the menu open turns into another once the pointer is on one of its rows.
 #[derive(Debug, PartialEq)]
 enum Turn {
     Stay,
     Now,
-    /// Once the pointer has settled there, as it may only be crossing the row.
-    Settled,
+    /// Unless the pointer reaches the flyout first, as it is only crossing the row.
+    Soon,
 }
 
 impl Turn {
-    fn of(open: Option<&Menu>, to: &Menu) -> Self {
+    fn of(open: Option<&Menu>, to: &Menu, crossing: bool) -> Self {
         match (open, to) {
             (Some(open), _) if open == to || open.home() != to.home() => Turn::Stay,
-            (Some(_), Menu::Move(_)) => Turn::Now,
-            (Some(_), _) => Turn::Settled,
+            (Some(Menu::Move(_)), _) if crossing => Turn::Soon,
+            (Some(_), _) => Turn::Now,
             (None, _) => Turn::Stay,
         }
     }
 }
 
 /// `row` doing `act` once its menu has shut.
-fn acts(row: Stateful<Div>, act: impl Fn(&mut Desktop, &mut Window, &mut Context<Desktop>) + 'static, cx: &mut Context<Desktop>) -> AnyElement {
+pub(super) fn acts(row: Stateful<Div>, act: impl Fn(&mut Desktop, &mut Window, &mut Context<Desktop>) + 'static, cx: &mut Context<Desktop>) -> AnyElement {
     row.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
         this.bots.menu = None;
         act(this, window, cx);
@@ -118,9 +166,12 @@ impl Desktop {
         let trigger = ui::popover_trigger(
             button,
             open.is_some(),
-            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                 this.close_menus(cx);
                 (this.bots.menu, this.bots.menu_at) = (Some(menu.clone()), None);
+                if menu == Menu::FolderIcon {
+                    this.all_emoji(window, cx);
+                }
                 cx.notify();
             }),
         );
@@ -130,10 +181,15 @@ impl Desktop {
                     this.bots.menu = None;
                     cx.notify();
                 })),
+                Menu::React { .. } => self.bot_menu_view(&m, cx).rounded_full(),
                 _ => self.bot_menu_view(&m, cx),
             };
             let body = ui::menu_in("bot-menu-in", view);
-            if right { ui::dropdown_right(top, body) } else { ui::dropdown(top, body) }
+            match m {
+                Menu::Emoji { .. } => over(body, right),
+                _ if right => ui::dropdown_right(top, body),
+                _ => ui::dropdown(top, body),
+            }
         });
         div().relative().min_w_0().child(trigger).children(drop)
     }
@@ -145,6 +201,14 @@ impl Desktop {
         cx.notify();
     }
 
+    /// Opens `menu` where the right click lands, and not that of what lies under it.
+    pub(super) fn opens_menu(menu: Menu, cx: &mut Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+            cx.stop_propagation();
+            this.bot_menu_at(menu.clone(), e.position, cx);
+        })
+    }
+
     /// The menu a right click opened.
     pub(super) fn bot_context_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (menu, at) = (self.bots.menu.as_ref()?, self.bots.menu_at?);
@@ -154,18 +218,25 @@ impl Desktop {
 
     /// `menu`, beside the one it flies out of when there is one.
     fn bot_menu_view(&self, menu: &Menu, cx: &mut Context<Self>) -> Stateful<Div> {
-        let flown: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::default();
+        if matches!(menu, Menu::Emoji { .. } | Menu::FolderIcon) {
+            return self.emoji_view(menu, cx);
+        }
+        let flown = self.bots.flyout.at.clone();
         let (home, at) = (menu.home(), flown.clone());
         let flyout = (home != *menu).then(|| {
             let panel = menu_panel("bot-flyout", menu, self.menu_rows(menu, None, cx)).on_hover(cx.listener(|this, over: &bool, _, _| {
                 if *over {
-                    this.bots.flyout = None;
+                    this.bots.flyout.shuts = None;
                 }
             }));
             fly_out(home.width(), div().on_children_prepainted(move |drawn, _, _| at.set(drawn.first().copied())).child(panel))
         });
+        if flyout.is_none() {
+            flown.set(None);
+        }
         let rows = self.menu_rows(&home, flyout, cx);
-        menu_panel("bot-menu", &home, rows).on_mouse_down_out(cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+        let follow = cx.listener(|this, e: &MouseMoveEvent, _, _| this.bots.flyout.trail.moved(e.position));
+        menu_panel("bot-menu", &home, rows).on_mouse_move(follow).on_mouse_down_out(cx.listener(move |this, e: &MouseDownEvent, _, cx| {
             if !flown.get().is_some_and(|b| b.contains(&e.position)) {
                 this.bots.menu = None;
                 cx.notify();
@@ -175,23 +246,25 @@ impl Desktop {
 
     /// Turns the menu open into `to` while the pointer is on the row this is for.
     fn turns_to(to: Menu, cx: &mut Context<Self>) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
-        cx.listener(move |this, over: &bool, _, cx| {
+        cx.listener(move |this, over: &bool, window, cx| {
             if !*over {
                 return;
             }
-            this.bots.flyout = None;
-            match Turn::of(this.bots.menu.as_ref(), &to) {
+            let flyout = &mut this.bots.flyout;
+            flyout.shuts = None;
+            let crossing = flyout.at.get().is_some_and(|menu| heads_to(menu, flyout.trail.from, window.mouse_position()));
+            match Turn::of(this.bots.menu.as_ref(), &to, crossing) {
                 Turn::Stay => {}
                 Turn::Now => {
                     this.bots.menu = Some(to.clone());
                     cx.notify();
                 }
-                Turn::Settled => {
+                Turn::Soon => {
                     let to = to.clone();
-                    this.bots.flyout = Some(cx.spawn(async move |this, cx| {
+                    this.bots.flyout.shuts = Some(cx.spawn(async move |this, cx| {
                         cx.background_executor().timer(CROSSES).await;
                         this.update(cx, |this, cx| {
-                            if Turn::of(this.bots.menu.as_ref(), &to) != Turn::Stay {
+                            if Turn::of(this.bots.menu.as_ref(), &to, false) != Turn::Stay {
                                 this.bots.menu = Some(to);
                                 cx.notify();
                             }
@@ -215,17 +288,18 @@ impl Desktop {
                 let bot = acts(ui::menu_row("bot-new", "bot", "New bot", None), |this, window, cx| this.new_bot(window, cx), cx);
                 [bot].into_iter().chain(group).chain([new_folder_row(None, cx)]).collect()
             }
-            Menu::Folder(id) => folder_rows(*id, cx),
+            Menu::Folder(name) => folder_rows(name, cx),
             Menu::Thread(id) => self.thread_rows(id, cx),
             Menu::NewTab | Menu::Beside => tool_rows(cx),
-            // Drawn by `bot_tools_view` and `find_over`.
-            Menu::Tools | Menu::Find => Vec::new(),
+            // Drawn by `bot_tools_view`, `find_over` and `emoji_view`.
+            Menu::Tools | Menu::Find | Menu::Emoji { .. } | Menu::FolderIcon => Vec::new(),
             Menu::Agent => self.bot_agent_rows(cx),
             Menu::Access => self.bot_access_rows(cx),
             Menu::Project => self.bot_project_rows(cx),
             Menu::Tidy => self.bot_tidy_rows(cx),
             Menu::Changes => self.bot_changes_rows(cx),
-            Menu::React { of, message } => self.reaction_rows(of, message, cx),
+            Menu::Message { chat, of, message } => self.message_rows(chat, of, message, cx),
+            Menu::React { of, message } => vec![self.quick_emoji(of, message, cx).into_any_element()],
             Menu::Pick(field) => self.pick_rows(*field, cx),
         }
     }
@@ -286,22 +360,18 @@ impl Desktop {
     }
 
     fn move_rows(&self, bot: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let at = self.store.bots.folder_of(bot);
-        let to = |folder: Option<u32>| {
-            let bot = bot.to_string();
-            move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
-                this.store.bots.put(&bot, folder);
-                this.save_soon(cx);
-            }
+        let at = self.agents.bots.folder_of(bot);
+        let to = |folder: &str| {
+            let (bot, folder) = (bot.to_string(), folder.to_string());
+            move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| this.put_in_folder(&bot, &folder, cx)
         };
-        let mut rows: Vec<AnyElement> = self
-            .store
-            .bots
-            .folders
-            .iter()
-            .map(|f| acts(folder_pick(("bot-folder", f.id as usize), rgba(f.color), &f.name, at == Some(f.id)), to(Some(f.id)), cx))
+        let mut rows: Vec<AnyElement> = (self.agents.bots.folders().iter().enumerate())
+            .map(|(i, f)| {
+                let on = at.is_some_and(|at| at.is(&f.name));
+                acts(folder_pick(("bot-folder", i), folder_mark(&f.icon, &f.color, 15.), &f.name, on), to(&f.name), cx)
+            })
             .collect();
-        rows.push(acts(folder_pick("bot-no-folder", TEXT_2, i18n::t("No folder"), at.is_none()), to(None), cx));
+        rows.push(acts(folder_pick("bot-no-folder", icon("folder", 14., TEXT_2), i18n::t("No folder"), at.is_none()), to(""), cx));
         rows.push(ui::menu_divider().into_any_element());
         rows.push(new_folder_row(Some(bot.to_string()), cx));
         rows
@@ -462,6 +532,13 @@ fn menu_panel(id: &'static str, menu: &Menu, rows: Vec<AnyElement>) -> Stateful<
         .children(rows)
 }
 
+/// `menu` over the button it hangs from, from its right edge when `right`.
+fn over(menu: impl IntoElement, right: bool) -> Div {
+    let anchor = if right { Anchor::BottomRight } else { Anchor::BottomLeft };
+    let menu = deferred(anchored().anchor(anchor).snap_to_window_with_margin(px(8.)).child(menu)).with_priority(1);
+    div().absolute().top(px(-4.)).map(|d| if right { d.right_0() } else { d.left_0() }).child(menu)
+}
+
 /// `menu` beside the menu `width` wide whose row this is in, on the side with room. That menu stays where it is.
 fn fly_out(width: f32, menu: Div) -> Div {
     let beside = Bounds::new(point(px(-PAD), px(-PAD)), size(px(width), px(ui::MENU_ROW_H)));
@@ -481,23 +558,17 @@ fn new_folder_row(bot: Option<String>, cx: &mut Context<Desktop>) -> AnyElement 
 }
 
 /// A folder to put a bot in, with a check in its icon's place when the bot is there.
-fn folder_pick(id: impl Into<ElementId>, color: impl Into<Hsla>, name: &str, on: bool) -> Stateful<Div> {
-    let lead = if on { icon("check", 14., TEXT) } else { icon("folder", 14., color) };
+fn folder_pick(id: impl Into<ElementId>, mark: impl IntoElement, name: &str, on: bool) -> Stateful<Div> {
+    let lead = if on { icon("check", 14., TEXT).into_any_element() } else { mark.into_any_element() };
     ui::menu_pick(id, lead, name, false)
 }
 
-fn folder_rows(id: u32, cx: &mut Context<Desktop>) -> Vec<AnyElement> {
+fn folder_rows(name: &str, cx: &mut Context<Desktop>) -> Vec<AnyElement> {
+    let (edit, delete) = (name.to_string(), name.to_string());
+    let open = move |this: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>| this.open_folder_dialog(Some(edit.clone()), None, window, cx);
     vec![
-        acts(ui::menu_row("folder-edit", "pencil", "Rename and color…", None), move |this, window, cx| this.open_folder_dialog(Some(id), None, window, cx), cx),
-        acts(
-            ui::danger_row("folder-delete", "trash", "Delete folder"),
-            move |this, _, cx| {
-                this.store.bots.delete_folder(id);
-                this.save_soon(cx);
-                this.tell(i18n::t("Folder deleted. Its bots stay"), cx);
-            },
-            cx,
-        ),
+        acts(ui::menu_row("folder-edit", "pencil", "Name, icon and color…", None), open, cx),
+        acts(ui::danger_row("folder-delete", "trash", "Delete folder"), move |this, _, cx| this.delete_folder(&delete, cx), cx),
     ]
 }
 
@@ -508,22 +579,47 @@ pub(super) fn more_button(id: impl Into<ElementId>, group: SharedString, open: b
 
 #[cfg(test)]
 mod tests {
-    use super::{Menu, Turn};
+    use super::{Menu, Trail, Turn, heads_to};
+    use gpui_kit::{Bounds, Pixels, Point, point, px, size};
 
     #[test]
-    fn move_to_flies_out_at_once_and_shuts_only_when_the_pointer_settles_on_another_row() {
+    fn move_to_flies_out_and_shuts_at_once_unless_the_pointer_is_on_its_way_there() {
         let (home, flown) = (Menu::Bot("a".into()), Menu::Move("a".into()));
-        assert_eq!(Turn::of(Some(&home), &flown), Turn::Now);
-        assert_eq!(Turn::of(Some(&flown), &flown), Turn::Stay);
-        assert_eq!(Turn::of(Some(&flown), &home), Turn::Settled);
-        assert_eq!(Turn::of(Some(&home), &home), Turn::Stay);
+        assert_eq!(Turn::of(Some(&home), &flown, false), Turn::Now);
+        assert_eq!(Turn::of(Some(&flown), &flown, false), Turn::Stay);
+        assert_eq!(Turn::of(Some(&flown), &home, false), Turn::Now);
+        assert_eq!(Turn::of(Some(&flown), &home, true), Turn::Soon);
+        assert_eq!(Turn::of(Some(&home), &home, true), Turn::Stay);
+    }
+
+    fn at(x: f32, y: f32) -> Point<Pixels> {
+        point(px(x), px(y))
+    }
+
+    #[test]
+    fn only_a_pointer_going_sideways_into_its_height_heads_to_the_flyout() {
+        let (right, left) = (Bounds::new(at(224., 95.), size(px(220.), px(80.))), Bounds::new(at(-224., 95.), size(px(220.), px(80.))));
+        let from = at(110., 115.);
+        assert!(heads_to(right, from, at(120., 119.)) && heads_to(left, from, at(100., 119.)));
+        assert!(!heads_to(right, from, at(111., 127.)), "down to the next row");
+        assert!(!heads_to(right, from, at(110., 127.)), "straight down");
+        assert!(!heads_to(right, from, at(100., 119.)) && !heads_to(left, from, at(120., 119.)), "away from it");
+    }
+
+    #[test]
+    fn the_way_of_the_pointer_is_told_from_some_way_back() {
+        let mut trail = Trail::default();
+        for x in 0..=17 {
+            trail.moved(at(x as f32, 0.));
+        }
+        assert_eq!((trail.from, trail.at), (at(8., 0.), at(16., 0.)));
     }
 
     #[test]
     fn a_menu_that_shut_or_gave_way_to_another_is_left_alone() {
         let home = Menu::Bot("a".into());
-        assert_eq!(Turn::of(None, &home), Turn::Stay);
-        assert_eq!(Turn::of(Some(&Menu::Move("b".into())), &home), Turn::Stay);
-        assert_eq!(Turn::of(Some(&Menu::Add), &home), Turn::Stay);
+        assert_eq!(Turn::of(None, &home, false), Turn::Stay);
+        assert_eq!(Turn::of(Some(&Menu::Move("b".into())), &home, false), Turn::Stay);
+        assert_eq!(Turn::of(Some(&Menu::Add), &home, false), Turn::Stay);
     }
 }

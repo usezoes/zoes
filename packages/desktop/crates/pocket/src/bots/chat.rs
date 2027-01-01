@@ -8,12 +8,18 @@ mod card;
 mod commands;
 pub(super) mod composer;
 pub(super) mod doing;
+mod drafted;
+pub(super) mod emoji;
+mod files;
 mod glide;
 mod links;
 pub(super) mod look;
 mod made;
+pub(super) mod notch;
+mod page_card;
+pub(super) mod preview;
 mod quote;
-pub(super) mod react;
+mod react;
 mod relay;
 mod seek;
 mod tray;
@@ -23,12 +29,14 @@ use super::Desktop;
 use super::arrival::LANDED;
 use super::create::measure;
 use super::face::{Act, Looks, mascot};
-use super::logic::ThreadNow;
+use super::logic::{Phase, Tab, Tabs, ThreadNow};
 use crate::chat::composer::suggest::{Prompt, Suggest};
 use crate::chat::jump;
 use crate::chat::markdown::Docs;
+use crate::composer::quotes;
 use crate::explorer::mermaid::{Diagrams, Resized};
 use crate::status::Status;
+use ::chat::rich::addresses;
 use agents::Summary;
 use agents::bot_chat::{Gap, Message, Picks, Row, reports, row_id, rows};
 use agents::bots::{Bot, Page, Verb};
@@ -36,7 +44,7 @@ use agents::groups::{self, GroupVerb};
 use bubble::Near;
 use doing::Doing;
 use glide::Glide;
-use gpui_kit::component::input::{InputEvent, TextareaState};
+use gpui_kit::component::input::{InputEvent, TextDecoration, TextareaState};
 use gpui_kit::*;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -57,8 +65,9 @@ const DOING: &str = "doing";
 const TAKEN_UP: Duration = Duration::from_secs(10);
 
 pub(super) use commands::Asked;
+pub(super) use emoji::EMOJI_W;
 pub(super) use made::Made;
-pub(super) use react::PICKER;
+pub(super) use react::QUICK_W;
 
 /// The chats drawn so far, by the bot, the thread or the group each is of.
 pub(super) type Talks = HashMap<String, Talk>;
@@ -73,12 +82,14 @@ pub(super) enum Kind {
 /// A chat as this window shows it.
 pub(super) struct Talk {
     pub(super) input: Entity<TextareaState>,
+    /// What an address typed in it is written in.
+    link: Rc<Cell<Hsla>>,
     /// The `/` list over it.
     suggest: Suggest,
     /// The placeholder `input` holds, which is only set as it changes.
     hint: String,
     /// How wide the box it is typed in was drawn, and the controls after the text in it.
-    boxed: Rc<Cell<(f32, f32)>>,
+    boxed: Rc<Cell<composer::Boxed>>,
     pub(super) rows: Vec<Row>,
     ids: Vec<String>,
     /// The messages with a card under them of what their thread made.
@@ -94,6 +105,7 @@ pub(super) struct Talk {
     /// The message sent last.
     sent: String,
     doing: Doing,
+    pops: notch::Pops,
     /// Whether the row of `doing` is kept under the messages: from the first time it is needed, so that nothing drops
     /// back down as an agent rests.
     pub(super) works: bool,
@@ -106,8 +118,7 @@ pub(super) struct Talk {
     diagrams: HashMap<String, (Entity<Diagrams>, Subscription)>,
     /// The colours of each message's code, for the appearance they are of; `None` until the first are worked out.
     colours: HashMap<String, (bool, Option<look::Highlighter>)>,
-    /// The messages whose steps are shown.
-    steps: HashSet<String>,
+    files: files::Files,
     /// Whether the way back to its end is offered.
     jump: bool,
     /// What was said so far to the asks still open, by request.
@@ -115,7 +126,9 @@ pub(super) struct Talk {
     /// Goes on to an ask's next question once the pick could be seen.
     turn: Option<Task<()>>,
     turned: Option<ask::Turned>,
-    pub(super) attached: attach::Attached,
+    pub(in crate::bots) attached: attach::Attached,
+    /// Where the field starts in its box, which moves as the text goes over the controls.
+    left: ui::Eased,
     /// Whether the messages that wait are folded into a line.
     folded: bool,
     /// The message to go to, once it is held.
@@ -127,12 +140,23 @@ pub(super) struct Talk {
 
 impl Talk {
     fn new(chat: &str, window: &mut Window, cx: &mut Context<Desktop>) -> Self {
-        let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).submit_on_enter(true));
+        let link = Rc::new(Cell::new(Hsla::from(MD_LINK)));
+        let ink = link.clone();
+        let inked = move |text: &str| {
+            let style = HighlightStyle { color: Some(ink.get()), ..Default::default() };
+            addresses(text).into_iter().map(|(r, _)| TextDecoration::new(r, style)).collect()
+        };
+        let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).submit_on_enter(true).decorate(inked));
         input.update(cx, |s, _| s.set_scrollbar_renderer(Some(Rc::new(|_, _, _| Empty.into_any_element()))));
         let id = chat.to_string();
         let sub = cx.subscribe_in(&input, window, move |this, input, ev: &InputEvent, window, cx| match ev {
             InputEvent::PressEnter { shift: false, .. } => this.send_talk(&id, window, cx),
-            InputEvent::Change => this.draft_changed(Prompt::Bot(input.entity_id()), cx),
+            InputEvent::Change => {
+                if let Some(talk) = this.bots.talks.get(&id) {
+                    quotes::retoken(input, &talk.attached.quotes, cx);
+                }
+                this.draft_changed(Prompt::Bot(input.entity_id()), cx)
+            }
             _ => cx.notify(),
         });
         let list = ListState::new(0, ListAlignment::Top, px(400.));
@@ -142,6 +166,7 @@ impl Talk {
         list.set_scroll_handler(move |_, _, _| hears.set(true));
         Self {
             input,
+            link,
             suggest: Suggest::default(),
             hint: String::new(),
             boxed: Rc::default(),
@@ -155,18 +180,20 @@ impl Talk {
             scrolled,
             sent: String::new(),
             doing: Doing::default(),
+            pops: Default::default(),
             works: false,
             waits: None,
             again: None,
             docs: Docs::default(),
             diagrams: HashMap::new(),
             colours: HashMap::new(),
-            steps: HashSet::new(),
+            files: Default::default(),
             jump: false,
             picks: HashMap::new(),
             turn: None,
             turned: None,
             attached: Default::default(),
+            left: Default::default(),
             folded: false,
             wanted: None,
             lit: None,
@@ -188,12 +215,18 @@ impl Talk {
         !self.typed(cx).trim().is_empty() || !self.attached.is_empty()
     }
 
+    /// Whether something is quoted in what is typed.
+    pub(super) fn quotes(&self, cx: &App) -> bool {
+        !quotes::named(&self.typed(cx), &self.attached.quotes).is_empty()
+    }
+
     /// Lays out the rows again once the messages changed. A chat at its end glides on to the new one, for `glides`.
     pub(super) fn lay_out(&mut self, revision: u64, messages: &[Message], of: Kind, glides: bool) {
         let laid = (revision, self.works);
         if self.laid.replace(laid) == Some(laid) {
             return;
         }
+        self.pops.see(messages);
         if of == Kind::Group {
             (self.rows, self.made) = (groups::rows(messages), groups::reports(messages));
         } else {
@@ -237,9 +270,12 @@ impl Talk {
 
     /// Glides on by a frame, unless the user scrolled.
     pub(super) fn move_on(&mut self, window: &mut Window) {
-        match self.first_new().filter(|_| !self.scrolled.get()) {
+        match self.first_new() {
+            _ if self.scrolled.get() => self.glide = None,
             Some(ix) => glide::follow(&mut self.glide, ix, &self.list, window),
-            None => self.glide = None,
+            // The row it follows gave way to another: only its end is left to go to.
+            None if self.glide.take().is_some() => self.list.set_follow_mode(FollowMode::Tail),
+            None => {}
         }
         self.scrolled.set(false);
     }
@@ -355,6 +391,20 @@ impl Desktop {
         self.chat_session(chat).and_then(Status::of) == Some(Status::Working)
     }
 
+    /// What the mascot of `bot` does while it or one of its `threads` is at work: what it does in the chat on screen,
+    /// or else in the first at work.
+    pub(super) fn bot_work(&self, bot: &Bot, threads: &[ThreadNow]) -> Option<Act> {
+        let at_work = |chat: &&str| self.talk_busy(chat) || self.bots.talks.get(*chat).is_some_and(Talk::waits);
+        let shown = match self.bots.tabs.get(&bot.id).map(Tabs::at) {
+            Some(Tab::Thread(id)) => Some(id.as_str()),
+            _ => None,
+        };
+        let chats = shown.into_iter().chain([bot.id.as_str()]).chain(threads.iter().map(|t| t.thread.id.as_str()));
+        let does = |chat: &str| doing::at_work(self.agents.bots.doing(chat).filter(|_| self.talk_busy(chat)), &bot.provider).1;
+        // A thread that is only about to begin is at work too.
+        chats.into_iter().find(at_work).map(does).or_else(|| threads.iter().any(|t| t.phase == Phase::Working).then_some(Act::Thinking))
+    }
+
     /// Asks for the newest page of each bot's main chat and each group's it doesn't hold, which the list says a line of.
     pub(crate) fn ask_main_chats(&mut self) {
         let bots: Vec<String> = self.agents.bots.iter().map(|b| b.id.clone()).collect();
@@ -410,9 +460,8 @@ impl Desktop {
             talk.works |= working;
             talk.lay_out(c.revision, &c.messages, if thread.is_empty() { Kind::Main } else { Kind::Thread }, !cx.reduce_motion());
             talk.move_on(window);
-            let now = self.agents.bots.doing(&chat).filter(|_| busy).and_then(|item| doing::said(item, &bot.provider));
-            let now = working.then(|| now.unwrap_or_else(|| (i18n::t("Thinking it through…").into(), Act::Thinking)));
-            talk.again = talk.doing.set(now, Looks::of(bot), Instant::now()).map(|wait| {
+            let now = self.agents.bots.doing(&chat).filter(|_| busy);
+            talk.again = talk.doing.set(working.then(|| doing::at_work(now, &bot.provider)), &bot.id, Looks::of(bot), Instant::now()).map(|wait| {
                 cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(wait).await;
                     this.update(cx, |_, cx| cx.notify()).ok();
@@ -448,7 +497,7 @@ impl Desktop {
     pub(super) fn talk_list(&mut self, chat: &str, cx: &mut Context<Self>) -> AnyElement {
         let Some(talk) = self.bots.talks.get_mut(chat) else { return Empty.into_any_element() };
         let far = talk.far_up() && talk.glide.is_none();
-        let (state, chat) = (talk.list.clone(), chat.to_string());
+        let (state, of, chat) = (talk.list.clone(), chat.to_string(), chat.to_string());
         let rows = list(state.clone(), cx.processor(move |this, ix, _, cx| this.talk_row(&chat, ix, cx))).size_full().pt(px(glide::TOP)).pb(px(glide::BOTTOM));
         let pill = far.then(|| {
             jump::pill(cx.listener(move |_, _: &ClickEvent, _, cx| {
@@ -456,7 +505,9 @@ impl Desktop {
                 cx.notify();
             }))
         });
-        div().relative().size_full().child(rows).children(pill).into_any_element()
+        let whole = div().relative().size_full().child(rows).children(pill).into_any_element();
+        let writable = !self.agents.observe_only();
+        self.chats.select.update(cx, |s, cx| s.offers_pill(&of, whole, writable, cx)).size_full().into_any_element()
     }
 
     fn talk_row(&mut self, chat: &str, ix: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -471,7 +522,7 @@ impl Desktop {
             // A group's.
             Some(Row::Answered(_)) => return Empty.into_any_element(),
             None => (8., talk.doing.row(chat, Looks::of(&bot), cx.reduce_motion()).into_any_element()),
-            Some(Row::Time(at)) => (if ix == 0 { 4. } else { 22. }, bubble::time(at).into_any_element()),
+            Some(Row::Time { at, .. }) => (if ix == 0 { 4. } else { 22. }, bubble::time(at).into_any_element()),
             Some(Row::Answers { first, last, gap }) => {
                 let held = self.agents.bots.chat(chat).and_then(|c| c.messages.get(first..=last)).unwrap_or_default();
                 let answers: Vec<Message> = held.iter().filter(|m| m.answers(true)).cloned().collect();
@@ -481,10 +532,9 @@ impl Desktop {
             }
             Some(Row::Said { ix: at, gap }) => {
                 let Some(m) = self.agents.bots.chat(chat).and_then(|c| c.messages.get(at)).cloned() else { return Empty.into_any_element() };
-                let first = at == 0;
                 let main = thread.is_empty();
                 let ends = talk.reports.contains(&m.id).then(|| if main { m.thread_id.clone() } else { thread.clone() }).into_iter().collect();
-                let said = self.talk_message(chat, &bot, &thread, &m, Near { over: gap == Gap::Near, under }, first, cx);
+                let said = self.talk_message(chat, &bot, &thread, &m, Near { over: gap == Gap::Near, under }, cx);
                 (room(gap), self.over_made(said, ends, main, cx))
             }
         };
@@ -523,9 +573,9 @@ impl Desktop {
         let about = move || div().text_size(px(13.)).text_color(TEXT_3).child(on.clone()).into_any_element();
         // This chat can stay open for hours.
         let still = cx.reduce_motion() || self.capturing || !window.is_window_active();
-        let act = if about_to_speak { Act::Thinking } else { Act::Awake };
+        let act = if about_to_speak { self.bot_work(bot, &[]).unwrap_or(Act::Thinking) } else { Act::Awake };
         let landed = self.bots.landed.as_ref().filter(|l| l.0 == bot.id).map(|l| l.1.clone());
-        let face = arrival.is_none().then(|| mascot(format!("hello-{}", bot.id), Looks::of(bot), act, LANDED, still).from(landed));
+        let face = arrival.is_none().then(|| mascot(format!("hello-{}", bot.id), Looks::of(bot), act, LANDED, still).of(&bot.id).from(landed));
         div()
             .size_full()
             .flex()

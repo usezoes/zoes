@@ -1,0 +1,27 @@
+# Tabs over a bot's card dragged to other places: a file past the chat, the chat to the end, then tools beside the chat, one held.
+fixture sessions
+env FIXTURE_BOTS=1 FIXTURE_FILES=1
+click #nav-bots
+wait 2500
+click 430 480
+wait 1500
+click #bot-tab-0
+wait 900
+click 407 522
+wait 1500
+shot tabs-before
+hand-pan #beside-tab-1 -400 0
+wait 600
+shot tabs-first
+hand-pan #bot-tab-0 500 0
+wait 600
+shot tabs-last
+click #bot-split
+wait 1200
+shot tabs-split
+hand-pan #beside-tab-0 200 0
+wait 600
+shot tabs-split-moved
+hand-hold #beside-tab-1 -60 0
+wait 300
+shot tabs-held

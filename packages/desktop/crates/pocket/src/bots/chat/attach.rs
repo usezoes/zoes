@@ -1,11 +1,13 @@
-//! What goes with the text in a chat's box: the images, and the message it answers.
+//! What goes with the text in a chat's box: the images, the message it answers, and what is quoted in it.
 
 use super::Desktop;
 use super::quote::reply_row;
+use crate::add_to_chat;
 use crate::composer::file_card::{attachment_strip, image_card, remove_button};
+use crate::composer::quotes::{self, HeldQuote};
 use crate::composer::{NewImage, copied_files, is_image, pasted_image};
 use agents::bot_chat::{Quote, Said};
-use agents::groups::named;
+use gpui_kit::base::TextSelection;
 use gpui_kit::*;
 use std::path::PathBuf;
 
@@ -16,10 +18,14 @@ const MOST: usize = 10;
 pub(in crate::bots) struct Attached {
     pub(in crate::bots) images: Vec<String>,
     pub(in crate::bots) reply: Option<Quote>,
+    /// What was picked out of the chat, each where its marker stands in what is typed. One whose marker was deleted
+    /// stays, as an undo brings that back.
+    pub(in crate::bots) quotes: Vec<HeldQuote>,
 }
 
 impl Attached {
-    pub(super) fn is_empty(&self) -> bool {
+    /// Whether nothing goes with the text but what is quoted in it.
+    pub(in crate::bots) fn is_empty(&self) -> bool {
         self.images.is_empty() && self.reply.is_none()
     }
 
@@ -44,6 +50,30 @@ fn joined_words(typed: &str, back: &str) -> String {
 }
 
 impl Desktop {
+    pub(crate) fn is_talk(&self, chat: &str) -> bool {
+        self.bots.talks.contains_key(chat)
+    }
+
+    /// Puts `text`, selected in `chat`, where the user types in its box.
+    pub(crate) fn quote_to_talk(&mut self, chat: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.chats.select.update(cx, |s, _| s.dismiss());
+        let Some(quote) = add_to_chat::Quote::chat(text).filter(|_| !self.agents.observe_only()) else { return cx.notify() };
+        TextSelection::clear(window, cx);
+        let talk = self.talk(chat, window, cx);
+        let (input, token) = (talk.input.clone(), quotes::hold(&mut talk.attached.quotes, &quote));
+        if !input.read(cx).value().contains(token.text().as_ref() as &str) {
+            quotes::type_quote(&input, token, "", window, cx);
+        }
+        input.update(cx, |s, cx| s.focus(window, cx));
+        cx.notify();
+    }
+
+    pub(crate) fn quote_talk_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(chat) = self.bot_body_chat() else { return };
+        let text = TextSelection::selected_text(window, cx);
+        self.quote_to_talk(&chat, &text, window, cx);
+    }
+
     pub(in crate::bots) fn attach_to_talk(&mut self, chat: &str, window: &mut Window, cx: &mut Context<Self>) {
         let chat = chat.to_string();
         self.pick_path(false, window, cx, move |this, paths, window, cx| this.add_files(&chat, paths, window, cx));
@@ -135,13 +165,9 @@ impl Desktop {
     /// What goes with the text of `chat`, over it in the box.
     pub(super) fn attached(&self, chat: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(talk) = self.bots.talks.get(chat) else { return Vec::new() };
-        let Attached { images, reply } = &talk.attached;
+        let Attached { images, reply, .. } = &talk.attached;
         let mut over = Vec::new();
         if let Some(q) = reply {
-            let group = self.agents.bots.group(chat);
-            // Who is called by name answers instead.
-            let called = !named(&talk.typed(cx), &self.group_names(chat)).is_empty();
-            let answers = group.filter(|g| !called && g.bots().any(|b| b == q.by)).and_then(|_| self.bot_named(chat, &q.by));
             let own = chat.to_string();
             let drop = cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if let Some(talk) = this.bots.talks.get_mut(&own) {
@@ -149,8 +175,7 @@ impl Desktop {
                 }
                 cx.notify();
             });
-            let image = (!q.image.is_empty()).then(|| self.bots.pictures.read(cx).source(&q.image));
-            over.push(reply_row(q, self.quoted_name(chat, q), answers, image, drop).into_any_element());
+            over.push(reply_row(q, drop).into_any_element());
         }
         if !images.is_empty() {
             let cards = images.iter().enumerate().map(|(i, key)| {

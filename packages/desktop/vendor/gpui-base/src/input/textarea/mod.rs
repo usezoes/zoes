@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use gpui::{App, Entity, IntoElement, RenderOnce, Window};
+use gpui::{App, Context, Entity, IntoElement, RenderOnce, Window};
 
 use super::{InputBaseState, TextDecoration, TextareaMode};
 
@@ -17,6 +17,13 @@ impl TextareaState {
         self.extras.decorations = decorate(&self.text.to_string());
         self.extras.decorate = Some(Rc::new(decorate));
         self
+    }
+
+    /// Paint the decorations again with the text as it is, as when their colors changed.
+    pub fn redecorate(&mut self, cx: &mut Context<Self>) {
+        if super::kind::redecorate(self) {
+            cx.notify();
+        }
     }
 }
 

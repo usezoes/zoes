@@ -22,7 +22,7 @@ chat.workspace = true
 chrono.workspace = true
 iana-time-zone.workspace = true
 daemon.workspace = true
-dictation.workspace = true
+emojis = "0.9"
 futures.workspace = true
 git.workspace = true
 gpui-kit.workspace = true
@@ -31,9 +31,10 @@ hosts.workspace = true
 i18n.workspace = true
 ignore.workspace = true
 html5ever = "0.27"
-image = { workspace = true, features = ["tiff", "ico"] }
+image = { workspace = true, features = ["tiff", "ico", "png", "jpeg", "webp", "gif"] }
 keys.workspace = true
 markup5ever_rcdom = "0.3"
+markdown = "1.0"
 percent-encoding.workspace = true
 petname.workspace = true
 project.workspace = true

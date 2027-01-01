@@ -4,6 +4,7 @@ use crate::bots::fold::Fold;
 use crate::bots::page::small;
 use agents::bot_chat::{Answer, Message, Picks, answers_at_once};
 use agents::{Decision, Permission, Question};
+use gpui_kit::base::SelectableText;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::{Duration, Instant};
@@ -34,17 +35,51 @@ impl Desktop {
         let card = theirs(near).w_full().max_w(px(440.)).px(px(14.)).py(px(12.)).flex().flex_col().gap(px(8.)).children(from);
         let questions = ask.questions();
         match (questions.is_empty(), m.closed) {
-            (true, true) => allowed(ask, m.answer.as_ref()).into_any_element(),
+            (true, true) => m.answer.as_ref().map_or_else(|| Empty.into_any_element(), |a| allowed(ask, a).into_any_element()),
+            (true, false) if ask.bot.is_some() => self.bot_ask(card, chat, ask, cx).into_any_element(),
             (true, false) if ask.skill.is_some() => self.skill_ask(card, chat, ask, cx).into_any_element(),
             (true, false) => self.permission(card, chat, ask, cx).into_any_element(),
-            (false, true) => card.children(questions.iter().map(|q| answered(q, m.answer.as_ref()))).into_any_element(),
+            (false, true) => self.answered_card(card, chat, m, &questions, cx),
             (false, false) => card.child(self.questions(chat, thread, m, ask, cx)).into_any_element(),
         }
+    }
+
+    /// What was answered to `m`, with the questions over it once the user opens it.
+    fn answered_card(&self, card: Div, chat: &str, m: &Message, questions: &[Question], cx: &mut Context<Self>) -> AnyElement {
+        let key = format!("answered-{chat}-{}", m.id);
+        let open = self.unfolded(&key);
+        let id = SharedString::from(key.clone());
+        let toggle = cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_fold(&key, cx));
+        if open {
+            let all = questions.iter().enumerate().map(|(i, q)| answered(&format!("{}-{i}", m.id), q, m.answer.as_ref()));
+            let shut = ui::icon_button_sized(id, "chevron-up", 24., TEXT_3).on_click(toggle);
+            return card.pr(px(40.)).relative().children(all).child(div().absolute().top(px(8.)).right(px(8.)).child(shut)).into_any_element();
+        }
+        let (lead, said, any) = in_short(questions, m.answer.as_ref());
+        let row = ui::control(div().id(id))
+            .group("answered")
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .cursor_pointer()
+            .text_size(px(14.))
+            .line_height(px(20.))
+            .text_color(if any { TEXT } else { TEXT_3 })
+            .child(lead)
+            .child(div().min_w_0().truncate().child(said))
+            .child(div().flex_none().opacity(0.6).group_hover("answered", |s| s.opacity(1.)).child(icon("chevron-down", 13., TEXT_2)))
+            .on_click(toggle);
+        div().w_full().flex().child(card.w_auto().py(px(9.)).child(row)).into_any_element()
     }
 
     fn skill_ask(&self, card: Div, chat: &str, ask: &Permission, cx: &mut Context<Self>) -> Div {
         let Some(skill) = &ask.skill else { return card };
         let title = i18n::tf(if skill.was.is_empty() { "Add the skill {}?" } else { "Change the skill {}?" }, &[&skill.name]);
+        card.child(ask_head(icon("book", 15., WAITING_TEXT), title)).child(self.proposed_skill(chat, skill, cx)).children(self.yes_or_not_now(ask, "Add", cx))
+    }
+
+    /// `yes` and "Not now" for `ask`, unless the user can only look.
+    pub(super) fn yes_or_not_now(&self, ask: &Permission, yes: &str, cx: &mut Context<Self>) -> Option<Div> {
         let button = |key: &str, variant, label: &str, decision: Decision| {
             let id = ask.request_id.clone();
             small(SharedString::from(format!("ask-{key}-{}", ask.request_id)), variant, i18n::t(label).to_string()).on_click(cx.listener(
@@ -54,10 +89,8 @@ impl Desktop {
                 },
             ))
         };
-        let buttons = [button("allow", ui::Variant::Primary, "Add", Decision::Allow), button("deny", ui::Variant::Ghost, "Not now", Decision::Deny)];
-        card.child(ask_head("book", title))
-            .child(self.proposed_skill(chat, skill, cx))
-            .when(!self.agents.observe_only(), |d| d.child(div().flex().gap(px(6.)).children(buttons)))
+        let buttons = [button("allow", ui::Variant::Primary, yes, Decision::Allow), button("deny", ui::Variant::Ghost, "Not now", Decision::Deny)];
+        (!self.agents.observe_only()).then(|| div().flex().gap(px(6.)).children(buttons))
     }
 
     fn permission(&self, card: Div, chat: &str, ask: &Permission, cx: &mut Context<Self>) -> Div {
@@ -74,7 +107,7 @@ impl Desktop {
             .text_size(px(12.5))
             .line_height(px(18.))
             .text_color(TEXT)
-            .child(self.folded(fold, what.clone(), cx));
+            .child(self.folded(fold, words(format!("ask-what-{}", ask.request_id), &what), cx));
         let button = |key: &str, v, label: &str| {
             let label = div().min_w_0().truncate().child(label.to_string());
             small(SharedString::from(format!("ask-{key}-{}", ask.request_id)), v, label).max_w_full()
@@ -105,7 +138,7 @@ impl Desktop {
             .child(button("allow", ui::Variant::Primary, i18n::t("Allow")).on_click(allow))
             .children(always)
             .child(button("deny", ui::Variant::Ghost, i18n::t("Deny")).on_click(deny));
-        card.child(ask_head("shield", verb)).child(body).when(!self.agents.observe_only(), |d| d.child(buttons))
+        card.child(ask_head(icon("shield", 15., WAITING_TEXT), verb)).child(body).when(!self.agents.observe_only(), |d| d.child(buttons))
     }
 
     fn questions(&self, chat: &str, thread: &str, m: &Message, ask: &Permission, cx: &mut Context<Self>) -> AnyElement {
@@ -219,7 +252,11 @@ impl Asking {
         let request = &self.ask.request_id;
         let before = (0..at).map(|i| {
             let said = self.picks.said(i).unwrap_or_default();
-            let line = div().min_w_0().flex_1().child(self.questions[i].question.clone()).child(div().text_color(TEXT_2).child(said));
+            let line = div()
+                .min_w_0()
+                .flex_1()
+                .child(words(format!("was-{request}-{i}"), &self.questions[i].question))
+                .child(div().text_color(TEXT_2).child(words(format!("said-{request}-{i}"), &said)));
             div().flex().items_start().gap(px(8.)).text_size(px(12.5)).line_height(px(18.)).text_color(TEXT_3).child(icon("check", 14., TEXT_3)).child(line)
         });
         let several = self.questions.len() > 1;
@@ -253,15 +290,21 @@ impl Asking {
             .flex_col()
             .gap(px(8.))
             .children(before)
-            .child(div().flex().items_start().gap(px(12.)).child(asks(q, TEXT).flex_1().min_w_0()).children(position))
+            .child(div().flex().items_start().gap(px(12.)).child(asks(&format!("{request}-{at}"), q, TEXT).flex_1().min_w_0()).children(position))
             .when(q.multi_select, |d| d.child(div().mt(px(-4.)).text_size(px(12.)).text_color(TEXT_3).child(i18n::t("Select one or more."))))
             .child(div().mx(px(-8.)).flex().flex_col().children(options).children(write))
             .children(buttons)
     }
 }
 
-fn asks(q: &Question, ink: Token) -> Div {
-    div().text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(ink).child(q.question.clone())
+/// `text` that can be selected, and so copied or added to the chat.
+pub(super) fn words(id: String, text: &str) -> SelectableText {
+    SelectableText::new(SharedString::from(id), text.to_string()).in_paint_order().selection_color(SELECTION.into())
+}
+
+fn asks(id: &str, q: &Question, ink: Token) -> Div {
+    let question = words(format!("asks-{id}"), &q.question);
+    div().text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(ink).child(question)
 }
 
 fn option(id: SharedString, lead: Div, label: &str, hint: &str) -> Stateful<Div> {
@@ -278,8 +321,8 @@ fn option(id: SharedString, lead: Div, label: &str, hint: &str) -> Stateful<Div>
     )
 }
 
-/// A question that is over, over the answer it got.
-fn answered(q: &Question, answer: Option<&Answer>) -> Div {
+/// The answer `q` got, led by its option's letter, and whether it got one.
+fn answer_to(q: &Question, answer: Option<&Answer>) -> (Div, String, bool) {
     let said = answer.and_then(|a| a.answers.get(&q.question));
     let (lead, text) = match said {
         Some(said) => match q.options.iter().position(|o| o.label == *said) {
@@ -289,16 +332,37 @@ fn answered(q: &Question, answer: Option<&Answer>) -> Div {
         },
         None => (tile(false).child(icon("minus", 12., TEXT_3)), i18n::t("Not answered").to_string()),
     };
-    let ink = if said.is_some() { TEXT } else { TEXT_3 };
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(7.))
-        .child(asks(q, TEXT_3).font_weight(FontWeight::MEDIUM))
-        .child(div().flex().items_center().gap(px(10.)).text_size(px(14.)).text_color(ink).child(lead).child(div().min_w_0().child(text)))
+    (lead, text, said.is_some())
 }
 
-fn ask_head(glyph: &str, title: impl Into<SharedString>) -> Div {
+/// `answer_to` for all of `questions` in one line.
+fn in_short(questions: &[Question], answer: Option<&Answer>) -> (Div, String, bool) {
+    let got: Vec<String> = questions.iter().map(|q| answer_to(q, answer)).filter(|(.., any)| *any).map(|(_, said, _)| said).collect();
+    match questions {
+        [q, _, ..] if got.is_empty() => answer_to(q, None),
+        [_, _, ..] => (tile(true).child(icon("check", 12., ON_TEXT)), got.join(" · "), true),
+        [q] => answer_to(q, answer),
+        [] => (div(), String::new(), false),
+    }
+}
+
+/// A question that is over, over the answer it got.
+fn answered(id: &str, q: &Question, answer: Option<&Answer>) -> Div {
+    let (lead, text, any) = answer_to(q, answer);
+    let ink = if any { TEXT } else { TEXT_3 };
+    div().flex().flex_col().gap(px(7.)).child(asks(id, q, TEXT_3).font_weight(FontWeight::MEDIUM)).child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .text_size(px(14.))
+            .text_color(ink)
+            .child(lead)
+            .child(div().min_w_0().child(words(format!("answer-{id}"), &text))),
+    )
+}
+
+pub(super) fn ask_head(lead: impl IntoElement, title: impl Into<SharedString>) -> Div {
     div()
         .flex()
         .items_center()
@@ -306,18 +370,19 @@ fn ask_head(glyph: &str, title: impl Into<SharedString>) -> Div {
         .text_size(px(14.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(TEXT)
-        .child(icon(glyph, 15., WAITING_TEXT))
+        .child(lead)
         .child(div().min_w_0().child(title.into()))
 }
 
 /// "You allowed `pnpm test`".
-fn allowed(ask: &Permission, answer: Option<&Answer>) -> Div {
-    let (glyph, said) = match answer.map(|a| a.decision.as_str()) {
-        Some("allow") if ask.skill.is_some() => ("circle-check", i18n::t("You approved the skill")),
-        Some(_) if ask.skill.is_some() => ("circle-x", i18n::t("You didn't add the skill")),
-        Some("allow") => ("circle-check", i18n::t("You allowed")),
-        Some(_) => ("circle-x", i18n::t("You refused")),
-        None => ("clock", i18n::t("No longer needed:")),
+fn allowed(ask: &Permission, answer: &Answer) -> Div {
+    let (glyph, said) = match answer.decision.as_str() {
+        "allow" if ask.bot.is_some() => ("circle-check", i18n::t("You allowed changing the bot")),
+        _ if ask.bot.is_some() => ("circle-x", i18n::t("You didn't change the bot")),
+        "allow" if ask.skill.is_some() => ("circle-check", i18n::t("You approved the skill")),
+        _ if ask.skill.is_some() => ("circle-x", i18n::t("You didn't add the skill")),
+        "allow" => ("circle-check", i18n::t("You allowed")),
+        _ => ("circle-x", i18n::t("You refused")),
     };
     let what = div().min_w_0().truncate().font_family(code_font()).text_size(px(12.)).child(what_of(ask).1);
     act(glyph, TEXT_3).child(div().flex_none().child(said)).child(what)

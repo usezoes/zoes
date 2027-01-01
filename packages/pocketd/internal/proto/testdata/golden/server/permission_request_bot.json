@@ -1,0 +1,33 @@
+{
+  "type": "permission.request",
+  "request": {
+    "requestId": "r1",
+    "agentId": "a1",
+    "toolName": "bot_update",
+    "detail": {
+      "kind": "edit",
+      "path": "QA Leader"
+    },
+    "bot": {
+      "botId": "b2",
+      "name": "QA Leader",
+      "purpose": "Check each pull request.",
+      "project": "/w",
+      "provider": "codex",
+      "model": "gpt-5.5",
+      "effort": "high",
+      "access": "auto",
+      "shape": "cloud",
+      "color": "green",
+      "was": {
+        "botId": "b2",
+        "name": "QA",
+        "purpose": "Check.",
+        "provider": "claude",
+        "access": "ask",
+        "shape": "cloud",
+        "color": "green"
+      }
+    }
+  }
+}

@@ -652,6 +652,22 @@ func TestANewWorktreeTheOwnerMakesForAnAgentIsRecordedAsTheAgents(t *testing.T) 
 	}
 }
 
+func TestAnAgentsWorktreeStaysOffTheSidebarOfAnotherZoesWithTheSameProject(t *testing.T) {
+	l, s := newWorktree(t, "")
+	another := registry.File{Projects: []string{s.Project}}
+	for name, agents := range map[string]bool{"persons": false, "agents": true} {
+		s.Checkout.New = &proto.NewWorktree{Name: name, ForAgent: agents}
+		tree, _, fl := l.checkout(Who{Owner: true, Key: "owner"}, l.reg.Load(), s, nil, func(string, string) {})
+		if fl != nil {
+			t.Fatal(fl)
+		}
+		listed := slices.ContainsFunc(worktree.Projects(another)[0].Worktrees, func(w proto.Worktree) bool { return w.Path == tree })
+		if listed == agents {
+			t.Errorf("%s: listed there: %v", name, listed)
+		}
+	}
+}
+
 // On Windows, Clean also turns the desktop's C:/ into git's C:\.
 func TestAnExistingWorktreeIsFoundByItsCleanedPath(t *testing.T) {
 	l, s := newWorktree(t, "")

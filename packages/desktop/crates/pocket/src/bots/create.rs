@@ -8,6 +8,7 @@ use super::face::{self, Act, Looks};
 use super::menu::{AGENTS, Field, Menu};
 use super::panel::RESPONSE;
 use super::{Desktop, Page};
+use crate::composer::quotes;
 use crate::desktop::chrome::Screen;
 use crate::glide::Glide;
 use crate::spaces::Space;
@@ -297,7 +298,7 @@ impl Desktop {
     pub(super) fn bot_not_created(&mut self, bot: &str, reason: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(at) = self.bots.making.iter().position(|m| m.bot == bot) else { return };
         let making = self.bots.making.remove(at);
-        let typed = self.bots.talks.remove(bot).map(|t| t.typed(cx)).unwrap_or_default();
+        let typed = self.bots.talks.remove(bot).map(|t| quotes::expanded(&t.typed(cx), &t.attached.quotes)).unwrap_or_default();
         let here = self.screen == Screen::Bots && self.overlay.is_none() && self.store.bots.at.as_deref() == Some(bot);
         let held: Vec<String> = self.store.bots.held.iter().filter(|h| h.chat == bot).map(|h| h.said.text.clone()).collect();
         self.agents.bots.unmake(bot);

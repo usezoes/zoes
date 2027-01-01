@@ -276,15 +276,17 @@ func TestMentionsAreWholeNamesOutsideWordsAndTheLongestWins(t *testing.T) {
 	bot := func(name string) proto.Bot { return proto.Bot{ID: name, Name: name} }
 	all := []proto.Bot{bot("Pat"), bot("Pat Two"), bot("Mèo")}
 	for text, want := range map[string][]string{
-		"@pat look":            {"Pat"},
-		"@Pat Two, look":       {"Pat Two"},
-		"@patch look":          nil,
-		"me@pat.com":           nil,
-		"ask (@Mèo) and @pat.": {"Mèo", "Pat"},
-		"@mèo @mèo":            {"Mèo"},
-		"@everyone":            {"Pat", "Pat Two", "Mèo"},
-		"@allen":               nil,
-		"@":                    nil,
+		"@pat look":              {"Pat"},
+		"@Pat Two, look":         {"Pat Two"},
+		"@patch look":            nil,
+		"me@pat.com":             nil,
+		"ask (@Mèo) and @pat.":   {"Mèo", "Pat"},
+		"@mèo @mèo":              {"Mèo"},
+		"@everyone":              {"Pat", "Pat Two", "Mèo"},
+		"@allen":                 nil,
+		"@":                      nil,
+		"> @pat did\n\n@mèo ok?": {"Mèo"},
+		"> ask @all":             nil,
 	} {
 		to, named := mentioned(text, all, all)
 		var got []string
@@ -736,4 +738,30 @@ func TestALateAnswerToABotThatLeftSaysSo(t *testing.T) {
 		said := r.said()
 		return said[len(said)-1] == "Patch ended It was taken out of the group"
 	})
+}
+
+type closing struct {
+	*agents
+	then func()
+}
+
+func (c closing) Close(session string) error {
+	c.then()
+	return c.agents.Close(session)
+}
+
+func TestAGroupIsGoneFromTheListWhileItsSessionsStillClose(t *testing.T) {
+	r := grouped(t)
+	r.user("m1", "@scout go")
+	r.seat(r.scout)
+	closed := false
+	r.b.Sessions = closing{r.agents, func() {
+		closed = true
+		if left := r.b.Groups(); len(left) != 0 {
+			t.Errorf("%+v", left)
+		}
+	}}
+	if err := r.b.DeleteGroup("g"); err != nil || !closed {
+		t.Fatal(err, closed)
+	}
 }

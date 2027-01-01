@@ -378,7 +378,6 @@ themed! {
     /// A box of a bot's settings, soul and memory: #1f1f1f on Graphite's dark window.
     pub BOT_CARD "bot.card" = Token::new(0xffffffff, 0xebebeb0f);
     /// The line under a link in a bot's message, and the one beside a quote.
-    pub LINK_RULE "chat.link.rule" = Token::new(0x11111347, 0xebebeb52);
     pub QUOTE_RULE "chat.quote.rule" = Token::new(0x11111333, 0xebebeb42);
     pub MENTION "chat.mention" = Token::new(0x0284c7ff, 0x5bb8f0ff);
     /// A prompt's opening `/command`.
@@ -856,6 +855,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "arrow-left",
     "arrow-right",
     "arrow-up",
+    "arrow-up-right",
     "back",
     "badge",
     "battery-medium",
@@ -1015,6 +1015,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "replace-all",
     "reply",
     "smile",
+    "smile-plus",
     "run-cancelled",
     "run-skipped",
     "search",

@@ -108,7 +108,7 @@ The dark window is glass: the desktop shows through it as far as **Window opacit
 | `chat.mine`, `chat.mine.on` | Your messages to a bot, and their text |
 | `chat.theirs` | A bot's messages |
 | `bot.card` | The boxes of a bot's settings, soul and memory |
-| `chat.link.rule`, `chat.quote.rule` | The line under a bot's link, and beside its quote |
+| `chat.quote.rule` | The line beside a bot's quote |
 | `chat.mention`, `chat.command` | An `@mention` and a `/command` in a prompt |
 | `agent-map.card`, `agent-map.card.hover` | A node of the agent map |
 | `diagram.hud` | The buttons over a diagram |

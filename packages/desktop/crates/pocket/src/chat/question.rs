@@ -410,7 +410,7 @@ impl ComposerState {
                 .border_1()
                 .border_color(hairline(0.08))
                 .child(div().flex_none().pt(px(11.)).child(icon("pencil", 14., TEXT_4)))
-                .child(div().flex_1().min_w_0().text_size(px(13.5)).child(Textarea::new(&c.answer).appearance(false)))
+                .child(div().flex_1().min_w_0().text_size(px(13.5)).child(ui::eased_height("answer-field", Textarea::new(&c.answer).appearance(false))))
         });
         let slide = if w.forward { 14. } else { -14. };
         let page = div()

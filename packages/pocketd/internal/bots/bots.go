@@ -200,15 +200,20 @@ func (b *Bots) reload() error {
 	return nil
 }
 
-func (b *Bots) publish() { b.hub.Publish(proto.NewBotList(b.bots, b.listed())) }
+func (b *Bots) publish() { b.hub.Publish(proto.NewBotList(b.listedBots(), b.listed())) }
+
+// listedBots is every bot but those being deleted, which are gone for the user while their sessions still close.
+func (b *Bots) listedBots() []proto.Bot {
+	return slices.DeleteFunc(slices.Clone(b.bots), func(x proto.Bot) bool { return b.ending[x.ID] })
+}
 
 func (b *Bots) Subscribe() (<-chan []byte, func()) { return b.hub.Subscribe() }
 
-// List is every bot and thread.
+// List is every bot and thread that is shown.
 func (b *Bots) List() ([]proto.Bot, []proto.BotThread) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return slices.Clone(b.bots), b.listed()
+	return b.listedBots(), b.listed()
 }
 
 func (b *Bots) Get(id string) (proto.Bot, bool) {
@@ -628,6 +633,7 @@ func (b *Bots) Refuse(cmd orch.Command) error {
 func (b *Bots) End(id string) []string {
 	b.mu.Lock()
 	b.ending[id] = true
+	b.publish()
 	var in []string
 	var sessions []string
 	for _, x := range b.bots {
@@ -655,6 +661,28 @@ func (b *Bots) End(id string) []string {
 	return slices.DeleteFunc(sessions, func(s string) bool { return s == "" })
 }
 
+// Keep shows the bot again that End took away, as it couldn't be deleted.
+func (b *Bots) Keep(id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.ending, id)
+	b.publish()
+}
+
+// DropSecrets deletes the secrets of the bot's servers.
+func (b *Bots) DropSecrets(id string) error {
+	b.tooling.Lock()
+	defer b.tooling.Unlock()
+	return b.dropSecrets(id)
+}
+
+func (b *Bots) dropSecrets(id string) error {
+	if b.Secrets == nil {
+		return nil
+	}
+	return b.Secrets.DeleteAll(id)
+}
+
 // Delete removes the bot, its folder and what the database keeps of it. Its sessions have closed by then.
 func (b *Bots) Delete(id string) error {
 	b.refuse(func(c chat) bool { return c.bot == id }, "The user deleted it", true)
@@ -668,10 +696,8 @@ func (b *Bots) Delete(id string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	// First, so that the bot is still there to delete again when the Keychain is locked.
-	if b.Secrets != nil {
-		if err := b.Secrets.DeleteAll(id); err != nil {
-			return err
-		}
+	if err := b.dropSecrets(id); err != nil {
+		return err
 	}
 	r, err := b.db.Exec(`DELETE FROM zoes_bots WHERE id = ?`, id)
 	if err != nil {
@@ -687,8 +713,9 @@ func (b *Bots) Delete(id string) error {
 		}
 	}
 	b.dropExchanges(id)
+	unfiled := b.unfile(id)
 	maps.DeleteFunc(b.stalls, func(_ string, s *stall) bool { return s.at.bot == id })
-	return errors.Join(b.reload(), b.dropTools(id), os.RemoveAll(b.Dir(id)), remove(b.instructions(id, RoleMain)), remove(b.instructions(id, RoleThread)), remove(b.instructions(id, RoleSeat)))
+	return errors.Join(unfiled, b.reload(), b.dropTools(id), os.RemoveAll(b.Dir(id)), remove(b.instructions(id, RoleMain)), remove(b.instructions(id, RoleThread)), remove(b.instructions(id, RoleSeat)))
 }
 
 func remove(path string) error {

@@ -105,6 +105,8 @@ export const BotThread = Schema.Struct({
   title: Schema.String,
   /** The group it was started from; absent for the main chat. */
   groupId: Schema.optional(Schema.String),
+  /** The chat that started it hasn't had its report: it is at work until then, whatever its session says between turns. */
+  owed: Schema.optional(Schema.Boolean),
   done: Schema.optional(Schema.Boolean),
   createdAt: Schema.Number,
 });
@@ -120,8 +122,8 @@ export const BotAnswer = Schema.Struct({
 });
 export type BotAnswer = typeof BotAnswer.Type;
 
-/** The emoji a message can be given. */
-export const BotEmoji = Schema.Literal("👍", "👎", "❤️", "😂", "🎉", "😮", "🔥", "👏", "🙏", "🤔", "👀", "✅", "🚀", "💯");
+/** An emoji on a message. pocketd takes any. */
+export const BotEmoji = Schema.NonEmptyString.pipe(Schema.maxLength(64));
 
 export const BotReaction = Schema.Struct({
   emoji: BotEmoji,
@@ -157,7 +159,7 @@ export const BotMessage = Schema.Struct({
    * `threads` shows the threads a turn started, `passed` the `text` given on to one or to the bot `peerId`, `ended` one that
    * ended without an answer, `answer` what a teammate answered, and `waits` that it waits for the user, in its own chat.
    */
-  kind: Schema.Literal("text", "threads", "passed", "ask", "ended", "answer", "waits"),
+  kind: Schema.Literal("text", "threads", "passed", "ask", "ended", "answer", "waits", "made", "changed"),
   /** The automation's name, or what the bot `peerId` was called. */
   title: Schema.optional(Schema.String),
   text: Schema.optional(Schema.String),
@@ -262,6 +264,22 @@ export const chatPage = {
   pinned: Schema.optional(Schema.Boolean),
 };
 
+const FolderColor = Schema.Literal("blue", "red", "green", "amber", "purple", "gray");
+
+/** A named box of bots and groups. Its name is its own, in any case. */
+export const BotFolder = Schema.Struct({
+  name: Schema.String,
+  color: FolderColor,
+  /** An emoji; absent for a folder in its color. */
+  icon: Schema.optional(Schema.String),
+  /** The ids of the bots and groups in it. Each is in one folder at most. */
+  members: Schema.Array(Schema.String),
+});
+export type BotFolder = typeof BotFolder.Type;
+
+const folderVerb = <T extends string, F extends Schema.Struct.Fields>(type: T, fields: F) =>
+  Schema.Struct({ type: Schema.Literal(type), id: Schema.String, ...fields });
+
 const verb = <T extends string, F extends Schema.Struct.Fields>(type: T, fields: F) =>
   Schema.Struct({ type: Schema.Literal(type), id: Schema.String, botId: LocalId, ...fields });
 
@@ -347,11 +365,24 @@ export const BotsClient = [
   verb("bots.steps.get", { messageId: Schema.NonEmptyString }),
   /** Takes the place of the user's emoji there; an empty one takes it off. */
   verb("bots.react", { messageId: Schema.NonEmptyString, emoji: Schema.Union(BotEmoji, Schema.Literal("")) }),
+  /** Changes the folder `was`, or the one that has `name` already, else makes it. Absent fields stay as they are. */
+  folderVerb("bots.folder.set", {
+    was: Schema.optional(Schema.String),
+    name: Schema.NonEmptyString,
+    color: Schema.optional(FolderColor),
+    icon: Schema.optional(Schema.String),
+  }),
+  /** What is in it stays, in no folder. */
+  folderVerb("bots.folder.delete", { name: Schema.NonEmptyString }),
+  /** Moves bots and groups into the folder `name`, or out of theirs without one. */
+  folderVerb("bots.folder.put", { name: Schema.optional(Schema.String), members: Schema.Array(Schema.String).pipe(Schema.minItems(1)) }),
 ] as const;
 
 export const BotsServer = [
   /** Sent whole on hello and on each change. */
   Schema.Struct({ type: Schema.Literal("bots.list"), bots: Schema.Array(Bot), threads: Schema.Array(BotThread) }),
+  /** In the order they were made, sent whole on hello and on each change. */
+  Schema.Struct({ type: Schema.Literal("bots.folders"), folders: Schema.Array(BotFolder) }),
   /** Oldest message first; `older` says there are more before them. */
   Schema.Struct({
     type: Schema.Literal("bots.chat"),

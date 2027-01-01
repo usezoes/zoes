@@ -358,7 +358,9 @@ type PermissionRequest struct {
 	ToolName  string          `json:"toolName"`
 	Detail    ToolDetail      `json:"detail"`
 	// Skill is the one a bot asks to have. Its text is what the user agrees to, so it is whole.
-	Skill   *BotSkillProposal  `json:"skill,omitempty"`
+	Skill *BotSkillProposal `json:"skill,omitempty"`
+	// Bot is the one a bot asks to let reach more, whole for the same reason.
+	Bot     *BotDraft          `json:"bot,omitempty"`
 	Options []PermissionOption `json:"options,omitempty"`
 	// Feedback is set when a deny can carry a message back to the agent.
 	Feedback bool `json:"feedback,omitempty"`

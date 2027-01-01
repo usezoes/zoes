@@ -32,6 +32,8 @@ type group struct {
 	// choosing ends the run that works out whom a message is for; nil for none. routing is while messages are given out.
 	choosing context.CancelFunc
 	routing  bool
+	// going is while it is being deleted: it is gone for the user, and its sessions still close.
+	going bool
 	// doing is the last groups.doing sent, as it was sent.
 	doing string
 }
@@ -167,6 +169,9 @@ func (b *Bots) Groups() []proto.BotGroup {
 func (b *Bots) listedGroups() []proto.BotGroup {
 	out := []proto.BotGroup{}
 	for _, g := range b.groups {
+		if g.going {
+			continue
+		}
 		x := g.BotGroup
 		x.Members = []proto.GroupMember{}
 		for _, s := range g.seats {
@@ -304,7 +309,7 @@ func (b *Bots) leave(c chat, why string) {
 func (b *Bots) freeThreads(of func(chat) bool) (err error) {
 	for _, t := range b.threads {
 		if t.GroupID != "" && of(t.chat()) {
-			t.GroupID, t.within, t.owed, t.untold = "", "", false, nil
+			t.GroupID, t.within, t.Owed, t.untold = "", "", false, nil
 			err = errors.Join(err, b.save(t))
 		}
 	}
@@ -341,6 +346,8 @@ func (b *Bots) DeleteGroup(id string) error {
 			sessions = append(sessions, s.AgentID)
 		}
 	}
+	g.going = true
+	b.publishGroups()
 	b.mu.Unlock()
 	var closing sync.WaitGroup
 	for _, s := range sessions {
@@ -354,10 +361,12 @@ func (b *Bots) DeleteGroup(id string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, err := b.db.Exec(`DELETE FROM zoes_groups WHERE id = ?`, id); err != nil {
+		g.going = false
+		b.publishGroups()
 		return err
 	}
 	_, err := b.db.Exec(`DELETE FROM zoes_bot_exchanges WHERE group_id = ?`, id)
-	err = errors.Join(err, b.freeThreads(func(from chat) bool { return from.group == id }))
+	err = errors.Join(err, b.unfile(id), b.freeThreads(func(from chat) bool { return from.group == id }))
 	for _, s := range g.seats {
 		delete(b.turns, chat{s.BotID, id})
 		delete(b.voice, chat{s.BotID, id})

@@ -115,6 +115,25 @@ func worded(m proto.BotMessage, who map[string]string) string {
 	return strings.Join(parts, "\n\n")
 }
 
+// tagged tells bot, under what the user wrote to it, of its teammates that text names with an @.
+func (b *Bots) tagged(bot, text string) string {
+	if !strings.Contains(text, "@") || claude.Command(text) {
+		return ""
+	}
+	b.mu.Lock()
+	mates := slices.DeleteFunc(slices.Clone(b.bots), func(x proto.Bot) bool { return x.ID == bot })
+	b.mu.Unlock()
+	to, _ := mentioned(text, mates, nil)
+	if len(to) == 0 {
+		return ""
+	}
+	names := make([]string, len(to))
+	for i, x := range to {
+		names[i] = fmt.Sprintf("%q (%s)", x.Name, x.ID)
+	}
+	return "\n\n[The user tagged these bots of theirs: " + strings.Join(names, ", ") + ". Only you got this message. When the user wants one to do or know something, tell it with bot_send and say that you did. When they only name it, send nothing.]"
+}
+
 // Pin pins message id of the bot's chats for the user, or takes the pin off.
 func (b *Bots) Pin(bot, id string, pinned bool) error { return b.pin(mainOf(bot), id, pinned) }
 

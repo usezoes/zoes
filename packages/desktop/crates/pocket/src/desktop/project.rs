@@ -3,7 +3,7 @@ use crate::desktop::chrome::{Confirm, Screen};
 use crate::explorer::preview;
 use crate::fs::fs_for;
 use crate::git_ui::diff;
-use crate::git_ui::diff::detail::{CHANGES_PREVIEW, FILES_PREVIEW};
+use crate::git_ui::diff::detail::{BOTS_PREVIEW, CHANGES_PREVIEW, FILES_PREVIEW};
 use crate::status::{self, Card};
 use crate::terminals::sessions::Session;
 use crate::util;
@@ -359,6 +359,7 @@ impl Desktop {
         match pane {
             CHANGES_PREVIEW => self.changes.read(cx).preview.is_some() && self.panel_shown(Panel::Changes, cx),
             FILES_PREVIEW => self.explorer.read(cx).preview.path.is_some() && self.panel_shown(Panel::Files, cx),
+            BOTS_PREVIEW => self.file_beside().is_some(),
             _ => true,
         }
     }

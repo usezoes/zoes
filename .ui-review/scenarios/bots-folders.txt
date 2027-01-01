@@ -1,0 +1,31 @@
+# Folders from pocketd: one with an emoji, folded and not, its dialog, and back to the folder's own icon.
+fixture sessions
+env FIXTURE_BOTS=1
+env FIXTURE_FOLDERS=1
+click #nav-bots
+wait 1500
+shot folders
+move #folder-Product
+wait 300
+shot folders-hover
+click #folder-Product
+wait 300
+move 700 400
+wait 400
+shot folders-folded
+right-click #folder-Engineering
+wait 400
+shot folders-menu
+click #folder-edit
+wait 600
+click #folder-icon
+wait 500
+shot folders-icons
+click #folder-plain
+wait 400
+shot folders-plain
+key enter
+wait 600
+dark
+wait 500
+shot folders-dark

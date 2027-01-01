@@ -11,6 +11,8 @@ use theme::*;
 pub(crate) struct Select {
     offer: Option<Offer>,
     drag_from: Point<Pixels>,
+    /// Whether a press in a transcript is still held, as it is while text is being selected.
+    pub(crate) held: bool,
 }
 
 pub(crate) enum SelectEvent {
@@ -40,6 +42,7 @@ impl Select {
 
     pub(crate) fn pressed(&mut self, at: Point<Pixels>) {
         self.drag_from = at;
+        self.held = true;
     }
 
     pub(crate) fn scrolled(&mut self, cx: &mut Context<Self>) {
@@ -90,7 +93,17 @@ impl Select {
     }
 
     pub(crate) fn offers(&self, agent: &str, transcript: AnyElement, writable: bool, cx: &mut Context<Self>) -> Div {
-        let (up, right) = (agent.to_string(), agent.to_string());
+        let right = agent.to_string();
+        // On release, so a link under the pointer, whose handler stops the event, opens its own menu instead.
+        self.offers_pill(agent, transcript, writable, cx).on_mouse_up(
+            MouseButton::Right,
+            cx.listener(move |_, ev: &MouseUpEvent, _, cx| cx.emit(SelectEvent::Menu { agent: right.clone(), at: ev.position })),
+        )
+    }
+
+    /// `transcript`, whose selected text gets the pill but no menu.
+    pub(crate) fn offers_pill(&self, agent: &str, transcript: AnyElement, writable: bool, cx: &mut Context<Self>) -> Div {
+        let up = agent.to_string();
         div()
             .flex_1()
             .min_h_0()
@@ -101,24 +114,22 @@ impl Select {
                     this.pressed(ev.position);
                 }
             }))
-            .capture_any_mouse_up(cx.listener(move |_, ev: &MouseUpEvent, window, cx| {
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.held = false))
+            .capture_any_mouse_up(cx.listener(move |this, ev: &MouseUpEvent, window, cx| {
                 if ev.button != MouseButton::Left {
                     return;
                 }
+                this.held = false;
                 let (agent, at) = (up.clone(), ev.position);
                 // The window settles its selection in its own mouse-up, which runs after this capture.
                 cx.defer_in(window, move |this, window, cx| this.released(agent, at, writable, window, cx));
             }))
-            // On release, so a link under the pointer, whose handler stops the event, opens its own menu instead.
-            .on_mouse_up(
-                MouseButton::Right,
-                cx.listener(move |_, ev: &MouseUpEvent, _, cx| cx.emit(SelectEvent::Menu { agent: right.clone(), at: ev.position })),
-            )
             .on_scroll(cx.listener(|this, _: &ScrollEvent, _, cx| this.scrolled(cx)))
             .child(transcript)
     }
 
-    pub(crate) fn view(&self, shown: &str, writable: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// `side` is whether the session on screen can be asked in a sidechat, which a bot can't.
+    pub(crate) fn view(&self, shown: &str, writable: bool, side: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let offer = self.offer.as_ref().filter(|o| o.agent == shown)?;
         let close = cx.listener(|this, _: &MouseDownEvent, _, cx| {
             this.offer = None;
@@ -127,7 +138,7 @@ impl Select {
         let el = match &offer.kind {
             Kind::Pill => {
                 let add = crate::settings::hint(&crate::actions::AddToChat, cx);
-                let side = crate::settings::hint(&crate::actions::AskInSidechat, cx);
+                let ask = crate::settings::hint(&crate::actions::AskInSidechat, cx);
                 let pill = div()
                     .id("chat-select-pill")
                     .h(px(32.))
@@ -138,9 +149,9 @@ impl Select {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(TEXT)
                     .child(pill_part("chat-select-add", "Add to chat", add).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick(Item::AddToChat, cx))))
-                    .when(writable, |pill| {
+                    .when(writable && side, |pill| {
                         pill.child(div().w(px(1.)).h(px(16.)).bg(SEPARATOR)).child(
-                            pill_part("chat-select-side", "Ask in sidechat", side)
+                            pill_part("chat-select-side", "Ask in sidechat", ask)
                                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick(Item::AskInSidechat, cx))),
                         )
                     })
@@ -151,7 +162,7 @@ impl Select {
                     .anchor(Anchor::BottomLeft)
                     .position(offer.at)
                     .snap_to_window_with_margin(px(8.))
-                    .child(ui::pop(pill).rounded(px(10.)))
+                    .child(ui::pop(pill).rounded(px(if side { 10. } else { 16. })))
                     .into_any_element()
             }
             Kind::Menu { link } => {
@@ -288,6 +299,7 @@ impl Desktop {
             }
             SelectEvent::OpenIn { link, browser: Browser::InApp } => self.open_browser(Some(link.clone()), window, cx),
             SelectEvent::OpenIn { link, browser: Browser::System } => cx.open_url(link),
+            SelectEvent::Quote { agent, text } if self.is_talk(agent) => self.quote_to_talk(agent, text, window, cx),
             SelectEvent::Quote { agent, text } => self.quote_in_chat(agent, text, window, cx),
             SelectEvent::Side { agent, text } => self.ask_in_sidechat(agent, text, window, cx),
             SelectEvent::Menu { agent, at } => self.offer_menu(agent.clone(), *at, None, window, cx),
@@ -311,11 +323,14 @@ impl Desktop {
 
     pub(crate) fn chat_select_offer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         // Nothing else drops the offer when a key or the app leaves its chat.
-        if self.screen != Screen::Sessions || self.overlay.is_some() {
-            return None;
-        }
-        let (shown, writable) = (self.session()?.to_string(), !self.agents.observe_only());
-        self.chats.select.update(cx, |s, cx| s.view(&shown, writable, cx))
+        let shown = match self.screen {
+            _ if self.overlay.is_some() => return None,
+            Screen::Sessions => self.session()?.to_string(),
+            Screen::Bots => self.bot_body_chat()?,
+            _ => return None,
+        };
+        let (writable, side) = (!self.agents.observe_only(), self.screen == Screen::Sessions);
+        self.chats.select.update(cx, |s, cx| s.view(&shown, writable, side, cx))
     }
 }
 

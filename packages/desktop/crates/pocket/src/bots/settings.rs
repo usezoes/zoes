@@ -68,7 +68,7 @@ impl Desktop {
     }
 
     /// "Claude Code, Opus 5.5, High": the agent, and the model and effort where they are picked.
-    fn bot_runs_on(&self, bot: &Bot) -> String {
+    pub(super) fn bot_runs_on(&self, bot: &Bot) -> String {
         let model = (!bot.model.is_empty()).then(|| self.bot_model_name(bot));
         let effort = (!bot.effort.is_empty()).then(|| effort_label(&bot.effort));
         [Some(self.agent_name(&bot.provider)), model, effort].into_iter().flatten().collect::<Vec<_>>().join(", ")

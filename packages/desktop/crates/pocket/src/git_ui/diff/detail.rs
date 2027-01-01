@@ -7,10 +7,11 @@ use workspace::tree::{Axis, PaneId};
 /// The keys the Changes and Files panels keep their previews under, apart from any pane's tabs so a preview never takes over a tab.
 pub(crate) const CHANGES_PREVIEW: PaneId = PaneId::MAX;
 pub(crate) const FILES_PREVIEW: PaneId = PaneId::MAX - 1;
+pub(crate) const BOTS_PREVIEW: PaneId = PaneId::MAX - 2;
 
 /// Whether `pane` is a panel's preview, kept while no pane holds it.
 pub(crate) fn is_preview(pane: PaneId) -> bool {
-    pane >= FILES_PREVIEW
+    pane >= BOTS_PREVIEW
 }
 
 /// How a Changes or Files panel lays out its list and the file it previews, by its own width.

@@ -1,4 +1,4 @@
-mod card;
+pub(crate) mod card;
 
 use super::markdown::{Open, Press, press};
 use super::transcript::View;
@@ -41,7 +41,20 @@ impl PrRef {
 
     /// GitHub names are case-insensitive.
     pub(crate) fn same(&self, other: &Self) -> bool {
-        self.number == other.number && self.owner.eq_ignore_ascii_case(&other.owner) && self.repo.eq_ignore_ascii_case(&other.repo)
+        self.number == other.number && self.beside(other)
+    }
+
+    /// Whether both are of one repository.
+    pub(crate) fn beside(&self, other: &Self) -> bool {
+        self.owner.eq_ignore_ascii_case(&other.owner) && self.repo.eq_ignore_ascii_case(&other.repo)
+    }
+
+    pub(crate) fn url(&self) -> String {
+        format!("https://github.com/{}/{}/pull/{}", self.owner, self.repo, self.number)
+    }
+
+    pub(crate) fn name(&self) -> String {
+        format!("{}/{}#{}", self.owner, self.repo, self.number)
     }
 
     /// Whether `lower`, a message lowercased, links to this PR: a cheap check before a PR is cloned for it.

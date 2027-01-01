@@ -167,14 +167,10 @@ impl Board {
                     .flex()
                     .flex_col()
                     .gap(px(10.))
-                    .child(
-                        div()
-                            .rounded(px(10.))
-                            .bg(FILL_2)
-                            .border(px(0.5))
-                            .border_color(SEPARATOR_STRONG)
-                            .child(Textarea::new(&self.form.reply).appearance(false).text_size(px(13.)).line_height(px(19.))),
-                    )
+                    .child(div().rounded(px(10.)).bg(FILL_2).border(px(0.5)).border_color(SEPARATOR_STRONG).child(ui::eased_height(
+                        "board-reply-field",
+                        Textarea::new(&self.form.reply).appearance(false).text_size(px(13.)).line_height(px(19.)),
+                    )))
                     .child(
                         div()
                             .flex()

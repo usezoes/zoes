@@ -242,7 +242,7 @@ func (b *Bots) rest(now time.Time) {
 // engaged is whether c has yet to hear of something, or to end what it was asked; mu is held.
 func (b *Bots) engaged(c chat) bool {
 	for _, t := range b.threads {
-		if t.chat() == c && t.owed {
+		if t.chat() == c && t.Owed {
 			return true
 		}
 	}
@@ -374,7 +374,7 @@ func (b *Bots) StopGroup(id string) error {
 	}
 	var threads []proto.BotThread
 	for _, t := range b.threads {
-		if t.GroupID == id && (t.owed || t.untold != nil) {
+		if t.GroupID == id && (t.Owed || t.untold != nil) {
 			threads = append(threads, t.BotThread)
 		}
 	}

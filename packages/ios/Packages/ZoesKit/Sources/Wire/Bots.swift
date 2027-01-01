@@ -80,13 +80,15 @@ public struct BotThread: Codable, Hashable, Sendable, Identifiable {
     public var title: String
     /// The group it was started from; nil for the main chat.
     public var groupId: String?
+    /// The chat that started it hasn't had its report.
+    public var owed: Bool?
     public var done: Bool?
     /// Unix milliseconds.
     public var createdAt: Int
 
     public init(
         id: String, botId: String, agentId: String? = nil, limitedUntil: Int? = nil, error: String? = nil, title: String, groupId: String? = nil,
-        done: Bool? = nil, createdAt: Int
+        owed: Bool? = nil, done: Bool? = nil, createdAt: Int
     ) {
         self.id = id
         self.botId = botId
@@ -95,6 +97,7 @@ public struct BotThread: Codable, Hashable, Sendable, Identifiable {
         self.error = error
         self.title = title
         self.groupId = groupId
+        self.owed = owed
         self.done = done
         self.createdAt = createdAt
     }
@@ -377,6 +380,50 @@ public struct BotSkillProposal: Codable, Hashable, Sendable, Identifiable {
     public init(id: String, name: String, when: String, text: String, was: String? = nil, source: String? = nil, at: Int = 0) {
         (self.id, self.name, self.when, self.text) = (id, name, when, text)
         (self.was, self.source, self.at) = (was, source, at)
+    }
+}
+
+/// A bot as another one asks the user to change it, from `was`.
+public struct BotDraft: Codable, Hashable, Sendable {
+    /// What a bot is set to.
+    public struct Settings: Codable, Hashable, Sendable {
+        public var botId: String
+        public var name: String
+        /// All the bot goes by.
+        public var purpose: String?
+        public var project: String?
+        public var provider: String
+        public var model: String?
+        public var effort: String?
+        public var access: String
+        public var shape: String?
+        public var color: String?
+
+        public init(
+            botId: String, name: String, purpose: String? = nil, project: String? = nil, provider: String, model: String? = nil, effort: String? = nil, access: String,
+            shape: String? = nil, color: String? = nil
+        ) {
+            (self.botId, self.name, self.purpose, self.project, self.provider) = (botId, name, purpose, project, provider)
+            (self.model, self.effort, self.access, self.shape, self.color) = (model, effort, access, shape, color)
+        }
+    }
+
+    public var now: Settings
+    public var was: Settings?
+
+    private enum CodingKeys: CodingKey { case was }
+
+    public init(now: Settings, was: Settings? = nil) { (self.now, self.was) = (now, was) }
+
+    public init(from decoder: any Decoder) throws {
+        now = try Settings(from: decoder)
+        was = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(Settings.self, forKey: .was)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        try now.encode(to: encoder)
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(was, forKey: .was)
     }
 }
 

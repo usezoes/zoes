@@ -1,0 +1,24 @@
+# Names, mail and web addresses as they are typed and once sent, in a bot's chat, a dark one and a group.
+fixture sessions
+env FIXTURE_BOTS=1
+click #nav-bots
+wait 1500
+click #talk-b1 #input-state
+type @
+wait 300
+key enter
+wait 300
+shot addr-picked
+type send https://zoes.dev/docs to nvminh@mail.com
+wait 400
+shot addr-typed
+key enter
+wait 1200
+shot addr-sent
+click #bot-b2
+wait 900
+dark
+click #talk-b2 #input-state
+type mail nvminh@mail.com or @Pico about it
+wait 400
+shot addr-dark

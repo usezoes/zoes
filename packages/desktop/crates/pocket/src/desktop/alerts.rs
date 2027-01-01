@@ -310,7 +310,9 @@ impl Desktop {
             self.forget_removals(host, cx);
         }
         let bots = match &ev {
-            Event::Bot(ev @ (BotEvent::Tidied { .. } | BotEvent::List { .. } | BotEvent::Groups(_) | BotEvent::Unsent { .. })) => Some(ev.clone()),
+            Event::Bot(ev @ (BotEvent::Tidied { .. } | BotEvent::List { .. } | BotEvent::Groups(_) | BotEvent::Folders { .. } | BotEvent::Unsent { .. })) => {
+                Some(ev.clone())
+            }
             _ => None,
         };
         self.agents.apply_from(host, ev);

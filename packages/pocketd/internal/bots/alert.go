@@ -21,7 +21,7 @@ func (b *Bots) Alert(session, kind, request string) (push.Chat, bool) {
 		place, notify = b.called(g), g.Notify
 	}
 	if t := b.threads[m.thread]; t != nil {
-		place, reports = t.Title, t.owed || t.untold != nil
+		place, reports = t.Title, t.Owed || t.untold != nil
 	}
 	b.mu.Unlock()
 	x, had := b.Get(m.bot)

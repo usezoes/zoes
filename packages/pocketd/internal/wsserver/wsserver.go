@@ -857,6 +857,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 	case "bots.create", "bots.duplicate", "bots.thread.start", "bots.update", "bots.pause", "bots.delete", "bots.memory.get", "bots.soul.set", "bots.memory.set", "bots.memory.undo", "bots.memory.tidy", "bots.tidy.undo", "bots.followup.set", "bots.thread.done", "bots.thread.rename", "bots.chat.get", "bots.send", "bots.stop", "bots.goOn", "bots.steps.get", "bots.react", "bots.unsend", "bots.pin", "bots.thread.delete",
 		"bots.tools.get", "bots.tools.restart", "bots.skill.set", "bots.skill.delete", "bots.skill.answer", "bots.server.set", "bots.server.delete", "bots.server.test":
 		return c.botVerb(m)
+	case "bots.folder.set", "bots.folder.delete", "bots.folder.put":
+		return c.folderVerb(m)
 	case "groups.create", "groups.update", "groups.delete", "groups.chat.get", "groups.send", "groups.stop", "groups.goOn", "groups.steps.get", "groups.react", "groups.unsend", "groups.pin", "groups.facts.get", "groups.fact.set":
 		return c.groupVerb(m)
 	case "browser.result":

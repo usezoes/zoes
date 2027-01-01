@@ -1,4 +1,4 @@
-# Emoji on messages: the ones there, the button under the pointer, the picker, one put there, one taken off, dark.
+# Emoji on messages: the ones there, the buttons beside a bubble, the few and all to pick from, one put there and taken off, a right click, dark.
 fixture sessions
 env FIXTURE_BOTS=mates
 click #nav-bots
@@ -14,13 +14,36 @@ wait 300
 shot react-hover
 click #react-bm6
 wait 400
-shot react-picker
-click #pick-💯
+shot react-quick
+click #pick-more
+wait 400
+shot react-all
+type rocket
+wait 400
+shot react-search
+click #pick-🚀
 wait 600
 shot react-put
-click #reacted-bm6-💯
+click #reacted-bm6-🚀
 wait 600
 shot react-off
+move 855 112
+wait 300
+click #react-bm3
+wait 400
+shot react-mine
+key escape
+right-click 518 305
+wait 400
+shot react-menu
+click #pick-more
+wait 400
+shot react-menu-all
+key escape
+wait 400
+shot react-shut
 dark
+wait 400
+right-click 518 305
 wait 400
 shot react-dark

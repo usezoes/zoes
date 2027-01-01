@@ -90,6 +90,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case botMemoryUndo(ClientMessage.BotMemoryUndo)
     case botMemoryTidy(BotRef)
     case botTidyUndo(ClientMessage.BotTidyUndo)
+    case botFolderSet(ClientMessage.BotFolderSet)
+    case botFolderDelete(ClientMessage.BotFolderDelete)
+    case botFolderPut(ClientMessage.BotFolderPut)
     case botFollowUpSet(ClientMessage.BotFollowUpSet)
     case botThreadDone(ClientMessage.BotThreadDone)
     case botThreadStart(ClientMessage.BotThreadStart)
@@ -297,6 +300,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "bots.memory.undo": self = .botMemoryUndo(try ClientMessage.BotMemoryUndo(from: decoder))
         case "bots.memory.tidy": self = .botMemoryTidy(try BotRef(from: decoder))
         case "bots.tidy.undo": self = .botTidyUndo(try ClientMessage.BotTidyUndo(from: decoder))
+        case "bots.folder.set": self = .botFolderSet(try ClientMessage.BotFolderSet(from: decoder))
+        case "bots.folder.delete": self = .botFolderDelete(try ClientMessage.BotFolderDelete(from: decoder))
+        case "bots.folder.put": self = .botFolderPut(try ClientMessage.BotFolderPut(from: decoder))
         case "bots.followup.set": self = .botFollowUpSet(try ClientMessage.BotFollowUpSet(from: decoder))
         case "bots.thread.done": self = .botThreadDone(try ClientMessage.BotThreadDone(from: decoder))
         case "bots.thread.start": self = .botThreadStart(try ClientMessage.BotThreadStart(from: decoder))
@@ -502,6 +508,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botMemoryUndo(let m): try m.encode(to: encoder)
         case .botMemoryTidy(let m): try m.encode(to: encoder)
         case .botTidyUndo(let m): try m.encode(to: encoder)
+        case .botFolderSet(let m): try m.encode(to: encoder)
+        case .botFolderDelete(let m): try m.encode(to: encoder)
+        case .botFolderPut(let m): try m.encode(to: encoder)
         case .botFollowUpSet(let m): try m.encode(to: encoder)
         case .botThreadDone(let m): try m.encode(to: encoder)
         case .botThreadStart(let m): try m.encode(to: encoder)
@@ -703,6 +712,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botMemoryUndo: "bots.memory.undo"
         case .botMemoryTidy: "bots.memory.tidy"
         case .botTidyUndo: "bots.tidy.undo"
+        case .botFolderSet: "bots.folder.set"
+        case .botFolderDelete: "bots.folder.delete"
+        case .botFolderPut: "bots.folder.put"
         case .botFollowUpSet: "bots.followup.set"
         case .botThreadDone: "bots.thread.done"
         case .botThreadStart: "bots.thread.start"

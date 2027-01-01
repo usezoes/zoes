@@ -456,6 +456,33 @@ pub fn link_target(text: &str, range: Range<usize>) -> &str {
     }
 }
 
+/// Each mail address in `text`.
+fn mails(text: &str) -> Vec<Range<usize>> {
+    let own = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '%' | '+' | '-');
+    let host = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-');
+    let found = text.match_indices('@').filter_map(|(at, _)| {
+        let name = text[..at].len() - text[..at].trim_end_matches(own).len();
+        let rest = &text[at + 1..];
+        let domain = rest[..rest.find(|c| !host(c)).unwrap_or(rest.len())].trim_end_matches(['.', '-']);
+        let (site, top) = domain.rsplit_once('.')?;
+        let whole = name > 0 && !text[at - name..].starts_with('.') && !site.is_empty() && !site.starts_with('.');
+        (whole && top.len() > 1 && top.chars().all(|c| c.is_ascii_alphabetic())).then(|| at - name..at + 1 + domain.len())
+    });
+    found.collect()
+}
+
+/// Each web or mail address in `text` outside its code, in order, and what it opens.
+pub fn addresses(text: &str) -> Vec<(Range<usize>, String)> {
+    let links = spans(text).into_iter().filter(|(_, s)| *s == Style::Link).map(|(r, _)| (r.clone(), link_target(text, r).to_string()));
+    let mut found: Vec<_> = links.filter(|(_, url)| is_url(url)).collect();
+    let code = code(text);
+    let apart = |r: &Range<usize>| !in_code(&code, r) && found.iter().all(|(l, _)| r.end <= l.start || l.end <= r.start);
+    let mails: Vec<_> = mails(text).into_iter().filter(apart).map(|r| (r.clone(), format!("mailto:{}", &text[r]))).collect();
+    found.extend(mails);
+    found.sort_by_key(|(r, _)| r.start);
+    found
+}
+
 /// Each span of `text` to style, in order: its emphasis and links, a quote's `>`, and its fenced code. A list's
 /// markers and inline code read as typed.
 pub fn spans(text: &str) -> Vec<(Range<usize>, Style)> {
@@ -497,6 +524,14 @@ pub fn spans(text: &str) -> Vec<(Range<usize>, Style)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_and_mail_addresses_are_found_outside_code() {
+        let text = "Write to me.too+x@mail.co.uk, see https://a.dev/@me@b.dev or [us](https://b.dev). `no@code.dev` @Scout a@b @x.dev é@b.dev";
+        let found: Vec<_> = addresses(text).into_iter().map(|(r, url)| (&text[r], url)).collect();
+        let want = [("me.too+x@mail.co.uk", "mailto:me.too+x@mail.co.uk"), ("https://a.dev/@me@b.dev", "https://a.dev/@me@b.dev"), ("us", "https://b.dev")];
+        assert_eq!(found, want.map(|(words, url)| (words, url.to_string())));
+    }
 
     /// `typed` with its `|`s taken out, and the selection they marked.
     fn at(typed: &str) -> (String, Range<usize>) {

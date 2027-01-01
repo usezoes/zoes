@@ -174,7 +174,7 @@ pub(crate) fn highlight(lang: &str, code: &str, dark: bool) -> Styles {
 }
 
 /// Whether inline `code` names a path, and if so whether a folder: no spaces, and a slash or a name with its own file icon.
-fn path_in(code: &str) -> Option<bool> {
+pub(crate) fn path_in(code: &str) -> Option<bool> {
     let word = !code.contains(char::is_whitespace) && !code.contains("://") && code.contains(char::is_alphabetic);
     (word && (code.contains('/') || has_file_icon(code))).then(|| code.ends_with('/'))
 }
@@ -197,29 +197,39 @@ pub(crate) fn press(event: &ClickEvent) -> Press {
 
 /// Where a link points.
 #[derive(Debug, PartialEq)]
-pub(super) enum Target {
+pub(crate) enum Target {
     Web(String),
+    Mail(String),
     File(String),
     Session(String),
 }
 
-/// A URL opens on the web; anything else is a file on the machine holding `cwd`, under `cwd` unless absolute or under `home` as `~`, without its `:line:col` or `#L` suffix.
-pub(super) fn target(link: &str, cwd: &str, home: &str) -> Target {
+/// `path` and the `:line:col` or `#L` it ends in.
+pub(crate) fn at_line(path: &str) -> (&str, &str) {
+    let mut end = path.find('#').unwrap_or(path.len());
+    for _ in 0..2 {
+        if let Some((p, n)) = path[..end].rsplit_once(':')
+            && !n.is_empty()
+            && n.bytes().all(|b| b.is_ascii_digit())
+        {
+            end = p.len();
+        }
+    }
+    path.split_at(end)
+}
+
+/// A URL opens on the web and a `mailto:` in the mail app; anything else is a file on the machine holding `cwd`, under `cwd` unless absolute or under `home` as `~`, without its `:line:col` or `#L` suffix.
+pub(crate) fn target(link: &str, cwd: &str, home: &str) -> Target {
     if let Some(id) = crate::delegated::session_link(link) {
         return Target::Session(id.to_string());
     }
     if link.contains("://") && !link.starts_with("file://") {
         return Target::Web(link.to_string());
     }
-    let mut path = link.trim_start_matches("file://").split('#').next().unwrap_or_default();
-    for _ in 0..2 {
-        if let Some((p, n)) = path.rsplit_once(':')
-            && !n.is_empty()
-            && n.bytes().all(|b| b.is_ascii_digit())
-        {
-            path = p;
-        }
+    if link.starts_with("mailto:") {
+        return Target::Mail(link.to_string());
     }
+    let (path, _) = at_line(link.trim_start_matches("file://"));
     let path = percent_encoding::percent_decode_str(path).decode_utf8().unwrap_or(Cow::Borrowed(path));
     let path = crate::util::untilde_in(&path, home);
     match hosts::split(cwd) {
@@ -368,8 +378,12 @@ pub(crate) const BODY_LINE: f32 = 24.;
 
 /// One markdown block of an assistant message. Its links and file chips go to `open`.
 pub(crate) fn block(view: TextView, open: Open) -> TextView {
+    prose(view, open.clone()).plugin(Paths(open))
+}
+
+/// `block` with the paths in it left as code.
+pub(crate) fn prose(view: TextView, open: Open) -> TextView {
     view.style(style())
-        .plugin(Paths(open.clone()))
         .on_link_click(move |url, event, window, cx| open(url, press(event), window, cx))
         .selectable(true)
         .scrollable(false)
@@ -470,6 +484,7 @@ mod tests {
     #[test]
     fn a_link_opens_a_web_page_or_a_file_under_the_agents_folder() {
         assert_eq!(target("https://x.dev/a#b", "/r", "/h"), Target::Web("https://x.dev/a#b".into()));
+        assert_eq!(target("mailto:me@b.dev", "/r", "/h"), Target::Mail("mailto:me@b.dev".into()));
         assert_eq!(target("src/a.rs", "/r", "/h"), Target::File("/r/src/a.rs".into()));
         assert_eq!(target("src/a.rs:42:7", "/r", "/h"), Target::File("/r/src/a.rs".into()));
         assert_eq!(target("a.rs#L42", "/r", "/h"), Target::File("/r/a.rs".into()));

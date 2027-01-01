@@ -1,8 +1,11 @@
 package proto
 
 import (
+	"cmp"
+	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 const (
@@ -50,6 +53,56 @@ type BotSkillProposal struct {
 	// Source is where the bot has it from, in its words, when that isn't the user or its own work.
 	Source string `json:"source,omitempty"`
 	At     int64  `json:"at"` // unix ms
+}
+
+// BotDraft is a bot as another one makes it or, with Was, changes it from that. Purpose is the whole of its soul.
+type BotDraft struct {
+	BotID    string    `json:"botId"`
+	Name     string    `json:"name"`
+	Purpose  string    `json:"purpose,omitempty"`
+	Project  string    `json:"project,omitempty"`
+	Provider string    `json:"provider"`
+	Model    string    `json:"model,omitempty"`
+	Effort   string    `json:"effort,omitempty"`
+	Access   string    `json:"access"`
+	Shape    string    `json:"shape,omitempty"`
+	Color    string    `json:"color,omitempty"`
+	Was      *BotDraft `json:"was,omitempty"`
+}
+
+// settings are d's own, each after what it is called.
+func (d BotDraft) settings() [][2]string {
+	return [][2]string{{"Name", d.Name}, {"Project", d.Project}, {"Agent", d.Provider}, {"Model", d.Model}, {"Effort", d.Effort}, {"Access", d.Access}}
+}
+
+// Text is d in lines, for a client that doesn't know of it.
+func (d BotDraft) Text() string {
+	var out strings.Builder
+	for _, s := range d.settings() {
+		fmt.Fprintf(&out, "%s: %s\n", s[0], s[1])
+	}
+	return out.String() + "\n" + d.Purpose + "\n"
+}
+
+// Changes is what d changes in Was, in Markdown: each setting, then all of a new purpose.
+func (d BotDraft) Changes() string {
+	was, out := d.Was.settings(), []string{}
+	for i, s := range d.settings() {
+		if s != was[i] {
+			out = append(out, fmt.Sprintf("- %s: %s → %s", s[0], cmp.Or(was[i][1], "default"), cmp.Or(s[1], "default")))
+		}
+	}
+	text := strings.Join(out, "\n")
+	if d.Purpose != d.Was.Purpose {
+		text = strings.TrimSpace(text + "\n\n" + d.Purpose)
+	}
+	return text
+}
+
+// Same is whether d and x come to the same bot, whatever they were before.
+func (d BotDraft) Same(x BotDraft) bool {
+	d.Was, x.Was = nil, nil
+	return d == x
 }
 
 // BotServer is an MCP server that only this bot's sessions have: at URL, or started as Command.

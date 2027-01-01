@@ -1,0 +1,14 @@
+# The names a group's box holds, typed out by hand, and once sent.
+fixture sessions
+env FIXTURE_BOTS=groups
+click #nav-bots
+wait 1500
+click #bot-g1
+wait 900
+click #talk-g1 #input-state
+type @all and @Patch 
+wait 400
+shot addr-group
+key enter
+wait 1200
+shot addr-group-sent

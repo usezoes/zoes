@@ -1,0 +1,27 @@
+# The user's words in their bot's color, the bots an @ offers, one picked and sent, and another bot's color.
+fixture sessions
+env FIXTURE_BOTS=1
+click #nav-bots
+wait 1500
+shot tag-rest
+click #talk-b1 #input-state
+type ask @
+wait 400
+shot tag-names
+key down
+key enter
+type for the numbers
+wait 400
+shot tag-picked
+key enter
+wait 1200
+shot tag-sent
+click #bot-b2
+wait 900
+shot tag-green
+dark
+wait 400
+shot tag-green-dark
+click #bot-b1
+wait 900
+shot tag-dark

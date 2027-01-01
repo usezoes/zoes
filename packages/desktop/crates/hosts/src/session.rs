@@ -149,6 +149,10 @@ fn tag_bot(host: &str, ev: &mut agents::bots::BotEvent) {
                 g.members.iter_mut().flat_map(|m| [&mut m.bot_id, &mut m.agent_id]).for_each(t);
             }
         }
+        Folders { source, folders } => {
+            *source = host.to_string();
+            folders.iter_mut().flat_map(|f| &mut f.members).for_each(t);
+        }
         GroupSaid { group, message } => {
             t(group);
             tag_message(host, message);
@@ -198,7 +202,7 @@ fn tag_bot(host: &str, ev: &mut agents::bots::BotEvent) {
             }
         }
         Found { messages, .. } => messages.iter_mut().for_each(|m| tag_message(host, m)),
-        Sent(_) | Unsent { .. } | Steps { .. } | Failed(_) => {}
+        Sent(_) | Unsent { .. } | Failed(_) => {}
     }
 }
 
@@ -461,6 +465,14 @@ impl Outboxes {
         }
         let (host, id) = untag(group);
         self.to(host).map(|out| out.group(id, &verb)).is_some()
+    }
+
+    /// Asks the pocketd `source`, "" for this Mac's, for `verb`, whose members are this desktop's; false while its host isn't linked.
+    pub fn folder(&self, source: &str, mut verb: agents::folders::FolderVerb) -> bool {
+        if let agents::folders::FolderVerb::Put { members, .. } = &mut verb {
+            members.iter_mut().for_each(|id| *id = untag(id).1.to_string());
+        }
+        self.to(Some(source).filter(|s| !s.is_empty())).map(|out| out.folder(&verb)).is_some()
     }
 
     /// Each pocketd hears of the agents in `ids` it holds; every one of them hears it when `all`, even of none.
@@ -1256,6 +1268,25 @@ mod tests {
         assert!(out.group("devbox/g1", GroupVerb::Update(edit)));
         let sent = there.try_recv().unwrap();
         assert_eq!((&sent["groupId"], &sent["lead"], &sent["botIds"]), (&json!("g1"), &json!("b1"), &json!(["b1"])));
+    }
+
+    #[test]
+    fn a_hosts_folders_name_its_bots_as_this_desktop_does_and_a_move_goes_there_untagged() {
+        use agents::bots::BotEvent;
+        use agents::folders::{Folder, FolderVerb};
+        let folder = Folder { name: "Ops".into(), members: vec!["b1".into()], ..Default::default() };
+        let mut list = Event::Bot(BotEvent::Folders { source: String::new(), folders: vec![folder] });
+        assert!(tag_event("devbox", &mut list));
+        let Event::Bot(BotEvent::Folders { source, folders }) = list else { unreachable!() };
+        assert_eq!((source.as_str(), folders[0].members[0].as_str()), ("devbox", "devbox/b1"));
+
+        let (out, here, there) = outboxes();
+        let put = |member: &str| FolderVerb::Put { name: "Ops".into(), members: vec![member.into()] };
+        assert!(out.folder("devbox", put("devbox/b1")) && out.folder("", put("b2")));
+        assert!(!out.folder("gone", put("gone/b1")));
+        let (there, here) = (there.try_recv().unwrap(), here.try_recv().unwrap());
+        assert_eq!((&there["type"], &there["name"], &there["members"]), (&json!("bots.folder.put"), &json!("Ops"), &json!(["b1"])));
+        assert_eq!(here["members"], json!(["b2"]));
     }
 
     #[test]

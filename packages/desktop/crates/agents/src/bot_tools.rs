@@ -30,6 +30,23 @@ pub struct SkillProposal {
     pub at: i64,
 }
 
+/// A bot as another one asks the user to change it, from `was`. `purpose` is all it goes by.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BotDraft {
+    pub bot_id: String,
+    pub name: String,
+    pub purpose: String,
+    pub project: String,
+    pub provider: String,
+    pub model: String,
+    pub effort: String,
+    pub access: String,
+    pub shape: String,
+    pub color: String,
+    pub was: Option<Box<BotDraft>>,
+}
+
 /// An MCP server only this bot's sessions have: at `url`, or started as `command`.
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]

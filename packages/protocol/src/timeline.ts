@@ -212,6 +212,24 @@ export const BotSkillProposal = Schema.Struct({
 });
 export type BotSkillProposal = typeof BotSkillProposal.Type;
 
+const botDraft = {
+  botId: Schema.String,
+  name: Schema.String,
+  /** All the bot goes by. */
+  purpose: Schema.optional(Schema.String),
+  project: Schema.optional(Schema.String),
+  provider: Schema.String,
+  model: Schema.optional(Schema.String),
+  effort: Schema.optional(Schema.String),
+  access: Schema.String,
+  shape: Schema.optional(Schema.String),
+  color: Schema.optional(Schema.String),
+};
+
+/** A bot as another one asks the user to change it, from `was`. */
+export const BotDraft = Schema.Struct({ ...botDraft, was: Schema.optional(Schema.Struct(botDraft)) });
+export type BotDraft = typeof BotDraft.Type;
+
 export const PermissionRequest = Schema.Struct({
  machine: Schema.optional(MachineRequest),
   requestId: Schema.String,
@@ -220,6 +238,8 @@ export const PermissionRequest = Schema.Struct({
   detail: ToolDetail,
   /** The skill a bot asks to have, whole: its text is what the user agrees to. */
   skill: Schema.optional(BotSkillProposal),
+  /** The bot a bot asks to change, whole. */
+  bot: Schema.optional(BotDraft),
   options: Schema.optional(Schema.Array(PermissionOption)),
   feedback: Schema.optional(Schema.Boolean),
 });

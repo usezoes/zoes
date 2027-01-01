@@ -6,6 +6,7 @@ pub(crate) mod toast;
 use crate::actions::AddToChat;
 use crate::chat::Route;
 use crate::desktop::Desktop;
+use crate::desktop::chrome::Screen;
 use crate::git_ui::diff::{DiffView, ordered, span};
 use crate::modals::new_session::may_start;
 use crate::region::notify_after_draw;
@@ -514,6 +515,9 @@ impl ChatComposer {
 
 impl Desktop {
     pub(crate) fn add_to_chat(&mut self, _: &AddToChat, window: &mut Window, cx: &mut Context<Self>) {
+        if self.screen == Screen::Bots {
+            return self.quote_talk_selection(window, cx);
+        }
         let pane = self.focused_pane(cx);
         match self.pane_tab(pane, cx) {
             Some(Tab::Doc(Doc::Diff(_) | Doc::CompareFile { .. })) => {

@@ -8,7 +8,7 @@ use crate::desktop::Desktop;
 use crate::desktop::chrome::empty;
 use crate::explorer::mermaid::Diagrams;
 use crate::fs::fs_for;
-use crate::git_ui::diff::detail::{FILES_PREVIEW, is_preview};
+use crate::git_ui::diff::detail::{BOTS_PREVIEW, FILES_PREVIEW, is_preview};
 use crate::syntax::language_for;
 use crate::util::basename;
 use code::{Mark, code_pane, gutter};
@@ -925,6 +925,8 @@ impl Desktop {
                     self.save_file(file, false, cx);
                 }
             }
+            // What it offers goes to a session's chat.
+            PreviewEvent::Offer { pane: BOTS_PREVIEW, .. } => {}
             PreviewEvent::Offer { pane, at } => self.offer_chat(*pane, *at, cx),
             // A PDF may come from anyone, so its links open only the web.
             PreviewEvent::Page(web::Event::Open(url)) if !web::leads_out(url) => {}
@@ -938,6 +940,12 @@ impl Desktop {
     }
 
     pub fn save(&mut self, _: &crate::actions::Save, _: &mut Window, cx: &mut Context<Self>) {
+        if self.chat_home().is_some() {
+            if let Some(path) = self.file_beside().map(str::to_string) {
+                self.save_file(path, false, cx);
+            }
+            return;
+        }
         let Some(Doc::File(path)) = self.active_doc(cx) else { return };
         self.pin_doc(&Doc::File(path.clone()), cx);
         self.save_file(path, false, cx);
@@ -1014,7 +1022,7 @@ impl Desktop {
                     _ => None,
                 })
                 .collect(),
-            _ => Vec::new(),
+            _ => self.file_beside().filter(|_| !self.link_covers(cx)).map(|path| (BOTS_PREVIEW, path.to_string())).into_iter().collect(),
         };
         let mut asked = Vec::new();
         let freed = self.preview.update(cx, |p, _| {

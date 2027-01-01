@@ -14,6 +14,7 @@ use crate::desktop::chrome::{Confirm, Overlay, Screen};
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui_kit::*;
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -111,11 +112,17 @@ impl Browser {
         self.driver = None;
     }
 
-    pub(crate) fn label(&self) -> &str {
+    pub(crate) fn label(&self) -> Cow<'_, str> {
         if self.sim {
-            return "Simulator";
+            return "Simulator".into();
         }
-        [self.title.as_str(), web::host(&self.url)].into_iter().find(|t| !t.is_empty()).unwrap_or("New tab")
+        if let Some(name) = [self.title.as_str(), web::host(&self.url)].into_iter().find(|t| !t.is_empty()) {
+            return name.into();
+        }
+        match self.url.strip_prefix("file://").and_then(|path| path.rsplit('/').next()) {
+            Some(file) => percent_encoding::percent_decode_str(file).decode_utf8_lossy(),
+            None => "New tab".into(),
+        }
     }
 }
 
@@ -731,6 +738,8 @@ mod tests {
         b.title = "Example Docs".into();
         assert_eq!(b.label(), "Example Docs");
         assert_eq!(Browser::default().label(), "New tab");
+        let page = Browser { url: "file:///r/Q3%20report.html".into(), ..Browser::default() };
+        assert_eq!(page.label(), "Q3 report.html", "a file with no title goes by its name");
     }
 
     #[test]

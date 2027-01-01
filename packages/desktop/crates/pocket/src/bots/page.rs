@@ -2,6 +2,7 @@ use super::beside::ChatPane;
 use super::face::{Looks, face};
 use super::logic::{Phase, Tab, Tabs};
 use super::menu::Menu;
+use super::tab_row::{Item, RowTab};
 use super::threads::mark;
 use crate::desktop::chrome::drag_area;
 use crate::desktop::{Desktop, caption};
@@ -80,11 +81,14 @@ impl Desktop {
             .into_any_element()
     }
 
-    /// The bot's row of tabs, the one it is at lit while the chat's pane `shows`.
-    fn bot_tabs(&self, bot: &Bot, tabs: &Tabs, shows: bool, cx: &mut Context<Self>) -> AnyElement {
-        let items: Vec<AnyElement> = tabs.iter().enumerate().map(|(i, t)| self.bot_tab(i, t, shows && t == tabs.at(), bot, cx).into_any_element()).collect();
-        let row = div().id("bot-tabs").min_w_0().flex().items_center().gap(px(2.)).overflow_x_scroll();
-        row.track_scroll(&self.bots.strip).children(items).into_any_element()
+    /// The bot's tabs, the one it is at lit while the chat's pane `shows`.
+    fn bot_tabs(&self, bot: &Bot, tabs: &Tabs, shows: bool, cx: &mut Context<Self>) -> Vec<RowTab> {
+        let tab = |(i, t): (usize, &Tab)| RowTab {
+            item: Item::Chat(t.clone()),
+            least: (*t != Tab::Chat).then_some(TAB_MIN),
+            face: self.bot_tab(i, t, shows && t == tabs.at(), bot, cx),
+        };
+        tabs.iter().enumerate().map(tab).collect()
     }
 
     fn bot_tab(&self, i: usize, tab: &Tab, on: bool, bot: &Bot, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -107,7 +111,13 @@ impl Desktop {
             }))
         });
         tab_face(("bot-tab", i), on, lead, label, state, shut)
-            .map(|d| if matches!(tab, Tab::Thread(_)) { d.min_w(px(TAB_MIN)) } else { d.flex_none() })
+            .map(|d| match tab.clone() {
+                Tab::Thread(id) => {
+                    let menu = cx.listener(move |this, e: &MouseDownEvent, _, cx| this.bot_menu_at(Menu::Thread(id.clone()), e.position, cx));
+                    d.on_mouse_down(MouseButton::Right, menu)
+                }
+                Tab::Chat => d,
+            })
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_bot_tab(open.clone(), window, cx)))
             .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _: &MouseDownEvent, window, cx| this.close_bot_tab(&middle, window, cx)))
     }

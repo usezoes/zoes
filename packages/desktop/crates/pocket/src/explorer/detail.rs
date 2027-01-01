@@ -7,6 +7,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Duration;
 use theme::*;
+use workspace::tree::PaneId;
 
 /// How long the preview takes to slide over the list or back off it.
 const SLIDE: Duration = Duration::from_millis(380);
@@ -202,20 +203,24 @@ impl Explorer {
 }
 
 impl Desktop {
-    /// The file the Files panel previews, kept under the panel's own preview key and read anew when that key showed another.
+    /// The file the Files panel previews.
     pub(super) fn files_detail(&mut self, cx: &mut Context<Self>) -> Option<Entity<FileView>> {
         let path = self.explorer.read(cx).preview.path.clone()?;
-        let pane = FILES_PREVIEW;
+        Some(self.previewed(FILES_PREVIEW, path, cx))
+    }
+
+    /// `path` under the preview key `pane`, read anew when that key showed another file.
+    pub(crate) fn previewed(&mut self, pane: PaneId, path: String, cx: &mut Context<Self>) -> Entity<FileView> {
         if self.preview.read(cx).file(pane) != Some(path.as_str()) {
             let source = self.store.files.markdown_source;
             self.preview.update(cx, |p, cx| p.open(pane, path, source, cx));
             self.load_file(pane, cx);
         }
         let (files, code_size) = (&self.store.files, self.store.appearance.code_size());
-        Some(self.preview.update(cx, |p, cx| {
+        self.preview.update(cx, |p, cx| {
             p.style(files, code_size);
             p.view(pane, cx)
-        }))
+        })
     }
 }
 

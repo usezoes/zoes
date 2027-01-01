@@ -1,4 +1,4 @@
-use super::logic::{Phase, Row, Section, Tab, ThreadNow, run_time, thread_rows};
+use super::logic::{Phase, Row, Section, Tab, ThreadNow, thread_rows};
 use super::menu::{Menu, more_button};
 use super::panel::empty;
 use crate::automations::logic::soon;
@@ -146,58 +146,17 @@ impl Desktop {
         div().group(group).relative().child(body).child(div().absolute().top(px(5.)).right(px(4.)).child(self.hang_bot_menu(menu, more, 28., true, cx)))
     }
 
-    /// One thread: its title and state over its chat.
+    /// One thread's chat, under why it failed and what it made.
     pub(super) fn thread_view(&mut self, id: &str, bot: &Bot, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let Some(now) = self.thread_now(id) else { return div() };
         let ThreadNow { phase, session, .. } = now;
-        let (title, why) = (now.title(), now.error().to_string());
-        let menu = Menu::Thread(id.to_string());
-        let more = ui::icon_button_sized("thread-menu", "more", 24., TEXT_2).when(self.bots.menu.as_ref() == Some(&menu), |d| d.bg(FILL_3));
-        let more = self.hang_bot_menu(menu, more, 28., true, cx);
-        let since = self.agents.bots.chat(id).and_then(|c| c.asked_at()).filter(|_| phase == Phase::Working);
-        let ran = since.and_then(|at| run_time(at, now_ms())).map(|t| format!(" · {t}")).unwrap_or_default();
-        let state = div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .text_size(px(12.5))
-            .text_color(if phase == Phase::Failed { FAILED_TEXT } else { TEXT_2 })
-            .child(mark(SharedString::from(format!("thread-state-{id}")), phase, 14.))
-            .child(self.phase_text(phase, bot) + &ran);
+        let why = now.error().to_string();
         // The chat says why itself when that is what ended the thread.
         let said = self.agents.bots.chat(id).and_then(|c| c.messages.last()).is_some_and(|m| m.kind == Says::Ended);
-        let error = (phase == Phase::Failed && !said && !why.is_empty()).then(|| div().text_size(px(12.5)).text_color(TEXT_3).line_clamp(3).child(why));
+        let error = (phase == Phase::Failed && !said && !why.is_empty()).then(|| div().text_size(px(12.5)).text_color(FAILED_TEXT).line_clamp(3).child(why));
         let work = session.and_then(|a| self.thread_work_line(id, a, cx));
-        let head = div()
-            .flex_none()
-            .w_full()
-            .px(px(super::chat::SIDE))
-            .pt(px(10.))
-            .pb(px(12.))
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .line_clamp(2)
-                            .text_ellipsis()
-                            .text_size(px(16.))
-                            .line_height(px(21.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .child(more.flex_none()),
-            )
-            .child(state)
-            .children(error)
-            .children(work);
-        div().size_full().min_h_0().flex().flex_col().child(head).child(self.bot_talk(bot, id, window, cx))
+        let head = (error.is_some() || work.is_some())
+            .then(|| div().flex_none().w_full().px(px(super::chat::SIDE)).pt(px(10.)).pb(px(4.)).flex().flex_col().gap(px(8.)).children(error).children(work));
+        div().size_full().min_h_0().flex().flex_col().children(head).child(self.bot_talk(bot, id, window, cx))
     }
 }

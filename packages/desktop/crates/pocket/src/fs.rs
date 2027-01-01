@@ -39,6 +39,15 @@ impl Fs {
         }
     }
 
+    /// Whether `path` is a file that can be read now, which nothing on a host out of reach is.
+    pub fn is_file(&self, path: &Path) -> bool {
+        match self {
+            Fs::Local => path.is_file(),
+            Fs::NotConnected => false,
+            Fs::Remote(c) => c.stat(&text(path)).ok().flatten().is_some_and(|s| !s.dir),
+        }
+    }
+
     /// One folder's entries on a host, `(is_dir, key)`, filtered and sorted as `files` asks.
     pub fn list(&self, dir: &Path, files: &store::prefs::files::Files) -> io::Result<Vec<(bool, PathBuf)>> {
         let Fs::Remote(c) = self else { return Err(not_connected()) };
@@ -129,6 +138,16 @@ pub fn fs_at(path: &Path) -> Fs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_a_missing_path_and_one_on_a_host_out_of_reach_are_no_files() {
+        let exe = std::env::current_exe().unwrap();
+        assert!(fs_at(&exe).is_file(&exe));
+        assert!(!fs_at(&exe).is_file(exe.parent().unwrap()));
+        assert!(!fs_at(&exe).is_file(&exe.join("gone")));
+        let key = hosts::place("devbox", &exe.to_string_lossy());
+        assert!(!fs_for(&key).is_file(Path::new(&key)));
+    }
 
     #[test]
     fn a_host_path_is_never_read_on_this_mac() {

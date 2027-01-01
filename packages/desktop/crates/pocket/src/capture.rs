@@ -2776,6 +2776,8 @@ impl Capture {
         let window = AnyWindowHandle::from(window);
         desktop.update(cx, |d, _| d.capturing = true);
         window.update(cx, |_, window, _| record_element_ids(window)).ok();
+        // A popup in a window of its own isn't in the picture.
+        gpui_kit::base::set_popups_beyond_window(false, cx);
         cx.spawn(async move |cx| {
             settle(cx, window, &desktop, 1500).await;
             // CAPTURE_KEEP=1 resets only before the first spec, so later ones photograph one journey as it goes on.
@@ -3103,6 +3105,7 @@ fn seed_inbox(d: &mut Desktop) {
         feedback,
         options: Vec::new(),
         skill: None,
+        bot: None,
     };
     let line = |kind: &str, text: &str| DiffLine { number: None, kind: kind.into(), text: text.into() };
     let diff = FileDiff {

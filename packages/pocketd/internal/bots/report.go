@@ -199,7 +199,7 @@ func (b *Bots) news(c chat) (news []update, open []string, alone bool) {
 			continue
 		}
 		with++
-		if t.owed {
+		if t.Owed {
 			open = append(open, t.Title)
 		}
 	}

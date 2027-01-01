@@ -41,7 +41,12 @@ pub(crate) fn kept_pills(before: &InputContent, text: String, pill: Option<(usiz
 
 /// `textarea` showing picked commands and quotes as tokens.
 pub(crate) fn with_pills(textarea: Textarea) -> Textarea {
-    textarea.token(|t, _, _| if super::quotes::is_quote(t.token()) { super::quotes::quote_token(t) } else { pill_token(t) })
+    textarea.token(|t, _, _| drawn(t))
+}
+
+/// A picked command or a quote as it shows in the prompt.
+pub(crate) fn drawn(t: &InlineTokenContext) -> Div {
+    if super::quotes::is_quote(t.token()) { super::quotes::quote_token(t) } else { pill_token(t) }
 }
 
 /// The bytes `a` and `b` share at their start.

@@ -1,5 +1,5 @@
 use crate::Detail;
-use crate::bot_tools::SkillProposal;
+use crate::bot_tools::{BotDraft, SkillProposal};
 use serde::{Deserialize, Serialize};
 
 /// One of AskUserQuestion's questions.
@@ -32,6 +32,7 @@ pub struct Permission {
     /// The allow variants offered beside plain allow and deny, by id.
     pub options: Vec<PermissionOption>,
     pub skill: Option<Box<SkillProposal>>,
+    pub bot: Option<Box<BotDraft>>,
 }
 
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
@@ -52,6 +53,9 @@ impl Permission {
         if let Some(skill) = &self.skill {
             let verb = if skill.was.is_empty() { "add" } else { "change" };
             return (format!("Wants to {verb} the skill"), skill.name.clone());
+        }
+        if let Some(bot) = &self.bot {
+            return ("Wants to change the bot".into(), bot.was.as_ref().unwrap_or(bot).name.clone());
         }
         let d = &self.detail;
         let (verb, what) = match d.kind.as_str() {
@@ -121,6 +125,15 @@ mod tests {
         assert_eq!((skill.id.as_str(), skill.source.as_str()), ("sp1", "The wiki page on bugs"));
         skill.was.clear();
         assert_eq!(p.ask(), "Wants to add the skill triage");
+    }
+
+    #[test]
+    fn an_ask_to_change_a_bot_calls_it_by_the_name_it_has() {
+        let f: Frame = serde_json::from_str(include_str!("../../../../pocketd/internal/proto/testdata/golden/server/permission_request_bot.json")).unwrap();
+        let p = f.request.unwrap();
+        assert_eq!(p.ask(), "Wants to change the bot QA");
+        let bot = p.bot.unwrap();
+        assert_eq!((bot.name.as_str(), bot.provider.as_str(), bot.access.as_str()), ("QA Leader", "codex", "auto"));
     }
 
     #[test]

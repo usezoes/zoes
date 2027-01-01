@@ -23,6 +23,8 @@ public enum BotPhase: Int, Hashable, Sendable {
             case .failed: .failed
             case nil where thread.error?.isEmpty == false: .failed
             case nil where thread.agentId?.isEmpty != false: .working
+            // Between turns, or before the first.
+            case _ where thread.owed == true: .working
             default: .idle
             }
     }

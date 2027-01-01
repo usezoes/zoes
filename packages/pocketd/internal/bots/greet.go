@@ -12,7 +12,7 @@ Greet them with one question, asked with your question tool (AskUserQuestion, or
 
 Then do what they chose. If they leave it unanswered, say in one friendly line that they can write whenever they like, and stop.`
 
-// Greet has a bot whose chat is still empty speak first, in language, a BCP 47 tag.
+// Greet has a bot whose chat is still empty speak first, in language, a BCP 47 tag, or in that of its soul for "".
 func (b *Bots) Greet(bot, language string) error {
 	x, ok := b.Get(bot)
 	if !ok {
@@ -21,8 +21,12 @@ func (b *Bots) Greet(bot, language string) error {
 	if said, _, err := b.Chat(bot, "", proto.ChatPage{Limit: 1}); err != nil || len(said) > 0 {
 		return err
 	}
+	in := "Write in the language your soul is in."
+	if language = strings.TrimSpace(language); language != "" {
+		in = "Write in the language " + language + ", unless your soul is in another."
+	}
 	b.chats.greeting.Store(bot, true)
-	return b.Sessions.Wake(x.AgentID, "", greeting+"\n\nWrite in the language "+strings.TrimSpace(language)+", unless your soul is in another.")
+	return b.Sessions.Wake(x.AgentID, "", greeting+"\n\n"+in)
 }
 
 // spokenOver reports, once, whether the user writes to bot before its greeting is in the chat.

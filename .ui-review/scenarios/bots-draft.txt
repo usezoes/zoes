@@ -1,0 +1,17 @@
+# A bot made another and changed it, and asks to have one reach more, light and dark.
+fixture sessions
+env FIXTURE_BOTS=1 FIXTURE_DRAFT=1
+click #nav-bots
+wait 1500
+shot draft
+dark
+wait 400
+shot draft-dark
+click #ask-allow-ask-bot-change
+wait 600
+click #relay-open-b1-bm190
+wait 500
+shot draft-open-dark
+click #relay-open-b1-bm191
+wait 500
+shot draft-changed-dark

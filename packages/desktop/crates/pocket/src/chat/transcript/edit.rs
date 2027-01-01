@@ -117,7 +117,7 @@ impl View {
                     this.close_edit(cx);
                 }
             }))
-            .child(Textarea::new(&e.input).appearance(false));
+            .child(ui::eased_height("edit-field", Textarea::new(&e.input).appearance(false)));
         let hint = |text: &'static str| div().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_3).child(text);
         let column = div().w_full().min_w_0().flex().flex_col().items_end().gap(px(8.)).child(field);
         let under = div().max_w_full().h(px(28.)).flex().items_center().justify_end().gap(px(8.));

@@ -1,0 +1,30 @@
+# The files a bot names: those that are there open in the chat's place or beside it, those that aren't are only text; a second one, a PDF, dark.
+fixture sessions
+env FIXTURE_BOTS=1 FIXTURE_FILES=1
+click #nav-bots
+wait 2500
+shot files-chat
+click 430 685
+wait 900
+shot files-gone
+click 430 480
+wait 1500
+shot files-notes
+click #bot-tab-0
+wait 900
+click 407 522
+wait 1500
+shot files-code
+click #bot-tab-0
+wait 900
+click 437 639
+wait 2500
+shot files-pdf
+click #beside-tab-0
+wait 900
+click #bot-split
+wait 1200
+shot files-split
+dark
+wait 900
+shot files-dark

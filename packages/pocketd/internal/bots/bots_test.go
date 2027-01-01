@@ -2,6 +2,7 @@ package bots
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -251,6 +252,43 @@ func TestADeletedBotLeavesNothing(t *testing.T) {
 	if _, err := b.Flags(x.ID, "claude", RoleMain); !errors.Is(err, ErrUnknown) {
 		t.Fatal(err)
 	}
+}
+
+func TestABotBeingDeletedIsGoneFromTheListAtOnceAndBackWhenItCantBe(t *testing.T) {
+	w := newWorld(t)
+	b := w.open(t)
+	x, y := create(t, b, proto.NewBot{Name: "Scout"}), create(t, b, proto.NewBot{Name: "Tally"})
+	runs(b, x.ID, "a1", true)
+	runs(b, y.ID, "a2", true)
+	news, stop := b.Subscribe()
+	defer stop()
+	lists := func(want ...string) {
+		t.Helper()
+		var got struct {
+			Bots    []proto.Bot
+			Threads []proto.BotThread
+		}
+		if err := json.Unmarshal(<-news, &got); err != nil {
+			t.Fatal(err)
+		}
+		bots, threads := b.List()
+		for _, l := range []struct {
+			bots    []proto.Bot
+			threads []proto.BotThread
+		}{{got.Bots, got.Threads}, {bots, threads}} {
+			names := []string{}
+			for _, x := range l.bots {
+				names = append(names, x.Name)
+			}
+			if !slices.Equal(names, want) || len(l.threads) != len(want) {
+				t.Fatalf("%v with %d threads, want %v", names, len(l.threads), want)
+			}
+		}
+	}
+	b.End(x.ID)
+	lists("Tally")
+	b.Keep(x.ID)
+	lists("Scout", "Tally")
 }
 
 func TestABotTakesTheSettingsItsMainChatWasSwitchedTo(t *testing.T) {

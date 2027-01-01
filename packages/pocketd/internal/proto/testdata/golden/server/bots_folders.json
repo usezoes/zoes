@@ -1,0 +1,19 @@
+{
+  "type": "bots.folders",
+  "folders": [
+    {
+      "name": "Product",
+      "color": "blue",
+      "members": [
+        "b1",
+        "g1"
+      ]
+    },
+    {
+      "name": "Engineer team",
+      "color": "gray",
+      "icon": "🛠️",
+      "members": []
+    }
+  ]
+}

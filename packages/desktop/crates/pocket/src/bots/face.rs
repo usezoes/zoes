@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
-use theme::{TEXT_3, WAITING_DOT, is_dark};
+use theme::{MD_LINK, MINE, ON_MINE, TEXT_3, Token, WAITING_DOT, is_dark};
 
 /// The colours, by the names pocketd keeps.
 const COLORS: [(&str, u32); 11] = [
@@ -43,6 +43,10 @@ const NAMES: [(u32, u32); COLORS.len()] = [
     (0xb8308a, 0xf08ed0),
     (0x6b6b6b, 0xb5b5b5),
 ];
+/// Each colour as the user's bubble in its bot's chat, deep enough for white text. Ink is the usual bubble's.
+const BUBBLES: [u32; COLORS.len()] =
+    [0, 0x8b5e3cff, 0xd0342cff, 0xc9500aff, 0x9a6a00ff, 0x1a8553ff, 0x0f7f72ff, 0x1f72d6ff, 0x7a4ce0ff, 0xc23392ff, 0x6e6e73ff];
+const WHITE: u32 = 0xffffffff;
 const INK: usize = 0;
 /// Ink on a dark page.
 const CREAM: u32 = 0xf1efe9;
@@ -104,8 +108,47 @@ impl Looks {
         rgb(if is_dark() { dark } else { light })
     }
 
+    /// The colour of an address in its bot's chat. Ink would leave it looking like the words around it.
+    pub(super) fn link(self) -> Hsla {
+        if self.color == INK { MD_LINK.into() } else { self.ink().into() }
+    }
+
+    /// The user's bubble in its bot's chat.
+    pub(super) fn bubble(self) -> Bubble {
+        if self.color == INK {
+            return Bubble::default();
+        }
+        let fill = BUBBLES[self.color];
+        Bubble { fill: Token::new(fill, fill), on: Token::new(WHITE, WHITE) }
+    }
+
     fn paint(self) -> Rgba {
         rgb(if self.color == INK && is_dark() { CREAM } else { COLORS[self.color].1 })
+    }
+}
+
+/// What the user's bubble is drawn in, and what is on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Bubble {
+    pub(super) fill: Token,
+    pub(super) on: Token,
+}
+
+impl Bubble {
+    /// What the mascot and the name of the bot `looks` are drawn in on it: white where its fill is a bot's colour already.
+    pub(super) fn called(self, looks: Looks) -> (Hsla, Hsla) {
+        if self != Self::default() {
+            return (self.on.into(), self.on.into());
+        }
+        let (light, dark) = NAMES[looks.color];
+        let name = rgb(if is_dark() { light } else { dark }).into();
+        (if looks.color == INK { name } else { looks.paint().into() }, name)
+    }
+}
+
+impl Default for Bubble {
+    fn default() -> Self {
+        Self { fill: MINE, on: ON_MINE }
     }
 }
 
@@ -116,9 +159,9 @@ pub(super) fn clock() -> f64 {
 }
 
 impl Actor {
-    /// One that comes on doing `act`.
-    pub(super) fn on(looks: Looks, act: Act) -> Self {
-        Self::new(looks.shape, act, clock(), 0.)
+    /// That of `bot`, which comes on doing `act`.
+    pub(super) fn on(bot: &str, looks: Looks, act: Act) -> Self {
+        Self::new(looks.shape, act, clock(), ahead(bot))
     }
 
     pub(super) fn play(&mut self, looks: Looks, act: Act, now: f64) {
@@ -163,17 +206,24 @@ pub(super) struct Mascot {
     side: f32,
     still: bool,
     stir: Stir,
+    ahead: f64,
     from: Option<Rc<RefCell<Actor>>>,
 }
 
 pub(super) fn mascot(id: impl Into<SharedString>, looks: Looks, act: Act, side: f32, still: bool) -> Mascot {
-    Mascot { id: id.into(), looks, act, side, still, stir: Stir::None, from: None }
+    let id = id.into();
+    Mascot { ahead: ahead(&id), id, looks, act, side, still, stir: Stir::None, from: None }
 }
 
 impl Mascot {
     /// Going on from what `actor` did elsewhere.
     pub(super) fn from(self, actor: Option<Rc<RefCell<Actor>>>) -> Self {
         Self { from: actor, ..self }
+    }
+
+    /// Moving as one with every other mascot of `bot` that does the same.
+    pub(super) fn of(self, bot: &str) -> Self {
+        Self { ahead: ahead(bot), ..self }
     }
 
     pub(super) fn stir(self, stir: Stir) -> Self {
@@ -183,12 +233,11 @@ impl Mascot {
 
 impl RenderOnce for Mascot {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, looks, act, side, still, stir, from } = self;
+        let Self { id, looks, act, side, still, stir, ahead, from } = self;
         let room = div().size(px(side)).flex_none();
         if still {
             return room.child(posing(looks, act, side));
         }
-        let ahead = ahead(&id);
         let stage = window.use_keyed_state(id, cx, |_, _| {
             let actor = from.unwrap_or_else(|| Rc::new(RefCell::new(Actor::new(looks.shape, act, clock(), ahead))));
             Stage { actor, looks, side }
@@ -204,7 +253,7 @@ impl RenderOnce for Mascot {
     }
 }
 
-/// How many seconds into its life the mascot `id` begins, so that those side by side don't move as one.
+/// How many seconds into its life the mascot of `id` begins, so that those side by side don't move as one.
 fn ahead(id: &str) -> f64 {
     let n = id.bytes().fold(0_u32, |n, b| (n ^ u32::from(b)).wrapping_mul(0x0100_0193));
     f64::from(n.wrapping_mul(0x9e37_79b1) >> 16) / 100.
@@ -229,18 +278,27 @@ impl Render for Stage {
     }
 }
 
+/// Paints the mascot at rest over `bounds`, in `color`.
+pub(super) fn paint_face(looks: Looks, color: Hsla, bounds: Bounds<Pixels>, window: &mut Window) {
+    paint_body(&acting::still(looks.shape, Act::Rest), color, bounds, window);
+}
+
+fn paint_body(frame: &Frame, color: Hsla, bounds: Bounds<Pixels>, window: &mut Window) {
+    let mut body = PathBuilder::fill();
+    curve(&mut body, &frame.body, bounds);
+    for eye in &frame.eyes {
+        let points: Vec<_> = eye.iter().map(|p| spot(*p, bounds)).collect();
+        body.add_polygon(&points, true);
+    }
+    if let Ok(body) = body.build() {
+        window.paint_path(body, color);
+    }
+}
+
 fn painted(looks: Looks, frame: Frame, side: f32) -> Div {
     let color = looks.paint();
     let draw = move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
-        let mut body = PathBuilder::fill();
-        curve(&mut body, &frame.body, bounds);
-        for eye in &frame.eyes {
-            let points: Vec<_> = eye.iter().map(|p| spot(*p, bounds)).collect();
-            body.add_polygon(&points, true);
-        }
-        if let Ok(body) = body.build() {
-            window.paint_path(body, color);
-        }
+        paint_body(&frame, color.into(), bounds, window);
         let mut dot = |at: Spot, r: f32, color: Hsla| {
             let r = bounds.size.width * RADIUS * r;
             let at = spot(at, bounds);
@@ -275,7 +333,7 @@ fn curve(path: &mut PathBuilder, points: &[Spot], bounds: Bounds<Pixels>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Looks, ahead};
+    use super::{BUBBLES, Bubble, INK, Looks, WHITE, ahead};
 
     #[test]
     fn looks_go_by_name_and_one_nobody_knows_is_the_usual() {
@@ -283,6 +341,14 @@ mod tests {
         let usual = Looks::named("", "");
         assert_eq!((usual.shape(), usual.color()), ("circle", "purple"));
         assert_eq!(Looks::named("wings", "#123456"), usual);
+    }
+
+    #[test]
+    fn white_text_can_be_read_on_the_bubble_of_every_colour() {
+        for fill in &BUBBLES[INK + 1..] {
+            assert!(theme::contrast::ratio(WHITE, *fill) >= 4.5, "{fill:x}");
+        }
+        assert_eq!(Looks::named("circle", "ink").bubble(), Bubble::default());
     }
 
     #[test]

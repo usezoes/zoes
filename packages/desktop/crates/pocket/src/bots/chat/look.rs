@@ -1,6 +1,6 @@
 //! How the markdown of a bot's message is drawn: lighter than a session's, as it sits in a bubble.
 
-use super::links::Links;
+use super::links::{Links, RULE};
 use crate::chat::markdown::{self, Open};
 use crate::explorer::mermaid::{Diagrams, Mermaid};
 use gpui_kit::base::text::{CodeBlock, CodeBlockHighlighterFn, TextView, TextViewStyle};
@@ -67,7 +67,7 @@ pub(super) fn draws_diagram(text: &str) -> bool {
     text.lines().any(|l| l.trim_start().trim_start_matches(['`', '~']) == "mermaid")
 }
 
-fn style() -> TextViewStyle {
+fn style(link: Hsla) -> TextViewStyle {
     let code = StyleRefinement::default().bg(FILL_3).border_0().rounded(px(5.)).px(px(5.)).py(px(1.)).text_size(px(12.5));
     let quote = StyleRefinement::default().border_l(px(2.5)).border_color(QUOTE_RULE).pl(px(13.)).text_color(TEXT_2);
     // The room under its last row is its scrollbar's.
@@ -75,7 +75,8 @@ fn style() -> TextViewStyle {
     table.overflow.x = Some(Overflow::Scroll);
     markdown::style()
         .with_foreground(TEXT.into())
-        .with_link_underline(LINK_RULE.into())
+        .with_link(link)
+        .with_link_underline(link.opacity(RULE))
         .with_list_marker(TEXT_3.into())
         .with_list_indent(px(INDENT))
         .with_list_item_gap(px(4.))
@@ -101,8 +102,8 @@ fn style() -> TextViewStyle {
 
 /// `view` as a bot's message: its links led by what they open, its code coloured, its diagrams drawn.
 pub(super) fn look(view: TextView, links: Links, open: Open, colours: Option<Highlighter>, diagrams: Option<Entity<Diagrams>>) -> TextView {
-    markdown::block(view, open)
-        .style(style())
+    markdown::prose(view, open)
+        .style(style(links.ink))
         .when_some(colours, |view, colours| view.shared_code_block_highlighter(colours))
         .plugin(links)
         .when_some(diagrams, |view, diagrams| view.plugin(Mermaid(diagrams)))

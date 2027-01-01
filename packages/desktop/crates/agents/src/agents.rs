@@ -15,6 +15,7 @@ pub mod cloud;
 pub mod credential;
 pub mod delegations;
 pub mod direct;
+pub mod folders;
 pub mod groups;
 pub mod host_links;
 pub mod hosts;

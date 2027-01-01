@@ -122,6 +122,12 @@ struct BotRowsTests {
         #expect(shown(BotRows.of(messages, main: false)) == ["time", "0"])
     }
 
+    @Test("a permission that went away unanswered leaves no row and no time")
+    func gone() {
+        let ask = says("a", .bot, .ask) { ($0.ask, $0.closed) = (command, true) }
+        #expect(BotRows.of([ask], main: false).isEmpty)
+    }
+
     @Test("an answered permission is a line, an answered question still a bubble")
     func lines() {
         let permission = says("a", .bot, .ask) { ($0.ask, $0.closed) = (command, true) }
@@ -219,6 +225,9 @@ struct BotLineTests {
         #expect(!BotPhase.limited.wantsYou)
         #expect(BotPhase(thread(agent: nil, error: "no git"), status: nil, online: true) == .failed)
         #expect(BotPhase(thread(agent: "gone"), status: nil, online: true) == .idle)
+        var owed = thread()
+        owed.owed = true
+        #expect([Status.idle, .needsYou, .failed].map { BotPhase(owed, status: $0, online: true) } == [.working, .needs, .failed])
     }
 
     @Test("a row says what blocks the bot before what runs before what was said")
@@ -260,7 +269,7 @@ struct BotLineTests {
         #expect(BotAway(online: true, paused: []) == nil)
     }
 
-    @Test("what a bot does is said in words, and a longer thought goes on in the same line")
+    @Test("what a bot does is said in words, and what it thinks is not")
     func doing() {
         func item(_ name: String, _ detail: ToolDetail) -> TimelineItem {
             TimelineItem(id: "i", seq: 1, ts: 1, body: .tool(ToolCall(toolUseId: "c", name: name, detail: detail, status: .running)))
@@ -271,9 +280,7 @@ struct BotLineTests {
         #expect(BotDoing.words(item("mcp__zoes__bot_thread_start", .other(name: "", input: .null, description: nil))) == "Starting a thread")
         #expect(BotDoing.words(item("mcp__x__find_it", .other(name: "", input: .null, description: nil))) == "Using find it")
         #expect(BotDoing.words(nil) == nil)
-        #expect(BotDoing.goesOn("I look at", "I look at the log"))
-        #expect(BotDoing.goesOn("First I look at the log of the day", "…look at the log of the day and"))
-        #expect(!BotDoing.goesOn("Reading a", "Reading b"))
+        #expect(BotDoing.words(TimelineItem(id: "i", seq: 1, ts: 1, body: .thinking(text: "The ack comes late"))) == nil)
     }
 }
 

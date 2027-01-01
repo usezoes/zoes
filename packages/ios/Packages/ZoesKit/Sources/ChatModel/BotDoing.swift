@@ -2,10 +2,9 @@ import Domain
 import Wire
 
 extension BotDoing {
-    /// What an agent does at `item`, in words; nil for what has none.
+    /// What an agent does at `item`, in words; nil for a thought, which is too long for a line, and for what has none.
     public static func words(_ item: TimelineItem?) -> String? {
         switch item?.body {
-        case .thinking(let text)? where !blank(text): inOneLine(text)
         case .tool(let c)?:
             if case .shell(let command, let about) = c.detail {
                 BotLine.firstLine(about.flatMap { blank($0) ? nil : $0 } ?? command)
@@ -14,12 +13,6 @@ extension BotDoing {
             }
         default: nil
         }
-    }
-
-    /// Whether `next` is `line` with more said. pocketd sends the end of a long thought, so its start may be gone.
-    public static func goesOn(_ line: String, _ next: String) -> Bool {
-        let next = next.drop { $0 == "…" }
-        return next.hasPrefix(line) || line.contains(next.prefix(24))
     }
 
     private static func words(_ call: Call) -> String {
@@ -44,6 +37,11 @@ extension BotDoing {
         case "bot_send", "group_ask": return "Writing to a teammate"
         case "react": return "Reacting to your message"
         case "bot_list": return "Looking who can help"
+        case "bot_read": return "Reading how a bot is set up"
+        case "bot_create": return "Setting up a new bot"
+        case "bot_update": return "Changing a bot"
+        case "bot_folder_save", "bot_folder_delete": return "Changing the folders"
+        case "bot_move": return "Moving bots"
         case "remember": return "Writing to its memory"
         case let name: return "Using \(name.replacing("_", with: " "))"
         }

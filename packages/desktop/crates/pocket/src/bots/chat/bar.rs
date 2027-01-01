@@ -1,18 +1,14 @@
-//! What can be done with a message: the bar over its bubble while the pointer is on it, and the mark of a pinned one.
+//! What can be done with a message: the buttons beside its bubble while the pointer is on it, the menu a right click
+//! opens, and the mark of a pinned one.
 
 use super::Desktop;
+use crate::bots::menu::{Menu, acts};
+use crate::bots::menu_message;
 use agents::bot_chat::Message;
-use agents::bots::Verb;
-use agents::groups::GroupVerb;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
-
-fn button(key: &str, m: &Message, glyph: &str, tip: &'static str) -> Stateful<Div> {
-    ui::icon_button_sized(SharedString::from(format!("{key}-{}", m.id)), glyph, 24., TEXT_3)
-        .tooltip(move |window, cx| Tooltip::new(i18n::t(tip)).build(window, cx))
-}
 
 /// The mark on the corner of a pinned bubble, `left` for the user's.
 pub(super) fn pin_mark(m: &Message, left: bool) -> Option<Div> {
@@ -34,60 +30,56 @@ pub(super) fn pin_mark(m: &Message, left: bool) -> Option<Div> {
     (m.pinned_at > 0).then(mark)
 }
 
+fn sent(m: &Message) -> bool {
+    !m.unsent && !m.queued
+}
+
 impl Desktop {
-    /// The bar of `m` in `chat`, which is of the bot or group `of`, shown while the pointer is on what `group` names or
-    /// it is `held` open. `steps` is the button to what was done before it.
-    #[expect(clippy::too_many_arguments, reason = "a row's own facts, which nothing else holds together")]
-    pub(super) fn bar(&self, chat: &str, of: &str, m: &Message, group: SharedString, held: bool, steps: Option<Stateful<Div>>, cx: &mut Context<Self>) -> Div {
-        let sent = !m.unsent && !m.queued;
-        // What answers another bot is read in the panel beside the chat, where nothing is written.
-        let answered = sent && m.under.is_empty() && !self.agents.observe_only();
-        let (own, said) = (chat.to_string(), m.clone());
-        let reply = answered.then(|| {
-            button("reply", m, "reply", "Reply").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.reply_to(&own, &said, window, cx)))
+    /// Whether `m` can be replied to. What answers another bot is read in the panel beside the chat, where nothing is written.
+    fn answerable(&self, m: &Message) -> bool {
+        sent(m) && m.under.is_empty() && !self.agents.observe_only()
+    }
+
+    /// The buttons beside the bubble of `m` in `chat`, which is of the bot or group `of`, shown while the pointer is on
+    /// what `group` names. They stand on its left for the user's, `mine`.
+    pub(super) fn bar(&self, chat: &str, of: &str, m: &Message, group: SharedString, mine: bool, cx: &mut Context<Self>) -> Option<Div> {
+        if !sent(m) {
+            return None;
+        }
+        let react = self.react_button(of, m, mine, cx).into_any_element();
+        let (chat, said) = (chat.to_string(), m.clone());
+        let reply = self.answerable(m).then(|| {
+            ui::icon_button_sized(SharedString::from(format!("reply-{}", m.id)), "reply", 24., TEXT_3)
+                .tooltip(|window, cx| Tooltip::new(i18n::t("Reply")).build(window, cx))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.reply_to(&chat, &said, window, cx)))
+                .into_any_element()
         });
-        let pinned = m.pinned_at > 0;
-        let (home, message_id) = (of.to_string(), m.id.clone());
-        let pin = answered.then(|| {
-            button("pin", m, "pin", if pinned { "Unpin" } else { "Pin" }).when(pinned, |b| b.bg(FILL_2)).on_click(cx.listener(
-                move |this, _: &ClickEvent, _, cx| {
-                    let (message_id, pinned) = (message_id.clone(), !pinned);
-                    if this.agents.bots.group(&home).is_some() {
-                        this.ask_group(&home, GroupVerb::Pin { message_id, pinned }, cx);
-                    } else {
-                        this.ask_bot(&home, Verb::Pin { message_id, pinned }, cx);
-                    }
-                },
-            ))
-        });
+        let bar = div().absolute().bottom(px(7.)).flex().items_center().gap(px(2.)).px(px(6.));
+        let bar = if mine { bar.right(relative(1.)).children(reply).child(react) } else { bar.left(relative(1.)).child(react).children(reply) };
+        Some(bar.when(!self.is_reacting(of, m), |d| d.invisible().group_hover(group, |s| s.visible())))
+    }
+
+    /// Opens the menu of `m` where a right click landed on its bubble.
+    pub(super) fn on_message_menu(chat: &str, of: &str, m: &Message, cx: &mut Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        let menu = Menu::Message { chat: chat.into(), of: of.into(), message: m.id.clone() };
+        cx.listener(move |this, e: &MouseDownEvent, _, cx| this.bot_menu_at(menu.clone(), e.position, cx))
+    }
+
+    pub(in crate::bots) fn message_rows(&self, chat: &str, of: &str, id: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(m) = menu_message(&self.agents, of, id).cloned() else { return Vec::new() };
+        let mut rows = Vec::new();
+        if sent(&m) {
+            rows.extend([self.quick_emoji(of, id, cx).into_any_element(), ui::menu_divider().into_any_element()]);
+        }
         let text = m.text.clone();
-        let copy = (!text.is_empty())
-            .then(|| button("copy", m, "copy", "Copy").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))));
-        let bar = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(2.))
-            .p(px(2.))
-            .rounded(px(9.))
-            .bg(POPOVER)
-            .border(px(0.5))
-            .border_color(SEPARATOR_STRONG)
-            .children(reply)
-            .children(sent.then(|| self.react_button(of, m, true, cx)))
-            .children(pin)
-            .children(copy)
-            .children(steps);
-        // At least as wide as its bubble, from the bubble's left, so that over a narrow one it isn't cut off there.
-        div()
-            .absolute()
-            .top(px(-16.))
-            .left_0()
-            .min_w_full()
-            .flex()
-            .justify_end()
-            // The part over the bubble is outside what `group` names.
-            .when(!held, |d| d.invisible().group_hover(group, |s| s.visible()).hover(|s| s.visible()))
-            .child(bar)
+        if self.answerable(&m) {
+            let chat = chat.to_string();
+            rows.push(acts(ui::menu_row("message-reply", "reply", "Reply", None), move |this, window, cx| this.reply_to(&chat, &m, window, cx), cx));
+        }
+        if !text.is_empty() {
+            let copy = move |_: &mut Self, _: &mut Window, cx: &mut Context<Self>| cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+            rows.push(acts(ui::menu_row("message-copy", "copy", "Copy", None), copy, cx));
+        }
+        rows
     }
 }

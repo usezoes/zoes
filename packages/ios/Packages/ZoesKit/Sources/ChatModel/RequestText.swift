@@ -17,6 +17,12 @@ public struct RequestText: Hashable, Sendable {
             if skill.was != nil, case .edit(_, let changes) = request.detail { diff = changes }
             return
         }
+        if let bot = request.bot {
+            let name = (bot.was ?? bot.now).name
+            (title, wants, subject) = ("Change the bot \(name)?", "change this bot", name)
+            if case .edit(_, let changes) = request.detail { diff = changes }
+            return
+        }
         let name = request.toolName
         var said = ""
         switch request.detail {
@@ -38,5 +44,12 @@ public struct RequestText: Hashable, Sendable {
         case .other(let input, _): (title, wants, subject) = (said.isEmpty ? "Use \(name)" : said, "use \(name)", input.isEmpty ? name : input)
         case .question, .page: (title, wants, subject) = ("Use \(name)", "use \(name)", name)
         }
+    }
+
+    /// What the user did with `ask`, ahead of its subject.
+    public static func answered(_ ask: PermissionRequest, allowed: Bool) -> String {
+        if ask.bot != nil { return allowed ? "You allowed changing the bot" : "You didn't change the bot" }
+        if ask.skill != nil { return allowed ? "You approved the skill" : "You didn't add the skill" }
+        return allowed ? "You allowed" : "You refused"
     }
 }

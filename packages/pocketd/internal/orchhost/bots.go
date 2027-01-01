@@ -186,6 +186,20 @@ func (h *Host) AskSkill(ctx context.Context, session string, p proto.BotSkillPro
 		func() bool { return h.Bots.Proposed(p.ID) == bots.ProposalOpen })
 }
 
+// AskBot is mcp's.
+func (h *Host) AskBot(ctx context.Context, session string, d proto.BotDraft) broker.Answer {
+	// The clients that don't know of it show it as an edit.
+	what := proto.ToolDetail{Kind: "edit", Path: d.Name, Diff: timeline.FileDiff(d.Was.Text(), d.Text())}
+	defer h.needsYou(session)()
+	return h.Broker.Ask(ctx, proto.PermissionRequest{AgentID: session, ToolName: "bot_update", Detail: what, Bot: &d}, session+"\x00"+d.BotID)
+}
+
+// MakeBot is mcp's.
+func (h *Host) MakeBot(id string, n proto.NewBot) error { return h.NewBot(id, n) }
+
+// ChangeBot is mcp's.
+func (h *Host) ChangeBot(id string, e proto.BotEdit) error { return h.EditBot(id, e) }
+
 // needsYou shows session waiting for the user until what it gives is called.
 func (h *Host) needsYou(session string) func() {
 	a, err := h.Registry.Get(session)

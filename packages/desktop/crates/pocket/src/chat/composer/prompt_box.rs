@@ -158,7 +158,8 @@ impl ComposerState {
             }
         };
         let accept_right = accept.clone();
-        let text = crate::composer::prompt_text().child(voice::hinted(input, hint, typed.is_empty()));
+        let text = crate::composer::prompt_text().child(ui::eased_height(id(format!("chat-field:{terminal}")), input));
+        let strip = ui::eased_height(id(format!("chat-over:{terminal}")), div().children(strip)).rising();
         let divider = attach.is_some().then(crate::composer::well::divider);
         // The bar's padding around a send button's height, so it stands as tall with no button as with one.
         let bar = crate::composer::prompt_bar()
@@ -198,7 +199,7 @@ impl ComposerState {
                     .capture_action(cx.listener(move |this, _: &MoveRight, window, cx| accept_right(this, window, cx)))
             })
             .children(suggestions)
-            .children(strip)
+            .child(strip)
             .child(text)
             .child(bar)
     }

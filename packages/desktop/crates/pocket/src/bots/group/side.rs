@@ -122,7 +122,7 @@ impl Desktop {
         let mut talk = div().pt(px(6.)).flex().flex_col();
         for (ix, ((row, said), answer)) in drawn.into_iter().zip(answers).enumerate() {
             let body = match (row, said, answer) {
-                (Row::Time(at), ..) => time(at).into_any_element(),
+                (Row::Time { at, .. }, ..) => time(at).into_any_element(),
                 (_, Some((m, place)), _) => self.group_said(g, &m, place, m.id == asked, Vec::new(), cx),
                 (_, _, Some(m)) => my_answer(&m).into_any_element(),
                 _ => continue,

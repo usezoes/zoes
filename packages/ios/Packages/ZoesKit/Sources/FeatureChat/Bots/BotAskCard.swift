@@ -17,12 +17,14 @@ struct BotAskCard: View {
         if let ask = message.ask {
             let questions = ask.questions
             if questions.isEmpty && message.closed == true {
-                AllowedLine(ask: ask, answer: message.answer)
+                if let answer = message.answer { AllowedLine(ask: ask, answer: answer) }
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     if context.place.isMain { ThreadLink(context: context, thread: message.threadId) }
                     if let skill = ask.skill {
                         SkillAsk(context: context, ask: ask, skill: skill)
+                    } else if let bot = ask.bot {
+                        DraftAsk(context: context, ask: ask, bot: bot)
                     } else if questions.isEmpty {
                         PermissionAsk(context: context, ask: ask)
                     } else if message.closed == true {
@@ -279,47 +281,101 @@ private struct SkillAsk: View {
     let context: BotContext
     let ask: PermissionRequest
     let skill: BotSkillProposal
-    @State private var whole = false
-
-    private static let folded = 12
 
     var body: some View {
-        let said = RequestText(ask), store = context.store
+        let said = RequestText(ask)
         VStack(alignment: .leading, spacing: 10) {
             Text(said.title).font(Typography.headline).foregroundStyle(Palette.text.color).accessibilityAddTraits(.isHeader)
             Text(skill.when).font(Typography.callout).foregroundStyle(Palette.text2.color)
             if let source = skill.source {
                 Text("From \(source)").font(Typography.footnote).foregroundStyle(Palette.amber.color)
             }
-            VStack(alignment: .leading, spacing: 0) {
-                Text(skill.text).font(Typography.footnote.monospaced()).foregroundStyle(Palette.text.color)
-                    .lineLimit(whole ? nil : Self.folded)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(Space.m)
-                if let diff = said.diff, !diff.lines.isEmpty {
-                    Palette.line.color.frame(height: Border.width)
-                    RequestDiff(diff: diff)
-                    let more = diff.additions + diff.deletions - diff.lines.count { $0.kind != .context }
-                    if more > 0 {
-                        Text("\(more) more changed lines. The desktop shows them all.").font(Typography.footnote).foregroundStyle(Palette.text2.color)
-                            .padding([.horizontal, .bottom], Space.m)
+            AgreedText(text: skill.text, diff: said.diff)
+            YesOrNotNow(context: context, ask: ask, yes: "Add")
+        }
+    }
+}
+
+/// A bot another one asks to change, with what it would be.
+@MainActor
+private struct DraftAsk: View {
+    let context: BotContext
+    let ask: PermissionRequest
+    let bot: BotDraft
+
+    var body: some View {
+        let said = RequestText(ask)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                BotFace(BotLooks(shape: bot.now.shape, color: bot.now.color), side: 24)
+                Text(said.title).font(Typography.headline).foregroundStyle(Palette.text.color).accessibilityAddTraits(.isHeader)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(BotDraftText.lines(bot)) { line in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(line.label).font(Typography.footnote).foregroundStyle(Palette.text2.color)
+                        Text(line.was).strikethrough().foregroundStyle(Palette.text2.color)
+                        Text(line.now).foregroundStyle(Palette.text.color)
                     }
+                    .font(Typography.callout)
+                    .accessibilityElement(children: .combine)
                 }
             }
-            .codeCard()
-            Button(whole ? "Show less" : "Show the whole text") { whole.toggle() }
-                .font(Typography.footnote.weight(.medium)).buttonStyle(.plain).foregroundStyle(Palette.text2.color)
-            if store.canApprove {
-                HStack(spacing: 6) {
-                    Button("Add") { answer(.allow) }.buttonStyle(.action(.primary, size: .small))
-                    Button("Not now") { answer(.deny) }.buttonStyle(.action(.secondary, size: .small))
+            if let purpose = bot.now.purpose, purpose != bot.was?.purpose { AgreedText(text: purpose, diff: said.diff) }
+            YesOrNotNow(context: context, ask: ask, yes: "Change")
+        }
+    }
+}
+
+/// The whole of a text the user agrees to, folded while it is long, over what changed in it.
+@MainActor
+private struct AgreedText: View {
+    let text: String
+    let diff: FileDiff?
+    @State private var whole = false
+
+    private static let folded = 12
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(text).font(Typography.footnote.monospaced()).foregroundStyle(Palette.text.color)
+                .lineLimit(whole ? nil : Self.folded)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Space.m)
+            if let diff, !diff.lines.isEmpty {
+                Palette.line.color.frame(height: Border.width)
+                RequestDiff(diff: diff)
+                let more = diff.additions + diff.deletions - diff.lines.count { $0.kind != .context }
+                if more > 0 {
+                    Text("\(more) more changed lines. The desktop shows them all.").font(Typography.footnote).foregroundStyle(Palette.text2.color)
+                        .padding([.horizontal, .bottom], Space.m)
                 }
-                .disabled(!store.online || context.chat.answering.contains(ask.requestId))
-                .cardButtons()
-            } else {
-                Text("Answer it on \(context.host.name)").font(Typography.footnote).foregroundStyle(Palette.text2.color)
             }
+        }
+        .codeCard()
+        Button(whole ? "Show less" : "Show the whole text") { whole.toggle() }
+            .font(Typography.footnote.weight(.medium)).buttonStyle(.plain).foregroundStyle(Palette.text2.color)
+    }
+}
+
+@MainActor
+private struct YesOrNotNow: View {
+    let context: BotContext
+    let ask: PermissionRequest
+    let yes: String
+
+    var body: some View {
+        let store = context.store
+        if store.canApprove {
+            HStack(spacing: 6) {
+                Button(yes) { answer(.allow) }.buttonStyle(.action(.primary, size: .small))
+                Button("Not now") { answer(.deny) }.buttonStyle(.action(.secondary, size: .small))
+            }
+            .disabled(!store.online || context.chat.answering.contains(ask.requestId))
+            .cardButtons()
+        } else {
+            Text("Answer it on \(context.host.name)").font(Typography.footnote).foregroundStyle(Palette.text2.color)
         }
     }
 
@@ -333,16 +389,11 @@ private struct SkillAsk: View {
 @MainActor
 private struct AllowedLine: View {
     let ask: PermissionRequest
-    let answer: BotAnswer?
+    let answer: BotAnswer
 
     var body: some View {
-        let (icon, said): (Icon, String) =
-            switch answer?.decision {
-            case "allow": (.check, ask.skill == nil ? "You allowed" : "You approved the skill")
-            case nil: (.clock, "No longer needed:")
-            default: (.close, ask.skill == nil ? "You refused" : "You didn't add the skill")
-            }
-        BotNote(icon: icon, text: Text("\(said) \(Text(RequestText(ask).subject).font(Typography.footnote.monospaced()))"))
+        let allowed = answer.decision == "allow"
+        BotNote(icon: allowed ? .check : .close, text: Text("\(RequestText.answered(ask, allowed: allowed)) \(Text(RequestText(ask).subject).font(Typography.footnote.monospaced()))"))
             .lineLimit(1)
     }
 }

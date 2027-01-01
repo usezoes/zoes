@@ -202,7 +202,8 @@ func (b *Bots) dropUnrouted(id string) error {
 	return err
 }
 
-// mentioned are the bots of all that text names with an @, and present for @all. named is whether it names any.
+// mentioned are the bots of all that text names with an @, and present for @all. named is whether it names any. A quoted
+// line calls nobody.
 func mentioned(text string, all, present []proto.Bot) (to []proto.Bot, named bool) {
 	word := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' }
 	names := func(rest, name string) bool {
@@ -214,7 +215,7 @@ func mentioned(text string, all, present []proto.Bot) (to []proto.Bot, named boo
 	}
 	for i, r := range text {
 		before, _ := utf8.DecodeLastRuneInString(text[:i])
-		if r != '@' || i > 0 && word(before) {
+		if r != '@' || i > 0 && word(before) || strings.HasPrefix(text[strings.LastIndexByte(text[:i], '\n')+1:], ">") {
 			continue
 		}
 		rest := text[i+1:]

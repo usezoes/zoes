@@ -1,0 +1,15 @@
+# The card of a web page's link: being read, read, dark. It reads the real page, so it needs the internet.
+fixture sessions
+env FIXTURE_BOTS=rich
+click #nav-bots
+wait 2500
+move 480 743
+wait 360
+shot page-reading
+wait 2000
+wait 2000
+wait 500
+shot page-known
+dark
+wait 500
+shot page-dark

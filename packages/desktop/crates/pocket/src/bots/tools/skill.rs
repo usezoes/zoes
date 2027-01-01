@@ -16,13 +16,13 @@ use gpui_kit::*;
 use std::collections::HashSet;
 use theme::*;
 
-/// The whole text of `p`, each line with what became of it since the text it takes the place of.
-fn changes(p: &SkillProposal) -> Vec<(Kind, String)> {
+/// The whole of `text`, each line with what became of it since `was`, the text it takes the place of.
+fn changes(was: &str, text: &str) -> Vec<(Kind, String)> {
     let whole = Options { context: usize::MAX, ignore_whitespace: false };
     // Without its line break the last line would differ from the same one further up.
-    let lines = git::diff_texts(&format!("{}\n", p.was), &format!("{}\n", p.text), &HashSet::new(), whole);
-    if p.was.is_empty() || lines.is_empty() {
-        return p.text.lines().map(|l| (Kind::Context, l.to_string())).collect();
+    let lines = git::diff_texts(&format!("{was}\n"), &format!("{text}\n"), &HashSet::new(), whole);
+    if was.is_empty() || lines.is_empty() {
+        return text.lines().map(|l| (Kind::Context, l.to_string())).collect();
     }
     lines.into_iter().filter(|l| l.kind != Kind::Hunk).map(|l| (l.kind, l.text)).collect()
 }
@@ -45,23 +45,20 @@ impl Desktop {
             let from = note(WAITING_TEXT, i18n::tf("It has this from: {}", &[&p.source]));
             div().flex().items_start().gap(px(6.)).child(div().pt(px(2.)).child(icon("warning", 13., WAITING_TEXT))).child(from.flex_1())
         });
-        let lines = changes(p);
+        let body = self.changed_text(format!("skill-{place}-{}", p.id), &p.was, &p.text, cx);
+        div().flex().flex_col().gap(px(8.)).child(note(TEXT_2, p.when.clone())).children(source).child(body)
+    }
+
+    /// The whole of `text`, marked where it differs from `was`; `id` is what it folds by.
+    pub(in crate::bots) fn changed_text(&self, id: String, was: &str, text: &str, cx: &mut Context<Self>) -> Div {
+        let lines = changes(was, text);
         let text = lines.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>().join("\n");
-        let fold = Fold { id: format!("skill-{place}-{}", p.id), text: &text, cols: 46, line: 19., ink: TEXT_2 };
+        let fold = Fold { id, text: &text, cols: 46, line: 19., ink: TEXT_2 };
         let edited = lines.iter().any(|(kind, _)| *kind != Kind::Context);
         let most = if self.unfolded(&fold.id) { usize::MAX } else { FOLDED };
         let shown = lines.iter().take(most).cloned().map(|(kind, text)| if edited { change_line((kind, text)) } else { plain_line(text) });
         let shown = div().flex().flex_col().children(shown);
-        let body = div()
-            .rounded(px(9.))
-            .bg(FILL_2)
-            .overflow_hidden()
-            .px(px(6.))
-            .py(px(8.))
-            .text_size(px(13.))
-            .line_height(px(19.))
-            .child(self.folded(fold, shown, cx));
-        div().flex().flex_col().gap(px(8.)).child(note(TEXT_2, p.when.clone())).children(source).child(body)
+        div().rounded(px(9.)).bg(FILL_2).overflow_hidden().px(px(6.)).py(px(8.)).text_size(px(13.)).line_height(px(19.)).child(self.folded(fold, shown, cx))
     }
 
     pub(super) fn proposals_group(&self, bot: &Bot, proposals: &[SkillProposal], cx: &mut Context<Self>) -> Option<Div> {
@@ -205,15 +202,11 @@ pub(super) fn name_line(name: String) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, SkillProposal, changes};
-
-    fn proposal(was: &str, text: &str) -> Vec<(Kind, String)> {
-        changes(&SkillProposal { was: was.into(), text: text.into(), ..SkillProposal::default() })
-    }
+    use super::{Kind, changes};
 
     #[test]
     fn a_new_skill_shows_every_line_of_its_text() {
-        assert_eq!(proposal("", "One\n\nTwo"), [(Kind::Context, "One".into()), (Kind::Context, String::new()), (Kind::Context, "Two".into())]);
+        assert_eq!(changes("", "One\n\nTwo"), [(Kind::Context, "One".into()), (Kind::Context, String::new()), (Kind::Context, "Two".into())]);
     }
 
     #[test]
@@ -222,7 +215,7 @@ mod tests {
         let mut now = was.clone();
         now[0] = "first".into();
         now[39] = "last".into();
-        let lines = proposal(&was.join("\n"), &now.join("\n"));
+        let lines = changes(&was.join("\n"), &now.join("\n"));
         assert_eq!(lines.len(), 42);
         assert_eq!(lines[..2], [(Kind::Del, "line 0".into()), (Kind::Add, "first".into())]);
         assert_eq!(lines[40..], [(Kind::Del, "line 39".into()), (Kind::Add, "last".into())]);
@@ -230,11 +223,11 @@ mod tests {
 
     #[test]
     fn a_line_added_at_the_end_leaves_the_one_before_it_as_it_was() {
-        assert_eq!(proposal("One", "One\nTwo"), [(Kind::Context, "One".into()), (Kind::Add, "Two".into())]);
+        assert_eq!(changes("One", "One\nTwo"), [(Kind::Context, "One".into()), (Kind::Add, "Two".into())]);
     }
 
     #[test]
     fn a_skill_whose_text_stays_shows_that_text() {
-        assert_eq!(proposal("One", "One"), [(Kind::Context, "One".into())]);
+        assert_eq!(changes("One", "One"), [(Kind::Context, "One".into())]);
     }
 }

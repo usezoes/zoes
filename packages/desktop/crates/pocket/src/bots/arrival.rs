@@ -73,7 +73,7 @@ fn frame(ms: f32, still: bool) -> Frame {
 impl Arrival {
     /// `None` when the sheet's mascot was never drawn.
     pub(super) fn new(bot: &str, draft: &Draft, name: &str, computer: Option<(&'static str, String)>, from: Option<Bounds<Pixels>>) -> Option<Self> {
-        let mascot = Rc::new(RefCell::new(Actor::on(draft.looks, Act::Awake)));
+        let mascot = Rc::new(RefCell::new(Actor::on(bot, draft.looks, Act::Awake)));
         Some(Self { bot: bot.into(), since: Instant::now(), still: false, draft: draft.clone(), mascot, name: name.to_string().into(), computer, from: from? })
     }
 

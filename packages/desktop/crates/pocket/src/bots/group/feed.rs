@@ -5,7 +5,7 @@ use super::{Desktop, EDGE, Side, WIDE, joined};
 use crate::automations::logic::clock;
 use crate::bots::chat::bubble::{Near, act, ours, theirs, time, words};
 use crate::bots::chat::look::WORDS;
-use crate::bots::chat::react::HANGS;
+use crate::bots::chat::notch::ROOM;
 use crate::bots::chat::{lit_row, room};
 use crate::bots::face::{Looks, face};
 use agents::bot_chat::{From, Gap, Message, Row, Says};
@@ -62,7 +62,7 @@ pub(super) fn placed(rows: &[Row], messages: &[Message], ix: usize) -> Option<(M
 /// How far the row `row` is under the one above.
 pub(super) fn over(row: Row, ix: usize) -> f32 {
     match row {
-        Row::Time(_) => 26.,
+        Row::Time { .. } => 26.,
         Row::Said { gap, .. } if ix > 0 => room(gap),
         _ => 14.,
     }
@@ -82,7 +82,7 @@ impl Desktop {
         let row = talk.rows.get(ix).copied();
         let body = match row {
             None => self.group_tail(g, cx).into_any_element(),
-            Some(Row::Time(at)) => time(at).into_any_element(),
+            Some(Row::Time { at, .. }) => time(at).into_any_element(),
             Some(Row::Answered(at)) => messages.get(at).map_or_else(div, my_answer).into_any_element(),
             Some(Row::Answers { .. }) => return Empty.into_any_element(),
             Some(Row::Said { .. }) => {
@@ -128,25 +128,16 @@ impl Desktop {
             },
             Says::Threads => self.threads_card(&g.id, m, place.near, cx),
             Says::Passed if !whole && m.to.is_empty() => match self.agents.bots.get(&m.author).cloned() {
-                Some(bot) => self.relay(&g.id, &bot, m, false, true, cx),
+                Some(bot) => self.relay(&g.id, &bot, m, true, cx),
                 None => return Empty.into_any_element(),
             },
             Says::Passed if !whole => self.messaged(g, m, cx).into_any_element(),
-            _ => self.said_by_bot(&g.id, &g.id, &who.provider, "", m, place.near, cx).into_any_element(),
+            _ => self.said_by_bot(&g.id, &g.id, m, place.near, cx).into_any_element(),
         };
         let said = self.over_made(said, made, true, cx);
-        let up = if m.reactions.is_empty() { FACE_UP } else { FACE_UP + HANGS };
-        let name = place.first.then(|| {
-            div().pl(px(14.)).mb(px(1.)).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::MEDIUM).text_color(who.looks.ink()).child(who.name)
-        });
-        div()
-            .w_full()
-            .flex()
-            .items_end()
-            .gap(px(8.))
-            .child(div().w(px(FACE)).flex_none().mb(px(up)).children(place.last.then(|| face(who.looks, FACE))))
-            .child(div().flex_1().min_w_0().flex().flex_col().children(name).child(said))
-            .into_any_element()
+        let room = !m.reactions.is_empty() && !(place.first && passes(&who.name, &m.text));
+        let said = div().w_full().when(room, |d| d.pt(px(ROOM))).child(said);
+        spoken(who.looks, place.first.then_some(who.name), place.last, said).into_any_element()
     }
 
     /// "Messaged Patch and Tally", which opens to what they said.
@@ -229,6 +220,24 @@ impl Desktop {
     }
 }
 
+/// `said` by a bot with the `looks`, under its name and, when it is `faced`, beside its face.
+pub(in crate::bots) fn spoken(looks: Looks, name: Option<String>, faced: bool, said: impl IntoElement) -> Div {
+    let name = name
+        .map(|name| div().pl(px(14.)).mb(px(1.)).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::MEDIUM).text_color(looks.ink()).child(name));
+    div()
+        .w_full()
+        .flex()
+        .items_end()
+        .gap(px(8.))
+        .child(div().w(px(FACE)).flex_none().mb(px(FACE_UP)).children(faced.then(|| face(looks, FACE))))
+        .child(div().flex_1().min_w_0().flex().flex_col().children(name).child(said))
+}
+
+/// Whether the bubble with `text` reaches past the `name` over it, so that emoji on its corner stand beside that.
+fn passes(name: &str, text: &str) -> bool {
+    text.lines().any(|l| l.chars().count() > name.chars().count() + 2)
+}
+
 /// "Patch stopped", with why.
 fn ended(name: &str, error: &str) -> AnyElement {
     let (glyph, ink, said) = match error {
@@ -240,7 +249,7 @@ fn ended(name: &str, error: &str) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{Place, placed};
+    use super::{Place, passes, placed};
     use crate::bots::chat::bubble::Near;
     use agents::bot_chat::{Message, Row, Says};
     use agents::groups::rows;
@@ -285,5 +294,11 @@ mod tests {
             places(&[said("1", "a"), asks("a"), said("3", "a")]),
             [place(true, false, false, true), place(false, false, true, false), place(false, true, false, false)]
         );
+    }
+
+    #[test]
+    fn emoji_stand_beside_a_name_only_on_a_bubble_wider_than_it() {
+        assert!(passes("Scout", "Both are fixed.") && passes("Scout", "Yes\nboth are fixed"));
+        assert!(!passes("Engineer-manager", "Done."));
     }
 }

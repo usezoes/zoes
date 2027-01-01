@@ -34,10 +34,8 @@ fn line(lead: impl IntoElement, text: String) -> Div {
     row().child(glyph_slot(lead)).child(div().flex_1().min_w_0().truncate().child(text))
 }
 
-/// The card a PR chip peeks: where the PR stands; while it's open, its checks, review and threads; and what can be done from here.
-pub(super) fn card(p: &Peek, open: Open, url: String, view: WeakEntity<View>) -> Div {
-    let pr = &p.pr;
-    let (name, color) = glyph(pr);
+/// Its checks, review and unresolved threads while `pr` is open.
+pub(crate) fn standing(pr: &Pr) -> Div {
     let checks = checks_line(pr).map(|(outcome, text)| {
         let lead = match outcome {
             Outcome::Failed => icon("x", 13., FAILED).into_any_element(),
@@ -55,6 +53,13 @@ pub(super) fn card(p: &Peek, open: Open, url: String, view: WeakEntity<View>) ->
         line(icon("comment", 13., TEXT_3), opening(t)).child(div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(TEXT_4).child(spot(t)))
     });
     let more = (unresolved > THREADS_SHOWN).then(|| line(div(), format!("{} more", plural(unresolved - THREADS_SHOWN, "comment"))).text_color(TEXT_3));
+    div().flex().flex_col().children(checks).children(reviews).children(threads).children(more)
+}
+
+/// The card a PR chip peeks: where the PR stands; while it's open, its checks, review and threads; and what can be done from here.
+pub(super) fn card(p: &Peek, open: Open, url: String, view: WeakEntity<View>) -> Div {
+    let pr = &p.pr;
+    let (name, color) = glyph(pr);
     let head = div().flex().items_start().gap(px(10.)).child(div().pt(px(1.)).child(icon(name, 16., color))).child(
         div()
             .flex_1()
@@ -80,15 +85,7 @@ pub(super) fn card(p: &Peek, open: Open, url: String, view: WeakEntity<View>) ->
     });
     let foot =
         div().flex().items_center().gap(px(6.)).pt(px(10.)).border_t_1().border_color(SEPARATOR).children(panel).child(web).child(div().flex_1()).children(fix);
-    ui::pop(div())
-        .w(px(WIDTH))
-        .p(px(12.))
-        .flex()
-        .flex_col()
-        .gap(px(8.))
-        .child(head)
-        .child(div().flex().flex_col().children(checks).children(reviews).children(threads).children(more))
-        .child(foot)
+    ui::pop(div()).w(px(WIDTH)).p(px(12.)).flex().flex_col().gap(px(8.)).child(head).child(standing(pr)).child(foot)
 }
 
 #[cfg(test)]

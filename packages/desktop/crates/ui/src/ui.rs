@@ -6,6 +6,7 @@ use theme::*;
 
 mod change_size;
 pub mod ease;
+mod eased_height;
 pub mod mascot;
 mod morph;
 pub mod nested_scroll;
@@ -14,6 +15,7 @@ mod scramble;
 mod status_pill;
 mod switch;
 pub use change_size::change_size;
+pub use eased_height::{Eased, eased_height};
 pub use morph::{MORPH, morph};
 pub use own_view::{OwnView, own_view};
 pub use scramble::{scramble, scramble_duration};

@@ -1,19 +1,17 @@
 use super::Desktop;
 use super::bar::pin_mark;
-use super::links::Links;
+use super::links::{Links, Turn};
 use super::look::{self, draws_diagram, has_code, look, sized, wide};
+use super::notch::{ROOM, notched, popped};
 use super::typed::typed;
 use crate::automations::logic::stamp;
+use crate::bots::face::{Bubble, Looks};
 use crate::bots::fold::Fold;
-use crate::bots::logic::Tab;
-use crate::chat::markdown::Open;
-use crate::chat::tool_row::{self, Arg};
+use crate::chat::markdown::{Open, Press, Target, target};
 use crate::status::Status;
 use crate::util::now_ms;
 use agents::bot_chat::{From, Message, Said, Says};
-use agents::bots::{Bot, Verb};
-use agents::groups::GroupVerb;
-use chat::Block;
+use agents::bots::Bot;
 use gpui_kit::base::text::TextView;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -65,40 +63,56 @@ pub(in crate::bots) fn ours(near: Near, text: impl IntoElement) -> Div {
 }
 
 impl Desktop {
-    /// The message `m` of `chat`; `first` is the chat's first held one.
-    #[expect(clippy::too_many_arguments, reason = "a row's own facts, which nothing else holds together")]
-    pub(super) fn talk_message(&mut self, chat: &str, bot: &Bot, thread: &str, m: &Message, near: Near, first: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// The message `m` of `chat`.
+    pub(super) fn talk_message(&mut self, chat: &str, bot: &Bot, thread: &str, m: &Message, near: Near, cx: &mut Context<Self>) -> AnyElement {
         match (m.kind, m.from) {
-            _ if m.relayed(thread.is_empty()) => self.relay(chat, bot, m, first, false, cx),
+            _ if m.relayed(thread.is_empty()) => self.relay(chat, bot, m, false, cx),
             (Says::Threads, _) => self.threads_card(chat, m, near, cx),
             (Says::Ask, _) => self.ask_card(chat, thread, m, near, cx),
             (Says::Ended, _) => self.ended(thread, m, near, cx),
             (_, From::User) => self.said_by_user(chat, &bot.id, m, near, cx).into_any_element(),
             (_, From::Automation) => act("bolt", TEXT_3).child(div().min_w_0().truncate().child(m.title.clone())).into_any_element(),
-            _ => self.said_by_bot(chat, &bot.id, &bot.provider, thread, m, near, cx).into_any_element(),
+            _ => self.said_by_bot(chat, &bot.id, m, near, cx).when(!m.reactions.is_empty(), |d| d.pt(px(ROOM))).into_any_element(),
         }
     }
 
     /// What the user said in `chat`, which is of the bot or group `of`.
     pub(in crate::bots) fn said_by_user(&self, chat: &str, of: &str, m: &Message, near: Near, cx: &mut Context<Self>) -> Div {
-        let fold = Fold { id: format!("said-{}", m.id), text: &m.text, cols: 72, line: LINE, ink: ON_MINE };
-        let said = self.folded(fold, typed(&format!("typed-{}", m.id), &m.text, &self.group_names(chat)), cx);
+        let bubble = self.agents.bots.get(of).map(|b| Looks::of(b).bubble()).unwrap_or_default();
+        let Bubble { fill, on } = bubble;
+        let fold = Fold { id: format!("said-{}", m.id), text: &m.text, cols: 72, line: LINE, ink: on };
+        let said = self.folded(fold, typed(&format!("typed-{}", m.id), &m.text, &self.names_in(chat), bubble), cx);
         let group = SharedString::from(format!("mine-{}", m.id));
-        let bar = self.bar(chat, of, m, group.clone(), self.is_reacting(of, m), None, cx);
-        let quote = m.reply.as_ref().map(|q| self.quote_block(chat, m, q, m.text.is_empty(), cx));
+        let bar = self.bar(chat, of, m, group.clone(), true, cx);
+        let quote = m.reply.as_ref().map(|q| self.quote_block(chat, m, q, m.text.is_empty(), on, cx));
         let worded = !m.text.is_empty() || quote.is_some();
         let bubble = worded.then(|| {
             let said = div().children(quote).children((!m.text.is_empty()).then_some(said));
             let over = near.over || !m.images.is_empty();
-            div().relative().min_w_0().child(ours(Near { over, ..near }, said).bg(MINE).text_color(ON_MINE)).children(pin_mark(m, true))
+            let near = Near { over, ..near };
+            let notch = self.notch(chat, m, near, Some(fill), cx).filter(|_| m.images.is_empty());
+            let whole = notch.is_none();
+            let bubble = ours(near, div().relative().child(said)).text_color(on).when(whole, |d| d.bg(fill));
+            div().relative().min_w_0().children(notch).child(bubble).children(pin_mark(m, false))
         });
         let images = (!m.images.is_empty()).then(|| {
             let images = div().relative().flex().flex_wrap().justify_end().gap(px(4.)).children(self.sent_images(m, cx));
-            images.children(pin_mark(m, true).filter(|_| !worded))
+            images.children(pin_mark(m, false).filter(|_| !worded))
         });
-        let held = div().relative().min_w_0().flex().flex_col().items_end().gap(px(3.)).children(images).children(bubble).child(bar);
+        let held = div()
+            .relative()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .items_end()
+            .gap(px(3.))
+            .children(images)
+            .children(bubble)
+            .children(self.reacted(chat, of, m, true, cx))
+            .children(bar);
+        let held = held.on_mouse_down(MouseButton::Right, Self::on_message_menu(chat, of, m, cx));
         let line = div().group(group).w_full().pl(relative(1. - SHARE)).flex().justify_end().child(held);
-        let text = div().w_full().child(line).children(self.reacted(of, m, cx).map(|r| r.justify_end()));
+        let text = div().w_full().when(!m.reactions.is_empty(), |d| d.pt(px(ROOM))).child(line);
         if m.queued {
             let waits = queued_until(self.chat_session(chat).and_then(Status::of));
             return text.child(div().mt(px(4.)).text_right().text_size(px(12.)).text_color(TEXT_3).child(i18n::t(waits)));
@@ -112,6 +126,19 @@ impl Desktop {
         }));
         let why = div().min_w_0().truncate().child(i18n::tf("Not sent: {}", &[&m.error]));
         text.child(div().mt(px(4.)).flex().items_center().justify_end().gap(px(8.)).text_size(px(12.)).text_color(FAILED_TEXT).child(why).child(again))
+    }
+
+    /// The fill of `m`'s bubble in `chat` when it makes room for emoji, in its upper left corner for the user's, which
+    /// is filled with `mine`.
+    fn notch(&self, chat: &str, m: &Message, near: Near, mine: Option<Token>, cx: &App) -> Option<Div> {
+        let first = &m.reactions.first()?.emoji;
+        // The bubble gives way as the first of them comes in, and stays so for those after it.
+        let pop = self.pop(chat, m, first).filter(|_| m.reacted().len() == 1);
+        let radius = |near| if near { NEAR_RADIUS } else { RADIUS };
+        let far = [radius(near.over), radius(near.under)];
+        let fill = mine.unwrap_or(THEIRS);
+        let draw = move |size, _| notched(fill, mine.is_some(), RADIUS, far, size);
+        Some(div().absolute().inset_0().child(popped(format!("notch-{}", m.id), pop, cx.reduce_motion(), draw)))
     }
 
     fn sent_images(&self, m: &Message, cx: &App) -> Vec<Stateful<Div>> {
@@ -129,49 +156,61 @@ impl Desktop {
         m.images.iter().enumerate().map(draw).collect()
     }
 
-    /// What a bot run by `provider` said in `chat`, which is of the bot or group `of`.
-    #[expect(clippy::too_many_arguments, reason = "a row's own facts, which nothing else holds together")]
-    pub(in crate::bots) fn said_by_bot(&mut self, chat: &str, of: &str, provider: &str, thread: &str, m: &Message, near: Near, cx: &mut Context<Self>) -> Div {
+    /// What a bot said in `chat`, which is of the bot or group `of`.
+    pub(in crate::bots) fn said_by_bot(&mut self, chat: &str, of: &str, m: &Message, near: Near, cx: &mut Context<Self>) -> Div {
         let text = self.message_text(chat, m, cx);
-        let bubble = words(sized(theirs(near), &m.text)).text_color(TEXT).child(text);
+        let notch = self.notch(chat, m, near, None, cx);
+        let bubble = words(sized(theirs(near), &m.text)).text_color(TEXT).when(notch.is_some(), |d| d.bg(transparent_black())).child(text);
         let group = SharedString::from(format!("said-{}", m.id));
-        let open = self.bots.talks.get(chat).is_some_and(|t| t.steps.contains(&m.id));
-        let steps = (m.steps > 0).then(|| self.steps_button(chat, of, m, cx));
-        let bar = self.bar(chat, of, m, group.clone(), open || self.is_reacting(of, m), steps, cx);
+        let bar = self.bar(chat, of, m, group.clone(), false, cx);
         let fills = wide(&m.text);
-        let held = div().relative().flex().min_w_0().max_w(relative(SHARE)).when(fills, |d| d.flex_1()).child(bubble).children(pin_mark(m, false)).child(bar);
+        let held = div().relative().flex().min_w_0().max_w(relative(SHARE)).when(fills, |d| d.flex_1()).children(notch).child(bubble);
+        let held = held.children(pin_mark(m, true)).children(self.reacted(chat, of, m, false, cx)).children(bar);
+        let held = held.on_mouse_down(MouseButton::Right, Self::on_message_menu(chat, of, m, cx));
         let line = div().w_full().when(fills, |d| d.max_w(px(look::WIDE / SHARE))).flex().child(held);
-        let told = (m.told && !thread.is_empty()).then(|| {
-            div().mt(px(8.)).child(
-                act("arrow-up", TEXT_3).child(
-                    div()
-                        .id(SharedString::from(format!("told-{}", m.id)))
-                        .cursor_pointer()
-                        .hover(|s| s.text_color(TEXT))
-                        .child(i18n::t("Sent to the main chat"))
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_bot_tab(Tab::Chat, window, cx))),
-                ),
-            )
-        });
         let sent = (m.told && !m.peer_id.is_empty() && m.author.is_empty()).then(|| div().mt(px(8.)).child(self.sent_to(m, cx)));
-        let reacted = self.reacted(of, m, cx);
-        div().group(group).w_full().child(line).children(reacted).children(open.then(|| self.steps(provider, m))).children(told).children(sent)
+        div().group(group).w_full().child(line).children(sent)
+    }
+
+    /// The looks of the bot that said `m` in `chat`.
+    fn speaker(&self, chat: &str, m: &Message) -> Option<Looks> {
+        if let Some(g) = self.agents.bots.group(chat) {
+            return Some(self.looks_in(g, &m.author));
+        }
+        let bots = &self.agents.bots;
+        let peer = (m.from == From::Teammate).then_some(&m.peer_id).and_then(|id| bots.get(id));
+        peer.or_else(|| bots.get(chat)).or_else(|| bots.get(&bots.thread(chat)?.bot_id)).map(Looks::of)
     }
 
     /// `m`'s markdown, kept parsed while it is scrolled off.
     pub(super) fn message_text(&mut self, chat: &str, m: &Message, cx: &mut Context<Self>) -> TextView {
         let (agent, cwd) = self.message_session(chat, m).map(|a| (a.id.clone(), a.cwd.clone())).unwrap_or_default();
-        let this = cx.weak_entity();
-        let open: Open = Arc::new(move |link, _, window, cx| {
-            this.update(cx, |this, cx| this.chat_open(&agent, link, &cwd, window, cx)).ok();
+        let (this, dir) = (cx.weak_entity(), cwd.clone());
+        let turn: Turn = Arc::new(move |link, opened, cx| {
+            this.update(cx, |this, cx| this.turn_preview(link, opened, &dir, cx)).ok();
         });
-        let links = Links::new(&m.text, &self.prs, open.clone());
+        let this = cx.weak_entity();
+        let home = self.host_agents.home_of(&cwd);
+        let (dir, root) = (cwd.clone(), home.clone());
+        let open: Open = Arc::new(move |link, press, window, cx| {
+            if press == Press::Menu {
+                return;
+            }
+            this.update(cx, |this, cx| match target(link, &dir, &root) {
+                Target::File(path) => this.open_file_beside(path, window, cx),
+                _ => this.chat_open(&agent, link, &dir, window, cx),
+            })
+            .ok();
+        });
+        let ink = self.speaker(chat, m).map_or(MD_LINK.into(), Looks::link);
+        let links = Links::new(m, ink, &self.prs, &self.bots.previews, self.open_link_card(&m.id), turn, open.clone());
         let Some(talk) = self.bots.talks.get_mut(chat) else {
             return look(TextView::markdown(SharedString::from(m.id.clone()), m.text.clone()), links, open, None, None);
         };
         let diagrams = draws_diagram(&m.text).then(|| talk.diagrams_of(chat, &m.id, cx));
         let colours = has_code(&m.text).then(|| talk.colours_of(chat, m, cx)).flatten();
-        talk.docs.get(&m.id, &m.text, false, cx, |doc| look(TextView::new(doc), links, open, colours, diagrams)).1
+        let text = talk.files.linked(chat, m, cwd, home, cx).unwrap_or_else(|| m.text.clone().into());
+        talk.docs.get(&m.id, &text, false, cx, |doc| look(TextView::new(doc), links, open, colours, diagrams)).1
     }
 
     /// The thread `id`'s name over what came from it in the main chat, which it opens.
@@ -194,48 +233,6 @@ impl Desktop {
                 .child(div().min_w_0().truncate().child(title))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_thread(&id, window, cx))),
         )
-    }
-
-    fn steps_button(&self, chat: &str, of: &str, m: &Message, cx: &mut Context<Self>) -> Stateful<Div> {
-        let (chat, of, id) = (chat.to_string(), of.to_string(), m.id.clone());
-        let label = if m.steps == 1 { i18n::t("1 step").to_string() } else { i18n::tf("{} steps", &[&m.steps.to_string()]) };
-        ui::chip(SharedString::from(format!("steps-{}", m.id)), false).h(px(24.)).text_color(TEXT_3).child(label).on_click(cx.listener(
-            move |this, _: &ClickEvent, _, cx| {
-                let Some(talk) = this.bots.talks.get_mut(&chat) else { return };
-                if !talk.steps.remove(&id) {
-                    talk.steps.insert(id.clone());
-                    if this.agents.bots.steps(&id).is_none() {
-                        if this.agents.bots.group(&of).is_some() {
-                            this.ask_group(&of, GroupVerb::Steps { message_id: id.clone() }, cx);
-                        } else {
-                            this.ask_bot(&of, Verb::Steps { message_id: id.clone() }, cx);
-                        }
-                    }
-                }
-                cx.notify();
-            },
-        ))
-    }
-
-    /// What the agent did before it said `m`, a line each.
-    fn steps(&self, provider: &str, m: &Message) -> Div {
-        let list = div().mt(px(6.)).mb(px(2.)).ml(px(14.)).flex().flex_col().gap(px(5.)).text_size(px(12.5)).text_color(TEXT_3);
-        let Some(items) = self.agents.bots.steps(&m.id) else { return list.child(i18n::t("Reading…")) };
-        let done = chat::for_provider(provider).transcript(items);
-        let lines = done.turns.iter().flat_map(|t| &t.blocks).filter_map(|b| match b {
-            Block::Tool(call) => {
-                let (verb, arg) = tool_row::line(call);
-                let glyph = if call.status == chat::ToolStatus::Failed { icon("x", 12., FAILED_TEXT) } else { icon("check", 12., TEXT_4) };
-                let arg = match arg {
-                    Arg::File(path) => path.rsplit('/').next().unwrap_or(&path).to_string(),
-                    Arg::Text(arg) | Arg::Raw(arg) => arg,
-                };
-                let text = format!("{verb} {arg}");
-                Some(div().flex().items_center().gap(px(8.)).child(glyph).child(div().min_w_0().truncate().child(text.trim().to_string())))
-            }
-            _ => None,
-        });
-        list.children(lines)
     }
 }
 

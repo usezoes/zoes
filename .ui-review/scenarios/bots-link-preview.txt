@@ -1,0 +1,39 @@
+# The card a pull request's link opens: one a worktree has, one being read, read, with a failed check, one that can't be read, the next one at once, dark.
+fixture sessions
+env FIXTURE_BOTS=rich
+click #nav-bots
+wait 2500
+move 363 347
+wait 700
+shot preview-known
+move 900 640
+wait 900
+shot preview-shut
+move 446 436
+wait 600
+shot preview-reading
+wait 1600
+shot preview-read
+move 363 436
+wait 260
+shot preview-next
+wait 1600
+shot preview-unread
+move 900 640
+wait 900
+move 363 274
+wait 2600
+shot preview-merged
+move 900 640
+wait 900
+hand-hold 363 347 0 90
+wait 900
+shot preview-selecting
+key escape
+dark
+wait 400
+move 900 640
+wait 900
+move 446 436
+wait 900
+shot preview-dark

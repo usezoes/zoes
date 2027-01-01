@@ -21,7 +21,7 @@ wait 1300
 shot group-asked-dark
 wait 300
 shot group-working-dark
-click #bots-new
+right-click 150 700
 wait 300
 click #group-new
 wait 600

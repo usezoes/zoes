@@ -1,15 +1,12 @@
 use agents::bot_chat::Said;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-pub const COLORS: [u32; 6] = [0x3b76f6ff, 0xe5484dff, 0x30a46cff, 0xf5a524ff, 0x8e6cefff, 0x8b8d98ff];
-
-/// A named box of bots on the Bots page's list.
+/// A folder from when this desktop kept them, which pocketd does now.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct Folder {
+pub struct Former {
     pub id: u32,
     pub name: String,
-    /// One of `COLORS`.
     pub color: u32,
     #[serde(default)]
     pub folded: bool,
@@ -19,9 +16,11 @@ pub struct Folder {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub struct Bots {
-    pub folders: Vec<Folder>,
-    /// Each foldered bot's folder.
-    pub members: BTreeMap<String, u32>,
+    /// The folders no pocketd has taken over yet, and the one each of their bots is in.
+    folders: Vec<Former>,
+    members: BTreeMap<String, u32>,
+    /// The folders folded shut, by name.
+    pub shut: BTreeSet<String>,
     /// The bots in dragged order; one not in it goes last.
     pub order: Vec<String>,
     /// The bot last on screen.
@@ -43,52 +42,44 @@ pub struct Held {
 }
 
 impl Bots {
-    /// Changes folder `id`'s name and color, or adds it; a blank name does neither.
-    pub fn save_folder(&mut self, id: Option<u32>, name: &str, color: u32) {
-        let name = name.trim();
-        if name.is_empty() {
-            return;
-        }
-        match id.and_then(|id| self.folders.iter_mut().find(|f| f.id == id)) {
-            Some(f) => (f.name, f.color) = (name.into(), color),
-            None => {
-                let id = self.folders.iter().map(|f| f.id + 1).max().unwrap_or(1);
-                self.folders.push(Folder { id, name: name.into(), color, folded: false });
+    /// The folders that a pocketd is still to take over, each with its bots that are `on` it. One it `has` by now, with each
+    /// of them `filed` there, is forgotten here, and one with no bots goes to the pocketd that is `here`.
+    pub fn hand_over(&mut self, here: bool, on: impl Fn(&str) -> bool, has: impl Fn(&str) -> bool, filed: impl Fn(&str) -> bool) -> Vec<(Former, Vec<String>)> {
+        let mut out = Vec::new();
+        for f in self.folders.clone() {
+            let in_it: Vec<String> = self.members.iter().filter(|(_, at)| **at == f.id).map(|(bot, _)| bot.clone()).collect();
+            let theirs: Vec<String> = in_it.iter().filter(|bot| on(bot)).cloned().collect();
+            if theirs.is_empty() && !(here && in_it.is_empty()) {
+                continue;
+            }
+            if f.folded {
+                self.shut.insert(f.name.clone());
+            }
+            let has = has(&f.name);
+            let left: Vec<String> = theirs.iter().filter(|bot| !has || !filed(bot)).cloned().collect();
+            if !has || !left.is_empty() {
+                out.push((f, left));
+                continue;
+            }
+            self.members.retain(|bot, _| !theirs.contains(bot));
+            if theirs.len() == in_it.len() {
+                self.folders.retain(|x| x.id != f.id);
             }
         }
+        out
     }
 
-    /// Takes the folder off the list; its bots stay, in no folder.
-    pub fn delete_folder(&mut self, id: u32) {
-        self.folders.retain(|f| f.id != id);
-        self.members.retain(|_, f| *f != id);
-    }
-
-    pub fn toggle_folder(&mut self, id: u32) {
-        if let Some(f) = self.folders.iter_mut().find(|f| f.id == id) {
-            f.folded = !f.folded;
+    pub fn toggle_folder(&mut self, name: &str) {
+        if !self.shut.remove(name) {
+            self.shut.insert(name.into());
         }
     }
 
-    /// The folder `bot` is in, while there is one.
-    pub fn folder_of(&self, bot: &str) -> Option<u32> {
-        self.members.get(bot).copied().filter(|id| self.folders.iter().any(|f| f.id == *id))
-    }
-
-    /// Puts `bot` in `folder`, or in none.
-    pub fn put(&mut self, bot: &str, folder: Option<u32>) {
-        match folder {
-            Some(id) => _ = self.members.insert(bot.into(), id),
-            None => _ = self.members.remove(bot),
-        }
-    }
-
-    /// Puts `bot` right before `before`, in that one's folder. `listed` is every bot as listed now.
+    /// Lists `bot` right before `before`. `listed` is every bot as listed now.
     pub fn put_before(&mut self, bot: &str, before: &str, listed: &[String]) {
         if bot == before {
             return;
         }
-        self.put(bot, self.folder_of(before));
         self.order = listed.iter().filter(|b| *b != bot).cloned().collect();
         let at = self.order.iter().position(|b| b == before).unwrap_or(self.order.len());
         self.order.insert(at, bot.into());
@@ -122,22 +113,44 @@ impl Bots {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bots, COLORS, Held, Said};
+    use super::{Bots, Held, Said};
 
     fn listed() -> Vec<String> {
         ["a", "b", "devbox/c"].map(String::from).to_vec()
     }
 
     #[test]
-    fn a_dragged_bot_takes_the_place_and_the_folder_of_the_one_it_lands_on() {
+    fn a_dragged_bot_takes_the_place_of_the_one_it_lands_on() {
         let mut b = Bots::default();
-        b.save_folder(None, " Product ", COLORS[0]);
-        b.put("a", Some(1));
         b.put_before("devbox/c", "a", &listed());
         assert_eq!(b.sorted(listed(), |x| x), ["devbox/c", "a", "b"]);
-        assert_eq!((b.folders[0].name.as_str(), b.folder_of("devbox/c"), b.folder_of("b")), ("Product", Some(1), None));
         b.put_before("a", "a", &listed());
         assert_eq!(b.sorted(listed(), |x| x), ["devbox/c", "a", "b"]);
+    }
+
+    #[test]
+    fn folders_kept_here_go_to_the_pocketds_of_their_bots_and_are_forgotten_once_those_have_them() {
+        let was = r#"{"folders": [{"id": 1, "name": "Product", "color": 997652223, "folded": true}, {"id": 2, "name": "Ops", "color": 1, "folded": false}],
+            "members": {"a": 1, "b": 1, "devbox/c": 1}, "order": ["b"]}"#;
+        let mut b: Bots = serde_json::from_str(was).unwrap();
+        let (here, devbox) = (|bot: &str| !bot.contains('/'), |bot: &str| bot.starts_with("devbox/"));
+        let named = |out: Vec<(super::Former, Vec<String>)>| out.into_iter().map(|(f, bots)| (f.name, bots)).collect::<Vec<_>>();
+        let both = [("Product".to_string(), vec!["a".to_string(), "b".into()]), ("Ops".into(), vec![])];
+        assert_eq!(named(b.hand_over(true, here, |_| false, |_| false)), both);
+        assert_eq!(named(b.hand_over(true, here, |_| false, |_| false)), both, "nothing is lost while the pocketd hasn't said it has them");
+        assert_eq!(named(b.hand_over(true, here, |_| true, |_| true)), []);
+        assert_eq!(named(b.hand_over(false, devbox, |_| false, |_| false)), [("Product".to_string(), vec!["devbox/c".to_string()])]);
+        assert_eq!(named(b.hand_over(false, devbox, |_| true, |_| true)), []);
+        assert_eq!((b.folders.len(), b.members.len(), b.shut.contains("Product"), b.order.len()), (0, 0, true, 1));
+    }
+
+    #[test]
+    fn a_folder_another_desktop_handed_over_first_still_gets_the_bots_kept_here() {
+        let was = r#"{"folders": [{"id": 1, "name": "Work", "color": 1, "folded": false}], "members": {"a": 1, "b": 1}}"#;
+        let mut b: Bots = serde_json::from_str(was).unwrap();
+        let left = b.hand_over(true, |_| true, |_| true, |bot| bot == "a");
+        assert_eq!(left.into_iter().map(|(_, bots)| bots).collect::<Vec<_>>(), [["b"]]);
+        assert!(b.hand_over(true, |_| true, |_| true, |_| true).is_empty() && b.members.is_empty());
     }
 
     #[test]
@@ -159,16 +172,9 @@ mod tests {
     }
 
     #[test]
-    fn deleting_a_folder_keeps_its_bots_and_a_deleted_bot_leaves_nothing() {
+    fn a_deleted_bot_leaves_nothing() {
         let mut b = Bots { at: Some("a".into()), ..Default::default() };
-        b.save_folder(None, "Ops", COLORS[1]);
-        b.save_folder(Some(1), "Ops 2", COLORS[2]);
-        b.save_folder(None, "  ", COLORS[1]);
-        assert_eq!(b.folders.iter().map(|f| (f.name.as_str(), f.color)).collect::<Vec<_>>(), [("Ops 2", COLORS[2])]);
         b.put_before("a", "b", &listed());
-        b.put("a", Some(1));
-        b.delete_folder(1);
-        assert_eq!((b.folder_of("a"), b.order.len()), (None, 3));
         b.forget("a");
         assert_eq!((b.at, b.order), (None, vec!["b".to_string(), "devbox/c".into()]));
     }

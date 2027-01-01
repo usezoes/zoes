@@ -54,6 +54,30 @@ func TestAReplyAndItsImagesReachTheBotAndTheChat(t *testing.T) {
 	}
 }
 
+func TestABotHearsWhichTeammatesAMessageTags(t *testing.T) {
+	a, bot, w := scoutAtWork(t)
+	tally := create(t, a.b, proto.NewBot{Name: "Tally Ho", Project: w.project})
+	for id, text := range map[string]string{
+		"m1": "ask @tally ho for the numbers",
+		"m2": "you are @Scout",
+		"m3": "mail me@tally ho",
+		"m4": "> @Tally Ho said so\nis it true?",
+	} {
+		if err := say(a.b, bot, "", id, proto.Said{Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, got := range a.heardOf() {
+		tags := strings.Contains(got, `The user tagged these bots of theirs: "Tally Ho" (`+tally.ID+`)`)
+		if tags != strings.HasPrefix(got, "main: ask @tally ho for the numbers") {
+			t.Errorf("%q", got)
+		}
+	}
+	if page, _, _ := a.b.Chat(bot, "", proto.ChatPage{}); slices.ContainsFunc(page, func(m proto.BotMessage) bool { return strings.Contains(m.Text, "tagged") }) {
+		t.Errorf("the chat shows what only the bot is told: %+v", page)
+	}
+}
+
 func TestACommandSentAsAReplyStaysAtTheStart(t *testing.T) {
 	a, bot, _ := scoutAtWork(t)
 	a.b.Heard("main", proto.Item{ID: "i1", Kind: "assistant", Text: "The crash is in sync.ts."})

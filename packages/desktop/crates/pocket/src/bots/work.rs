@@ -334,22 +334,6 @@ impl Desktop {
         self.show_code(Some(thread), cx);
     }
 
-    /// Shows the file at `path` beside the chat on screen when one of its threads changed it; false when none did.
-    pub(crate) fn show_if_changed(&mut self, path: &str, cx: &mut Context<Self>) -> bool {
-        if self.chat_home().is_none() {
-            return false;
-        }
-        let found = self.threads_beside().into_iter().find_map(|t| {
-            let tree = self.thread_tree(t.session?)?;
-            let file = path.strip_prefix(tree)?.strip_prefix('/')?;
-            self.bots.made.changed(tree, file).then(|| (t.thread.id.clone(), file.to_string()))
-        });
-        if let Some((thread, file)) = &found {
-            self.show_changed_file(thread, file, cx);
-        }
-        found.is_some()
-    }
-
     /// The line over the chat of the thread `id`, run by `a`, for its pull request or its code, which opens its changes.
     pub(super) fn thread_work_line(&self, id: &str, a: &Summary, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         self.thread_tree(a)?;

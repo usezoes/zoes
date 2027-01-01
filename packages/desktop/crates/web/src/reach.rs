@@ -43,16 +43,23 @@ pub(crate) fn profile_dir(host: &str) -> String {
 pub fn is_local(url: &str) -> bool {
     let Ok(url) = Url::parse(url) else { return false };
     match url.host() {
-        Some(Host::Ipv4(ip)) => local_v4(ip),
-        Some(Host::Ipv6(ip)) => {
-            let first = ip.segments()[0];
-            ip.is_loopback() || ip.is_unspecified() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80 || ip.to_ipv4_mapped().is_some_and(local_v4)
-        }
+        Some(Host::Ipv4(ip)) => is_local_ip(ip.into()),
+        Some(Host::Ipv6(ip)) => is_local_ip(ip.into()),
         Some(Host::Domain(name)) => {
             let name = name.trim_end_matches('.');
             !name.contains('.') || [".localhost", ".local", ".internal", ".lan", ".home.arpa", ".ts.net"].iter().any(|end| name.ends_with(end))
         }
         None => false,
+    }
+}
+
+pub(crate) fn is_local_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(ip) => local_v4(ip),
+        std::net::IpAddr::V6(ip) => {
+            let first = ip.segments()[0];
+            ip.is_loopback() || ip.is_unspecified() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80 || ip.to_ipv4_mapped().is_some_and(local_v4)
+        }
     }
 }
 

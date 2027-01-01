@@ -83,6 +83,26 @@
       "at": 21,
       "peerId": "b2",
       "told": true
+    },
+    {
+      "id": "bm_19",
+      "seq": 19,
+      "from": "bot",
+      "kind": "made",
+      "title": "QA",
+      "text": "Check each pull request.",
+      "at": 22,
+      "peerId": "b3"
+    },
+    {
+      "id": "bm_20",
+      "seq": 20,
+      "from": "bot",
+      "kind": "changed",
+      "title": "QA",
+      "text": "- Model: default → opus",
+      "at": 23,
+      "peerId": "b3"
     }
   ],
   "older": false

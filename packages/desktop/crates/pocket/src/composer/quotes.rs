@@ -8,6 +8,8 @@ use theme::*;
 const OPEN: char = '\u{E000}';
 const CLOSE: char = '\u{E001}';
 const ID_HEAD: &str = "quote:";
+/// How many letters of a chat quote its token shows at most.
+const FIRST: usize = 20;
 
 /// A quote a draft holds, under the id its marker in the typed text names.
 #[derive(Clone, Debug, PartialEq)]
@@ -17,11 +19,22 @@ pub(crate) struct HeldQuote {
 }
 
 /// An id no draft holds, as a marker pasted into another draft must name no quote there.
-pub(crate) fn next_id(held: &[HeldQuote]) -> u32 {
+fn next_id(held: &[HeldQuote]) -> u32 {
     static NEXT: AtomicU32 = AtomicU32::new(1);
     let own = held.iter().map(|h| h.id + 1).max().unwrap_or(1);
     NEXT.fetch_max(own, Ordering::Relaxed);
     NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Has `held` hold `quote`, once, and returns the token that types it.
+pub(crate) fn hold(held: &mut Vec<HeldQuote>, quote: &Quote) -> InlineToken {
+    if let Some(one) = held.iter().find(|h| h.quote == *quote) {
+        return token(one);
+    }
+    let one = HeldQuote { id: next_id(held), quote: quote.clone() };
+    let typed = token(&one);
+    held.push(one);
+    typed
 }
 
 /// The text that stands for quote `id` in what's typed: private-use marks the textarea shows as the quote's token.
@@ -36,13 +49,20 @@ pub(crate) fn token(held: &HeldQuote) -> InlineToken {
 /// A chat quote shows its first words; a file's, where it's from.
 fn label(quote: &Quote) -> String {
     match &quote.body {
-        Body::Chat { text } => {
-            let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
-            let cut: String = words.chars().take(26).collect();
-            if cut.len() < words.len() { format!("“{}…", cut.trim_end()) } else { format!("“{cut}") }
-        }
+        Body::Chat { text } => excerpt(text, FIRST),
         _ => quote.label(),
     }
+}
+
+/// The first words of `text` in quotation marks, `most` letters at most.
+pub(crate) fn excerpt(text: &str, most: usize) -> String {
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cut: String = words.chars().take(most).collect();
+    if cut.len() == words.len() {
+        return format!("“{cut}”");
+    }
+    let whole = if words[cut.len()..].starts_with(' ') { cut.as_str() } else { cut.rsplit_once(' ').map_or(cut.as_str(), |(whole, _)| whole) };
+    format!("“{}…”", whole.trim_end())
 }
 
 /// Each marker in `text`: its byte range and the id it names.
@@ -225,7 +245,7 @@ mod tests {
         let a = held(3, "Xong bro, video đã nằm ở ~/ trên máy bro rồi nhé, mở là xem được");
         let typed = format!("{} testing", marker(3));
         assert_eq!(stripped(&typed), " testing");
-        assert_eq!(readable(&typed, std::slice::from_ref(&a)), "“Xong bro, video đã nằm ở ~… testing");
+        assert_eq!(readable(&typed, std::slice::from_ref(&a)), "“Xong bro, video đã…” testing");
         assert_eq!(named(&typed, std::slice::from_ref(&a)), [&a.quote]);
         assert_eq!(only_markers(&format!("/model {}x{}", marker(1), marker(2))), format!("{}\n{}", marker(1), marker(2)));
     }

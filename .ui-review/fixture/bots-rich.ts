@@ -29,7 +29,7 @@ export const CHATS: Record<string, any[]> = {
   ],
   b2: [
     { from: "user", ago: 60, text: "Why did main go red?" },
-    { from: "bot", ago: 59, text: "Flaky, not real. The clock test fails when the minute changes. I ran it again and main is green." },
+    { from: "bot", ago: 59, text: "Flaky, not real. The clock test fails when the minute changes. I ran it again and main is green. Ask qa@mail.com if it comes back." },
     { from: "user", ago: 50, text: "How does a hook get to the phone? I want to see where it can get lost" },
     { from: "bot", ago: 48, steps: 9, text: `The daemon keeps a hook until the phone says it has it. It can only get lost **before the daemon stores it**.\n\n${SEQUENCE}\n\nThat gap is in \`hooks/store.go\`. The reply goes out first:\n\n\`\`\`go\nfunc (s *Store) Accept(h Hook) error {\n  s.reply(h.ID) // the agent thinks we have it\n  return s.db.Put(h, 3)\n}\n\`\`\`\n\nIt happened twice this week:\n\n| When | Hook | Machine | Waited | Lost |\n| --- | --- | --- | ---: | ---: |\n| Mon 09:14 | \`session.done\` | build-box | 1.2 s | 3 |\n| Tue 18:40 | \`needs.input\` | mini | 0.8 s | 1 |\n\nStoring it before the reply closes the gap. Want me to do that?` },
     { from: "user", ago: 40, text: "Yes. Show me the whole path once it is fixed" },

@@ -1,0 +1,21 @@
+# The same address typed to each bot: it takes the color of the bot whose chat it is.
+fixture sessions
+env FIXTURE_BOTS=1
+click #nav-bots
+wait 1200
+click #talk-b1 #input-state
+type send https://zoes.dev/docs to nvminh@mail.com
+wait 400
+shot addr-purple
+click #bot-b2
+wait 900
+click #talk-b2 #input-state
+type send https://zoes.dev/docs to nvminh@mail.com
+wait 400
+shot addr-green
+click #bot-b3
+wait 900
+click #talk-b3 #input-state
+type send https://zoes.dev/docs to nvminh@mail.com
+wait 400
+shot addr-blue

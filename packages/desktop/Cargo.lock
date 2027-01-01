@@ -2005,6 +2005,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "emojis"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "589871e639330783bc20ad89d32ac1b049e02c273d96c907ca27478c8bc674a2"
+dependencies = [
+ "phf 0.13.1",
+]
+
+[[package]]
 name = "encode_unicode"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6306,7 +6315,7 @@ dependencies = [
  "chrono",
  "daemon",
  "device",
- "dictation",
+ "emojis",
  "futures",
  "git",
  "gpui-fast-wgpu",
@@ -6319,6 +6328,7 @@ dependencies = [
  "ignore",
  "image",
  "keys",
+ "markdown",
  "markup5ever_rcdom",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
@@ -9553,6 +9563,7 @@ dependencies = [
  "block2 0.6.2",
  "cef",
  "futures",
+ "html5ever 0.27.0",
  "image",
  "libc",
  "objc2 0.6.4",
@@ -9567,6 +9578,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "ureq",
  "url",
  "webview2-com",
  "wgpu",

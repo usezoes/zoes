@@ -1,8 +1,11 @@
 use super::Desktop;
 use super::attach::Attached;
+use crate::bots::face::Looks;
 use crate::bots::menu::Menu;
+use crate::bots::naming::with_names;
 use crate::chat::composer::voice::{self, Target};
 use crate::chat::composer::{drop_zone, hand_focus};
+use crate::composer::quotes;
 use agents::bot_chat::Said;
 use agents::bots::{Bot, Verb, new_id};
 use agents::groups::{GroupVerb, named};
@@ -12,6 +15,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Instant;
 use theme::*;
 
 /// How wide a button in the box is, and how tall one line of it.
@@ -23,6 +27,8 @@ const TYPED: f32 = 14.5;
 /// What the field keeps free beside its text: its padding, and room for the caret at a line's end.
 const FIELD_PAD: f32 = 10.;
 const CARET_ROOM: f32 = 10.;
+/// How much wider than its `@` the mascot before a name is, at most.
+const NAME_ROOM: f32 = 9.;
 /// More than one line of any box holds, in bytes, so that a long paste isn't measured.
 const LONG: usize = 1000;
 
@@ -31,6 +37,8 @@ pub(in crate::bots) struct MessageBox {
     pub(in crate::bots) hint: String,
     pub(in crate::bots) working: bool,
     pub(in crate::bots) model: Option<Div>,
+    /// What an address is written in.
+    pub(in crate::bots) link: Hsla,
     /// The agent whose own voice dictation uses when it has one.
     pub(in crate::bots) agent: String,
 }
@@ -47,8 +55,16 @@ fn room(whole: f32, after: f32, attaches: bool) -> Option<f32> {
     (whole > 0.).then_some(whole - 2. * PAD - before - GAP - after - 2. * FIELD_PAD - CARET_ROOM)
 }
 
+/// How wide a box was last drawn.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) struct Boxed {
+    whole: f32,
+    /// What comes after its text.
+    after: f32,
+}
+
 /// Has `keep` told how wide what it is laid over is drawn, and the window drawn again when that changes.
-fn measured(boxed: &Rc<Cell<(f32, f32)>>, keep: fn(&mut (f32, f32), f32)) -> impl IntoElement {
+fn measured(boxed: &Rc<Cell<Boxed>>, keep: fn(&mut Boxed, f32)) -> impl IntoElement {
     let boxed = boxed.clone();
     canvas(
         move |b, window, _| {
@@ -87,7 +103,8 @@ fn send(id: SharedString, stops: bool, off: bool) -> Stateful<Div> {
 impl Desktop {
     /// The box under `chat`: what is typed goes to the bot, or answers what the chat asks.
     pub(super) fn talk_composer(&mut self, chat: &str, bot: &Bot, thread: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let asks = self.agents.bots.chat(chat).and_then(|c| c.asks(thread));
+        let alone = self.bots.talks.get(chat).is_none_or(|t| t.attached.is_empty() && !t.quotes(cx));
+        let asks = self.agents.bots.chat(chat).and_then(|c| c.asks(thread)).filter(|_| alone);
         let hint = match (asks, thread) {
             (Some(p), _) if !p.questions().is_empty() => i18n::t("Write your answer").to_string(),
             (Some(p), _) if p.feedback => i18n::t("Say what to do instead").to_string(),
@@ -101,12 +118,13 @@ impl Desktop {
         let input = self.talk(chat, window, cx).input.read(cx).focus_handle(cx);
         let model = thread.is_empty().then(|| div().my(px(-1.)).child(self.bot_model_pill(bot, input, cx)));
         let working = self.talk_busy(chat);
-        let pill = self.message_box(chat, MessageBox { hint, working, model, agent: bot.provider.clone() }, window, cx);
-        div().flex_none().w_full().px(px(10.)).pb(px(10.)).flex().flex_col().children(self.tray(chat, &bot.name, cx)).child(pill)
+        let pill = self.message_box(chat, MessageBox { hint, working, model, link: Looks::of(bot).link(), agent: bot.provider.clone() }, window, cx);
+        let holds = div().w_full().flex().flex_col().children(self.tray(chat, &bot.name, cx)).child(pill);
+        div().flex_none().w_full().px(px(10.)).pb(px(10.)).child(self.takes_names(chat, holds, window, cx))
     }
 
     pub(in crate::bots) fn message_box(&mut self, chat: &str, holds: MessageBox, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let MessageBox { hint, working, model, agent } = holds;
+        let MessageBox { hint, working, model, link, agent } = holds;
         let shut = self.agents.observe_only();
         let own = chat.to_string();
         let attach = (!shut).then(|| {
@@ -119,13 +137,36 @@ impl Desktop {
         });
         let over = self.attached(chat, cx);
         let talk = self.talk(chat, window, cx);
+        let hint = if talk.attached.reply.is_some() { i18n::t("Reply…").to_string() } else { hint };
         if talk.hint != hint {
             talk.input.update(cx, |s, cx| s.set_placeholder(hint.clone(), window, cx));
             talk.hint = hint;
         }
         let (input, boxed) = (talk.input.clone(), talk.boxed.clone());
+        if talk.link.replace(link) != link {
+            input.update(cx, |s, cx| s.redecorate(cx));
+        }
+        self.mark_names(chat, &input, window, cx);
+        let talk = self.talk(chat, window, cx);
+        let faces = input.read(cx).tokens().len() as f32 * NAME_ROOM;
         let said = input.read(cx).value();
         let empty = said.trim().is_empty() && talk.attached.images.is_empty();
+        let Boxed { whole, after: after_wide } = boxed.get();
+        let stacked = talk.attached.reply.is_some()
+            || !quotes::named(&said, &talk.attached.quotes).is_empty()
+            || stacks(&said, room(whole, after_wide, !shut), |s| {
+                let run = window.text_style().to_run(s.len());
+                let line = window.text_system().shape_line(s.to_string().into(), px(TYPED), &[run], None);
+                f32::from(line.width) + faces
+            });
+        // Over the controls it has the box's whole width, less what its own padding is more than the box's.
+        let (left, right) = if stacked { (-6., -6.) } else { (if shut { 0. } else { SIDE }, after_wide + GAP) };
+        let now = Instant::now();
+        talk.left.go(left, now, cx.reduce_motion());
+        let off_by = talk.left.at(now).unwrap_or(left) - left;
+        if talk.left.moves(now) {
+            window.request_animation_frame();
+        }
         let typing = input.read(cx).focus_handle(cx).is_focused(window);
         let target = Target::Prompt(input.clone());
         let host = &self.chats.composer;
@@ -139,32 +180,26 @@ impl Desktop {
         let button = send(format!("talk-send-{chat}").into(), stops, off)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| if stops { this.stop_talk(&own, cx) } else { this.send_talk(&own, window, cx) }));
         let (this, own) = (cx.weak_entity(), chat.to_string());
-        let field = Textarea::new(&input)
+        let field = with_names(Textarea::new(&input))
             .appearance(false)
             .disabled(shut)
             .text_size(px(TYPED))
             .line_height(px(20.))
             .on_paste(move |item, window, cx| this.update(cx, |this, cx| this.paste_in_talk(&own, item, window, cx)).unwrap_or(false));
-        let (whole, after) = boxed.get();
-        let stacked = stacks(&said, room(whole, after, attach.is_some()), |s| {
-            let run = window.text_style().to_run(s.len());
-            window.text_system().shape_line(s.to_string().into(), px(TYPED), &[run], None).width.into()
-        });
         let after = div().relative().flex_none().flex().items_center().gap(px(6.)).children(model).children(mic).child(button);
-        let after = after.child(measured(&boxed, |boxed, w| boxed.1 = w));
+        let after = after.child(measured(&boxed, |boxed, wide| boxed.after = wide));
         // The search takes the keys while it is open; shut by a press elsewhere, it would leave them nowhere.
         let search = self.bots.find.input.read(cx).focus_handle(cx);
         let handoff = (self.bots.menu != Some(Menu::Find)).then(|| hand_focus(vec![search], input.read(cx).focus_handle(cx)));
-        let pill = crate::chat::composer::frame(typing).border(px(0.5)).rounded(px(22.)).p(px(PAD)).child(measured(&boxed, |boxed, w| boxed.0 = w));
-        let pill = pill.children(handoff).children(over);
+        let pill = crate::chat::composer::frame(typing).border(px(0.5)).rounded(px(22.)).p(px(PAD)).child(measured(&boxed, |boxed, wide| boxed.whole = wide));
+        let over = ui::eased_height(SharedString::from(format!("talk-over-{chat}")), div().children(over)).rising();
+        let field = ui::eased_height(SharedString::from(format!("talk-field-{chat}")), field);
         // The field pads its text, more than this box has room for.
-        let pill = if stacked {
-            let controls = div().flex().items_center().justify_between().child(div().children(attach)).child(after);
-            pill.gap(px(2.)).child(div().mt(px(-6.)).mx(px(-6.)).child(field)).child(controls)
-        } else {
-            let field = div().flex_1().min_w_0().my(px(-4.)).when(attach.is_some(), |d| d.ml(px(-GAP))).child(field);
-            pill.child(div().flex().items_end().gap(px(GAP)).children(attach).child(field).child(after))
-        };
+        let field = div().relative().left(px(off_by)).my(px(-4.)).ml(px(left)).mr(px(right)).child(field);
+        let under = ui::eased_height(SharedString::from(format!("talk-under-{chat}")), div().h(px(if stacked { SIDE + 4. } else { 0. })));
+        let corner = || div().absolute().bottom(px(PAD));
+        let pill = pill.children(handoff).child(over).child(field).child(under);
+        let pill = pill.child(corner().left(px(PAD)).children(attach)).child(corner().right(px(PAD)).child(after));
         self.talk_commands(chat, pill, cx)
     }
 
@@ -184,17 +219,19 @@ impl Desktop {
         if self.leave_dictation_in(&input, true, window, cx) {
             return;
         }
-        let text = input.read(cx).value().trim().to_string();
+        let typed = input.read(cx).value();
+        let quotes = &self.talk(chat, window, cx).attached.quotes;
+        let (text, quoted) = (quotes::expanded(&typed, quotes), !quotes::named(&typed, quotes).is_empty());
         if !self.agents.observe_only() && self.run_typed(chat, &text, window, cx) {
             return;
         }
-        let Attached { images, reply } = std::mem::take(&mut self.talk(chat, window, cx).attached);
+        let Attached { images, reply, quotes } = std::mem::take(&mut self.talk(chat, window, cx).attached);
         let said = Said { text, images, reply };
         if said.is_empty() || self.agents.observe_only() {
-            self.talk(chat, window, cx).attached = Attached { images: said.images, reply: said.reply };
+            self.talk(chat, window, cx).attached = Attached { images: said.images, reply: said.reply, quotes };
             return;
         }
-        let answers = said.images.is_empty() && said.reply.is_none() && self.away(chat).is_none();
+        let answers = said.images.is_empty() && said.reply.is_none() && !quoted && self.away(chat).is_none();
         if answers && self.answer_typed(chat, &said.text, cx) {
             self.talk(chat, window, cx).list.set_follow_mode(FollowMode::Tail);
         } else {
@@ -209,9 +246,10 @@ impl Desktop {
 
     /// Puts `text` in the box of `chat`, to be changed or sent.
     pub(in crate::bots) fn write_in_talk(&mut self, chat: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let input = self.talk(chat, window, cx).input.clone();
-        input.update(cx, |s, cx| {
-            s.set_value(text.to_string(), window, cx);
+        let talk = self.talk(chat, window, cx);
+        let text = quotes::tokened(text.to_string().into(), &talk.attached.quotes);
+        talk.input.clone().update(cx, |s, cx| {
+            s.set_value(text, window, cx);
             s.focus(window, cx);
         });
         cx.notify();

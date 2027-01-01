@@ -63,6 +63,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case botFollowUps(BotFollowUps)
     case botWaitings(BotWaitings)
     case groupList(GroupList)
+    case botFolders(BotFolders)
     case groupChat(GroupChat)
     case groupSaid(GroupSaid)
     case groupDoing(GroupDoing)
@@ -183,6 +184,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "bots.followups": self = .botFollowUps(try BotFollowUps(from: decoder))
         case "bots.waiting": self = .botWaitings(try BotWaitings(from: decoder))
         case "groups.list": self = .groupList(try GroupList(from: decoder))
+        case "bots.folders": self = .botFolders(try BotFolders(from: decoder))
         case "groups.chat": self = .groupChat(try GroupChat(from: decoder))
         case "groups.message": self = .groupSaid(try GroupSaid(from: decoder))
         case "groups.doing": self = .groupDoing(try GroupDoing(from: decoder))
@@ -306,6 +308,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botFollowUps(let m): try m.encode(to: encoder)
         case .botWaitings(let m): try m.encode(to: encoder)
         case .groupList(let m): try m.encode(to: encoder)
+        case .botFolders(let m): try m.encode(to: encoder)
         case .groupChat(let m): try m.encode(to: encoder)
         case .groupSaid(let m): try m.encode(to: encoder)
         case .groupDoing(let m): try m.encode(to: encoder)
@@ -426,6 +429,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botFollowUps: "bots.followups"
         case .botWaitings: "bots.waiting"
         case .groupList: "groups.list"
+        case .botFolders: "bots.folders"
         case .groupChat: "groups.chat"
         case .groupSaid: "groups.message"
         case .groupDoing: "groups.doing"

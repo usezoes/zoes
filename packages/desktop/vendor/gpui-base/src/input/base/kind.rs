@@ -477,7 +477,7 @@ impl InputModeKind for TextareaMode {
 
 /// Recomputes a textarea's decorations from its text when it was given
 /// [`crate::input::TextareaState::decorate`]; false when it was not.
-fn redecorate(state: &mut InputBaseState<TextareaMode>) -> bool {
+pub(crate) fn redecorate(state: &mut InputBaseState<TextareaMode>) -> bool {
     let Some(decorate) = &state.extras.decorate else {
         return false;
     };
