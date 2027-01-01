@@ -652,16 +652,13 @@ struct ComposerView: View {
             }
             let edit = DictationInsertion(text, from: from, to: cursor)
             editedDraft = nil
-            voice.mic { words, send in
+            voice.mic { words, held in
                 let target = editedDraft.map { DictationInsertion($0, to: cursor) } ?? edit
                 let result = target.inserting(words)
-                guard store.draft.text == (editedDraft ?? text) else {
-                    // Typed since Send, after coming back to the chat: the new draft stays as it is.
-                    if send { _ = store.send(text: result.text) }
-                    return
-                }
+                if let held { return store.send(held, text: result.text) }
+                guard store.draft.text == (editedDraft ?? text) else { return }
                 store.draft.text = result.text
-                if send { store.send() } else { place(result) }
+                place(result)
             }
             if voice.active { insertion = edit }
         }
@@ -701,7 +698,7 @@ struct ComposerView: View {
             let sends = store.online && caps.allows(action) && voice.recording && voice.download == .ready
             return HStack(spacing: Space.xxs) {
                 VoiceRecording(voice: voice)
-                SendButton(action: action, empty: false, allowed: true, enabled: sends, press: voice.send)
+                SendButton(action: action, empty: false, allowed: true, enabled: sends, press: { voice.send(store.draft) })
                     .padding(.horizontal, 6)
             }
         }

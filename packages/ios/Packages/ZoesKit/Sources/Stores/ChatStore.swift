@@ -608,6 +608,28 @@ public final class ChatStore: HostStore {
         deliver(sent, steer: steer, busy: busy)
     }
 
+    /// Sends `held`, the draft when Send was pressed, now reading `text`. What was added since stays in the box, behind
+    /// `held` if that can't go now.
+    public func send(_ held: Draft, text: String) {
+        var rest = draft
+        if rest.text.hasPrefix(held.text) { rest.text.removeFirst(held.text.count) }
+        let ids = Set(held.images.map(\.id))
+        rest.images.removeAll { ids.contains($0.id) }
+        rest.references.removeAll { held.references.contains($0) }
+        // Taken from the live draft: an image may have landed, or been removed, since.
+        var going = draft
+        going.text = text
+        going.images.removeAll { !ids.contains($0.id) }
+        going.references.removeAll { !held.references.contains($0) }
+        draft = going
+        send()
+        guard !rest.isEmpty else { return }
+        armed = false
+        draft.text = [draft.text, rest.text].filter { !$0.isEmpty }.joined(separator: "\n")
+        draft.images += rest.images
+        draft.references += rest.references
+    }
+
     /// Sends `text` as Send would a typed draft, leaving the draft alone; false when the agent can't take it now.
     @discardableResult
     public func send(text: String) -> Bool {

@@ -575,6 +575,44 @@ struct ChatStoreTests {
         #expect(c.session.outgoing.list.count == 1)
     }
 
+    @Test("a held draft goes with its own attachments, and what was added since stays")
+    func heldSendKeepsNewer() {
+        let c = chat([])
+        c.draft.text = "first"
+        c.draft.images = [.init(id: "x", name: "a.png")]
+        let held = c.draft
+        c.landed("x", "/att/a.png")
+        c.draft.text = "first, then more"
+        c.draft.references = [.init("@b.swift")]
+        c.send(held, text: "first words")
+        #expect(c.session.outgoing.list.map(\.text) == [prompt("first words", images: ["/att/a.png"])])
+        #expect(c.draft.text == ", then more")
+        #expect(c.draft.images.isEmpty)
+        #expect(c.draft.references.map(\.text) == ["@b.swift"])
+    }
+
+    @Test("a held draft that can't go while offline comes back ahead of what was typed since")
+    func heldSendOffline() {
+        let c = chat([])
+        c.follow(online: false, mac: "Studio")
+        let held = c.draft
+        c.draft.text = "newer"
+        c.send(held, text: "dictated")
+        #expect(c.session.outgoing.list.isEmpty)
+        #expect(c.draft.text == "dictated\nnewer")
+    }
+
+    @Test("a held draft still runs a command the phone does itself")
+    func heldSendRunsCommands() {
+        let c = chat([])
+        let held = c.draft
+        c.draft.text = "newer"
+        c.send(held, text: "/new fix it")
+        #expect(c.newSession != nil)
+        #expect(c.session.outgoing.list.isEmpty)
+        #expect(c.draft.text.hasSuffix("newer"))
+    }
+
     @Test("pressing an armed send disarms it")
     func pressDisarms() {
         let c = chat([])

@@ -2,6 +2,7 @@
     import CVoice
     import Foundation
     import Observation
+    import Stores
 
     @MainActor @Observable
     final class VoiceDictation {
@@ -21,7 +22,9 @@
         var recording: Bool { capture == .recording }
         var waitingForModel: Bool { capture == .waiting }
         private(set) var levels: [Float] = []
-        private(set) var sending = false
+        /// The draft Send was pressed on, until its last words are in.
+        private var held: ChatStore.Draft?
+        var sending: Bool { held != nil }
         private var unseen: VoiceDictation?
         private(set) var transcript = ""
         var error: String?
@@ -98,7 +101,7 @@
             download = .idle
         }
 
-        func mic(_ finished: @escaping @MainActor (_ words: String, _ send: Bool) -> Void) {
+        func mic(_ finished: @escaping @MainActor (_ words: String, _ held: ChatStore.Draft?) -> Void) {
             guard !active, download != .asking else { return }
             if download == .idle {
                 guard VoiceModels.missing(selected).isEmpty else { return chooseLanguage() }
@@ -112,10 +115,10 @@
                     self.transcript = text
                     return
                 }
-                let send = self.sending
+                let held = self.held
                 self.cancel()
                 if text.isEmpty { self.error = "Couldn’t transcribe audio. Try again." }
-                else { finished(text, send) }
+                else { finished(text, held) }
             }
             take = recording
             capture = .requesting
@@ -155,8 +158,8 @@
             take?.end()
         }
 
-        func send() {
-            sending = true
+        func send(_ draft: ChatStore.Draft) {
+            held = draft
             stop()
         }
 
@@ -170,7 +173,7 @@
             capture = .idle
             transcript = ""
             levels = []
-            sending = false
+            held = nil
             unseen = nil
         }
     }
