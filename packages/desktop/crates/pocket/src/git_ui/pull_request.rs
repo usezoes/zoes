@@ -15,7 +15,7 @@ mod timeline;
 
 pub(crate) use card::{glyph_slot, review_icon, row, small};
 pub(crate) use images::Saved;
-pub(crate) use page::{INSET, READABLE};
+pub(crate) use page::{INSET, READABLE, checks_badge};
 
 use crate::git_ui::pull_requests::PrItem;
 use crate::sidebar::fold::Closing;
@@ -341,12 +341,12 @@ impl Sent {
     }
 }
 
-/// Which of the panel's two views is on screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum PrView {
     #[default]
     Main,
     Conversation,
+    Checks,
 }
 
 /// The panel's choices and what agents were sent, apart from the inputs so it tests without a window.
@@ -365,6 +365,7 @@ pub(crate) struct Track {
     pub(crate) expanded: HashSet<String>,
     /// Descriptions, reviews and comments folded to their heading.
     folded: HashSet<String>,
+    toggled_checks: HashSet<String>,
     closing: Closing<String>,
     /// Folds opened a moment ago, whose body mounts afresh and so must spring from shut.
     opening: Closing<String>,
@@ -494,6 +495,11 @@ impl Track {
 
     pub(crate) fn unread(&self, pr: &Pr) -> bool {
         said(pr) > self.seen.get(&pr.url).copied().unwrap_or_default()
+    }
+
+    pub(crate) fn reset_checks(&mut self) {
+        self.checks_open = false;
+        self.toggled_checks.clear();
     }
 
     pub(crate) fn toggle_checks(&mut self) {
@@ -1159,6 +1165,11 @@ impl PrSide {
         self.comment.update(cx, |s, cx| s.set_value(text, window, cx));
     }
 
+    pub(crate) fn copy_branch(&mut self, head: &str, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(head.to_string()));
+        self.notify_pr(format!("Copied {head}"), None, cx);
+    }
+
     pub(crate) fn copy_link(&mut self, url: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(url));
         self.notify_pr("Copied the link".into(), None, cx);
@@ -1319,7 +1330,7 @@ mod tests {
 
     #[test]
     fn a_fix_lists_each_failed_check_with_its_log_then_each_thread_with_the_code_it_is_on() {
-        let check = Check { name: "test".into(), outcome: Outcome::Failed, url: "https://github.com/acme/app/actions/runs/1".into() };
+        let check = Check { name: "test".into(), outcome: Outcome::Failed, url: "https://github.com/acme/app/actions/runs/1".into(), job: None };
         let t = thread("T1");
         assert_eq!(
             fix_prompt(&pr(), &[&check], &[&t]),
@@ -1429,7 +1440,7 @@ mod tests {
     }
 
     fn check(name: &str, outcome: Outcome) -> Check {
-        Check { name: name.into(), outcome, url: String::new() }
+        Check { name: name.into(), outcome, url: String::new(), job: None }
     }
 
     fn holding() -> Pr {

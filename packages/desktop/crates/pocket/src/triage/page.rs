@@ -1,7 +1,6 @@
-use super::detail::tab_count;
-use super::logic::{self, strip, tabs_fit};
-use super::{Menu, Triage, TriageEvent, loading};
+use super::{Menu, Triage, TriageEvent, loading, logic};
 use crate::desktop::chrome::{drag_area, popup_closing, with_caption};
+use crate::git_ui::diff::detail as layout;
 use git::triage::View;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -14,14 +13,17 @@ impl Render for Triage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if crate::util::language_changed(&mut self.placeholder_locale) {
             self.search.update(cx, |s, cx| s.set_placeholder(i18n::t("Search pull requests"), window, cx));
-            self.ask.update(cx, |s, cx| s.set_placeholder(i18n::t("Ask about this pull request"), window, cx));
+            self.filter_search.update(cx, |s, cx| s.set_placeholder(i18n::t("Search"), window, cx));
         }
-        let page = div().size_full().min_w_0().flex();
-        match logic::list_width(self.side.window, self.side.page) {
+        let page = div().id("triage-page").relative().size_full().min_w_0().flex();
+        let set: fn(&mut Self, Option<f32>) = |this, x| this.dragged_width = x;
+        match self.list_width() {
             Some(width) => page
                 .child(self.list_pane(width, false, window, cx).flex_none().w(px(width)).border_r_1().border_color(SEPARATOR))
-                .child(self.detail_pane(true, window, cx).flex_1()),
-            None if self.reading => page.child(self.detail_pane(false, window, cx).flex_1()),
+                .child(self.detail_pane(true, cx).flex_1())
+                .child(layout::list_seam("triage-list-seam", width, set, cx))
+                .on_drag_move(layout::on_list_seam("triage-list-seam", set, cx)),
+            None if self.reading => page.child(self.detail_pane(false, cx).flex_1()),
             None => page.child(self.list_pane(self.side.page, true, window, cx).flex_1()),
         }
     }
@@ -37,8 +39,10 @@ impl Triage {
             .min_w_0()
             .flex()
             .flex_col()
+            .bg(nav_fill())
             .child(if alone { with_caption(bar) } else { bar })
-            .child(self.tools(window, cx))
+            .child(self.search_bar(window, cx))
+            .child(self.views(cx))
             .children(self.conditions(cx))
             .child(body)
     }
@@ -50,111 +54,22 @@ impl Triage {
     }
 
     fn header(&self, width: f32, cx: &mut Context<Self>) -> Div {
-        const BUTTONS: f32 = 74.;
-        const SIDEBAR_BUTTON: f32 = 32.;
-        let at = View::ALL.iter().position(|v| *v == self.list.view).unwrap_or_default();
-        let count = |i: usize| self.list.count(i).map(|n| n.to_string()).or(self.loaded.is_none().then(String::new));
-        let digits = strip(at, 3).into_iter().filter_map(count).map(|n| n.len().max(1)).sum();
-        let room = width - self.side.pad - BUTTONS - if self.side.sidebar_hidden { SIDEBAR_BUTTON } else { 0. };
-        let (shown, counted) = tabs_fit(room, digits);
-        let tabs: Vec<_> = strip(at, shown).into_iter().map(|i| self.view_tab(i, View::ALL[i], count(i).filter(|_| counted), cx)).collect();
-        let open = self.menu == Some(Menu::Views);
-        let more = ui::popover_trigger(
-            ui::icon_button("triage-views", "more").when(open, |d| d.bg(FILL_3)).tooltip(|window, cx| Tooltip::new(i18n::t("More lists")).build(window, cx)),
-            open,
-            cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(TriageEvent::OpenMenu(Menu::Views))),
-        );
         let accounts_open = self.menu == Some(Menu::Accounts);
         let accounts = ui::popover_trigger(
-            ui::icon_button("triage-accounts", "github")
+            ui::glyph_frame("triage-accounts", 28., 28., 7.)
+                .child(icon("github", 18., TEXT))
                 .when(accounts_open, |d| d.bg(FILL_3))
                 .when(self.accounts_need_a_look(), |d| d.relative().child(ui::dot(6., WAITING).absolute().top(px(3.)).right(px(3.))))
                 .tooltip(|window, cx| Tooltip::new(i18n::t("GitHub accounts")).build(window, cx)),
             accounts_open,
             cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(TriageEvent::OpenMenu(Menu::Accounts))),
         );
-        drag_area(div())
-            .h(px(44.))
-            .flex_none()
-            .pl(px(self.side.pad))
-            .pr(px(10.))
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .children(self.sidebar_toggle(cx))
-            .child(div().min_w_0().flex().items_center().gap(px(2.)).children(tabs))
-            .child(div().relative().flex_none().child(more).when(open, |d| d.child(self.views_menu(cx))))
-            .child(div().ml_auto().relative().flex_none().child(accounts).when(accounts_open, |d| d.child(self.accounts_menu(cx))))
-    }
-
-    fn view_tab(&self, i: usize, view: View, count: Option<String>, cx: &mut Context<Self>) -> Stateful<Div> {
-        let on = self.list.view == view && self.list.on_view();
-        div()
-            .id(("triage-view", i))
-            .h(px(28.))
-            .px(px(10.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(6.))
-            .rounded(px(14.))
-            .cursor_pointer()
-            .text_size(px(13.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(if on { TEXT } else { TEXT_3 })
-            .when(on, |d| d.bg(FILL_3))
-            .when(!on, |d| d.hover(|s| s.bg(FILL_1).text_color(TEXT_BODY)))
-            .active(|s| s.bg(FILL_3))
-            .child(i18n::t(view.name()))
-            .children(count.map(tab_count))
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.show_view(view, window, cx)))
-    }
-
-    fn views_menu(&self, cx: &mut Context<Self>) -> Div {
-        let rows = View::ALL.into_iter().enumerate().map(|(i, view)| {
-            ui::menu_pick_text(("triage-view-row", i), i18n::t(view.name()), self.list.view == view)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.show_view(view, window, cx)))
-        });
-        let rows: Vec<_> = rows.collect();
-        ui::dropdown(34., ui::menu_in("triage-views-in", self.popup("triage-views-menu", 200., cx).children(rows)))
-    }
-
-    pub(super) fn popup(&self, id: &'static str, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
-        popup_closing(id, width, cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(TriageEvent::CloseMenus)))
-    }
-
-    fn tools(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let typed = !self.list.query.trim().is_empty();
-        let focused = self.search.focus_handle(cx).is_focused(window);
-        let clear = typed.then(|| {
-            ui::icon_button_sized("triage-search-clear", "x", 22., TEXT_3)
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_search(window, cx)))
-        });
-        let ask = self.side.asks.as_ref().filter(|_| typed).map(|asker| self.ask_button("triage-ask-filters", i18n::tf("Ask {}", &[asker.name]), cx));
-        let search = div()
-            .id("triage-search")
-            .flex_1()
-            .min_w_0()
-            .h(px(32.))
-            .pl(px(10.))
-            .pr(px(if typed { 4. } else { 8. }))
-            .flex()
-            .items_center()
-            .gap(px(7.))
-            .rounded(px(16.))
-            .cursor_text()
-            .bg(if focused { SURFACE } else { FILL_2 })
-            .border_1()
-            .border_color(if focused { ACCENT_RING } else { SEPARATOR })
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.search.update(cx, |s, cx| s.focus(window, cx))))
-            .child(icon("search", 14., TEXT_3))
-            .child(div().flex_1().min_w_0().text_size(px(13.)).child(Input::new(&self.search).appearance(false).p_0()))
-            .children(clear)
-            .children(ask)
-            .when(!typed, |d| d.child(ui::kbd("/")));
         let open = matches!(self.menu, Some(Menu::Filter(_)));
         let filter = ui::popover_trigger(
-            ui::icon_button("triage-filter", "filter").when(open, |d| d.bg(FILL_3)).tooltip(|window, cx| Tooltip::new(i18n::t("Filter")).build(window, cx)),
+            ui::icon_button("triage-filter", "list-filter")
+                .when(open || self.list.filtered(), |d| d.bg(FILL_3))
+                .when(self.list.filtered(), |d| d.relative().child(ui::dot(5., SUCCESS).absolute().top(px(3.)).right(px(3.))))
+                .tooltip(|window, cx| Tooltip::new(i18n::t("Filter")).build(window, cx)),
             open,
             cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(TriageEvent::OpenMenu(Menu::Filter(None)))),
         );
@@ -166,17 +81,89 @@ impl Triage {
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(TriageEvent::Reload)))
                 .into_any_element()
         };
-        div()
+        let controls = div()
+            .relative()
+            .flex()
             .flex_none()
-            .mx(px(10.))
-            .mt(px(2.))
-            .mb(px(8.))
+            .gap(px(3.))
+            .ml_auto()
+            .child(filter)
+            .child(reload)
+            .when(open, |d| d.child(self.filter_menu((width - 28.).min(268.), cx)))
+            .when(accounts_open, |d| d.child(self.accounts_menu(cx)));
+        drag_area(div())
+            .h(px(56.))
+            .flex_none()
+            .pl(px(self.side.pad.max(14.)))
+            .pr(px(14.))
             .flex()
             .items_center()
             .gap(px(4.))
-            .child(search)
-            .child(div().relative().flex_none().child(filter).when(open, |d| d.child(self.filter_menu(cx))))
-            .child(reload)
+            .children(self.sidebar_toggle(cx))
+            .child(accounts)
+            .child(div().min_w_0().truncate().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(i18n::t("Pull requests")))
+            .child(controls)
+    }
+
+    fn views(&self, cx: &mut Context<Self>) -> Div {
+        let tabs = [View::AllOpen, View::Mine, View::ToReview].into_iter().enumerate().map(|(i, view)| {
+            let on = self.list.view == view;
+            div()
+                .id(("triage-view", i))
+                .h(px(28.))
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .justify_center()
+                .rounded(px(7.))
+                .cursor_pointer()
+                .text_size(px(12.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(if on { TEXT } else { TEXT_2 })
+                .when(on, |d| d.bg(COMPOSER_SURFACE).shadow(ui::row_shadow()))
+                .when(!on, |d| d.hover(|s| s.bg(FILL_1).text_color(TEXT_BODY)))
+                .active(|s| s.bg(FILL_3))
+                .child(div().truncate().child(i18n::t(view.name())))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.show_view(view, window, cx)))
+        });
+        div().mx(px(14.)).mb(px(12.)).p(px(3.)).flex().flex_none().gap(px(2.)).rounded(px(10.)).bg(FILL_1).children(tabs)
+    }
+
+    pub(super) fn popup(&self, id: &'static str, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+        popup_closing(id, width, cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(TriageEvent::CloseMenus)))
+    }
+
+    fn search_bar(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let typed = !self.list.query.trim().is_empty();
+        let focused = self.search.focus_handle(cx).is_focused(window);
+        let clear = typed.then(|| {
+            ui::icon_button_sized("triage-search-clear", "x", 22., TEXT_3)
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_search(window, cx)))
+        });
+        let ask = self.side.asks.as_ref().filter(|_| typed).map(|asker| self.ask_button("triage-ask-filters", i18n::tf("Ask {}", &[asker.name]), cx));
+        div()
+            .id("triage-search")
+            .flex_none()
+            .mx(px(14.))
+            .mb(px(10.))
+            .min_w_0()
+            .h(px(32.))
+            .pl(px(10.))
+            .pr(px(if typed { 4. } else { 8. }))
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .rounded(px(9.))
+            .cursor_text()
+            .bg(if focused { SURFACE } else { FILL_2 })
+            .border_1()
+            .border_color(if focused { ACCENT_RING } else { SEPARATOR })
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.search.update(cx, |s, cx| s.focus(window, cx))))
+            .child(icon("search", 14., TEXT_3))
+            .child(div().flex_1().min_w_0().text_size(px(13.)).child(Input::new(&self.search).appearance(false).p_0()))
+            .children(clear)
+            .children(ask)
     }
 
     fn ask_button(&self, id: &'static str, label: String, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -233,9 +220,8 @@ impl Triage {
                 (i18n::tf("No title has “{}”", &[query]), ask)
             }
             _ if self.list.filtered() => {
-                let clear = self
-                    .act("triage-clear", i18n::t("Clear filters"))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.show_view(this.list.view, window, cx)));
+                let clear =
+                    self.act("triage-clear", i18n::t("Clear filters")).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_filters(window, cx)));
                 (i18n::t("No pull requests match").to_string(), Some(clear))
             }
             _ => (logic::none_in(self.list.view).to_string(), None),

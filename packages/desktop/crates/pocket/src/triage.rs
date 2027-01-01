@@ -3,7 +3,6 @@ mod acts;
 mod conditions;
 mod desktop;
 mod detail;
-mod dock;
 mod files;
 mod listing;
 mod loading;
@@ -15,13 +14,12 @@ mod scope;
 mod side;
 
 use crate::git_ui::gh_accounts::Gh;
-use crate::git_ui::pull_request::{Branch, Page, PrEvent, PrFrame, PrSide, PrView, fill};
+use crate::git_ui::pull_request::{Branch, Page, PrEvent, PrFrame, PrSide, PrView};
 use crate::util::{now_ms, run_login};
-pub(crate) use dock::ASK_BOX;
 use files::Files;
 use git::github::{self, Pr};
 use git::triage::{Item, View, parse_terms};
-use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use listing::Listing;
 use logic::Escape;
@@ -41,7 +39,6 @@ const OVERDRAW: f32 = 400.;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Menu {
-    Views,
     Accounts,
     Filter(Option<Kind>),
     /// The filter at this place among the list's.
@@ -63,6 +60,7 @@ pub(crate) enum TriageEvent {
     ToggleSidebar,
     OpenUrl(String),
     OpenSession(String),
+    NewSession,
     /// To the session on the PR, or a new one.
     Send(Prompt),
     /// The user acts on a PR again, so what failed before is old news; it would hide what this one says.
@@ -75,8 +73,6 @@ pub(crate) enum TriageEvent {
 pub(crate) struct Prompt {
     url: String,
     text: String,
-    /// What was asked in the ask box, which gets it back when no agent takes it.
-    question: String,
     fix: Fix,
 }
 
@@ -91,7 +87,10 @@ struct Detail {
 
 pub(crate) struct Triage {
     list: Listing,
+    sidebar: (Option<u64>, crate::machines::MachineFilter),
+    projects: Vec<(String, String)>,
     rows: ListState,
+    dragged_width: Option<f32>,
     accounts: Vec<Account>,
     absent: Vec<Absent>,
     /// The hosts that gave the last reload no answer.
@@ -106,7 +105,6 @@ pub(crate) struct Triage {
     details: HashMap<String, Detail>,
     detail_task: Option<Task<()>>,
     pub(crate) pr: Entity<PrSide>,
-    /// The Files tab is the one shown, over the two the PR's side draws.
     on_files: bool,
     files: Files,
     /// The PR covers the list, where there is room for one of them.
@@ -115,9 +113,8 @@ pub(crate) struct Triage {
     search: Entity<InputState>,
     /// The agent is turning what the search holds into filters.
     asking: Option<Task<()>>,
-    ask: Entity<TextareaState>,
-    /// What the ask box held for the PRs left since.
-    drafts: HashMap<String, String>,
+    filter_search: Entity<InputState>,
+    filter_scroll: UniformListScrollHandle,
     /// What went to a session and isn't taken yet, by its request.
     sent: HashMap<String, Prompt>,
     resolving: acts::Resolving,
@@ -129,7 +126,7 @@ pub(crate) struct Triage {
 impl Triage {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("Search pull requests")));
-        let ask = cx.new(|cx| TextareaState::new(window, cx).placeholder(i18n::t("Ask about this pull request")).auto_grow(1, 6).submit_on_enter(true));
+        let filter_search = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("Search")));
         let pr = cx.new(|cx| PrSide::new(window, cx));
         let subs = [
             cx.subscribe_in(&search, window, |this, s, ev: &InputEvent, window, cx| match ev {
@@ -143,14 +140,14 @@ impl Triage {
                 InputEvent::PressEnter { .. } => this.ask_filters(window, cx),
                 _ => cx.notify(),
             }),
-            cx.subscribe_in(&ask, window, |this, _, ev: &InputEvent, window, cx| match ev {
-                InputEvent::PressEnter { shift: false, .. } => this.send_ask(window, cx),
-                _ => cx.notify(),
-            }),
+            cx.subscribe(&filter_search, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.subscribe_in(&pr, window, Self::on_pr_event),
         ];
         Self {
             list: Listing::new(),
+            sidebar: Default::default(),
+            projects: Vec::new(),
+            dragged_width: None,
             rows: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             accounts: Vec::new(),
             absent: Vec::new(),
@@ -169,8 +166,8 @@ impl Triage {
             menu: None,
             search,
             asking: None,
-            ask,
-            drafts: HashMap::new(),
+            filter_search,
+            filter_scroll: UniformListScrollHandle::new(),
             sent: HashMap::new(),
             resolving: acts::Resolving::default(),
             placeholder_locale: i18n::current(),
@@ -197,6 +194,19 @@ impl Triage {
 
     fn stale(&self) -> bool {
         self.outdated || (self.loading.is_none() && self.loaded.is_none_or(|at| at.elapsed() > STALE))
+    }
+
+    fn set_projects(&mut self, projects: Vec<(String, String)>, window: &mut Window, cx: &mut Context<Self>) {
+        self.projects = projects;
+        let repos = self.projects.iter().map(|(_, repo)| repo.clone()).collect();
+        if self.list.repos == repos {
+            return;
+        }
+        let before = self.list.open.clone();
+        self.list.set_repos(repos, now());
+        self.rows.reset(self.list.rows.len());
+        self.menu = None;
+        self.opened(before, window, cx);
     }
 
     fn set(&mut self, side: Side, cx: &mut Context<Self>) {
@@ -244,7 +254,9 @@ impl Triage {
 
     fn load(&mut self, machines: Vec<Machine>, gh: Gh, window: &mut Window, cx: &mut Context<Self>) {
         self.outdated = false;
-        let task = cx.background_executor().spawn(async move { scope::load(machines, &gh) });
+        let mut repos: Vec<_> = self.list.repos.iter().cloned().collect();
+        repos.sort();
+        let task = cx.background_executor().spawn(async move { scope::load(machines, &gh, &repos) });
         self.loading = Some(cx.spawn_in(window, async move |this, cx| {
             let loaded = task.await;
             this.update_in(cx, |t, window, cx| t.take(loaded, window, cx)).ok();
@@ -300,7 +312,6 @@ impl Triage {
         self.asking = None;
         let before = self.list.open.clone();
         self.list.show(view, now());
-        self.search.update(cx, |s, cx| s.set_value("", window, cx));
         self.rows.reset(self.list.rows.len());
         self.menu = None;
         self.opened(before, window, cx);
@@ -322,16 +333,11 @@ impl Triage {
         if before.as_deref() == open.as_ref().map(|i| i.url.as_str()) {
             return;
         }
-        let draft = open.as_ref().and_then(|i| self.drafts.remove(&i.url)).unwrap_or_default();
-        let held = self.ask.read(cx).value().to_string();
-        if let Some(left) = before.filter(|_| !held.trim().is_empty()) {
-            self.drafts.insert(left, held);
-        }
-        self.ask.update(cx, |s, cx| fill(s, draft, window, cx));
+        self.detail_task = None;
         (self.on_files, self.files) = (false, Files::default());
         self.pr.update(cx, |p, cx| {
             p.show_view(PrView::Main, cx);
-            p.track.checks_open = false;
+            p.track.reset_checks();
             p.main_scroll.set_offset(point(px(0.), px(0.)));
         });
         let Some(item) = open else {
@@ -398,7 +404,7 @@ impl Triage {
         let input = [
             question,
             known("Repositories", self.list.values(|i| vec![i.repo.clone()])),
-            known("Labels", self.list.values(|i| i.labels.clone())),
+            known("Labels", self.list.values(|i| i.labels.iter().map(|l| l.name.clone()).collect())),
             known("People", self.list.values(|i| vec![i.author.clone()])),
         ]
         .join("\n");
@@ -435,6 +441,7 @@ impl Triage {
         match tab {
             detail::Tab::Overview => self.pr.update(cx, |p, cx| p.show_view(PrView::Main, cx)),
             detail::Tab::Conversation => self.pr.update(cx, |p, cx| p.show_view(PrView::Conversation, cx)),
+            detail::Tab::Checks => self.pr.update(cx, |p, cx| p.show_view(PrView::Checks, cx)),
             detail::Tab::Files => self.read_files(window, cx),
         }
         cx.notify();
@@ -444,19 +451,23 @@ impl Triage {
         match self.pr.read(cx).track.view {
             _ if self.on_files => detail::Tab::Files,
             PrView::Main => detail::Tab::Overview,
+            PrView::Checks => detail::Tab::Checks,
             PrView::Conversation => detail::Tab::Conversation,
         }
     }
 
+    fn list_width(&self) -> Option<f32> {
+        logic::list_width(self.side.window, self.side.page, self.dragged_width)
+    }
+
     /// The PR has the page to itself, so the list is one step back.
     fn covers_list(&self) -> bool {
-        self.reading && logic::list_width(self.side.window, self.side.page).is_none()
+        self.reading && self.list_width().is_none()
     }
 
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Escape {
         let p = self.pr.read(cx);
-        let typing = [&self.search].into_iter().any(|s| s.focus_handle(cx).is_focused(window))
-            || [&self.ask, &p.comment, &p.reply].into_iter().any(|s| s.focus_handle(cx).is_focused(window));
+        let typing = self.search.focus_handle(cx).is_focused(window) || [&p.comment, &p.reply].into_iter().any(|s| s.focus_handle(cx).is_focused(window));
         let searching = self.search.focus_handle(cx).is_focused(window) && !self.list.query.is_empty();
         let esc = logic::escape(searching, typing, self.tab(cx) == detail::Tab::Overview, self.covers_list());
         match esc {

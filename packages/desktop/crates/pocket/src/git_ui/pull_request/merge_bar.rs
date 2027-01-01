@@ -93,7 +93,7 @@ impl PrSide {
                 let label = format!("Send {n} {} to agent", if n == 1 { "fix" } else { "fixes" });
                 let why = why.clone();
                 Some(
-                    base("pr-fix-all", "agent", label, true)
+                    base("pr-fix-all", "agent", label, self.frame.page.is_none())
                         .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.send_action(&action, cx))),
                 )
@@ -157,7 +157,8 @@ impl PrSide {
                 .occlude()
                 .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| this.shut_menus(cx)))
                 .children(rows);
-            div().absolute().left_0().top(px(38.)).child(deferred(ui::menu_in("pr-methods-in", menu)).with_priority(1))
+            let anchor = if self.frame.page.is_some() { div().right_0() } else { div().left_0() };
+            anchor.absolute().top(px(38.)).child(deferred(ui::menu_in("pr-methods-in", menu)).with_priority(1))
         });
         let divider = if filled { Hsla::from(ink).opacity(0.26) } else { SEPARATOR.into() };
         div()

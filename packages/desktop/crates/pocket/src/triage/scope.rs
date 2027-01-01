@@ -85,9 +85,12 @@ fn accounts(told: &[Told], gh: &Gh) -> (Vec<Account>, Vec<Absent>) {
     (all, absent.map(|t| Absent { machine: t.machine.name.clone(), installed: t.installed }).collect())
 }
 
-fn search(account: &Account) -> Result<Found, String> {
+fn search(account: &Account, repos: &[String]) -> Result<Found, String> {
+    if repos.is_empty() {
+        return Ok(Found::default());
+    }
     let answers: Vec<Result<String, String>> = std::thread::scope(|s| {
-        let runs = SEARCHES.map(|q| s.spawn(move || account.gh.run(&search_argv(q), &account.dir, "")));
+        let runs = SEARCHES.map(|q| s.spawn(move || account.gh.run(&search_argv(q, repos), &account.dir, "")));
         runs.into_iter().map(|r| r.join().unwrap_or_else(|_| Err("The search stopped.".into()))).collect()
     });
     let [involved, asked, closed] = answers.try_into().expect("one answer per search");
@@ -95,7 +98,7 @@ fn search(account: &Account) -> Result<Found, String> {
 }
 
 /// Asks every machine who is signed in, then GitHub what each of them has. Blocks on `gh`, so only off the UI thread.
-pub(super) fn load(machines: Vec<Machine>, gh: &Gh) -> Loaded {
+pub(super) fn load(machines: Vec<Machine>, gh: &Gh, repos: &[String]) -> Loaded {
     let told: Vec<Told> = std::thread::scope(|s| {
         let runs: Vec<_> = machines
             .into_iter()
@@ -112,7 +115,7 @@ pub(super) fn load(machines: Vec<Machine>, gh: &Gh) -> Loaded {
     let silent = told.iter().filter(|t| !t.installed).filter_map(|t| hosts::split(&t.machine.dir).0.map(str::to_string)).collect();
     let (accounts, absent) = accounts(&told, gh);
     let found = std::thread::scope(|s| {
-        let runs: Vec<_> = accounts.iter().map(|a| (a.login.clone(), s.spawn(move || search(a)))).collect();
+        let runs: Vec<_> = accounts.iter().map(|a| (a.login.clone(), s.spawn(move || search(a, repos)))).collect();
         runs.into_iter().map(|(login, r)| (login, r.join().unwrap_or_else(|_| Err("The search stopped.".into())))).collect()
     });
     Loaded { accounts, absent, found, silent }

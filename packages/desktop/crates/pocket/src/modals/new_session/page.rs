@@ -34,7 +34,7 @@ impl NewForm {
         true
     }
 
-    fn dismiss_list(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn dismiss_list(&mut self, cx: &mut Context<Self>) -> bool {
         let (key, text) = self.suggesting(cx);
         let taken = self.suggest.dismiss(key.as_deref(), &text);
         if taken {
@@ -163,7 +163,7 @@ impl Render for NewForm {
         let here = self.here.is_some();
         let link = (!scratch && !here && on_sandbox.is_none() && pr.is_none() && side.opens).then(|| self.pr_select(cx));
         let prompt = &self.prompt;
-        let empty = prompt.read(cx).value().trim().is_empty() && !self.composer.read(cx).draft.sends_without_text() && self.tickets.is_empty();
+        let empty = self.empty(cx);
         let typing = !empty || prompt.read(cx).focus_handle(cx).is_focused(window);
         let ready = self.ready()
             && on_sandbox.is_none_or(|s| s.blocker.is_none())
@@ -183,11 +183,12 @@ impl Render for NewForm {
                 .cursor_pointer()
                 .hover(|s| s.bg(FILL_3))
                 .child(icon("x", 10., TEXT_3))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.draft.unlink_pr();
-                    cx.notify();
+                    this.focus_prompt(window, cx);
                 }));
             div()
+                .id("form-pr-reference")
                 .h(px(26.))
                 .pl(px(9.))
                 .pr(px(4.))
@@ -202,6 +203,37 @@ impl Render for NewForm {
                 .child(icon("pull-request", 13., TEXT_2))
                 .child(format!("#{n}"))
                 .child(unlink)
+                .when_some(f.source.review(), |pill, (url, title)| {
+                    let preview = ui::pop(div().id("form-pr-preview"))
+                        .bg(POPOVER)
+                        .role(Role::Tooltip)
+                        .w(px(360.))
+                        .p(px(10.))
+                        .whitespace_normal()
+                        .font_weight(FontWeight::NORMAL)
+                        .line_height(px(18.))
+                        .child(div().text_size(px(12.)).text_color(TEXT_3).font_family(MONO).child(url.to_string()))
+                        .child(div().mt(px(3.)).text_size(px(13.)).text_color(TEXT).child(title.to_string()));
+                    pill.relative()
+                        .on_hover(cx.listener(|this, hover: &bool, _, cx| {
+                            this.review_hover = *hover;
+                            cx.notify();
+                        }))
+                        .track_focus(&self.review_focus)
+                        .aria_label(format!("#{n} {title} {url}"))
+                        .focus_visible(|s| s.bg(FILL_4))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                                window.focus(&this.review_focus, cx);
+                                cx.stop_propagation();
+                            }),
+                        )
+                        .when(self.review_hover || self.review_focus.is_focused(window), |d| {
+                            let tip = anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(preview);
+                            d.child(div().absolute().left_0().top(px(-6.)).child(deferred(tip).with_priority(1)))
+                        })
+                })
                 .into_any_element()
         });
         let textarea = Textarea::new(&self.prompt);
@@ -249,8 +281,23 @@ impl Render for NewForm {
             // Over a background image the well's own tint would let the picture through.
             well(context_row(left.into_iter().flatten(), right.into_iter().flatten()), composer).when(side.background.is_some(), |d| d.bg(field::veil()))
         };
-        let escape = (!side.idle)
-            .then(|| div().w_full().max_w(px(600.)).mt(px(8.)).flex().justify_end().text_size(px(12.)).text_color(TEXT_4).child(i18n::t("esc to cancel")));
+        let review = f.source.review().is_some();
+        let escape = (!side.idle || review).then(|| {
+            div()
+                .w_full()
+                .mt(px(8.))
+                .flex()
+                .items_center()
+                .when(review, |d| {
+                    d.child(
+                        ui::button("form-pr-back", ui::Variant::Ghost, Some("back"), i18n::t("Back to pull requests"))
+                            .tab_index(0)
+                            .focus_visible(|s| s.bg(FILL_3))
+                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::BackToPullRequests))),
+                    )
+                })
+                .child(div().ml_auto().text_size(px(12.)).text_color(TEXT_4).child(i18n::t("esc to cancel")))
+        });
         let content = div()
             .flex()
             .flex_col()

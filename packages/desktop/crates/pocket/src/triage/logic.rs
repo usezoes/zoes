@@ -1,32 +1,16 @@
-use git::github::{Mergeable, Pr, Review, base_branch};
+use git::github::{Pr, Review, base_branch};
 use git::triage::{Item, Standing, View};
 use theme::{FAILED_TEXT, MERGED_TEXT, SUCCESS_TEXT, TEXT_2, TEXT_3, Token, WAITING_TEXT};
 
-/// Below this the page shows the list or the PR, not both.
-const ONE_PANE: f32 = 740.;
+const MIN_LIST: f32 = 280.;
+const MAX_LIST: f32 = 480.;
+const MIN_DETAIL: f32 = 460.;
 
-/// How wide the list is on a page `page` wide in a window `window` wide; `None` when it has the page to itself.
-pub(super) fn list_width(window: f32, page: f32) -> Option<f32> {
-    (page >= ONE_PANE).then(|| (window * 0.33).clamp(330., 500.).min(page * 0.45))
-}
-
-/// How many view tabs fit in `room`, and whether their counts, `digits` long in all, do. Sized for the English names, the longest.
-pub(super) fn tabs_fit(room: f32, digits: usize) -> (usize, bool) {
-    match room {
-        r if r >= 238. + 8. * digits as f32 => (3, true),
-        r if r >= 220. => (3, false),
-        r if r >= 167. => (2, false),
-        _ => (1, false),
-    }
-}
-
-/// The views on a strip with room for `shown`, as places in `View::ALL`; the one picked takes the last tab when it isn't there.
-pub(super) fn strip(view: usize, shown: usize) -> Vec<usize> {
-    let mut tabs: Vec<usize> = (0..shown).collect();
-    if let Some(last) = tabs.last_mut().filter(|last| view > **last) {
-        *last = view;
-    }
-    tabs
+pub(super) fn list_width(window: f32, page: f32, dragged: Option<f32>) -> Option<f32> {
+    (page >= MIN_LIST + MIN_DETAIL).then(|| {
+        let width = dragged.unwrap_or((window * 0.22).clamp(MIN_LIST, 320.));
+        width.clamp(MIN_LIST, MAX_LIST.min(page - MIN_DETAIL))
+    })
 }
 
 pub(super) fn none_in(view: View) -> &'static str {
@@ -39,7 +23,6 @@ pub(super) fn none_in(view: View) -> &'static str {
     }
 }
 
-/// What a row says about where its PR stands, and in what colour.
 pub(super) fn said(item: &Item) -> (String, Token) {
     let failed = |n: u16| i18n::tf(if n == 1 { "{} check failed" } else { "{} checks failed" }, &[&n.to_string()]);
     match item.standing() {
@@ -72,6 +55,7 @@ pub(super) fn provisional(item: &Item) -> Pr {
     Pr {
         number: item.number,
         title: item.title.clone(),
+        labels: item.labels.clone(),
         url: item.url.clone(),
         state: item.state,
         draft: item.draft,
@@ -86,28 +70,6 @@ pub(super) fn provisional(item: &Item) -> Pr {
         deletions: item.deletions,
         ..Pr::default()
     }
-}
-
-/// What the ask box offers to send, most pressing first.
-pub(super) fn ideas(item: &Item, pr: &Pr) -> Vec<&'static str> {
-    let mine = item.mine();
-    [
-        (mine && pr.checks.failed > 0, i18n::t("Fix the failed checks")),
-        (mine && pr.unresolved().next().is_some(), i18n::t("Answer the review")),
-        (mine && pr.mergeable == Mergeable::Conflicting, i18n::t("Resolve the conflict")),
-        (item.asked, i18n::t("Review this PR")),
-        (item.state == git::github::PrState::Open, i18n::t("What could break?")),
-        (true, i18n::t("Explain it")),
-    ]
-    .into_iter()
-    .filter_map(|(offered, idea)| offered.then_some(idea))
-    .take(3)
-    .collect()
-}
-
-/// `text` for an agent that starts on the PR and knows nothing of it.
-pub(super) fn first_prompt(text: &str, url: &str) -> String {
-    format!("{}\n\nPull request: {url}", text.trim())
 }
 
 /// What Esc does on the page, nearest thing first.
@@ -152,14 +114,18 @@ pub(super) fn key(key: &str) -> Option<Key> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use git::github::{Checks, Thread};
+    use git::github::{Checks, Mergeable};
 
     #[test]
-    fn the_list_takes_a_third_of_the_window_within_bounds_and_all_of_a_narrow_page() {
-        assert_eq!(list_width(1440., 1128.), Some(475.2));
-        assert_eq!(list_width(2000., 1700.), Some(500.));
-        assert_eq!(list_width(900., 740.), Some(330.));
-        assert_eq!(list_width(1000., 739.), None);
+    fn the_list_tracks_its_divider_without_squeezing_the_detail() {
+        assert_eq!(list_width(1440., 1128., None), Some(316.8));
+        assert_eq!(list_width(2000., 1700., None), Some(320.));
+        assert_eq!(list_width(900., 740., None), Some(280.));
+        assert_eq!(list_width(1000., 739., Some(370.)), None);
+        assert_eq!(list_width(1440., 1128., Some(-1.)), Some(280.));
+        assert_eq!(list_width(1440., 1128., Some(390.)), Some(390.));
+        assert_eq!(list_width(1440., 1128., Some(1100.)), Some(480.));
+        assert_eq!(list_width(1200., 830., Some(480.)), Some(370.));
     }
 
     #[test]
@@ -193,33 +159,11 @@ mod tests {
     }
 
     #[test]
-    fn view_tabs_give_up_their_counts_then_themselves_as_the_list_narrows() {
-        assert_eq!([tabs_fit(262., 3), tabs_fit(262., 4), tabs_fit(286., 6)], [(3, true), (3, false), (3, true)]);
-        assert_eq!([tabs_fit(219., 3), tabs_fit(166., 3)], [(2, false), (1, false)]);
-    }
-
-    #[test]
-    fn the_picked_view_always_has_a_tab() {
-        assert_eq!([strip(0, 3), strip(2, 3), strip(4, 3)], [[0, 1, 2], [0, 1, 2], [0, 1, 4]]);
-        assert_eq!([strip(1, 2), strip(3, 2)], [[0, 1], [0, 3]]);
-        assert_eq!([strip(0, 1), strip(1, 1)], [[0], [1]]);
-    }
-
-    #[test]
     fn failed_checks_are_said_once_on_the_prs_own_page() {
         let failing = Item { author: "me".into(), account: "me".into(), checks: Checks { failed: 2, ..Checks::default() }, ..Item::default() };
         assert_eq!(said(&failing).0, "2 checks failed");
         assert_eq!(standing(&failing), None);
         let reviewed = Item { review: Review::ChangesRequested, ..failing };
         assert_eq!(standing(&reviewed).map(|(s, _)| s).as_deref(), Some("Changes requested"));
-    }
-
-    #[test]
-    fn my_pr_offers_its_fixes_and_theirs_a_review() {
-        let mine = Item { author: "me".into(), account: "me".into(), ..Item::default() };
-        let pr = Pr { checks: Checks { failed: 1, ..Checks::default() }, threads: vec![Thread::default()], ..Pr::default() };
-        assert_eq!(ideas(&mine, &pr), ["Fix the failed checks", "Answer the review", "What could break?"]);
-        let asked = Item { author: "rina".into(), asked: true, ..mine };
-        assert_eq!(ideas(&asked, &pr), ["Review this PR", "What could break?", "Explain it"]);
     }
 }

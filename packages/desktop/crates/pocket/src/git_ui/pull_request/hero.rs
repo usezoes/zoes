@@ -97,7 +97,7 @@ fn run_glyph(id: impl Into<ElementId>, o: Outcome) -> Div {
     div().size(px(16.)).flex_none().flex().items_center().justify_center().child(glyph)
 }
 
-fn outcome_text(o: Outcome) -> &'static str {
+pub(super) fn outcome_text(o: Outcome) -> &'static str {
     match o {
         Outcome::Failed => "Failed",
         Outcome::Pending => "In progress",
@@ -248,8 +248,7 @@ impl PrSide {
                     }),
             )
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(head.clone()));
-                this.notify_pr(format!("Copied {head}"), None, cx);
+                this.copy_branch(&head, cx);
             }));
         let people = reviewers(pr);
         let reviewers = (!people.is_empty()).then(|| {
@@ -300,10 +299,9 @@ impl PrSide {
             self.menu_under("pr-reviewers-menu", rows, cx)
         });
         let page = self.frame.page.as_ref();
-        let labels = (!pr.labels.is_empty()).then(|| {
-            let pills = pr.labels.iter().map(|l| pill(l.name.clone()).when(page.is_some(), |d| d.max_w_full().truncate()));
-            let row = div().id("pr-labels-scroll").min_w_0().flex().gap(px(7.));
-            let row = if page.is_some() { row.flex_wrap() } else { row.overflow_x_scroll() };
+        let labels = (page.is_none() && !pr.labels.is_empty()).then(|| {
+            let pills = pr.labels.iter().map(|l| pill(l.name.clone()));
+            let row = div().id("pr-labels-scroll").min_w_0().flex().gap(px(7.)).overflow_x_scroll();
             prop("pr-labels", "tag", "Labels").child(value().child(row.children(pills)))
         });
         let account = page.map(|p| {
@@ -315,7 +313,11 @@ impl PrSide {
                 .child(value().child(div().min_w_0().truncate().child(title)))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_session(cx)))
         });
-        rows.child(branch).children(reviewers.map(|r| div().relative().child(r).children(reviewers_menu))).children(labels).children(account).children(session)
+        rows.when(page.is_none(), |d| d.child(branch))
+            .children(reviewers.map(|r| div().relative().child(r).children(reviewers_menu)))
+            .children(labels)
+            .children(account)
+            .children(session)
     }
 
     fn delete_worktree(&self, tree: &str, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -456,7 +458,10 @@ mod tests {
     use git::github::{Check, Outcome, Pr, Review};
 
     fn runs(outcomes: &[Outcome]) -> Pr {
-        Pr { runs: outcomes.iter().enumerate().map(|(i, o)| Check { name: format!("c{i}"), outcome: *o, url: String::new() }).collect(), ..Default::default() }
+        Pr {
+            runs: outcomes.iter().enumerate().map(|(i, o)| Check { name: format!("c{i}"), outcome: *o, url: String::new(), job: None }).collect(),
+            ..Default::default()
+        }
     }
 
     #[test]

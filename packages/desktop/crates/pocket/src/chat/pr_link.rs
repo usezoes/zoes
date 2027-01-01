@@ -203,7 +203,7 @@ mod tests {
 
     fn failing() -> Pr {
         let thread = Thread { id: "t1".into(), comments: vec![Comment { body: "Rename this".into(), ..Comment::default() }], ..Thread::default() };
-        Pr { runs: vec![Check { name: "test".into(), outcome: Outcome::Failed, url: String::new() }], threads: vec![thread], ..Pr::default() }
+        Pr { runs: vec![Check { name: "test".into(), outcome: Outcome::Failed, url: String::new(), job: None }], threads: vec![thread], ..Pr::default() }
     }
 
     #[test]

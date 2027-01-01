@@ -107,6 +107,22 @@ pub struct Check {
     pub outcome: Outcome,
     /// Where its log is.
     pub url: String,
+    pub job: Option<Job>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Job {
+    pub workflow: String,
+    started: Option<u64>,
+    completed: Option<u64>,
+}
+
+impl Check {
+    pub fn elapsed(&self, now: u64) -> Option<Duration> {
+        let job = self.job.as_ref()?;
+        let end = if self.outcome == Outcome::Pending { now } else { job.completed? };
+        end.checked_sub(job.started?).map(Duration::from_millis)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -628,9 +644,7 @@ fn parse(json: &str) -> Option<Pr> {
         body: str(&v["body"]),
         author: author(&v["author"]),
         opened: stamp(&v["createdAt"]),
-        labels: list(&v["labels"])
-            .map(|l| Label { name: str(&l["name"]), color: u32::from_str_radix(l["color"].as_str().unwrap_or(""), 16).unwrap_or(0x8b8b94) })
-            .collect(),
+        labels: labels(&v["labels"]),
         additions: count(&v["additions"]),
         deletions: count(&v["deletions"]),
         commits: list(&v["commits"])
@@ -654,6 +668,10 @@ fn parse(json: &str) -> Option<Pr> {
             })
             .collect(),
     })
+}
+
+pub(crate) fn labels(v: &Value) -> Vec<Label> {
+    list(v).map(|l| Label { name: str(&l["name"]), color: u32::from_str_radix(l["color"].as_str().unwrap_or(""), 16).unwrap_or(0x8b8b94) }).collect()
 }
 
 pub(crate) fn state(s: &str) -> PrState {
@@ -762,9 +780,12 @@ pub(crate) fn runs(rollup: &Value) -> Vec<Check> {
             (outcome, field("name"), field("detailsUrl"))
         };
         // A queued run has no start yet and is the newest.
-        let arrival = Arrival { ids: actions_ids(url), started: epoch_ms(field("startedAt")).unwrap_or(u64::MAX) };
-        let run = Check { name: name.to_string(), outcome, url: url.to_string() };
-        match latest.entry((field("workflowName").to_string(), name.to_string())) {
+        let started = epoch_ms(field("startedAt"));
+        let arrival = Arrival { ids: actions_ids(url), started: started.unwrap_or(u64::MAX) };
+        let workflow = field("workflowName").to_string();
+        let job = (field("__typename") == "CheckRun").then(|| Job { workflow: workflow.clone(), started, completed: epoch_ms(field("completedAt")) });
+        let run = Check { name: name.to_string(), outcome, url: url.to_string(), job };
+        match latest.entry((workflow, name.to_string())) {
             Entry::Occupied(mut e) if arrival.not_before(e.get().1) => {
                 runs[e.get().0] = run;
                 e.get_mut().1 = arrival;
@@ -876,6 +897,20 @@ mod tests {
         assert_eq!((build.name.as_str(), build.outcome), ("CodeQL-Build", Outcome::Passed));
         assert_eq!(build.url, "https://github.com/cli/cli/actions/runs/37048540763/job/110975885942");
         assert_eq!((pr.runs[0].outcome, pr.runs[2].outcome), (Outcome::Skipped, Outcome::Pending));
+    }
+
+    #[test]
+    fn a_check_shows_its_workflow_and_only_time_actually_running() {
+        let pr = view_result(Ok(CLI.into())).unwrap().unwrap();
+        let now = epoch_ms("2026-10-02T18:40:00Z").unwrap();
+        assert_eq!(pr.runs[1].job.as_ref().map(|j| j.workflow.as_str()), Some("Code Scanning"));
+        assert_eq!(pr.runs[1].elapsed(now), Some(Duration::from_secs(174)));
+        assert_eq!(pr.runs[2].elapsed(now), Some(Duration::from_secs(250)));
+        assert_eq!(pr.runs[0].elapsed(now), None);
+        let queued = view_result(Ok(RERUN.into())).unwrap().unwrap();
+        assert_eq!(queued.runs[1].elapsed(now), None);
+        let status = view_result(Ok(OPEN.into())).unwrap().unwrap();
+        assert_eq!(status.runs[5].elapsed(now), None);
     }
 
     #[test]

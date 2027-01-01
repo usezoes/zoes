@@ -1770,7 +1770,7 @@ const STEPS: &[(&str, Step)] = &[
             at: ago(mins),
         };
         let commit = |oid: &str, subject: &str, mins: u64| PrCommit { oid: oid.into(), subject: subject.into(), author: "minhngo".into(), at: ago(mins) };
-        let run = |name: &str, outcome: Outcome| Check { name: name.into(), outcome, url: "https://github.com/acme/app/actions/runs/1".into() };
+        let run = |name: &str, outcome: Outcome| Check { name: name.into(), outcome, url: "https://github.com/acme/app/actions/runs/1".into(), job: None };
         let pr = Pr {
             number: 128,
             title: "Fix stale terminal reveal".into(),

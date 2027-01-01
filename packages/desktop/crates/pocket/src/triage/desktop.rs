@@ -8,6 +8,7 @@ use crate::panels::CARD_FRAME;
 use crate::status::{self, Status};
 use crate::util::now_ms;
 use gpui_kit::*;
+use project::origin::github_repo;
 use std::collections::HashMap;
 use theme::provider_name;
 
@@ -19,10 +20,31 @@ impl Desktop {
         }
         self.screen = Screen::PullRequests;
         window.focus(&self.root, cx);
-        if self.github.triage.read(cx).stale() {
+        if self.sync_triage_projects(window, cx) || self.github.triage.read(cx).stale() {
             self.load_triage(window, cx);
         }
         cx.notify();
+    }
+
+    fn sync_triage_projects(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let sidebar = (self.aside.merges.revision(), self.machine_filter());
+        if self.github.triage.read(cx).sidebar == sidebar {
+            return false;
+        }
+        let projects = self
+            .aside
+            .merges
+            .projects()
+            .iter()
+            .flat_map(|m| &m.checkouts)
+            .filter(|p| self.admits_key(p))
+            .filter_map(|p| Some((p.clone(), github_repo(self.store.origins.get(p)?)?)))
+            .collect();
+        self.github.triage.update(cx, |t, cx| {
+            t.sidebar = sidebar;
+            t.set_projects(projects, window, cx);
+        });
+        true
     }
 
     fn load_triage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -32,6 +54,9 @@ impl Desktop {
     }
 
     pub(crate) fn triage_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        if self.sync_triage_projects(window, cx) {
+            self.github.triage.update(cx, |_, cx| cx.emit(TriageEvent::Reload));
+        }
         let side = self.triage_side(window, cx);
         self.github.triage.update(cx, |t, cx| t.set(side, cx));
         div().relative().flex_1().min_w_0().min_h_0().flex().bg(theme::CANVAS).child(self.github.triage.clone())
@@ -40,13 +65,12 @@ impl Desktop {
     fn triage_side(&self, window: &Window, cx: &mut Context<Self>) -> Side {
         let (pad, toggle) = self.bar_start(10., cx);
         let repo = self.github.triage.read(cx).list.open.as_ref().map(|i| i.repo.clone());
-        let project = repo.and_then(|r| self.project_from(&format!("https://github.com/{r}"), cx));
+        let project = repo.and_then(|r| self.project_for_repo(&r, cx));
         let git = &self.store.git;
         let width = f32::from(window.viewport_size().width);
         let lead = self.lead_width(cx);
         Side {
             sessions: self.triage_sessions(cx),
-            project_name: project.as_deref().map(|p| self.repo_name(p)).unwrap_or_default(),
             project,
             asks: git.ai.then(|| Asker { name: provider_name(&git.agent), argv: git.filter_argv(&self.store.agents.command(&git.agent)) }),
             observe_only: self.agents.observe_only(),
@@ -59,10 +83,14 @@ impl Desktop {
         }
     }
 
-    /// The project cloned from `origin`, where a session can start now.
-    fn project_from(&self, origin: &str, cx: &App) -> Option<String> {
-        let cloned = |p: &String| self.store.origins.get(p).is_some_and(|o| project::origin::same_origin(o, origin));
-        self.projects(cx).into_iter().find(|p| cloned(p) && self.reachable(p))
+    fn project_for_repo(&self, repo: &str, cx: &App) -> Option<String> {
+        self.github
+            .triage
+            .read(cx)
+            .projects
+            .iter()
+            .find(|(project, name)| name.eq_ignore_ascii_case(repo) && self.reachable(project))
+            .map(|(project, _)| project.clone())
     }
 
     fn triage_sessions(&self, cx: &App) -> HashMap<String, Session> {
@@ -108,6 +136,12 @@ impl Desktop {
             TriageEvent::OpenSession(id) => {
                 self.focus_agent(id, window, cx);
             }
+            TriageEvent::NewSession => {
+                let Some(item) = self.github.triage.read(cx).list.open.clone().filter(|_| !self.agents.observe_only()) else { return };
+                if let Some(project) = self.project_for_repo(&item.repo, cx) {
+                    self.new_session_for_review(project, &item.url, &item.title, window, cx);
+                }
+            }
             TriageEvent::Send(prompt) => {
                 self.toasts.update(cx, |t, cx| t.clear_error(cx));
                 self.send_from_triage(prompt, window, cx);
@@ -123,14 +157,14 @@ impl Desktop {
         if let Some(session) = self.triage_sessions(cx).remove(&prompt.url) {
             let Some(request) = self.outbox.prompt(&session.id, &prompt.text) else {
                 let host = self.host_name(hosts::session::untag(&session.id).0.unwrap_or_default());
-                return self.github.triage.update(cx, |t, cx| t.unsent(prompt, &i18n::tf("{} isn't connected", &[&host]), window, cx));
+                return self.github.triage.update(cx, |t, cx| t.unsent(prompt, &i18n::tf("{} isn't connected", &[&host]), cx));
             };
             window.focus(&self.root, cx);
             self.github.triage.update(cx, |t, cx| t.sent(request, prompt, &session.id, &session.agent, cx));
             return;
         }
         let origin = prompt.url.split("/pull/").next().unwrap_or_default();
-        if let Some(project) = self.project_from(origin, cx) {
+        if let Some(project) = github_repo(origin).and_then(|repo| self.project_for_repo(&repo, cx)) {
             self.new_session_on_pr(project, &prompt.url, prompt.text.clone(), window, cx);
         }
     }
@@ -150,10 +184,7 @@ impl Triage {
                 self.reading = false;
                 self.search.update(cx, |s, cx| s.focus(window, cx));
             }
-            Key::Ask if self.askable() => {
-                self.reading = true;
-                self.ask.update(cx, |s, cx| s.focus(window, cx));
-            }
+            Key::Ask if !self.side.observe_only && self.side.project.is_some() => cx.emit(TriageEvent::NewSession),
             Key::Open if self.list.open.is_some() => self.reading = true,
             Key::Step(by) => {
                 if let Some(ix) = self.list.step(by) {

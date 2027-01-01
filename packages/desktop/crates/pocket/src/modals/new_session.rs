@@ -41,6 +41,8 @@ pub struct NewForm {
     pub(crate) suggest: Suggest,
     search: Entity<InputState>,
     pr: Entity<InputState>,
+    review_focus: FocusHandle,
+    review_hover: bool,
     draft: Draft,
     pub(crate) machine: String,
     pub(crate) preparations: Vec<agents::setup::Preparation>,
@@ -83,6 +85,7 @@ pub(crate) struct DetachedBoardLaunch {
 
 pub(crate) enum NewFormEvent {
     Start,
+    BackToPullRequests,
     Typed,
     Suggest(usize),
     Project(String),
@@ -120,16 +123,25 @@ pub(crate) enum Source {
     New,
     /// An existing branch, local or on origin.
     Branch(String),
-    /// A GitHub pull request's head, as typed.
-    Pr(String),
+    Pr {
+        typed: String,
+        review_title: Option<String>,
+    },
 }
 
 impl Source {
+    fn review(&self) -> Option<(&str, &str)> {
+        match self {
+            Self::Pr { typed, review_title: Some(title) } => Some((typed, title)),
+            _ => None,
+        }
+    }
+
     /// What a create's `checkout.new` asked for.
     fn of(new: &Value) -> Self {
         match (new["branch"].as_str(), new["pr"].as_str()) {
             (Some(b), _) => Source::Branch(b.to_string()),
-            (_, Some(pr)) => Source::Pr(pr.to_string()),
+            (_, Some(pr)) => Source::Pr { typed: pr.to_string(), review_title: None },
             _ => Source::New,
         }
     }
@@ -211,14 +223,18 @@ impl Draft {
     fn name(&self) -> String {
         match &self.source {
             Source::New => self.auto_name(),
-            Source::Branch(name) | Source::Pr(name) => name.clone(),
+            Source::Branch(name) | Source::Pr { typed: name, .. } => name.clone(),
         }
     }
 
     /// The number of the linked pull request.
+    fn accepts_review(&self, project: &str, url: &str, empty: bool) -> bool {
+        empty || (self.repo.as_deref() == Some(project) && self.source.review().is_some_and(|(pr, _)| pr == url))
+    }
+
     fn linked_pr(&self) -> Option<u32> {
         match &self.source {
-            Source::Pr(typed) => parse_pr(typed),
+            Source::Pr { typed, .. } => parse_pr(typed),
             _ => None,
         }
     }
@@ -230,7 +246,7 @@ impl Draft {
 
     /// A pull request always gets its own worktree; the checkout picked returns once it is unlinked.
     fn in_worktree(&self) -> bool {
-        self.sandbox || self.picked_checkout == Target::Worktree || !self.locals_here() || matches!(self.source, Source::Pr(_))
+        self.sandbox || self.picked_checkout == Target::Worktree || !self.locals_here() || matches!(self.source, Source::Pr { .. })
     }
 
     /// Whether the pocketd holding the project, this Mac's with none picked, takes Locals.
@@ -240,7 +256,7 @@ impl Draft {
 
     fn link_pr(&mut self, typed: &str) {
         if parse_pr(typed).is_some() {
-            (self.source, self.picker) = (Source::Pr(typed.trim().to_string()), None);
+            (self.source, self.picker) = (Source::Pr { typed: typed.trim().to_string(), review_title: None }, None);
         }
     }
 
@@ -275,7 +291,7 @@ impl Draft {
         match &self.source {
             Source::New => local_ix == Some(self.base),
             Source::Branch(branch) => branch == name,
-            Source::Pr(_) => false,
+            Source::Pr { .. } => false,
         }
     }
 
@@ -296,7 +312,7 @@ impl Draft {
             (false, _) => self.repo.is_some(),
             (true, Source::New) => self.repo.is_some() && !self.branches.is_empty() && name_problem(name, &self.taken).is_none(),
             (true, Source::Branch(_)) => self.repo.is_some() && !name.is_empty(),
-            (true, Source::Pr(_)) => self.repo.is_some() && parse_pr(name).is_some(),
+            (true, Source::Pr { .. }) => self.repo.is_some() && parse_pr(name).is_some(),
         };
         place && !self.copying
     }
@@ -321,7 +337,7 @@ impl Draft {
         match self.source {
             Source::New => name.to_string(),
             Source::Branch(_) => name.replace('/', "-"),
-            Source::Pr(_) => format!("pr-{}", parse_pr(name).unwrap_or_default()),
+            Source::Pr { .. } => format!("pr-{}", parse_pr(name).unwrap_or_default()),
         }
     }
 
@@ -331,9 +347,12 @@ impl Draft {
             (Some(id), _) => agents::locals::checkout(id),
             (None, Source::New) => json!({"new": {"name": name, "base": self.base_branch()}}),
             (None, Source::Branch(_)) => json!({"new": {"branch": github::base_branch(name)}}),
-            (None, Source::Pr(_)) => json!({"new": {"pr": name}}),
+            (None, Source::Pr { .. }) => json!({"new": {"pr": name}}),
         };
-        pick.spec(project, checkout, prompt.trim())
+        match self.source.review() {
+            Some((url, _)) => pick.spec(project, checkout, &format!("{url}\n\n{}", prompt.trim())),
+            None => pick.spec(project, checkout, prompt.trim()),
+        }
     }
 
     /// The page opened again: a kept draft keeps its checkout, base and Local.
@@ -535,6 +554,7 @@ impl NewForm {
     pub(crate) fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         // A hidden window draws no frame, so `covered` may not run for long.
         if !shown {
+            self.review_hover = false;
             self.field.free(cx);
         }
         if self.shown != shown {
@@ -553,6 +573,10 @@ impl NewForm {
         if self.here.is_some() { self.draft.ready_here() } else { self.draft.ready(&self.draft.name()) }
     }
 
+    fn empty(&self, cx: &App) -> bool {
+        self.prompt.read(cx).value().trim().is_empty() && !self.composer.read(cx).draft.sends_without_text() && self.tickets.is_empty()
+    }
+
     pub(crate) fn set(&mut self, side: Side) {
         self.side = Some(side);
     }
@@ -565,6 +589,9 @@ impl NewForm {
 
     pub(crate) fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.composer.update(cx, |c, _| c.draft.clear());
+        if self.draft.source.review().is_some() {
+            self.draft.unlink_pr();
+        }
         self.draft.copied = None;
         self.detached_plan = None;
         self.tickets.clear();
@@ -595,7 +622,7 @@ impl NewForm {
             local: d.target() == Target::NewLocal,
             base: (!base.is_empty()).then_some(base),
             pr: match &d.source {
-                Source::Pr(typed) => typed.clone(),
+                Source::Pr { typed, .. } => typed.clone(),
                 _ => String::new(),
             },
         }
@@ -690,6 +717,8 @@ impl NewForm {
             suggest: Suggest::default(),
             search,
             pr,
+            review_focus: cx.focus_handle().tab_stop(true),
+            review_hover: false,
             draft: Draft::default(),
             machine: String::new(),
             preparations: Vec::new(),
@@ -751,6 +780,7 @@ impl Desktop {
                     self.start_session(window, cx)
                 }
             }
+            NewFormEvent::BackToPullRequests => self.back_to_pull_requests(window, cx),
             NewFormEvent::Typed => {
                 let (prompt, held) = self.new_form.read_with(cx, |f, cx| (f.prompt.clone(), f.composer.read(cx).draft.quotes.clone()));
                 crate::composer::quotes::retoken(&prompt, &held, cx);
@@ -939,7 +969,8 @@ impl Desktop {
     }
 
     pub(crate) fn start_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.session_ready(cx) {
+        let form = self.new_form.read(cx);
+        if (form.draft.source.review().is_some() && form.empty(cx)) || !self.session_ready(cx) {
             return;
         }
         if self.terminals.read(cx).link.stale().is_some() {
@@ -1264,9 +1295,52 @@ impl Desktop {
 
     /// The New session page on the PR at `url`, with `prompt` written for the user to send.
     pub(crate) fn new_session_on_pr(&mut self, project: String, url: &str, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_start_pr_session(&project, url, cx) {
+            return;
+        }
         self.new_session(Some(prompt), true, window, cx);
         self.pick_repo(project, window, cx);
         self.new_form.update(cx, |f, _| f.draft.link_pr(url));
+    }
+
+    fn can_start_pr_session(&mut self, project: &str, url: &str, cx: &mut Context<Self>) -> bool {
+        if !may_start(&self.agents) {
+            return false;
+        }
+        let form = self.new_form.read(cx);
+        if !form.draft.accepts_review(project, url, form.empty(cx)) {
+            self.fail(i18n::t("Finish or clear your other New session draft before moving this draft there."), cx);
+            return false;
+        }
+        true
+    }
+
+    pub(crate) fn new_session_for_review(&mut self, project: String, url: &str, title: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_start_pr_session(&project, url, cx) {
+            return;
+        }
+        self.new_session(None, true, window, cx);
+        self.pick_repo_in(project, true, window, cx);
+        self.new_form.update(cx, |f, cx| {
+            f.run_here();
+            f.edit(cx, |d| d.source = Source::Pr { typed: url.into(), review_title: Some(title.into()) });
+        });
+    }
+
+    pub(crate) fn cancel_pr_review(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let form = self.new_form.read(cx);
+        if self.screen != Screen::Sessions || !form.shown() || form.draft.source.review().is_none() {
+            return false;
+        }
+        if !self.new_form.update(cx, |f, cx| f.dismiss_list(cx)) {
+            self.back_to_pull_requests(window, cx);
+        }
+        true
+    }
+
+    fn back_to_pull_requests(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_new_session(window, cx);
+        self.open_triage(window, cx);
     }
 
     pub(crate) fn clear_new_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1634,12 +1708,41 @@ mod tests {
 
     #[test]
     fn a_pr_is_sent_as_typed_and_reopens_as_a_pr() {
-        let draft = Draft { picked_checkout: Target::Worktree, source: Source::Pr("#7".into()), repo: Some("/p".into()), ..Draft::default() };
+        let draft = Draft {
+            picked_checkout: Target::Worktree,
+            source: Source::Pr { typed: "#7".into(), review_title: None },
+            repo: Some("/p".into()),
+            ..Draft::default()
+        };
         assert!(draft.ready("#7") && !draft.ready("seven"));
         let want = json!({"project": "/p", "checkout": {"new": {"pr": "#7"}}, "provider": "claude", "plan": false});
         assert_eq!(draft.spec(&claude(), "/p", None, "#7", ""), want);
         assert_eq!(draft.folder("#7"), "pr-7");
-        assert_eq!(Source::of(&want["checkout"]["new"]), Source::Pr("#7".into()));
+        assert_eq!(Source::of(&want["checkout"]["new"]), Source::Pr { typed: "#7".into(), review_title: None });
+    }
+
+    #[test]
+    fn a_review_resumes_only_its_own_draft() {
+        let mut draft = Draft { repo: Some("/app".into()), ..Draft::default() };
+        let url = "https://github.com/acme/app/pull/7";
+        assert!(draft.accepts_review("/app", url, true));
+        assert!(!draft.accepts_review("/app", url, false));
+        draft.source = Source::Pr { typed: url.into(), review_title: Some("Fix CI".into()) };
+        assert!(draft.accepts_review("/app", url, false));
+        assert!(!draft.accepts_review("/other", url, false));
+        assert!(!draft.accepts_review("/app", "https://github.com/acme/app/pull/8", false));
+    }
+
+    #[test]
+    fn a_review_sends_the_pr_before_the_prompt_and_drops_it_when_the_project_changes() {
+        let url = "https://github.com/acme/app/pull/7";
+        let source = Source::Pr { typed: url.into(), review_title: Some("Fix CI".into()) };
+        let mut draft = Draft { source, repo: Some("/app".into()), ..Draft::default() };
+        let spec = draft.spec(&claude(), "/app", None, &draft.name(), " Review the tests ");
+        assert_eq!(spec["checkout"]["new"]["pr"], url);
+        assert_eq!(spec["prompt"], format!("{url}\n\nReview the tests"));
+        draft.pick_repo(Some("/other".into()), false);
+        assert_eq!(draft.spec(&claude(), "/other", Some("local-1"), "", "Help")["prompt"], "Help");
     }
 
     #[test]

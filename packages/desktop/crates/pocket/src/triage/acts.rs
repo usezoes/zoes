@@ -1,6 +1,6 @@
 use super::listing::reviewed_by;
 use super::{Account, Detail, Fix, Prompt, Triage, TriageEvent, now};
-use crate::git_ui::pull_request::{APPROVING, MERGING, PrEvent, PrSide, READYING, Undo, conflict_prompt, fill, fix_prompt, put_back};
+use crate::git_ui::pull_request::{APPROVING, MERGING, PrEvent, PrSide, READYING, Undo, conflict_prompt, fix_prompt};
 use crate::triage::detail::Tab;
 use git::github::{self, Check, Comment, Gate, Note, Pr, PrState, Thread};
 use git::triage::Item;
@@ -121,7 +121,7 @@ impl Triage {
         let said = (!checks.is_empty() || !threads.is_empty()).then(|| fix_prompt(pr, &checks, &threads));
         let text: Vec<String> = said.into_iter().chain(fix.conflict.then(|| conflict_prompt(&pr.base))).collect();
         if !text.is_empty() {
-            cx.emit(TriageEvent::Send(Prompt { url: item.url.clone(), text: text.join("\n\n"), question: String::new(), fix }));
+            cx.emit(TriageEvent::Send(Prompt { url: item.url.clone(), text: text.join("\n\n"), fix }));
         }
     }
 
@@ -143,26 +143,17 @@ impl Triage {
     }
 
     /// pocketd refused `request`, which may have come from here.
-    pub(crate) fn refused(&mut self, request: &str, why: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn refused(&mut self, request: &str, why: &str, cx: &mut Context<Self>) {
         if let Some(prompt) = self.sent.remove(request) {
-            self.unsent(&prompt, why, window, cx);
+            self.unsent(&prompt, why, cx);
         }
     }
 
-    /// No agent took `prompt`: what it held isn't being fixed, and a question goes back in the ask box.
-    pub(super) fn unsent(&mut self, prompt: &Prompt, why: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn unsent(&mut self, prompt: &Prompt, why: &str, cx: &mut Context<Self>) {
         self.pr.update(cx, |p, _| {
             p.track.unsend(&prompt.url, &prompt.fix.threads, &prompt.fix.checks, prompt.fix.conflict);
             p.notice = None;
         });
-        if !prompt.question.is_empty() {
-            if self.open_url() == Some(&prompt.url) {
-                self.ask.update(cx, |s, cx| fill(s, put_back(&prompt.question, &s.value()), window, cx));
-            } else {
-                let held = self.drafts.entry(prompt.url.clone()).or_default();
-                *held = put_back(&prompt.question, held);
-            }
-        }
         cx.emit(TriageEvent::Fail(i18n::tf("Couldn't send it: {}", &[why])));
         cx.notify();
     }

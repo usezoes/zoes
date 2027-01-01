@@ -113,7 +113,6 @@ fn plural(n: u32, one: &str) -> String {
 }
 
 impl Filter {
-    /// What a chip calls the filter's kind.
     pub fn name(&self) -> &'static str {
         match self {
             Filter::State(_) => "State",
@@ -160,15 +159,21 @@ impl Filter {
         }
     }
 
-    /// Several of these widen the list rather than emptying it: a PR has one repository.
     fn widens(&self) -> bool {
-        matches!(self, Filter::Repo(_) | Filter::Owner(_))
+        matches!(self, Filter::Repo(_) | Filter::Owner(_) | Filter::Label(_) | Filter::Author(Who::Login(_)) | Filter::State(_) | Filter::Draft)
+    }
+
+    fn group(&self) -> std::mem::Discriminant<Self> {
+        match self {
+            Filter::Draft => discriminant(&Filter::State(PrState::Open)),
+            _ => discriminant(self),
+        }
     }
 
     fn holds(&self, i: &Item, cx: &Context) -> bool {
         match self {
             Filter::State(s) => i.state == *s,
-            Filter::Draft => i.draft,
+            Filter::Draft => i.state == PrState::Open && i.draft,
             Filter::Author(Who::Me) => i.mine(),
             Filter::Author(Who::Bot) => i.bot,
             Filter::Author(Who::Login(login)) => i.author.eq_ignore_ascii_case(login),
@@ -177,7 +182,7 @@ impl Filter {
             Filter::Review(r) => i.review == *r,
             Filter::Repo(repo) => i.repo.eq_ignore_ascii_case(repo),
             Filter::Owner(owner) => i.repo.split('/').next().is_some_and(|o| o.eq_ignore_ascii_case(owner)),
-            Filter::Label(label) => i.labels.iter().any(|l| l.eq_ignore_ascii_case(label)),
+            Filter::Label(label) => i.labels.iter().any(|l| l.name.eq_ignore_ascii_case(label)),
             Filter::Updated(age) => {
                 let since = cx.now.saturating_sub(i.updated);
                 match age {
@@ -258,14 +263,17 @@ fn outcome(i: &Item) -> Option<Outcome> {
     }
 }
 
-/// Every term must hold, except that repositories or owners named side by side each let theirs in.
+/// A PR must match each group and any of the values picked within it. Exclusions always apply.
 pub fn matches(i: &Item, terms: &[Term], cx: &Context) -> bool {
-    let widening = |t: &&Term| t.filter.widens() && !t.not;
-    terms.iter().filter(|t| !widening(t)).all(|t| t.filter.holds(i, cx) != t.not)
-        && terms.iter().filter(widening).all(|t| {
-            let mut same = terms.iter().filter(widening).filter(|o| discriminant(&o.filter) == discriminant(&t.filter));
-            same.any(|o| o.filter.holds(i, cx))
+    let drafts = has(terms, &Filter::Draft);
+    terms.iter().all(|term| {
+        if term.not || !term.filter.widens() {
+            return term.filter.holds(i, cx) != term.not;
+        }
+        terms.iter().any(|other| {
+            !other.not && term.filter.group() == other.filter.group() && !(drafts && other.filter == Filter::State(PrState::Open)) && other.filter.holds(i, cx)
         })
+    })
 }
 
 fn has(terms: &[Term], filter: &Filter) -> bool {
@@ -274,7 +282,7 @@ fn has(terms: &[Term], filter: &Filter) -> bool {
 
 /// Whether the filter menu checks `filter`: a draft is open too, but Draft is the one picked.
 pub fn ticked(terms: &[Term], filter: &Filter) -> bool {
-    has(terms, filter) && !(matches!(filter, Filter::State(_)) && has(terms, &Filter::Draft))
+    has(terms, filter) && !(matches!(filter, Filter::State(PrState::Open)) && has(terms, &Filter::Draft))
 }
 
 /// `terms` once `filter` is picked, or let go of when it was. What can't hold beside it goes.
@@ -283,22 +291,24 @@ pub fn toggle(terms: &[Term], filter: Filter) -> Vec<Term> {
     let live = |f: &Filter| matches!(f, Filter::Only(o) if *o != Only::Session);
     let mut kept: Vec<Term> = terms.iter().filter(|t| t.filter != filter).cloned().collect();
     if matches!(filter, Filter::State(_) | Filter::Draft) {
-        let open = filter == Filter::State(PrState::Open);
+        let open = matches!(filter, Filter::State(PrState::Open) | Filter::Draft);
+        let was_live = terms.iter().any(|t| live(&t.filter));
         kept.retain(|t| match &t.filter {
-            Filter::State(_) => false,
-            Filter::Draft => t.not && filter != Filter::Draft,
+            Filter::State(PrState::Open) | Filter::Draft => (!open && !was_live) || t.not,
             f => on || open || !live(f),
         });
         if !on {
-            let state = if filter == Filter::Draft { vec![Filter::State(PrState::Open), filter] } else { vec![filter] };
-            kept.splice(0..0, state.into_iter().map(Term::from));
+            if filter == Filter::Draft {
+                kept.push(Filter::State(PrState::Open).into());
+            }
+            kept.push(filter.into());
         }
     } else if !on {
         if live(&filter) {
             kept.retain(|t| !matches!(t.filter, Filter::State(PrState::Merged | PrState::Closed)) && (t.filter != Filter::Draft || t.not));
         }
-        if !filter.widens() && !matches!(filter, Filter::Only(_)) {
-            kept.retain(|t| discriminant(&t.filter) != discriminant(&filter));
+        if !matches!(filter, Filter::Only(_)) {
+            kept.retain(|t| t.filter.group() != filter.group() || (filter.widens() && t.filter.widens()));
         }
         kept.push(filter.into());
     }
@@ -393,6 +403,40 @@ mod tests {
         for bad in ["", "Here you go: is:open", "is:open banana:1", "repo:app", "updated:<week", "size:100", "label:"] {
             assert_eq!(parse_terms(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn picking_an_author_replaces_me_or_bot_from_a_search() {
+        let rina = Filter::Author(Who::Login("rina".into()));
+        for who in [Who::Me, Who::Bot] {
+            assert_eq!(toggle(&[Filter::Author(who).into()], rina.clone()), [rina.clone().into()]);
+        }
+    }
+
+    #[test]
+    fn selected_values_widen_their_group_and_other_groups_still_narrow() {
+        let cx = Context { now: 0, sessions: &HashSet::new() };
+        let mut pr = item("a/b");
+        pr.author = "rina".into();
+        pr.labels.push(crate::github::Label { name: "ui".into(), color: 0 });
+        let mut terms = Vec::new();
+        for word in ["author:rina", "author:tom", "label:ui", "label:bug", "is:closed", "is:merged"] {
+            terms = toggle(&terms, Filter::parse(word).unwrap());
+        }
+        assert_eq!(terms.len(), 6);
+        assert!(!matches(&pr, &terms, &cx));
+        pr.state = PrState::Closed;
+        assert!(matches(&pr, &terms, &cx));
+        pr.state = PrState::Merged;
+        assert!(matches(&pr, &terms, &cx));
+        terms = toggle(&terms, Filter::Draft);
+        assert!(matches(&pr, &terms, &cx));
+        pr.state = PrState::Open;
+        assert!(!matches(&pr, &terms, &cx));
+        pr.draft = true;
+        assert!(matches(&pr, &terms, &cx));
+        terms = toggle(&terms, Filter::Label("ui".into()));
+        assert!(!matches(&pr, &terms, &cx));
     }
 
     #[test]

@@ -363,7 +363,7 @@ impl Desktop {
             Event::ContextPreview { request, preview } => self.context_prepared(&request, preview, window, cx),
             Event::PromptFailed { agent, request, reason } => {
                 self.settle_context(&agent, &request, Some(&reason), window, cx);
-                self.github.triage.update(cx, |t, cx| t.refused(&request, &reason, window, cx));
+                self.github.triage.update(cx, |t, cx| t.refused(&request, &reason, cx));
                 // A chat not yet opened has no send to fail.
                 if let Some(v) = self.chats.views.get(&agent) {
                     v.update(cx, |v, _| v.send_failed(&request, &reason));

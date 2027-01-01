@@ -7,18 +7,26 @@ fn bar(width: DefiniteLength, height: f32) -> Div {
 
 /// Holds the list's place until it is first read. Copies `row.rs`'s sizes: change both.
 pub(super) fn rows() -> Div {
-    let row = |(title, standing, repo): (f32, f32, f32)| {
-        let first = div().h(px(18.)).flex().items_center().justify_between().child(bar(relative(title), 11.)).child(bar(px(20.).into(), 9.));
-        let second = div().mt(px(2.)).h(px(17.)).flex().items_center().justify_between();
-        let second = second.child(bar(px(standing).into(), 9.)).child(bar(px(repo).into(), 9.));
-        div()
-            .h(px(57.))
-            .px(px(20.))
-            .py(px(9.))
+    let row = |(title, repo, label): (f32, f32, f32)| {
+        let first = div()
+            .h(px(18.))
             .flex()
-            .gap(px(9.))
-            .child(div().h(px(18.)).flex().items_center().child(bar(px(14.).into(), 14.)))
-            .child(div().flex_1().min_w_0().child(first).child(second))
+            .items_center()
+            .gap(px(6.))
+            .child(bar(px(18.).into(), 18.).rounded_full())
+            .child(bar(px(repo).into(), 9.))
+            .child(bar(px(32.).into(), 9.).ml_auto());
+        let last = div().h(px(20.)).flex().items_center().justify_between().child(bar(px(44.).into(), 9.)).child(bar(px(label).into(), 16.));
+        div()
+            .px(px(22.))
+            .py(px(12.))
+            .mb(px(8.))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(first)
+            .child(div().h(px(19.)).flex().items_center().child(bar(relative(title), 11.)))
+            .child(last)
     };
     let shapes = [(0.72, 92., 84.), (0.54, 78., 96.), (0.8, 104., 72.), (0.62, 84., 88.), (0.7, 96., 80.), (0.48, 88., 92.)];
     div().flex_1().min_h_0().overflow_hidden().children(shapes.map(row))

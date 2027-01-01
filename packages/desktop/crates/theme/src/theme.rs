@@ -927,6 +927,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "linux",
     "list",
     "list-checks",
+    "list-filter",
     "list-flat",
     "list-tree",
     "lock",

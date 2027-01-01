@@ -8,8 +8,8 @@ pub(super) struct Listing {
     /// What each account's searches last found.
     found: BTreeMap<String, Found>,
     pub(super) rows: Vec<Item>,
-    /// How many each of `View::ALL` holds.
-    counts: [usize; View::ALL.len()],
+    pub(super) repos: HashSet<String>,
+    pub(super) scoped: Vec<Item>,
     pub(super) view: View,
     pub(super) terms: Vec<Term>,
     pub(super) query: String,
@@ -23,7 +23,12 @@ pub(super) struct Listing {
 
 impl Listing {
     pub(super) fn new() -> Self {
-        Self { terms: View::default().terms(), ..Self::default() }
+        Self { view: View::AllOpen, ..Self::default() }
+    }
+
+    pub(super) fn set_repos(&mut self, repos: HashSet<String>, now: u64) {
+        self.repos = repos;
+        self.narrow(now);
     }
 
     /// An account a reload couldn't read keeps what it had. The open PR stays open even once it left the list, so a reload never
@@ -41,28 +46,31 @@ impl Listing {
 
     fn reopen(&mut self) {
         let Some(url) = self.open.as_ref().map(|i| i.url.clone()) else { return };
-        if let Some(now) = self.rows.iter().find(|i| i.url == url).cloned().or_else(|| self.scoped().into_iter().find(|i| i.url == url)) {
+        if let Some(now) = self.rows.iter().find(|i| i.url == url).cloned().or_else(|| self.scoped.iter().find(|i| i.url == url).cloned()) {
             self.open = Some(now);
         }
     }
 
-    fn scoped(&self) -> Vec<Item> {
-        let all: Vec<Item> = self.found.values().flat_map(|f| f.items.iter().cloned()).collect();
-        merged(&all, |login| !self.off.contains(login)).into_iter().cloned().collect()
-    }
-
     fn relist(&mut self, now: u64) {
-        let all = self.scoped();
+        let all = self.found.values().flat_map(|f| &f.items).filter(|i| self.repos.contains(&i.repo.to_ascii_lowercase()));
+        self.scoped = merged(all, |login| !self.off.contains(login)).into_iter().cloned().collect();
         let cx = Context { now, sessions: &self.sessions };
-        self.counts = View::ALL.map(|v| {
-            let terms = v.terms();
-            all.iter().filter(|i| matches(i, &terms, &cx)).count()
-        });
+        let view = self.view.terms();
+        let explicit_state = self.terms.iter().any(|t| !t.not && matches!(t.filter, Filter::State(_)));
+        let visible = |i: &Item| match self.view {
+            View::AllOpen | View::Mine => (self.view != View::Mine || i.mine()) && (explicit_state || i.state != PrState::Closed),
+            _ => matches(i, &view, &cx),
+        };
         let mut terms = self.terms.clone();
         if !self.query.trim().is_empty() {
             terms.push(Filter::Title(self.query.trim().into()).into());
         }
-        self.rows = all.iter().filter(|i| matches(i, &terms, &cx)).cloned().collect();
+        self.rows = self.scoped.iter().filter(|i| visible(i) && matches(i, &terms, &cx)).cloned().collect();
+        self.rows.sort_by_key(|i| match i.state {
+            PrState::Open => 0,
+            PrState::Merged => 1,
+            PrState::Closed => 2,
+        });
     }
 
     /// Lists again after the user changed what narrows it; the first PR opens when the open one no longer shows.
@@ -75,8 +83,7 @@ impl Listing {
     }
 
     pub(super) fn show(&mut self, view: View, now: u64) {
-        (self.view, self.terms) = (view, view.terms());
-        self.query.clear();
+        self.view = view;
         self.relist(now);
         self.open = self.rows.first().cloned();
     }
@@ -92,7 +99,7 @@ impl Listing {
 
     /// PR `url` as the account its row shows it for.
     pub(super) fn item(&self, url: &str) -> Option<Item> {
-        self.open.clone().into_iter().chain(self.scoped()).find(|i| i.url == url)
+        self.open.iter().chain(&self.scoped).find(|i| i.url == url).cloned()
     }
 
     /// No account left in was ever read.
@@ -100,17 +107,8 @@ impl Listing {
         self.found.keys().all(|login| self.off.contains(login))
     }
 
-    pub(super) fn count(&self, view: usize) -> Option<usize> {
-        (!self.found.is_empty()).then(|| self.counts[view])
-    }
-
-    /// Whether filters differ from what the view starts with.
     pub(super) fn filtered(&self) -> bool {
-        self.terms != self.view.terms()
-    }
-
-    pub(super) fn on_view(&self) -> bool {
-        self.view.terms().iter().all(|t| self.terms.contains(t))
+        !self.terms.is_empty()
     }
 
     pub(super) fn position(&self) -> Option<usize> {
@@ -145,13 +143,22 @@ impl Listing {
 
     /// Whether GitHub has more of what the list shows than was read.
     pub(super) fn capped(&self) -> bool {
-        let closed = self.terms.iter().any(|t| !t.not && matches!(t.filter, Filter::State(PrState::Merged | PrState::Closed)));
-        self.found.iter().filter(|(login, _)| !self.off.contains(*login)).any(|(_, f)| if closed { f.more_closed } else { f.more_open })
+        let states: Vec<_> = self
+            .terms
+            .iter()
+            .filter_map(|t| match t.filter {
+                Filter::State(state) if !t.not => Some(state),
+                _ => None,
+            })
+            .collect();
+        let open = states.is_empty() || states.contains(&PrState::Open);
+        let past = self.view != View::ToReview && (states.is_empty() || states.iter().any(|s| *s != PrState::Open));
+        self.found.iter().filter(|(login, _)| !self.off.contains(*login)).any(|(_, f)| (open && f.more_open) || (past && f.more_closed))
     }
 
     /// Everything `of` names on the PRs in scope, each once and in order.
     pub(super) fn values(&self, of: impl Fn(&Item) -> Vec<String>) -> Vec<String> {
-        self.scoped().iter().flat_map(of).collect::<BTreeSet<_>>().into_iter().collect()
+        self.scoped.iter().flat_map(of).collect::<BTreeSet<_>>().into_iter().collect()
     }
 }
 
@@ -186,6 +193,7 @@ mod tests {
 
     fn listing(items: Vec<Item>) -> Listing {
         let mut l = Listing::new();
+        l.set_repos(["acme/app".into()].into(), 0);
         l.take(vec![("me".into(), found(items))], 0);
         l
     }
@@ -197,6 +205,7 @@ mod tests {
     #[test]
     fn a_reload_keeps_the_open_pr_open_after_it_leaves_the_list() {
         let mut l = listing(vec![ready(1), ready(2)]);
+        l.terms.push(Filter::State(PrState::Open).into());
         assert_eq!(open(&l), Some(1));
         l.take(vec![("me".into(), found(vec![Item { state: PrState::Merged, ..ready(1) }, ready(2)]))], 0);
         assert_eq!((open(&l), l.position(), l.rows.len()), (Some(1), None, 1));
@@ -207,6 +216,7 @@ mod tests {
     fn an_account_that_failed_keeps_its_prs_and_one_signed_out_loses_them() {
         let work = |n| Item { account: "work".into(), author: "work".into(), ..ready(n) };
         let mut l = Listing::new();
+        l.set_repos(["acme/app".into()].into(), 0);
         l.take(vec![("me".into(), found(vec![ready(1)])), ("work".into(), found(vec![work(2)]))], 0);
         l.off.insert("work".into());
         l.take(vec![("me".into(), None), ("work".into(), None)], 0);
@@ -228,6 +238,7 @@ mod tests {
     #[test]
     fn what_an_account_left_out_has_isnt_what_was_read() {
         let mut l = Listing::new();
+        l.set_repos(["acme/app".into()].into(), 0);
         l.take(vec![("work".into(), None), ("me".into(), found(vec![ready(1)]))], 0);
         assert!(!l.unread());
         l.off.insert("me".into());
@@ -238,6 +249,7 @@ mod tests {
     fn a_pr_two_accounts_see_is_acted_on_as_its_row_shows_it() {
         let theirs = Item { account: "ann".into(), ..ready(1) };
         let mut l = Listing::new();
+        l.set_repos(["acme/app".into()].into(), 0);
         l.take(vec![("ann".into(), found(vec![theirs])), ("me".into(), found(vec![ready(1), ready(2)]))], 0);
         l.open = Some(ready(2));
         assert_eq!(l.item(&ready(1).url).map(|i| i.account), Some("me".into()));
@@ -255,6 +267,7 @@ mod tests {
     fn leaving_an_account_out_opens_its_pr_as_the_account_still_in() {
         let asked = Item { account: "work".into(), asked: true, ..ready(1) };
         let mut l = Listing::new();
+        l.set_repos(["acme/app".into()].into(), 0);
         l.take(vec![("me".into(), found(vec![ready(1)])), ("work".into(), found(vec![asked]))], 0);
         l.off.insert("me".into());
         l.narrow(0);
@@ -264,6 +277,7 @@ mod tests {
     #[test]
     fn acting_on_a_pr_that_then_leaves_the_list_opens_the_one_in_its_place() {
         let mut l = listing(vec![ready(1), ready(2), ready(3), ready(4)]);
+        l.terms.push(Filter::State(PrState::Open).into());
         let merge = |i: &mut Item| i.state = PrState::Merged;
         l.open = Some(ready(2));
         l.acted(&ready(2).url, 0, merge);
@@ -279,6 +293,7 @@ mod tests {
     fn a_review_by_one_account_leaves_the_other_still_asked() {
         let asked = |login: &str| Item { account: login.into(), author: "rina".into(), asked: true, ..ready(1) };
         let mut l = Listing::new();
+        l.set_repos(["acme/app".into()].into(), 0);
         l.take(vec![("me".into(), found(vec![asked("me")])), ("work".into(), found(vec![asked("work")]))], 0);
         l.acted(&ready(1).url, 0, reviewed_by("me".into()));
         assert_eq!(l.rows.iter().map(|i| i.account.as_str()).collect::<Vec<_>>(), ["work"]);
@@ -287,6 +302,7 @@ mod tests {
     #[test]
     fn acting_on_a_pr_no_longer_open_moves_nothing() {
         let mut l = listing(vec![ready(1), ready(2), ready(3)]);
+        l.terms.push(Filter::State(PrState::Open).into());
         l.open = Some(ready(2));
         l.acted(&ready(1).url, 0, |i| i.state = PrState::Merged);
         assert_eq!((open(&l), l.rows.len()), (Some(2), 2));
@@ -316,33 +332,61 @@ mod tests {
     }
 
     #[test]
-    fn a_filter_added_to_a_view_narrows_it_and_one_of_its_own_taken_off_leaves_it() {
-        let mut l = listing(vec![ready(1)]);
-        l.show(View::Mine, 0);
-        assert!(l.on_view() && !l.filtered());
+    fn changing_views_keeps_the_search_and_filters_in_effect() {
+        let mut l = listing(vec![ready(1), Item { draft: true, ..ready(2) }, Item { draft: true, ..ready(3) }]);
         l.terms.push(Filter::Draft.into());
-        assert!(l.on_view() && l.filtered());
-        l.terms.remove(0);
-        assert!(!l.on_view());
-    }
-
-    #[test]
-    fn counts_ignore_the_search_and_filters_but_not_the_accounts_left_out() {
-        let mut l = listing(vec![ready(1), Item { draft: true, ..ready(2) }, Item { state: PrState::Merged, ..ready(3) }]);
-        l.query = "nothing".into();
-        l.narrow(0);
-        assert_eq!(l.counts, [1, 2, 0, 2, 1]);
+        l.query = "#2".into();
+        l.show(View::Mine, 0);
+        assert!(l.filtered());
+        assert_eq!(open(&l), Some(2));
+        assert_eq!(l.rows.len(), 1);
         l.off.insert("me".into());
         l.narrow(0);
-        assert_eq!(l.counts, [0; 5]);
+        assert!(l.rows.is_empty());
     }
 
     #[test]
-    fn a_view_has_no_count_until_an_account_is_read() {
+    fn only_sidebar_repos_contribute_rows_search_and_filter_choices() {
+        let elsewhere = Item { repo: "beta/app".into(), url: "https://github.com/beta/app/pull/42".into(), ..ready(42) };
+        let mut l = listing(vec![elsewhere, ready(42)]);
+        l.query = "#42".into();
+        l.narrow(0);
+        assert_eq!(l.rows, [ready(42)]);
+        assert_eq!(l.values(|i| vec![i.repo.clone()]), ["acme/app"]);
+        l.show(View::Mine, 0);
+        assert_eq!(l.rows, [ready(42)]);
+    }
+
+    #[test]
+    fn open_prs_come_before_recent_merges_even_when_the_merge_is_newer() {
+        let merged = Item { state: PrState::Merged, ..ready(1) };
+        let other = Item { author: "rina".into(), asked: true, ..ready(3) };
+        let closed = Item { state: PrState::Closed, ..ready(4) };
+        let mut l = listing(vec![merged.clone(), other.clone(), ready(2), closed.clone()]);
+        assert_eq!(l.rows, [ready(2), other.clone(), merged.clone()]);
+        l.show(View::Mine, 0);
+        assert_eq!(l.rows, [ready(2), merged]);
+        l.show(View::ToReview, 0);
+        assert_eq!(l.rows, [other]);
+        l.show(View::AllOpen, 0);
+        l.terms = vec![Filter::State(PrState::Closed).into()];
+        l.narrow(0);
+        assert_eq!(l.rows, [closed]);
+    }
+
+    #[test]
+    fn removing_a_project_also_removes_its_detail_even_after_a_failed_reload() {
+        let other = Item { repo: "beta/app".into(), url: "https://github.com/beta/app/pull/42".into(), ..ready(42) };
         let mut l = Listing::new();
+        l.take(vec![("me".into(), found(vec![ready(42), other.clone()]))], 0);
+        assert!(l.rows.is_empty() && l.open.is_none());
+        l.set_repos(["acme/app".into()].into(), 0);
+        assert_eq!(l.open, Some(ready(42)));
+        l.set_repos(["beta/app".into()].into(), 0);
+        assert_eq!(l.open, Some(other));
+        assert!(l.item(&ready(42).url).is_none());
+        l.set_repos(HashSet::new(), 0);
         l.take(vec![("me".into(), None)], 0);
-        assert_eq!(l.count(0), None);
-        l.take(vec![("me".into(), found(vec![]))], 0);
-        assert_eq!(l.count(0), Some(0));
+        assert!(l.rows.is_empty() && l.open.is_none());
     }
 }

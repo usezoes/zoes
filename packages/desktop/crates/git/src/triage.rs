@@ -1,4 +1,4 @@
-//! The pull requests an account opened, was asked to review or took part in, across every repository: what each asks of
+//! The pull requests an account opened, was asked to review or took part in, across the selected repositories: what each asks of
 //! them, and the filters that narrow the list.
 
 mod filter;
@@ -31,7 +31,7 @@ pub struct Item {
     pub files: u32,
     pub additions: u32,
     pub deletions: u32,
-    pub labels: Vec<String>,
+    pub labels: Vec<github::Label>,
     pub checks: Checks,
     pub review: Review,
     pub mergeable: Mergeable,
@@ -40,7 +40,6 @@ pub struct Item {
     pub branch: String,
 }
 
-/// What a PR's row says about it, first what it asks of the account.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Standing {
     ReviewRequested,
@@ -108,6 +107,7 @@ impl Item {
     /// Takes over what the PR's own page just read, so its row can't say otherwise.
     pub fn refresh(&mut self, pr: &Pr) {
         self.title.clone_from(&pr.title);
+        self.labels.clone_from(&pr.labels);
         (self.state, self.draft, self.checks, self.review) = (pr.state, pr.draft, pr.checks, pr.review);
         (self.mergeable, self.blocked) = (pr.mergeable, pr.blocked);
         (self.additions, self.deletions) = (pr.additions, pr.deletions);
@@ -125,8 +125,8 @@ pub fn plain_title(title: &str) -> &str {
 }
 
 /// The PRs `in_scope` accounts see, newest activity first and each once: as its author sees it, else as someone asked to review it.
-pub fn merged(items: &[Item], in_scope: impl Fn(&str) -> bool) -> Vec<&Item> {
-    let mut all: Vec<&Item> = items.iter().filter(|i| in_scope(&i.account)).collect();
+pub fn merged<'a>(items: impl IntoIterator<Item = &'a Item>, in_scope: impl Fn(&str) -> bool) -> Vec<&'a Item> {
+    let mut all: Vec<&Item> = items.into_iter().filter(|i| in_scope(&i.account)).collect();
     all.sort_by_key(|i| (&i.url, !i.mine(), !i.asked));
     all.dedup_by(|b, a| a.url == b.url);
     all.sort_by_key(|i| std::cmp::Reverse(i.updated));

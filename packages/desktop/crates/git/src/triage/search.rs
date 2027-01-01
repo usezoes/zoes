@@ -1,12 +1,12 @@
 use super::Item;
-use crate::github::{author, count, list, mergeable, runs, stamp, state, str, tally, verdict};
+use crate::github::{author, count, labels, list, mergeable, runs, stamp, state, str, tally, verdict};
 use serde_json::Value;
 use std::collections::HashSet;
 
 /// How many PRs a search reads, the latest active ones.
 const PAGE: usize = 50;
 
-const QUERY: &str = "query($q:String!,$n:Int!){search(query:$q,type:ISSUE,first:$n){issueCount nodes{... on PullRequest{url number title isDraft state createdAt updatedAt additions deletions changedFiles baseRefName headRefName mergeable mergeStateStatus reviewDecision author{__typename login} repository{nameWithOwner} labels(first:100){nodes{name}} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){totalCount nodes{__typename ... on CheckRun{name status conclusion startedAt detailsUrl checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state targetUrl}}}}}}}}}}}";
+const QUERY: &str = "query($q:String!,$n:Int!){search(query:$q,type:ISSUE,first:$n){issueCount nodes{... on PullRequest{url number title isDraft state createdAt updatedAt additions deletions changedFiles baseRefName headRefName mergeable mergeStateStatus reviewDecision author{__typename login} repository{nameWithOwner} labels(first:100){nodes{name color}} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){totalCount nodes{__typename ... on CheckRun{name status conclusion startedAt detailsUrl checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state targetUrl}}}}}}}}}}}";
 
 /// What an account's list is made of: open PRs it's involved in, those waiting for its review, which `involves` leaves out when
 /// a team was asked, and closed ones.
@@ -16,8 +16,8 @@ pub const SEARCHES: [&str; 3] = [
     "is:pr archived:false is:closed involves:@me sort:updated-desc",
 ];
 
-pub fn search_argv(search: &str) -> Vec<String> {
-    let (q, n, query) = (format!("q={search}"), format!("n={PAGE}"), format!("query={QUERY}"));
+pub fn search_argv(search: &str, repos: &[String]) -> Vec<String> {
+    let (q, n, query) = (format!("q={search} repo:{}", repos.join(" repo:")), format!("n={PAGE}"), format!("query={QUERY}"));
     ["gh", "api", "graphql", "-f", &q, "-F", &n, "-f", &query].map(String::from).to_vec()
 }
 
@@ -82,7 +82,7 @@ fn item(account: &str, n: &Value) -> Option<Item> {
         files: count(&n["changedFiles"]),
         additions: count(&n["additions"]),
         deletions: count(&n["deletions"]),
-        labels: list(&n["labels"]["nodes"]).map(|l| str(&l["name"])).collect(),
+        labels: labels(&n["labels"]["nodes"]),
         checks,
         review: verdict(n["reviewDecision"].as_str().unwrap_or("")),
         mergeable: mergeable(&n["mergeable"]),
@@ -104,7 +104,7 @@ mod tests {
             .iter()
             .map(|n| {
                 format!(
-                    r#"{{"url":"https://github.com/acme/app/pull/{n}","number":{n},"title":"PR {n}","isDraft":false,"state":"OPEN","updatedAt":"2026-12-01T00:00:00Z","author":{{"__typename":"User","login":"rina"}},"repository":{{"nameWithOwner":"acme/app"}},"reviewDecision":"REVIEW_REQUIRED","mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED","labels":{{"nodes":[{{"name":"bug"}}]}},"commits":{{"nodes":[{{"commit":{{"statusCheckRollup":{{"contexts":{{"nodes":[
+                    r#"{{"url":"https://github.com/acme/app/pull/{n}","number":{n},"title":"PR {n}","isDraft":false,"state":"OPEN","updatedAt":"2026-12-01T00:00:00Z","author":{{"__typename":"User","login":"rina"}},"repository":{{"nameWithOwner":"acme/app"}},"reviewDecision":"REVIEW_REQUIRED","mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED","labels":{{"nodes":[{{"name":"bug","color":"cd2b31"}}]}},"commits":{{"nodes":[{{"commit":{{"statusCheckRollup":{{"contexts":{{"nodes":[
                     {{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/acme/app/actions/runs/1/job/1","checkSuite":{{"workflowRun":{{"workflow":{{"name":"CI"}}}}}}}},
                     {{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/acme/app/actions/runs/2/job/2","checkSuite":{{"workflowRun":{{"workflow":{{"name":"CI"}}}}}}}},
                     {{"__typename":"CheckRun","name":"test","status":"IN_PROGRESS","conclusion":null,"checkSuite":{{"workflowRun":{{"workflow":{{"name":"Nightly"}}}}}}}}]}}}}}}}}]}}}}"#
@@ -112,6 +112,14 @@ mod tests {
             })
             .collect();
         format!(r#"{{"data":{{"search":{{"issueCount":{count},"nodes":[{}]}}}}}}"#, nodes.join(","))
+    }
+
+    #[test]
+    fn each_search_limits_repositories_before_taking_a_page() {
+        for search in SEARCHES {
+            let args = search_argv(search, &["alpha/app".into(), "acme/web".into()]);
+            assert!(args.contains(&format!("q={search} repo:alpha/app repo:acme/web")));
+        }
     }
 
     #[test]
@@ -128,7 +136,7 @@ mod tests {
         let i = &found.items[0];
         assert_eq!(i.checks, Checks { passed: 1, pending: 1, ..Checks::default() });
         assert_eq!((i.review, i.mergeable, i.blocked, i.state), (Review::Required, Mergeable::Clean, true, PrState::Open));
-        assert_eq!((i.labels.as_slice(), i.repo_name()), (&["bug".to_string()][..], "app"));
+        assert_eq!((i.labels[0].name.as_str(), i.labels[0].color, i.repo_name()), ("bug", 0xcd2b31, "app"));
     }
 
     #[test]

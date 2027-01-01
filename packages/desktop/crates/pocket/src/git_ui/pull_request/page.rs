@@ -1,15 +1,16 @@
-use super::hero::{check_glyph, vd};
+use super::hero::{by_outcome, check_glyph, outcome_text};
 use super::{APPROVING, Branch, MERGING, Page, PrEvent, PrSide, READYING, card_busy, fix_action, merge_head, tally};
-use crate::terminal_view::context::thousands;
-use crate::util::{ago, now_ms};
-use git::github::{Checks, Gate, Outcome, Pr, PrState};
+use crate::chat::format_elapsed;
+use crate::util::now_ms;
+use git::github::{Check, Checks, Gate, Outcome, Pr, PrState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
 /// How wide what a PR says runs before its lines get too long to read.
-pub(crate) const READABLE: f32 = 800.;
-pub(crate) const INSET: f32 = 20.;
+pub(crate) const READABLE: f32 = 920.;
+pub(crate) const INSET: f32 = 28.;
 
 pub(super) fn page_pad<E: Styled>(e: E) -> E {
     e.px(px(INSET)).pt(px(18.)).pb(px(24.))
@@ -25,6 +26,15 @@ fn checks_told(c: Checks) -> Option<(Outcome, String)> {
     ];
     let (_, worst, _) = counts.into_iter().find(|(n, ..)| *n > 0)?;
     Some((worst, tally(counts.map(|(n, _, said)| (n.into(), said)))))
+}
+
+pub(crate) fn checks_badge(c: Checks) -> Option<AnyElement> {
+    let (worst, summary) = checks_told(c)?;
+    let mark = match worst {
+        Outcome::Pending => ui::own_view("pr-running", || spinner("pr-running", 13., WAITING_TEXT).into_any_element()).into_any_element(),
+        _ => check_glyph("pr-page-checks", worst),
+    };
+    Some(div().id("pr-page-checks").child(mark).tooltip(move |window, cx| Tooltip::new(summary.clone()).build(window, cx)).into_any_element())
 }
 
 fn has_acts(page: &Page, pr: &Pr, fixing: bool) -> bool {
@@ -53,7 +63,7 @@ fn row_button(id: &'static str, label: &'static str, bg: Token, fg: Token) -> St
 }
 
 impl PrSide {
-    pub(super) fn pr_page(&self, page: &Page, tree: &str, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
+    pub(super) fn pr_page(&self, page: &Page, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
         let body = if page.loading {
             let line = |width: f32| div().w(relative(width)).h(px(10.)).rounded(px(5.)).bg(FILL_3);
             div().mt(px(20.)).flex().flex_col().gap(px(12.)).children([0.92, 1., 0.84, 0.46].map(line))
@@ -63,120 +73,104 @@ impl PrSide {
             let said = div().text_size(px(13.)).text_color(TEXT_2).child(i18n::t("Couldn't read this pull request from GitHub."));
             div().mt(px(16.)).flex().flex_wrap().items_center().gap(px(12.)).text_size(px(13.)).child(said).child(retry)
         } else {
-            self.description_text(pr, cx).mt(px(16.))
+            self.description_text(pr, cx)
         };
         let props = div().mt(px(18.)).mx(px(-8.)).pt(px(8.)).border_t_1().border_color(SEPARATOR).flex().flex_col();
-        div()
+        div().w_full().max_w(px(READABLE)).mx_auto().flex().flex_col().child(body).children((!page.loading).then(|| self.facts(props, pr, repo, cx)))
+    }
+
+    pub(super) fn page_checks(&self, pr: &Pr, cx: &mut Context<Self>) -> Stateful<Div> {
+        let runs = by_outcome(pr);
+        let count = runs.len();
+        let title = match count {
+            0 => i18n::t("No checks").to_string(),
+            _ => i18n::tf(if count == 1 { "{} check" } else { "{} checks" }, &[&count.to_string()]),
+        };
+        let mut groups = div()
             .w_full()
             .max_w(px(READABLE))
             .mx_auto()
             .flex()
             .flex_col()
-            .child(div().text_size(px(15.5)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(pr.title.clone()))
-            .child(self.page_byline(page, pr))
-            .child(self.page_summary(page, pr, cx))
-            .children((self.track.checks_open && !pr.runs.is_empty()).then(|| div().mt(px(8.)).child(self.checks_list(pr, cx))))
-            .children(self.page_acts(page, tree, pr, cx))
-            .child(body)
-            .children((!page.loading).then(|| self.facts(props, pr, repo, cx)))
-    }
-
-    fn page_byline(&self, page: &Page, pr: &Pr) -> Div {
-        div()
-            .mt(px(10.))
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .gap(px(14.))
             .text_size(px(13.))
-            .line_height(px(18.))
-            .text_color(TEXT_3)
-            .whitespace_nowrap()
-            .child(self.face(&pr.author, 20.))
-            .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).text_color(TEXT_BODY).child(pr.author.clone()))
-            .child(vd())
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_shrink(100.)
-                    .flex()
-                    .gap(px(4.))
-                    .child(div().min_w_0().truncate().text_ellipsis_middle().child(page.repo.clone()))
-                    .child(div().flex_none().child(format!("#{}", pr.number))),
-            )
-            .child(vd())
-            .child(div().flex_none().child(ago(pr.opened as i64, now_ms())))
-            .child(
-                div()
-                    .ml_auto()
-                    .flex()
-                    .flex_none()
-                    .gap(px(6.))
-                    .child(div().text_color(SUCCESS_TEXT).child(format!("+{}", thousands(pr.additions.into()))))
-                    .child(div().text_color(FAILED_TEXT).child(format!("−{}", thousands(pr.deletions.into())))),
-            )
-    }
-
-    fn page_summary(&self, page: &Page, pr: &Pr, cx: &mut Context<Self>) -> Div {
-        let part = |id: &'static str| {
-            div()
-                .id(id)
-                .h(px(28.))
-                .mx(px(-6.))
-                .px(px(6.))
+            .child(div().mb(px(4.)).text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title));
+        for checks in runs.chunk_by(|a, b| a.outcome == b.outcome) {
+            let outcome = checks[0].outcome;
+            let name = outcome_text(outcome);
+            let tone = match outcome {
+                Outcome::Failed => FAILED_TEXT,
+                Outcome::Pending => WAITING_TEXT,
+                Outcome::Passed => SUCCESS_TEXT,
+                Outcome::Skipped => TEXT_3,
+            };
+            let open = self.track.toggled_checks.contains(name) == (outcome == Outcome::Skipped);
+            let head = div()
+                .id(name)
+                .h(px(38.))
+                .px(px(16.))
                 .flex()
-                .flex_none()
                 .items_center()
-                .gap(px(6.))
-                .rounded(px(7.))
+                .gap(px(8.))
+                .bg(FILL_1)
                 .cursor_pointer()
-                .hover(|s| s.bg(FILL_2))
-                .active(|s| s.bg(FILL_3))
-        };
-        let status = page.standing.as_ref().map(|(text, tone)| {
-            let (glyph, color) = crate::git_ui::pull_requests::glyph(pr);
-            div().flex().flex_none().items_center().gap(px(6.)).text_color(*tone).child(icon(glyph, 14., color)).child(text.clone())
-        });
-        let checks = checks_told(pr.checks).map(|(worst, said)| {
-            let told = div().flex().items_center().gap(px(6.)).when(worst == Outcome::Failed, |d| d.text_color(FAILED_TEXT));
-            told.child(check_glyph("pr-page-checks-spin", worst)).child(said)
-        });
-        let checks = match checks {
-            None => div().child(i18n::t("No checks")).into_any_element(),
-            Some(told) if page.failed => told.into_any_element(),
-            Some(told) => part("pr-page-checks")
-                .child(told)
-                .child(self.checks_chevron())
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.track.toggle_checks();
+                .hover(|d| d.bg(FILL_2))
+                .active(|d| d.bg(FILL_3))
+                .child(icon(if open { "chevron-down" } else { "chevron-right" }, 12., TEXT_3))
+                .child(div().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(i18n::t(name)))
+                .child(div().text_size(px(12.)).text_color(tone).child(checks.len().to_string()))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    super::flip(&mut this.track.toggled_checks, name);
                     cx.notify();
-                }))
-                .into_any_element(),
-        };
-        let open = pr.unresolved().count();
-        let comments = (open > 0).then(|| {
-            part("pr-page-comments")
-                .child(icon("comment", 13., TEXT_2))
-                .child(i18n::tf(if open == 1 { "{} open comment" } else { "{} open comments" }, &[&open.to_string()]))
-                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PrEvent::ShowConversation)))
-        });
-        div()
-            .mt(px(10.))
-            .min_h(px(28.))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x(px(16.))
-            .gap_y(px(4.))
-            .text_size(px(12.5))
-            .text_color(TEXT_2)
-            .children(status)
-            .child(checks)
-            .children(comments)
+                }));
+            let group = div()
+                .id(("pr-check-group", outcome as usize))
+                .flex_none()
+                .rounded(px(12.))
+                .border_1()
+                .border_color(SEPARATOR_STRONG)
+                .overflow_hidden()
+                .child(head)
+                .when(open, |d| d.children(checks.iter().enumerate().map(|(ix, check)| self.check_row(ix, check, cx))));
+            groups = groups.child(group);
+        }
+        page_pad(div().id("pr-checks-list").flex_1().min_h_0().overflow_y_scroll()).child(groups)
     }
 
-    fn page_acts(&self, page: &Page, tree: &str, pr: &Pr, cx: &mut Context<Self>) -> Option<Div> {
-        let row = div().relative().mt(px(12.)).flex().flex_wrap().items_center().gap(px(8.)).text_size(px(13.));
+    fn check_row(&self, ix: usize, check: &Check, cx: &mut Context<Self>) -> Stateful<Div> {
+        let url = check.url.clone();
+        let workflow = check.job.as_ref().map(|job| &job.workflow).filter(|w| !w.is_empty() && **w != check.name);
+        let elapsed = check.elapsed(now_ms() as u64).map(|d| format_elapsed(d.as_secs() as i64));
+        let group = SharedString::from(format!("pr-check-{}-{ix}", check.outcome as usize));
+        let name = check.name.clone();
+        div()
+            .id(("pr-check", ix))
+            .group(group.clone())
+            .h(px(42.))
+            .px(px(16.))
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .border_t_1()
+            .border_color(SEPARATOR)
+            .child(check_glyph(("pr-check-spin", ix), check.outcome))
+            .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(name.clone()))
+            .children(workflow.map(|flow| div().max_w(relative(0.35)).truncate().text_size(px(12.)).text_color(TEXT_3).child(flow.clone())))
+            .when(!url.is_empty(), |d| {
+                d.cursor_pointer()
+                    .hover(|s| s.bg(FILL_1))
+                    .active(|s| s.bg(FILL_3))
+                    .child(div().opacity(0.).group_hover(group, |s| s.opacity(1.)).child(icon("external", 13., TEXT_3)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_pr(url.clone(), window, cx)))
+            })
+            .child(div().w(px(68.)).flex_none().text_right().font_family(MONO).text_size(px(12.)).text_color(TEXT_2).children(elapsed))
+            .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
+    }
+
+    pub(crate) fn page_acts(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let page = self.frame.page.as_ref()?;
+        let (tree, pr) = self.shown_pr()?;
+        let row = div().relative().mb(px(6.)).ml_auto().flex().flex_wrap().items_center().justify_end().gap(px(8.)).text_size(px(13.));
         let fixing = self.track.fixing(tree, pr);
         if page.failed || !has_acts(page, pr, fixing.is_some()) {
             return None;
@@ -214,7 +208,7 @@ impl PrSide {
             format!("{title}: {why}")
         });
         let merging = busy.filter(|now| *now == MERGING);
-        let merge = (page.mine || ready).then(|| self.split(ready, merging, held, action.count() == 0 && !page.asked, cx));
+        let merge = (page.mine || page.asked || ready).then(|| self.split(ready, merging, held, action.count() == 0 && !page.asked, cx));
         let merge = merge.map(|m| m.when(busy.is_some() && merging.is_none(), |d| d.opacity(DIMMED)));
         let fix = self.fix_button(action, cx).map(|f| waits(f, None));
         let buttons: Vec<AnyElement> =

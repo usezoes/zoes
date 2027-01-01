@@ -982,6 +982,7 @@ impl Render for Desktop {
                     || this.session_panel_escape(window, cx)
                     || this.delegated_escape(window, cx)
                     || this.escape_unzooms(window, cx) && this.panels.update(cx, |p, cx| p.unzoom(cx))
+                    || this.overlay.is_none() && this.cancel_pr_review(window, cx)
                 {
                     cx.notify();
                 } else if this.overlay.as_ref().is_some_and(|o| *o != Overlay::Palette) {

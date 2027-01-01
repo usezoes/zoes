@@ -32,7 +32,6 @@ pub(crate) struct Side {
     pub(crate) sessions: HashMap<String, Session>,
     /// The project whose origin is the open PR's repository, where a session on it can start.
     pub(crate) project: Option<String>,
-    pub(crate) project_name: String,
     /// `None` when Settings turned the agent's writing off.
     pub(crate) asks: Option<Asker>,
     pub(crate) observe_only: bool,
