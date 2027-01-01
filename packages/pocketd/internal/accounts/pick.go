@@ -152,7 +152,8 @@ func (s *Store) MostLeft(provider, model string) (string, bool) {
 				unread++
 			}
 		}
-		return a.Usage.Peak() + startCost*float64(unread)
+		u := a.Usage.open(time.Now().UnixMilli())
+		return u.Peak() + startCost*float64(unread)
 	})
 	if ok {
 		s.started[provider+"/"+id] = append(s.started[provider+"/"+id], time.Now().UnixMilli())

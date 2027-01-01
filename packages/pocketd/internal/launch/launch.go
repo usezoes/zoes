@@ -200,6 +200,9 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 		prefer = l.childAccount(*w.Parent, s.Provider, s.Model)
 	}
 	picked := l.pick(s.Provider, s.Account, prefer)
+	if w.Parent != nil && s.Account != "" && picked != s.Account {
+		return Result{Err: fail(proto.CodeUnknownAccount, fmt.Sprintf("Account %q can't take a session now", s.Account))}
+	}
 	account, fl := l.account(s.Provider, picked)
 	if fl != nil {
 		return Result{Err: fl}

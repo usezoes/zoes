@@ -807,6 +807,7 @@ func TestARetriedCallGetsItsSessionEvenOnceTheAccountCantRunAnother(t *testing.T
 		f := newFixture(t)
 		f.host.accounts = map[string][]Account{"claude": {{ID: "home"}}}
 		f.ok(t, tool, args)
+		eventually(t, tool+" to launch", func() bool { return len(f.eff.launches()) == 1 })
 		f.host.accounts = nil
 		f.ok(t, tool, args)
 		if n := len(f.eff.launches()); n != 1 {

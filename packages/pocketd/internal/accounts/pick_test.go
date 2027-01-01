@@ -347,3 +347,14 @@ func TestAnAccountIsCheckedForWhatWouldMoveItsSessionElsewhere(t *testing.T) {
 		}
 	}
 }
+
+func TestAWindowThatResetSinceTheReadTakesNothingFromWhatIsLeft(t *testing.T) {
+	s := store(t)
+	signInCodex(t, s, BuiltIn, "me@home.dev")
+	work := add(t, s, "codex", "me@work.dev")
+	used(s, "codex", work, 20, 0)
+	s.usage["codex/"+BuiltIn] = Usage{Session: &Window{Percent: 100, ResetsAt: time.Now().Add(-time.Minute).UnixMilli()}}
+	if got, _ := s.MostLeft("codex", ""); got != BuiltIn {
+		t.Fatalf("beside an account at 20%%: %q", got)
+	}
+}
