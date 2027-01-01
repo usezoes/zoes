@@ -620,8 +620,7 @@ impl ComposerState {
                 branch.is_some().then(crate::composer::well::chevron),
                 branch.map(|b| b.px(px(6.)).into_any_element()),
             ];
-            let dot = (host.is_some() && account.is_some()).then(|| div().text_color(TEXT_4).child("·").into_any_element());
-            let right = [host.map(IntoElement::into_any_element), dot, account.map(IntoElement::into_any_element)];
+            let right = [host.map(IntoElement::into_any_element), account.map(IntoElement::into_any_element)];
             let context = crate::composer::well::context_row(left.into_iter().flatten(), right.into_iter().flatten());
             let footer = (hint.is_some() || said.is_some()).then(|| footer(None, None, None, hint, said, asking));
             (crate::composer::well::well(context, body).into_any_element(), footer)
