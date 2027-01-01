@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -85,6 +86,17 @@ func (f *fixture) say(t *testing.T, session string, items ...proto.Item) {
 		k.Item(session, 1, it)
 	}
 	k.Close()
+}
+
+// ordered counts the launches committed, run or not.
+func (f *fixture) ordered(t *testing.T) (n int) {
+	t.Helper()
+	if err := f.store.Tx(func(tx *orch.Tx) error {
+		return tx.QueryRow(`SELECT COUNT(*) FROM outbox WHERE kind IN (?, ?)`, orch.EffLaunch, orch.EffForkLaunch).Scan(&n)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 func (f *fixture) effectKinds() []string {
@@ -785,8 +797,8 @@ func TestEachToolThatStartsASessionTakesAnAccountOfItsAgent(t *testing.T) {
 			}
 		}
 		launches := func() []orch.Effect { return append(f.eff.launches(), f.eff.effects(orch.EffForkLaunch)...) }
-		if n := len(launches()); n != 0 {
-			t.Errorf("%s launched %d it refused", tool, n)
+		if n := f.ordered(t); n != 0 {
+			t.Fatalf("%s ordered %d it refused", tool, n)
 		}
 		f.ok(t, tool, fmt.Sprintf(args, "work", ""))
 		eventually(t, tool+" to launch", func() bool { return len(launches()) == 1 })
@@ -806,12 +818,16 @@ func TestARetriedCallGetsItsSessionEvenOnceTheAccountCantRunAnother(t *testing.T
 	} {
 		f := newFixture(t)
 		f.host.accounts = map[string][]Account{"claude": {{ID: "home"}}}
-		f.ok(t, tool, args)
-		eventually(t, tool+" to launch", func() bool { return len(f.eff.launches()) == 1 })
+		first := f.ok(t, tool, args)
 		f.host.accounts = nil
-		f.ok(t, tool, args)
-		if n := len(f.eff.launches()); n != 1 {
-			t.Errorf("%s launched %d", tool, n)
+		again := f.ok(t, tool, args)
+		for _, id := range []string{"taskId", "threadId", "threads"} {
+			if !reflect.DeepEqual(again[id], first[id]) {
+				t.Errorf("%s gave %v, then %v", tool, first[id], again[id])
+			}
+		}
+		if n := f.ordered(t); n != 1 {
+			t.Errorf("%s ordered %d", tool, n)
 		}
 	}
 }
