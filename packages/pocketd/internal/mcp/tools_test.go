@@ -769,3 +769,48 @@ func TestAHostPathIsAnAbsolutePathOnAnyOSWrittenAsTheHostListsIt(t *testing.T) {
 		}
 	}
 }
+
+func TestEachToolThatStartsASessionTakesAnAccountOfItsAgent(t *testing.T) {
+	for tool, args := range map[string]string{
+		"delegate_task":        `{"task":"x","target":{"account":%q,"agent":"codex"%s}}`,
+		"zoes_thread_launch":   `{"prompt":"x","target":{"account":%q,"agent":"codex"%s}}`,
+		"create_threads":       `{"threads":[{"prompt":"x","target":{"account":%q,"agent":"codex"%s}}]}`,
+		"zoes_thread_transfer": `{"action":"fork","target":{"account":%q,"agent":"codex"%s}}`,
+	} {
+		f := newFixture(t)
+		f.host.accounts = map[string][]Account{"codex": {{ID: "work"}}, "claude": {{ID: "home"}}}
+		for _, bad := range [][2]string{{"home", ""}, {"work", `,"environmentId":"auto"`}, {"work", `,"environmentId":"devbox"`}} {
+			if sc, isErr := f.call(t, tool, fmt.Sprintf(args, bad[0], bad[1])); !isErr {
+				t.Errorf("%s on %v: %v", tool, bad, sc)
+			}
+		}
+		launches := func() []orch.Effect { return append(f.eff.launches(), f.eff.effects(orch.EffForkLaunch)...) }
+		if n := len(launches()); n != 0 {
+			t.Errorf("%s launched %d it refused", tool, n)
+		}
+		f.ok(t, tool, fmt.Sprintf(args, "work", ""))
+		eventually(t, tool+" to launch", func() bool { return len(launches()) == 1 })
+		var p orch.LaunchPayload
+		json.Unmarshal(launches()[0].Payload, &p)
+		if p.Account != "work" {
+			t.Errorf("%s launched on %q", tool, p.Account)
+		}
+	}
+}
+
+func TestARetriedCallGetsItsSessionEvenOnceTheAccountCantRunAnother(t *testing.T) {
+	for tool, args := range map[string]string{
+		"delegate_task":      `{"task":"x","target":{"account":"home"},"clientRequestId":"r"}`,
+		"zoes_thread_launch": `{"prompt":"x","target":{"account":"home"},"clientRequestId":"r"}`,
+		"create_threads":     `{"threads":[{"prompt":"x","target":{"account":"home"}}],"clientRequestId":"r"}`,
+	} {
+		f := newFixture(t)
+		f.host.accounts = map[string][]Account{"claude": {{ID: "home"}}}
+		f.ok(t, tool, args)
+		f.host.accounts = nil
+		f.ok(t, tool, args)
+		if n := len(f.eff.launches()); n != 1 {
+			t.Errorf("%s launched %d", tool, n)
+		}
+	}
+}

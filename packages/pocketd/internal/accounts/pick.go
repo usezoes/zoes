@@ -61,13 +61,7 @@ func (s *Store) Pick(provider, id, prefer string) (string, error) {
 		}
 	}
 	all := s.List(func(string, string) int { return 0 })
-	listed := func(id string) *Account {
-		i := slices.IndexFunc(all, func(a Account) bool { return a.Provider == provider && a.ID == id && !a.Pending })
-		if i < 0 {
-			return nil
-		}
-		return &all[i]
-	}
+	listed := func(id string) *Account { return accountIn(all, provider, id) }
 	def, _ := s.Resolve(provider, "")
 	order := []string{id, prefer, def}
 	for _, a := range all {
@@ -75,7 +69,7 @@ func (s *Store) Pick(provider, id, prefer string) (string, error) {
 	}
 	picked := BuiltIn
 	for _, c := range order {
-		if a := listed(c); a != nil && (a.SignedIn || provider == providers.Antigravity.ID && c == BuiltIn && s.agy.unread()) {
+		if a := listed(c); a != nil && s.startable(*a) {
 			picked = c
 			break
 		}
@@ -94,27 +88,87 @@ func (s *Store) Pick(provider, id, prefer string) (string, error) {
 	return picked, nil
 }
 
+func accountIn(all []Account, provider, id string) *Account {
+	i := slices.IndexFunc(all, func(a Account) bool { return a.Provider == provider && a.ID == id && !a.Pending })
+	if i < 0 {
+		return nil
+	}
+	return &all[i]
+}
+
+// startable is whether a session can start on a: signed in, or Antigravity's built-in one before agy has answered.
+func (s *Store) startable(a Account) bool {
+	return a.SignedIn || a.Provider == providers.Antigravity.ID && a.ID == BuiltIn && s.agy.unread()
+}
+
+// Check is why a session of model can't run on provider's account id itself, where Pick would give way to another; nil when it can.
+func (s *Store) Check(provider, id, model string) error {
+	a := accountIn(s.List(func(string, string) int { return 0 }), provider, id)
+	switch {
+	case a == nil:
+		return ErrUnknown
+	case !s.startable(*a):
+		return ErrNotSignedIn
+	case s.stops(*a, model):
+		return ErrAtLimit
+	}
+	return nil
+}
+
 // Best is the signed-in account of provider other than except with the most
 // left of its limits, as of the last usage read, one never read coming last;
 // false when every one is at a limit that stops model, "" being any. An
 // account signed in as the same person as another isn't one to move to.
 func (s *Store) Best(provider, except, model string) (string, bool) {
-	return s.best(provider, except, func(a Account) bool { return s.stops(a, model) })
+	return s.best(provider, except, func(a Account) bool { return s.stops(a, model) }, peakOf)
 }
 
 // Roomy is Best among the accounts last read as not near a limit. One never
 // read may be, so it isn't worth leaving an account that still works for.
 func (s *Store) Roomy(provider, except, model string) (string, bool) {
-	return s.best(provider, except, func(a Account) bool { return a.Usage == nil || a.Usage.Near() || s.stops(a, model) })
+	return s.best(provider, except, s.roomless(model), peakOf)
 }
 
-func (s *Store) best(provider, except string, full func(Account) bool) (string, bool) {
+func (s *Store) roomless(model string) func(Account) bool {
+	return func(a Account) bool { return a.Usage == nil || a.Usage.Near() || s.stops(a, model) }
+}
+
+// startCost is how much of a limit, in percent, a session counts as using until its account's usage is read again.
+const startCost = 5
+
+// MostLeft is the account a new session of model shares provider's work onto: the one with the most left among those
+// last read as not near a limit, false when there is none. Each call counts as a session started there, so that
+// sessions starting together don't all land on one account.
+func (s *Store) MostLeft(provider, model string) (string, bool) {
+	s.choosing.Lock()
+	defer s.choosing.Unlock()
+	if s.started == nil {
+		s.started = map[string][]int64{}
+	}
+	id, ok := s.best(provider, "", s.roomless(model), func(a Account) float64 {
+		unread := 0
+		for _, at := range s.started[provider+"/"+a.ID] {
+			if at >= a.Usage.At {
+				unread++
+			}
+		}
+		return a.Usage.Peak() + startCost*float64(unread)
+	})
+	if ok {
+		s.started[provider+"/"+id] = append(s.started[provider+"/"+id], time.Now().UnixMilli())
+	}
+	return id, ok
+}
+
+func peakOf(a Account) float64 { return a.Usage.Peak() }
+
+func (s *Store) best(provider, except string, full func(Account) bool, used func(Account) float64) (string, bool) {
 	best, ok, unread, peak := "", false, false, 0.0
 	for _, a := range s.List(func(string, string) int { return 0 }) {
 		if a.Provider != provider || a.ID == except || a.Same != "" || a.Pending || !a.SignedIn || full(a) {
 			continue
 		}
-		u, p := a.Usage == nil, a.Usage.Peak()
+		u, p := a.Usage == nil, used(a)
 		if !ok || unread && !u || unread == u && p < peak {
 			best, ok, unread, peak = a.ID, true, u, p
 		}
@@ -179,5 +233,20 @@ func (s *Store) SetAutoSwitch(on bool) error {
 	defer s.mu.Unlock()
 	x := s.load()
 	x.AutoSwitch = &on
+	return s.save(x)
+}
+
+// Spread is whether a session an agent starts goes to the account with the most left, rather than the agent's own.
+func (s *Store) Spread() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.load().Spread
+}
+
+func (s *Store) SetSpread(on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	x := s.load()
+	x.Spread = on
 	return s.save(x)
 }

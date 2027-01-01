@@ -109,6 +109,8 @@ type (
 		HostProject     string `json:"hostProject,omitempty"`
 		// RequiresOS is "macos" or "linux", or "" for any OS.
 		RequiresOS string `json:"requiresOs,omitempty"`
+		// Account is the account of Agent the call names; "" leaves the choice to the launch.
+		Account string `json:"account,omitempty"`
 		// OutsideGit is the caller's Project not being a git repository, which the tool finds.
 		OutsideGit bool `json:"outsideGit,omitempty"`
 		// Project is the project the call names, for a caller in none; a path here, ignored with an Environment.
@@ -167,6 +169,7 @@ type (
 		HostProject string `json:"hostProject,omitempty"`
 		RequiresOS  string `json:"requiresOs,omitempty"`
 		SteppedDown string `json:"steppedDown,omitempty"`
+		Account     string `json:"account,omitempty"`
 	}
 	TurnPayload struct {
 		Handoff *proto.ChatHandoff `json:"handoff,omitempty"`
@@ -214,6 +217,7 @@ type (
 		TargetID    string `json:"targetId,omitempty"`
 		Agent       string `json:"agent,omitempty"`
 		Model       string `json:"model,omitempty"`
+		Account     string `json:"account,omitempty"`
 		Isolation   string `json:"isolation,omitempty"`
 		Title       string `json:"title,omitempty"`
 		Prompt      string `json:"prompt,omitempty"`
@@ -307,6 +311,7 @@ func decide(st State, cmd Command) (Decision, error) {
 		if err := macFull(st); err != nil {
 			return Decision{}, err
 		}
+		p.Caller = cmd.Session
 		e := effect("launch:"+cmd.ID, EffLaunch, p)
 		e.Then = CmdSessionLaunched
 		return Decision{Effects: []Effect{e}, Result: map[string]string{"status": "starting", "access": p.Access, "steppedDown": p.SteppedDown}}, nil
@@ -874,7 +879,7 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	}
 	t := Delegation{TaskID: p.TaskID, ParentID: parent.ID, Title: title, Role: p.Role, Agent: p.Agent, Model: p.Model, Effort: p.Effort, Brief: p.Brief,
 		Isolation: isolation, Mode: mode, Status: TaskQueued, Access: access, SteppedDown: stepped, SteppedDownByMachine: byMachine, CompletionWake: wake, Delivery: DeliverNone,
-		PlacedAuto: p.Environment == "auto", ClientRequestID: p.ClientRequestID, ParentTurn: st.Turn, Environment: p.Environment, HostProject: cmp.Or(named, p.HostProject), RequiresOS: p.RequiresOS, CreatedAt: st.Now}
+		PlacedAuto: p.Environment == "auto", ClientRequestID: p.ClientRequestID, ParentTurn: st.Turn, Environment: p.Environment, HostProject: cmp.Or(named, p.HostProject), RequiresOS: p.RequiresOS, Account: p.Account, CreatedAt: st.Now}
 	if t.TaskID == "" {
 		t.TaskID = ids.next("task")
 	}
@@ -906,7 +911,7 @@ func launchEffect(t Delegation, parent Session) Effect {
 	}
 	e := effect("launch:"+t.TaskID, EffLaunch, LaunchPayload{TaskID: t.TaskID, Parent: parent.ID, Agent: t.Agent, Model: t.Model, Effort: t.Effort, Access: t.Access,
 		Prompt: t.Brief, Title: t.Title, Project: project, Cwd: cwd, Checkout: checkout, Depth: parent.Depth + 1, CreatedBy: "agent", Rel: "subagent", Chat: true,
-		Env: t.Environment, HostProject: t.HostProject, RequiresOS: t.RequiresOS})
+		Env: t.Environment, HostProject: t.HostProject, RequiresOS: t.RequiresOS, Account: t.Account})
 	e.Then, e.Else = CmdDelegateStarted, CmdDelegateFailed
 	return e
 }
@@ -1305,7 +1310,7 @@ func transfer(st State, cmd Command, p TransferPayload, ids *idSeq) (Decision, e
 		if p.Isolation == "worktree" && s.Project != "" {
 			checkout = "worktree"
 		}
-		lp := LaunchPayload{TransferID: id, Parent: s.ID, Agent: agent, Model: p.Model, Access: access, Prompt: p.Prompt, Title: cmp.Or(p.Title, s.Title), Project: s.Project, Cwd: s.Cwd,
+		lp := LaunchPayload{TransferID: id, Parent: s.ID, Agent: agent, Model: p.Model, Account: p.Account, Access: access, Prompt: p.Prompt, Title: cmp.Or(p.Title, s.Title), Project: s.Project, Cwd: s.Cwd,
 			Checkout: checkout, Depth: s.Depth, CreatedBy: "agent", Rel: "fork", Chat: true}
 		if p.Native && agent == s.Agent && s.Conversation != "" {
 			lp.Fork = s.ID

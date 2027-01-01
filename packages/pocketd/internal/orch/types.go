@@ -198,6 +198,7 @@ type Delegation struct {
 	Environment     string      `json:"environmentId,omitempty"`
 	HostProject     string      `json:"hostProject,omitempty"`
 	RequiresOS      string      `json:"requiresOs,omitempty"`
+	Account         string      `json:"account,omitempty"`
 	CreatedAt       int64       `json:"createdAt"`
 	SettledAt       int64       `json:"settledAt,omitempty"`
 	PR              proto.PRRef `json:"pr,omitzero"`

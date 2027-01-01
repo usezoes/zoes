@@ -265,3 +265,85 @@ func TestSessionsChoosingAtOnceShareTheReads(t *testing.T) {
 		t.Fatalf("read %q", reads)
 	}
 }
+
+func TestSessionsStartingTogetherSpreadOverTheAccounts(t *testing.T) {
+	s := store(t)
+	signInClaude(t, s, BuiltIn, "me@home.dev")
+	work := add(t, s, "claude", "me@work.dev")
+	used(s, "claude", BuiltIn, 10, 20)
+	used(s, "claude", work, 30, 5)
+	var mu sync.Mutex
+	given := map[string]int{}
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Go(func() {
+			id, _ := s.MostLeft("claude", "")
+			mu.Lock()
+			given[id]++
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+	if given[BuiltIn] != 4 || given[work] != 2 {
+		t.Fatalf("20%% and 30%% used, six sessions: %v", given)
+	}
+}
+
+func TestANewReadOfAnAccountCountsTheSessionsStartedBeforeIt(t *testing.T) {
+	s := store(t)
+	signInClaude(t, s, BuiltIn, "me@home.dev")
+	work := add(t, s, "claude", "me@work.dev")
+	used(s, "claude", BuiltIn, 10, 0)
+	used(s, "claude", work, 14, 0)
+	if got, _ := s.MostLeft("claude", ""); got != BuiltIn {
+		t.Fatalf("first: %q", got)
+	}
+	s.usage["claude/"+BuiltIn] = Usage{Session: &Window{Percent: 11}, At: time.Now().Add(time.Second).UnixMilli()}
+	if got, _ := s.MostLeft("claude", ""); got != BuiltIn {
+		t.Fatalf("read again at 11%%, beside 14%%: %q", got)
+	}
+}
+
+func TestOnlyAnAccountReadWithRoomHasTheMostLeft(t *testing.T) {
+	s := store(t)
+	signInClaude(t, s, BuiltIn, "me@home.dev")
+	work := add(t, s, "claude", "me@work.dev")
+	if got, ok := s.MostLeft("claude", ""); ok {
+		t.Fatalf("with no usage read: %q", got)
+	}
+	used(s, "claude", BuiltIn, 85, 0)
+	if got, ok := s.MostLeft("claude", ""); ok {
+		t.Fatalf("with one near its limit and one never read: %q", got)
+	}
+	used(s, "claude", work, 84, 0)
+	if got, _ := s.MostLeft("claude", ""); got != work {
+		t.Fatalf("with room on work: %q", got)
+	}
+	os.Remove(s.Dir("claude", work) + "/.claude.json")
+	if got, ok := s.MostLeft("claude", ""); ok {
+		t.Fatalf("with work signed out: %q", got)
+	}
+}
+
+func TestAnAccountIsCheckedForWhatWouldMoveItsSessionElsewhere(t *testing.T) {
+	s := store(t)
+	signInClaude(t, s, BuiltIn, "me@home.dev")
+	work := add(t, s, "claude", "me@work.dev")
+	used(s, "claude", work, 99, 0)
+	if err := s.Check("claude", work, ""); err != nil {
+		t.Fatalf("near its limit: %v", err)
+	}
+	used(s, "claude", work, 100, 0)
+	if err := s.Check("claude", work, ""); err != ErrAtLimit {
+		t.Fatalf("at its limit: %v", err)
+	}
+	os.Remove(s.Dir("claude", work) + "/.claude.json")
+	if err := s.Check("claude", work, ""); err != ErrNotSignedIn {
+		t.Fatalf("signed out: %v", err)
+	}
+	for provider, id := range map[string]string{"claude": "gone", "codex": work, "pi": BuiltIn} {
+		if err := s.Check(provider, id, ""); err != ErrUnknown {
+			t.Fatalf("%s %s: %v", provider, id, err)
+		}
+	}
+}

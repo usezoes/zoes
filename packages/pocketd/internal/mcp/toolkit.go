@@ -29,6 +29,27 @@ type AgentKind struct {
 	Access    []string `json:"access,omitempty"`
 	NeverAsks bool     `json:"alwaysFull,omitempty"`
 	Parent    bool     `json:"canDelegate"`
+	// Accounts are the sign-ins here target.account can name.
+	Accounts []Account `json:"accounts,omitempty"`
+}
+
+// Account is one of an agent's sign-ins, without the email it signed in as.
+type Account struct {
+	ID       string `json:"id"`
+	Name     string `json:"name,omitempty"` // what the user called it
+	Plan     string `json:"plan,omitempty"`
+	SignedIn bool   `json:"signedIn"`
+	Default  bool   `json:"default,omitempty"`
+	Running  int    `json:"runningSessions,omitempty"`
+	AtLimit  bool   `json:"atLimit,omitempty"`
+	FiveHour *Used  `json:"fiveHour,omitempty"`
+	Week     *Used  `json:"week,omitempty"`
+	ReadAt   string `json:"usageReadAt,omitempty"`
+}
+
+type Used struct {
+	Percent  float64 `json:"usedPercent"`
+	ResetsAt string  `json:"resetsAt,omitempty"`
 }
 
 // Host is the rest of pocketd as the tools need it.
@@ -44,6 +65,10 @@ type Host interface {
 	Models(kind string) []string
 	// Efforts is the reasoning efforts an agent kind's CLI lists with its models.
 	Efforts(kind string) []string
+	// Accounts is an agent kind's sign-ins with their usage; asking may read it again.
+	Accounts(kind string) []Account
+	// CheckAccount is why a session of kind and model can't run on account id.
+	CheckAccount(kind, id, model string) error
 	// Dirty says whether cwd has uncommitted changes.
 	Dirty(cwd string) bool
 	// OutsideGit says whether the Project holding cwd isn't a git repository.

@@ -61,6 +61,8 @@ pub(crate) struct Accounts {
     /// Whether each machine moves an agent at its account's limit to another; one too old to isn't listed.
     pub(crate) auto_switch: HashMap<Host, bool>,
     pub(crate) claude_usage: HashMap<Host, bool>,
+    /// Whether each machine starts agents' sessions on the account with the most left; one too old to isn't listed.
+    pub(crate) spread: HashMap<Host, bool>,
     /// Each machine's backup models by agent; one too old to keep any isn't listed.
     pub(crate) backups: HashMap<Host, BTreeMap<String, Vec<daemon::Backup>>>,
     /// Machines whose list or usage is being read.
@@ -179,7 +181,7 @@ impl Accounts {
             Some(backups) => _ = self.backups.insert(host.clone(), backups),
             None => _ = self.backups.remove(host),
         }
-        for (settings, value) in [(&mut self.auto_switch, m.auto_switch), (&mut self.claude_usage, m.claude_usage)] {
+        for (settings, value) in [(&mut self.auto_switch, m.auto_switch), (&mut self.claude_usage, m.claude_usage), (&mut self.spread, m.spread)] {
             if let Some(on) = value {
                 settings.insert(host.clone(), on);
             } else {
@@ -221,6 +223,10 @@ impl Accounts {
 
 pub(crate) fn claude_usage_op(on: bool) -> Value {
     json!({"op": "accounts.claudeusage", "text": if on { "on" } else { "off" }})
+}
+
+pub(crate) fn spread_op(on: bool) -> Value {
+    json!({"op": "accounts.spread", "text": if on { "on" } else { "off" }})
 }
 
 pub(crate) fn host_of(project: Option<&str>) -> Host {
@@ -545,7 +551,7 @@ impl Desktop {
     pub(crate) fn account_op(&mut self, host: Host, msg: Value, cx: &mut Context<Self>) {
         let Some(reach) = self.machine(&host) else { return };
         let backups = msg["op"] == "accounts.backups";
-        let change = backups || msg["op"] == "accounts.claudeusage";
+        let change = backups || msg["op"] == "accounts.claudeusage" || msg["op"] == "accounts.spread";
         if backups {
             self.accounts.set_backups(&host, &msg);
         }
@@ -1018,6 +1024,15 @@ mod tests {
         assert_eq!(accounts.auto_switch.get(&None), Some(&false));
         accounts.take(&None, reply(None));
         assert_eq!((accounts.auto_switch.get(&None), accounts.list(&None).len()), (None, 1));
+    }
+
+    #[test]
+    fn a_machine_whose_pocketd_names_no_spreading_shows_no_toggle() {
+        let mut accounts = Accounts::default();
+        accounts.take(&None, serde_json::from_value(json!({"spread": false})).unwrap());
+        assert_eq!(accounts.spread.get(&None), Some(&false));
+        accounts.take(&None, daemon::Msg::default());
+        assert_eq!(accounts.spread.get(&None), None);
     }
 
     fn screen(output: &str) -> Vec<String> {

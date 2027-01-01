@@ -22,6 +22,10 @@ import Docs from "../../layouts/Docs.astro";
 		<p>Zoes checks Codex and Antigravity usage every five minutes while the app is open.</p>
 		<p>With a second account for the same agent, <strong>Switch accounts near a limit</strong> moves a session to the account with the most usage left. The next message moves it at 85% of the five-hour limit or 95% of the weekly one, once Zoes has read the usage of an account with room, and a turn that hits a limit continues on the new account. A session you started on a chosen account stays there until it hits the limit. Switching is on until you turn it off.</p>
 
+		<h2 id="agents-sessions">Share out the sessions agents start</h2>
+		<p>A session that an agent starts on the same machine uses the account of the agent that starts it, when both are the same kind of agent. Turn on <strong>Spread the sessions agents start over accounts</strong> to send each one to the account with the most usage left instead. The account chosen for a project comes before both. Zoes can compare only accounts whose usage it has read, so turn on <strong>Claude Code usage access</strong> for Claude Code. It then checks each account at most once every four minutes when it places a session or an agent lists the accounts.</p>
+		<p>An agent can also pick the account itself. It sees each account’s ID, the name you gave it, its plan and its usage, never its email or login. Rename your accounts so that an agent can tell them apart.</p>
+
 		<h2 id="backup-models">Continue on a backup model</h2>
 		<p>With <strong>Switch accounts near a limit</strong> on, list up to eight models for Claude Code and for Codex under <strong>Backup models</strong>, in the order to try them. One account is enough. When every account is at its limit, the session continues on the first one that has usage left, and returns to its own model after the reset. The list starts empty. A backup from another agent receives the conversation so far, so Settings names that agent next to it. A message that an agent or an automation sent never continues on another agent.</p>
 

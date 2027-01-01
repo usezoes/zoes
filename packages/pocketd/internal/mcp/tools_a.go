@@ -178,10 +178,23 @@ type target struct {
 	Effort      string `json:"effort,omitempty"`
 	Environment string `json:"environmentId,omitempty"`
 	Project     string `json:"projectId,omitempty"`
+	Account     string `json:"account,omitempty"`
 }
 
 const targetSchema = `{"type":"object","properties":{"agent":{"type":"string","description":"Agent id from orchestrator_capabilities. Default: your own agent."},"model":{"type":"string"},"effort":{"type":"string"},` +
+	`"account":{"type":"string","description":"Id of one of the agent's accounts on this machine, from orchestrator_capabilities. Without it, Zoes picks: the project's account, else yours or the one with the most left, as the user set. Not with environmentId."},` +
 	`"environmentId":{"type":"string","description":"A linked host id, or auto to place a task on the eligible Machine with the most free memory, passing over CPU-saturated ones. Without it, runs where the caller runs."},"projectId":{"type":"string","description":"With environmentId: the host project, by path there or by name. Default: the one named like yours."}}}`
+
+// A retried command has its session already, whatever its account has come to since.
+func (t target) checkAccount(c *Call, agent, command string) error {
+	switch {
+	case t.Account == "" || c.Host.Engine().Ran(command):
+		return nil
+	case t.Environment != "":
+		return fail(orch.CodeInvalid, "target.account names an account on this "+machine.Word+"; leave it out with environmentId")
+	}
+	return c.Host.CheckAccount(agent, t.Account, t.Model)
+}
 
 // onHost is the path of the project on t's host a session runs in: t.Project, else the one named like the caller's.
 func onHost(ctx context.Context, c *Call, t target, title string, worktree bool) (string, error) {
@@ -253,7 +266,7 @@ func windowsAbs(s string) bool {
 func groupA() []Tool {
 	return []Tool{
 		{Name: "orchestrator_capabilities", Group: "A",
-			Description: "What Zoes can run: agents with their models and access, who can delegate, the limits, this session, and the Machines an auto task can go to. Call before delegate_task.",
+			Description: "What Zoes can run: agents with their models, access, and accounts with the usage last read, who can delegate, the limits, this session, and the Machines an auto task can go to. Call before delegate_task.",
 			Schema:      `{"type":"object","properties":{"search":{"type":"string","description":"Filter models by this text."}}}`,
 			Run:         capabilities},
 		{Name: "delegate_task", Group: "A",
@@ -334,6 +347,7 @@ func capabilities(ctx context.Context, c *Call) (any, error) {
 			if len(agents[i].Efforts) == 0 {
 				agents[i].Efforts = c.Host.Efforts(agents[i].ID)
 			}
+			agents[i].Accounts = c.Host.Accounts(agents[i].ID)
 		})
 	}
 	wg.Wait()
@@ -403,6 +417,10 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	if agent == "" {
 		agent = c.Caller.Provider
 	}
+	id := commandID(c, "delegate_task", p.ClientRequestID)
+	if err := p.Target.checkAccount(c, agent, id); err != nil {
+		return nil, err
+	}
 	if sharing, ok := c.Host.(interface{ CheckTaskTarget(string) error }); ok {
 		if err := sharing.CheckTaskTarget(p.Target.Environment); err != nil {
 			return nil, err
@@ -416,9 +434,9 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 			return nil, err
 		}
 	}
-	r, err := c.dispatch(orch.NewCommand(commandID(c, "delegate_task", p.ClientRequestID), orch.CmdDelegate, c.Caller.ID, orch.DelegatePayload{
+	r, err := c.dispatch(orch.NewCommand(id, orch.CmdDelegate, c.Caller.ID, orch.DelegatePayload{
 		Agent: agent, Model: p.Target.Model, Effort: p.Target.Effort, Title: p.Title, Brief: p.Task, Role: p.Role, Isolation: p.Isolation, Mode: p.Mode, CompletionWake: p.CompletionWake, ClientRequestID: p.ClientRequestID,
-		Environment: p.Target.Environment, HostProject: hostProject, OutsideGit: c.Host.OutsideGit(cmp.Or(p.Project, c.Caller.Cwd)), Project: p.Project, RequiresOS: p.Requires.OS}))
+		Environment: p.Target.Environment, HostProject: hostProject, OutsideGit: c.Host.OutsideGit(cmp.Or(p.Project, c.Caller.Cwd)), Project: p.Project, RequiresOS: p.Requires.OS, Account: p.Target.Account}))
 	if err != nil {
 		return nil, err
 	}
@@ -602,7 +620,7 @@ func launchPayload(c *Call, prompt, title string, t target) (orch.LaunchPayload,
 	if !known {
 		return orch.LaunchPayload{}, fail(orch.CodeInvalid, "Unknown agent "+agent)
 	}
-	return orch.LaunchPayload{Agent: agent, Model: t.Model, Effort: t.Effort, Access: c.Caller.Access, Prompt: prompt, Title: title, Project: c.Caller.Project,
+	return orch.LaunchPayload{Account: t.Account, Agent: agent, Model: t.Model, Effort: t.Effort, Access: c.Caller.Access, Prompt: prompt, Title: title, Project: c.Caller.Project,
 		Cwd: c.Caller.Cwd, Checkout: "shared", CreatedBy: "agent", Chat: true}, nil
 }
 
@@ -622,6 +640,7 @@ func createThreads(ctx context.Context, c *Call) (any, error) {
 		return nil, fail(orch.CodeInvalid, "threads takes 1 to 20 sessions")
 	}
 	payloads := make([]orch.LaunchPayload, len(p.Threads))
+	ids := make([]string, len(p.Threads))
 	for i, t := range p.Threads {
 		if t.Target.Environment != "" {
 			return nil, fail(orch.CodeUnsupported, "create_threads runs on this "+machine.Word+"; use zoes_thread_launch for a linked host")
@@ -630,17 +649,19 @@ func createThreads(ctx context.Context, c *Call) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if id := commandID(c, "create_threads", p.ClientRequestID); id != "" {
+			ids[i] = fmt.Sprintf("%s:%d", id, i)
+		}
+		if err := t.Target.checkAccount(c, lp.Agent, ids[i]); err != nil {
+			return nil, err
+		}
 		payloads[i] = lp
 	}
 	deadline := time.Now().Add(MaxWait)
 	receipts := make([]orch.Receipt, len(payloads))
 	refused := make([]error, len(payloads))
 	for i, lp := range payloads {
-		id := commandID(c, "create_threads", p.ClientRequestID)
-		if id != "" {
-			id = fmt.Sprintf("%s:%d", id, i)
-		}
-		receipts[i], refused[i] = c.dispatch(orch.NewCommand(id, orch.CmdSessionCreate, c.Caller.ID, lp))
+		receipts[i], refused[i] = c.dispatch(orch.NewCommand(ids[i], orch.CmdSessionCreate, c.Caller.ID, lp))
 	}
 	if !slices.Contains(refused, nil) {
 		return nil, refused[0]
@@ -684,6 +705,10 @@ func threadLaunch(ctx context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	command := commandID(c, "zoes_thread_launch", p.ClientRequestID)
+	if err := p.Target.checkAccount(c, lp.Agent, command); err != nil {
+		return nil, err
+	}
 	if p.Checkout.Project != "" {
 		lp.Project, lp.Cwd = p.Checkout.Project, ""
 	}
@@ -712,7 +737,7 @@ func threadLaunch(ctx context.Context, c *Call) (any, error) {
 	} else if lp.Project == "" {
 		return nil, fail(orch.CodeInvalid, "This session isn't in a project; name checkout.project")
 	}
-	r, err := c.dispatch(orch.NewCommand(commandID(c, "zoes_thread_launch", p.ClientRequestID), orch.CmdSessionCreate, c.Caller.ID, lp))
+	r, err := c.dispatch(orch.NewCommand(command, orch.CmdSessionCreate, c.Caller.ID, lp))
 	if err != nil {
 		return nil, err
 	}
