@@ -1,6 +1,7 @@
 import type { Check, Pr } from "./gh-prs";
 
-const LONG_REPO = "northwind-industries-holdings/warehouse-inventory-synchronisation-service-and-shelf-label-printer";
+export const SHORT_REPO = "a/b";
+export const LONG_REPO = "northwind-industries-holdings/warehouse-inventory-synchronisation-service-and-shelf-label-printer";
 const LONG_LOGIN = "aleksandra-wisniewska-kowalczyk_nwind";
 const times = <T>(n: number, of: (i: number) => T) => Array.from({ length: n }, (_, i) => of(i));
 
@@ -31,7 +32,7 @@ pnpm --filter @northwind/warehouse-inventory-synchronisation-service run test:in
 ${"The warehouse closes the socket after 30 seconds, and the shelf it stopped at is lost with it. ".repeat(12)}`;
 
 const mine = (number: number, title: string, more: Partial<Pr> = {}): Pr => ({
-  repo: "a/b", number, title, author: "sam_s", branch: "b", ago: number, add: 1, del: 0, checks: [["test", "SUCCESS"]], body: "", sees: ["sam_s"], ...more,
+  repo: SHORT_REPO, number, title, author: "sam_s", branch: "b", ago: number, add: 1, del: 0, checks: [["test", "SUCCESS"]], body: "", sees: ["sam_s"], ...more,
 });
 const theirs = (number: number, title: string, more: Partial<Pr> = {}) =>
   mine(number, title, { author: "j_", asked: ["sam_s"], review: "REVIEW_REQUIRED", blocked: true, ...more });

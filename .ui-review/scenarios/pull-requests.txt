@@ -1,4 +1,4 @@
-# The Pull requests page: the list, a PR's tabs, a filter, then a merge that takes its PR off the list.
+# The Pull requests page: the list, a PR's tabs, a filter, then a merge that moves the PR below the open ones.
 fixture sessions
 env FIXTURE_GH_PRS=1
 key cmd-k
@@ -7,6 +7,9 @@ wait 300
 key enter
 wait 3500
 shot pull-requests
+click #Checks
+wait 400
+shot pull-requests-checks
 click #Conversation
 wait 500
 shot pull-requests-conversation
@@ -15,11 +18,11 @@ wait 1500
 shot pull-requests-files
 hand-click #triage-filter
 wait 300
-click #triage-filter-kind-2
+click #triage-filter-kind-0
 wait 300
-click #triage-choice-2
+click #triage-choice-0
 wait 300
-key escape
+click #triage-filter-done
 wait 300
 shot pull-requests-filtered
 click #triage-reset

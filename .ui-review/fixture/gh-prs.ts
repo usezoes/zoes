@@ -75,12 +75,16 @@ const refuse = (why: string): never => { console.error(why); process.exit(1); };
 const change = (f: () => void) => { f(); writeFileSync(kept, JSON.stringify(prs)); };
 const flag = (name: string) => args.flatMap((a, i) => (a === "-f" || a === "-F") && args[i + 1]?.startsWith(`${name}=`) ? [args[i + 1].slice(name.length + 1)] : [])[0] ?? "";
 const runUrl = (p: Pr, i: number) => `https://github.com/${p.repo}/actions/runs/${p.number}${i}/job/1`;
-const check = (p: Pr) => ([name, o]: Check, i: number) => ({ __typename: "CheckRun", name, status: o === "RUNNING" ? "IN_PROGRESS" : "COMPLETED", conclusion: o === "RUNNING" ? null : o, detailsUrl: runUrl(p, i) });
+const check = (p: Pr) => ([name, o]: Check, i: number) => ({
+  __typename: "CheckRun", name, workflowName: "CI", status: o === "RUNNING" ? "IN_PROGRESS" : "COMPLETED", conclusion: o === "RUNNING" ? null : o, detailsUrl: runUrl(p, i),
+  startedAt: at(p.ago), completedAt: o === "RUNNING" ? null : at(p.ago - (22 + i * 19) / 3600),
+});
+const labels = (p: Pr) => (p.labels ?? []).map((name) => ({ name, color: name === "bug" ? "d73a4a" : name === "feature" ? "22863a" : "8e4ec6" }));
 const state = (p: Pr) => ({ state: p.state ?? "OPEN", isDraft: !!p.draft, mergeable: p.mergeable ?? "MERGEABLE", mergeStateStatus: p.blocked ? "BLOCKED" : "CLEAN", reviewDecision: p.review ?? "" });
 
 const view = (p: Pr) => ({
   ...state(p), number: p.number, title: p.title, url: urlOf(p), body: p.body, headRefOid: `${p.number}`.padEnd(40, "a"), baseRefName: p.base ?? "main", author: { login: p.author }, createdAt: at(p.ago + 20),
-  statusCheckRollup: p.checks.map(check(p)), labels: (p.labels ?? []).map((name) => ({ name, color: "8e4ec6" })), additions: p.add, deletions: p.del,
+  statusCheckRollup: p.checks.map(check(p)), labels: labels(p), additions: p.add, deletions: p.del,
   latestReviews: [...(p.approvedBy ?? []).map((login) => ({ author: { login }, state: "APPROVED" })), ...(p.review === "CHANGES_REQUESTED" ? [{ author: { login: "rina_s" }, state: "CHANGES_REQUESTED" }] : [])],
   reviewRequests: (p.asked ?? []).map((login) => ({ login })), reviews: [],
   commits: [{ oid: `${p.number}`.padEnd(40, "b"), messageHeadline: p.title, authoredDate: at(p.ago + 20), authors: [{ login: p.author }] }],
@@ -118,10 +122,11 @@ function graphql() {
   const query = flag("query");
   if (query.includes("search(")) {
     const q = flag("q");
-    const mine = prs.filter((p) => p.sees.includes(me) && q.includes("is:open") === ((p.state ?? "OPEN") === "OPEN") && (!q.includes("review-requested") || p.asked?.includes(me)));
+    const repos = q.split(" ").filter((s) => s.startsWith("repo:")).map((s) => s.slice(5));
+    const mine = prs.filter((p) => repos.includes(p.repo.toLowerCase()) && p.sees.includes(me) && q.includes("is:open") === ((p.state ?? "OPEN") === "OPEN") && (!q.includes("review-requested") || p.asked?.includes(me)));
     const nodes = mine.sort((a, b) => a.ago - b.ago).map((p) => ({
       ...state(p), url: urlOf(p), number: p.number, title: p.title, createdAt: at(p.ago + 20), updatedAt: at(p.ago), additions: p.add, deletions: p.del, changedFiles: 3, baseRefName: p.base ?? "main",
-      headRefName: p.branch, author: { __typename: p.bot ? "Bot" : "User", login: p.author }, repository: { nameWithOwner: p.repo }, labels: { nodes: (p.labels ?? []).map((name) => ({ name })) },
+      headRefName: p.branch, author: { __typename: p.bot ? "Bot" : "User", login: p.author }, repository: { nameWithOwner: p.repo }, labels: { nodes: labels(p) },
       commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: p.checks.map(check(p)) } } } }] },
     }));
     return print({ data: { search: { issueCount: nodes.length, nodes: nodes.slice(0, Number(flag("n"))) } } });

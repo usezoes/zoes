@@ -1,0 +1,18 @@
+fixture sessions
+env FIXTURE_GH_PRS=1 FIXTURE_HOST_FILES=1
+click #aside-pull-requests
+wait 4000
+shot all
+hand-click #aside-machines
+shot menu
+click #machine-row-2
+wait 4000
+shot host
+hand-click #aside-machines
+click #machine-row-3
+wait 4000
+shot other
+hand-click #aside-machines
+click #machine-row-0
+wait 4000
+shot restored
