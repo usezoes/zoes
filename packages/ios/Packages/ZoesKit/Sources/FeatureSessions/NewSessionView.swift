@@ -198,8 +198,9 @@ struct NewSessionView: View {
         // At first too, as the first screen's draft can be older than its view.
         .onChange(of: workspace.loaded, initial: true) { _, _ in fillOnceLoaded() }
         .onChange(of: root.flatMap { $0.followsApp ? $0.appHost.id : nil }, initial: true) { _, id in
+            guard let id, form.follows(id) else { return }
             // Moving would upload its images to a machine nobody picked for them.
-            if id != nil, !starting, images.list.isEmpty, let root { pick(host: root.appHost) }
+            if !starting, images.list.isEmpty, let root { pick(host: root.appHost) }
         }
         .onChange(of: workspace.ownProjects.map(\.path)) { _, paths in
             guard let wantedProject = form.wantedProject, !paths.isEmpty else { return }
@@ -372,7 +373,14 @@ struct NewSessionView: View {
     }
 
     private var sentPrompt: AnyView? {
-        let landed = images.list.filter { $0.path != nil }
+        let landed = images.list.compactMap { image in
+            image.path.map { path in
+                var image = image
+                // Whole, as a tap opens it full screen.
+                image.thumbnail = host.files.uploaded(path) ?? image.thumbnail
+                return image
+            }
+        }
         return draft.prompt.isEmpty && landed.isEmpty ? nil : sent(draft.prompt, landed)
     }
 

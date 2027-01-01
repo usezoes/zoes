@@ -755,6 +755,7 @@ struct NewSessionProjectTests {
         launch.keep(nil)
         #expect(start(on: host, launch).draft.prompt == "Fix it")
         #expect(!launch.rootStarting)
+        #expect(view.form.follows("a") && !start(on: host, launch).form.follows("a") && view.form.follows("b"))
         view.form.requestId = "r"
         #expect(launch.rootStarting)
         #expect(launch.rootStarts(.starting(mac: host.mac, requestId: "r")) && !launch.rootStarts(.starting(mac: host.mac, requestId: "other")))

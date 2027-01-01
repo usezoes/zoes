@@ -50,6 +50,8 @@ public final class FilesStore: HostStore {
         sent.totalCostLimit = 64 << 20
     }
 
+    public func uploaded(_ path: String) -> Data? { sent.object(forKey: path as NSString) as Data? }
+
     // MARK: Tree
 
     /// The tree's model, made on first ask without loading; `open` loads it.
@@ -158,7 +160,7 @@ public final class FilesStore: HostStore {
     /// The bytes of an image in the tree, as a markdown file there shows it; nil for anything else. With `agentId`, an
     /// image that session's reply embeds or its prompt attached, wherever it lies.
     public func image(tree: String, path: String, agentId: String? = nil) async -> Data? {
-        if let data = sent.object(forKey: path as NSString) { return data as Data }
+        if let data = uploaded(path) { return data }
         guard case .fsRead(let read)? = try? await read(tree: tree, path: path, chat: agentId, bytes: nil), read.kind == .image else { return nil }
         return read.data
     }
