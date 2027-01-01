@@ -48,6 +48,10 @@ struct Destination: View {
         }
     }
 
+    static let skillMenu = SkillMenu { rows, room, pick in AnyView(SkillSuggestList(rows: rows, room: room, pick: pick)) }
+
+    static func sentPrompt(_ text: String, _ images: [ChatStore.Attachment]) -> AnyView { AnyView(SentPrompt(text: text, images: images)) }
+
     @ViewBuilder
     static func screen(
         _ route: Route, _ host: HostModel, open: @escaping @MainActor (Route) -> Void, leave: @escaping @MainActor (String) -> Void,
@@ -57,8 +61,7 @@ struct Destination: View {
         case .sessions, .project, .trees, .worktree, .local, .automations:
             SessionsView(host: host, route: route, open: open, leave: leave)
         case .newSession, .starting:
-            NewSessionScreen(host: host, route: route, picked: picked) { text, images in AnyView(SentPrompt(text: text, images: images)) }
-                .environment(\.skillMenu, SkillMenu { rows, room, pick in AnyView(SkillSuggestList(rows: rows, room: room, pick: pick)) })
+            NewSessionScreen(host: host, route: route, picked: picked, sent: sentPrompt).environment(\.skillMenu, skillMenu)
         case .chat(_, let agentId):
             ChatView(
                 host: host, agentId: agentId,

@@ -67,6 +67,7 @@ private struct HostedChat: View {
         .toast($toast)
         .simulator($simulator, toast: $toast) { simulated($0) }
         .environment(\.repoImages, cwd.map(replyImages))
+        .environment(\.promptImages, cwd.map(promptImages))
         .environment(\.pageText, cwd.map(pageText))
         .environment(\.imageViewing, ImageViewing(namespace: images) { viewed = $0 })
         .viewing($viewed, in: images)
@@ -101,11 +102,19 @@ private struct HostedChat: View {
         }
     }
 
+    /// Two machines may hold the same path; a session on another one is named `machine/id`.
+    private var machine: String { agentId.split(separator: "/").dropLast().joined(separator: "/") }
+
+    private func promptImages(_ cwd: String) -> PromptImages {
+        let (files, agentId) = (host.files, self.agentId)
+        return PromptImages(scope: [mac, machine].joined(separator: "\u{0}"), online: host.link == .online) { path in
+            await files.image(tree: cwd, path: path, agentId: agentId)
+        }
+    }
+
     /// A reply's images: of files in the session's folder, or anywhere else pocketd lets the reply show.
     private func replyImages(_ cwd: String) -> RepoImages {
         let (files, agentId) = (host.files, self.agentId)
-        // Two machines may hold the same path; a session on another one is named `machine/id`.
-        let machine = agentId.split(separator: "/").dropLast().joined(separator: "/")
         return RepoImages(scope: [mac, machine, cwd].joined(separator: "\u{0}"), online: host.link == .online) { source in
             let source = source.removingPercentEncoding ?? source
             return await files.image(tree: cwd, path: FileText.linked(source, from: "", tree: cwd) ?? source, agentId: agentId)

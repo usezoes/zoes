@@ -18,7 +18,6 @@ struct HomeView: View {
     var only: Scope?
     /// Pushes a route from where a link can't, as a menu.
     var open: ((Route) -> Void)?
-    let inSheet: Bool
     let machines: HomeMachines
     @State private var scope = Scope.all
     @State private var query = ""
@@ -33,12 +32,11 @@ struct HomeView: View {
     @State private var showsSaved = false
     @Environment(\.projectFace) private var face
 
-    init(host: HostModel, mac: String, only: Scope? = nil, open: ((Route) -> Void)? = nil, inSheet: Bool = false, machines: [HostModel]? = nil) {
+    init(host: HostModel, mac: String, only: Scope? = nil, open: ((Route) -> Void)? = nil, machines: [HostModel]? = nil) {
         self.host = host
         self.mac = mac
         self.only = only
         self.open = open
-        self.inSheet = inSheet
         self.machines = HomeMachines(current: host, all: machines)
     }
 
@@ -57,12 +55,7 @@ struct HomeView: View {
                 list(sources, project)
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: Space.s) {
-                ForEach(sheetBanners(project)) { ConnectionBanner(host: $0).padding(.horizontal, Space.l) }
-            }
-        }
-        .modifier(HomeBackground(clear: inSheet))
+        .modifier(HomeBackground())
         .onChange(of: host.link, initial: true) { _, link in
             if link == .online { showsSaved = true }
         }
@@ -72,7 +65,7 @@ struct HomeView: View {
         .toolbar {
             if only != nil, let project {
                 ToolbarItem(placement: .primaryAction) {
-                    Menu { menu(project) } label: { Label("More", systemImage: Icon.more.systemName) }.tint(inSheet ? Palette.text.color : nil)
+                    Menu { menu(project) } label: { Label("More", systemImage: Icon.more.systemName) }
                 }
             }
         }
@@ -103,20 +96,11 @@ struct HomeView: View {
         .refreshable {
             await machines.refresh { toast = Toast($0) }
         }
-        .modifier(HomeDock(query: $query, starts: offersStart(sources), offline: { !Self.canStart((machines.startingPoint(project)?.source.host ?? machines.starting).reachability(at: .now)) },
+        .modifier(HomeDock(query: $query, offline: { !Self.canStart((machines.startingPoint(project)?.source.host ?? machines.starting).reachability(at: .now)) },
                            marks: (project?.checkouts.map(\.source.host) ?? hosts).flatMap(\.reachabilityMarks).sorted()) {
             let start = machines.startingPoint(project)
             open?(.newSession(mac: start?.source.mac ?? (allMachines ? machines.starting.mac : mac), project: start?.section.id ?? scopeProject))
         })
-    }
-
-    /// The machines whose dropped links a sheet says itself, as the stack does over a pushed screen.
-    func sheetBanners(_ project: HomeProject?) -> [HostModel] {
-        inSheet ? project?.checkouts.map(\.source.host) ?? hosts : []
-    }
-
-    func offersStart(_ sources: [HomeSource]) -> Bool {
-        !inSheet || sources.contains { !$0.built.sections.isEmpty }
     }
 
     private func title(_ sources: [HomeSource], _ project: HomeProject?) -> some View {
@@ -253,17 +237,11 @@ struct HomeView: View {
     }
 }
 
-/// `clear` on a sheet, where the system's glass is the background.
 struct HomeBackground: ViewModifier {
-    var clear = false
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        if clear {
-            content
-        } else {
-            content.ditherBackground(.home(dark: scheme == .dark), height: 420).screenBackground()
-        }
+        content.ditherBackground(.home(dark: scheme == .dark), height: 420).screenBackground()
     }
 }
 

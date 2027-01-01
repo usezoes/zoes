@@ -15,14 +15,13 @@ public struct DrawerFolds {
 /// The iPhone's sidebar.
 @MainActor
 public struct HomeDrawer: View {
-    /// Nil, or a machine whose link ended for good, lists only Home.
     let host: HostModel?
     let all: [HostModel]?
-    /// The chat the drawer is over; nil over Home.
+    /// The screen the drawer is over; nil over the first one.
     let current: Route?
     @Binding var folds: DrawerFolds
     let open: (Route) -> Void
-    let goHome: () -> Void
+    let start: () -> Void
     @AppStorage("sessions.sort") private var sort = Sidebar.SessionSort.newest
     @AppStorage("sessions.projectSort") private var projectSort = HomeList.ProjectSort.manual
     @AppStorage("sessions.grouping") private var grouping = HomeGrouping.project
@@ -30,14 +29,14 @@ public struct HomeDrawer: View {
     @State private var newWorktree: WorktreeProject?
     @State private var action: RowAction?
 
-    public init(host: HostModel?, all: [HostModel]?, current: Route? = nil, folds: Binding<DrawerFolds>, query: String = "", open: @escaping (Route) -> Void, goHome: @escaping () -> Void) {
+    public init(host: HostModel?, all: [HostModel]?, current: Route? = nil, folds: Binding<DrawerFolds>, query: String = "", open: @escaping (Route) -> Void, start: @escaping () -> Void) {
         self.host = host.flatMap { $0.reachability(at: .now).isFinal ? nil : $0 }
         self.all = all
         self.current = current
         _folds = folds
         _query = State(initialValue: query)
         self.open = open
-        self.goHome = goHome
+        self.start = start
     }
 
     public var body: some View {
@@ -45,21 +44,20 @@ public struct HomeDrawer: View {
         let sources = machines?.sources(sort: sort, projectSort: projectSort) ?? []
         let bare = sources.allSatisfy { $0.built.sections.isEmpty && $0.built.elsewhere.isEmpty }
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: Space.m) {
-                if let host { HomeHeader(host: host) }
-                if !bare { SearchField("Search sessions", text: $query) }
+            if let host {
+                HomeHeader(host: host)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Space.m)
+                    .padding(.vertical, Space.s)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Space.m)
-            .padding(.vertical, Space.s)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if let machines { list(sources, machines, bare: bare) } else { home() }
+                    if let machines { list(sources, machines, bare: bare) }
                 }
                 .padding(.bottom, Space.l)
             }
             .scrollDismissesKeyboard(.immediately)
-            footer(sources.contains { !$0.built.sections.isEmpty } ? machines : nil)
+            .safeAreaInset(edge: .bottom, spacing: 0) { dock(searches: !bare) }
         }
         .sheet(item: $newWorktree) { project in NavigationStack { NewWorktreeView(host: project.host, project: project.id) } }
         .modifier(DrawerActions(machines: machines, action: $action))
@@ -70,14 +68,14 @@ public struct HomeDrawer: View {
         let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
         let list = DrawerList(sources, grouping: grouping, query: query, now: Elapsed.ms(.now), current: current)
         if searching {
-            ForEach(list.groups) { rows($0.rows, marked: true) }
+            ForEach(list.groups) { rows($0.rows) }
             if list.isEmpty {
                 EmptyState("No matching sessions", figure: { Icon.search.image(size: 26).font(.system(size: 24)).foregroundStyle(Palette.text3.color) },
                            detail: "Try a title, project, branch or agent.")
                     .padding(.vertical, Space.xxl)
             }
         } else {
-            links(sources, machines)
+            automations(machines)
             header(bare: bare)
             if bare {
                 Text("Folders you open in Zoes on your computer show up here.").font(Typography.footnote).foregroundStyle(Palette.text2.color)
@@ -99,7 +97,7 @@ public struct HomeDrawer: View {
                     let shut = !folds.opened.contains(group.id)
                     projectRow(group, project, machines, shut: shut) { folds.opened.toggle(group.id) }
                     if !shut {
-                        rows(group.quiet, marked: group.machine == nil)
+                        rows(group.quiet)
                         if group.quiet.isEmpty { note("No sessions") }
                     }
                 }
@@ -107,20 +105,11 @@ public struct HomeDrawer: View {
         }
     }
 
-    @ViewBuilder
-    private func links(_ sources: [HomeSource], _ machines: HomeMachines) -> some View {
-        let waiting = sources.reduce(0) { $0 + $1.groups(in: .all).upNext.count }
-        home(waiting: waiting)
+    private func automations(_ machines: HomeMachines) -> some View {
         ForEach(machines.hosts.filter { $0.workspace.automations != nil }) { machine in
             DrawerRow(all == nil ? "Automations" : "Automations · \(machine.name)", tap: { open(.automations(mac: machine.mac)) }) {
                 Icon.automation.image(size: 18)
             } trailing: {}
-        }
-    }
-
-    private func home(waiting: Int = 0) -> some View {
-        DrawerRow("Home", selected: current == nil, tap: goHome) { Icon.home.image(size: 18) } trailing: {
-            if waiting > 0 { SidebarCount(waiting) }
         }
     }
 
@@ -162,7 +151,7 @@ public struct HomeDrawer: View {
     }
 
     private func projectRow(_ group: DrawerList.Group, _ project: HomeProject, _ machines: HomeMachines, shut: Bool, fold: @escaping () -> Void) -> some View {
-        DrawerProjectRow(name: group.title, machine: group.machine, shut: shut, needsYou: shut ? group.needsYou : 0, fold: fold) {
+        DrawerProjectRow(name: group.title, shut: shut, needsYou: shut ? group.needsYou : 0, fold: fold) {
             Section {
                 Button("New session", systemImage: Icon.newSession.systemName) {
                     let start = machines.startingPoint(project)
@@ -177,15 +166,11 @@ public struct HomeDrawer: View {
     private func sessions(_ group: DrawerList.Group) -> some View {
         ForEach(group.launches) { launch in
             let creation = launch.item.creation
-            DrawerRow(creation.title.isEmpty ? "New session" : creation.title, machine: all != nil && group.machine == nil ? launch.host.name : nil, inset: true, tap: { open(launch.id) }) {
+            DrawerRow(creation.title.isEmpty ? "New session" : creation.title, inset: true, tap: { open(launch.id) }) {
                 StatusGlyph(creation.error == nil ? .working : .failed)
             } trailing: {}
         }
-        if group.byMachine.isEmpty { rows(group.rows, marked: group.machine == nil) }
-        ForEach(group.byMachine, id: \.host.id) { machine in
-            MachineLabel(name: machine.host.name).padding(.leading, 56).padding(.top, Space.s).accessibilityAddTraits(.isHeader)
-            rows(machine.rows, marked: false)
-        }
+        rows(group.rows)
         if !group.quiet.isEmpty {
             let opened = folds.opened.contains(group.id)
             Button { folds.opened.toggle(group.id) } label: {
@@ -200,30 +185,35 @@ public struct HomeDrawer: View {
             }
             .buttonStyle(.plain)
             .accessibilityValue(opened ? "Shown" : "Hidden")
-            if opened { rows(group.quiet, marked: group.machine == nil) }
+            if opened { rows(group.quiet) }
         }
     }
 
-    /// `marked` rows say which machine they are on, with several listed.
-    private func rows(_ rows: [HomeSection.Row], marked: Bool) -> some View {
+    private func rows(_ rows: [HomeSection.Row]) -> some View {
         ForEach(rows) { row in
-            DrawerSessionRow(session: row.session, place: row.source.places.places[row.session.id], machine: marked && all != nil ? row.source.host.name : nil,
-                             selected: row.id == current) { open(row.id) }
+            DrawerSessionRow(session: row.session, place: row.source.places.places[row.session.id], selected: row.id == current) { open(row.id) }
                 .stale(row.source.host)
         }
     }
 
-    private func footer(_ machines: HomeMachines?) -> some View {
-        HStack(spacing: Space.s) {
-            DrawerRow("Settings", tap: { open(.settings) }) { Icon.gear.image(size: 18) } trailing: {}
-            if let machines {
-                StartButton(machines, open: open)
-                .controlSize(.large)
-                .padding(.trailing, Space.l)
+    private func dock(searches: Bool) -> some View {
+        HStack(spacing: Space.m) {
+            Button { open(.settings) } label: {
+                Icon.gear.image(size: 21).font(.system(size: 19, weight: .medium)).foregroundStyle(Palette.text.color)
+                    .frame(width: 50, height: 50)
+                    .glass(in: Circle(), interactive: true)
+                    .contentShape(Circle())
             }
+            .buttonStyle(.pressable)
+            .floatingShadow()
+            .accessibilityLabel("Settings")
+            if searches { SearchField("Search", text: $query, floating: true, icon: false) } else { Spacer(minLength: 0) }
+            StartButton(solid: true, offline: { false }, marks: [], start: start).floatingShadow()
         }
-        .padding(.vertical, Space.xs)
-        .overlay(alignment: .top) { Palette.line.color.frame(height: Border.width) }
+        .padding(.horizontal, Space.l)
+        .padding(.top, Space.xl)
+        .padding(.bottom, Space.s)
+        .background { DockFade(color: Palette.drawer.color) }
     }
 }
 
@@ -250,7 +240,6 @@ private struct DrawerActions: ViewModifier {
 @MainActor
 private struct DrawerRow<Leading: View, Trailing: View>: View {
     let title: String
-    let machine: String?
     let selected: Bool
     let inset: Bool
     let tap: () -> Void
@@ -258,9 +247,8 @@ private struct DrawerRow<Leading: View, Trailing: View>: View {
     let trailing: Trailing
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(_ title: String, machine: String? = nil, selected: Bool = false, inset: Bool = false, tap: @escaping () -> Void, @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing) {
+    init(_ title: String, selected: Bool = false, inset: Bool = false, tap: @escaping () -> Void, @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
-        self.machine = machine
         self.selected = selected
         self.inset = inset
         self.tap = tap
@@ -272,11 +260,8 @@ private struct DrawerRow<Leading: View, Trailing: View>: View {
         Button(action: tap) {
             HStack(spacing: Space.m) {
                 leading.font(.system(size: 16)).foregroundStyle(Palette.text2.color).frame(width: 20)
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(title).font(Typography.callout).foregroundStyle(Palette.text.color).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).multilineTextAlignment(.leading)
-                    if let machine { MachineLabel(name: machine) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(title).font(Typography.callout).foregroundStyle(Palette.text.color).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 trailing
             }
             .padding(.leading, inset ? Space.l : 10)
@@ -306,14 +291,13 @@ private struct DrawerPress: ButtonStyle {
 private struct DrawerSessionRow: View {
     let session: SessionModel
     let place: SessionPlace?
-    let machine: String?
     let selected: Bool
     let tap: () -> Void
     @Environment(\.staleSince) private var stale
 
     var body: some View {
         let s = session.summary
-        DrawerRow(SessionText.title(s), machine: machine, selected: selected, inset: true, tap: tap) {
+        DrawerRow(SessionText.title(s), selected: selected, inset: true, tap: tap) {
             if session.status == .idle {
                 (place.map { Image.named(TreeRow.symbol($0.kind), size: 17) } ?? Icon.sessions.image(size: 17)).foregroundStyle(Palette.text3.color)
             } else {
@@ -330,7 +314,6 @@ private struct DrawerSessionRow: View {
 @MainActor
 private struct DrawerProjectRow<Options: View>: View {
     let name: String
-    let machine: String?
     let shut: Bool
     let needsYou: Int
     let fold: () -> Void
@@ -343,8 +326,6 @@ private struct DrawerProjectRow<Options: View>: View {
                 HStack(spacing: 10) {
                     ProjectMark(name: name, face: face(name)).frame(width: 20)
                     Text(name).font(Typography.callout.weight(.semibold)).foregroundStyle(Palette.text.color).lineLimit(1).truncationMode(.middle)
-                        .layoutPriority(1)
-                    if let machine { MachineLabel(name: machine) }
                     SidebarChevron(open: !shut)
                     Spacer(minLength: 0)
                     if needsYou > 0 { SidebarCount(needsYou) }

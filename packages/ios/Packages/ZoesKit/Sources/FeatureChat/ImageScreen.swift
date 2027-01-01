@@ -8,29 +8,30 @@ extension View {
         #if os(iOS)
             fullScreenCover(item: image) { shown in
                 ImageScreen(image: shown) { image.wrappedValue = nil }
+                    .presentationBackground(.ultraThinMaterial)
                     .navigationTransition(.zoom(sourceID: shown.id, in: namespace))
             }
         #else
-            sheet(item: image) { ImageScreen(image: $0) { image.wrappedValue = nil } }
+            overlay {
+                if let shown = image.wrappedValue {
+                    ImageScreen(image: shown) { image.wrappedValue = nil }.background(.ultraThinMaterial)
+                }
+            }
         #endif
     }
 }
 
-/// One image on black, to pinch and pan; Done or a swipe down closes it.
+/// One image over the blurred chat, to pinch and pan; the cross or a swipe down closes it.
 @MainActor
 private struct ImageScreen: View {
     let image: ViewedImage
     let close: () -> Void
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Color.black.ignoresSafeArea()
-            ZoomableImage(image: image.image, name: image.name)
-            Button("Done", action: close)
-                .fontWeight(.semibold)
-                .foregroundStyle(.white)
-                .padding(16)
-        }
-        .environment(\.colorScheme, .dark)
+        ZoomableImage(image: image.image, name: image.name, cornerRadius: 20)
+            .padding(.horizontal, Space.s)
+            .overlay(alignment: .topLeading) {
+                CircleButton(.close, label: "Close", large: true, action: close).padding(.horizontal, Space.l).padding(.top, Space.s)
+            }
     }
 }

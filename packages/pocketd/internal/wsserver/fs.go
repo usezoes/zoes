@@ -156,8 +156,9 @@ func (c *conn) fsRead(m proto.ClientMessage) error {
 }
 
 // A chat can show files outside the project. A page needs an html_render call, or a
-// link or its path in code in the agent's reply, and any other file one of those two;
-// Markdown image syntax must never authorize more than an image.
+// link or its path in code in the agent's reply, and any other file one of those two.
+// An image also shows when a prompt attached it. Neither that nor Markdown image syntax
+// may authorize more than an image.
 func (c *conn) chatFile(agentID, tree, path string, max int, whole bool) (proto.FsRead, error) {
 	a, err := c.s.Agents.Get(agentID)
 	// A session that moved to a host still shows files left on this Mac, so a read the host can't answer falls back
@@ -190,7 +191,7 @@ func (c *conn) chatFile(agentID, tree, path string, max int, whole bool) (proto.
 		}
 	case err == nil && a.Timeline.LinksFile(path, cwd), err != nil && timeline.LinksFile(kept, path, cwd):
 		return fsview.ReadLinked(path, max, whole)
-	case shows((*timeline.Timeline).EmbedsImage, timeline.EmbedsImage):
+	case shows((*timeline.Timeline).EmbedsImage, timeline.EmbedsImage), shows((*timeline.Timeline).AttachesImage, timeline.AttachesImage):
 		return fsview.ReadImage(path)
 	}
 	return proto.FsRead{}, fsview.ErrNotShown

@@ -7,6 +7,7 @@ import SwiftUI
 public struct ZoomableImage: View {
     let data: Data?
     let name: String
+    var cornerRadius: CGFloat = 0
 
     public init(data: Data, name: String) {
         self.data = data
@@ -14,9 +15,10 @@ public struct ZoomableImage: View {
     }
 
     /// An image already decoded.
-    public init(image: CGImage, name: String) {
+    public init(image: CGImage, name: String, cornerRadius: CGFloat = 0) {
         self.data = nil
         self.name = name
+        self.cornerRadius = cornerRadius
         _image = State(initialValue: image)
     }
 
@@ -39,6 +41,7 @@ public struct ZoomableImage: View {
                         .resizable()
                         .interpolation(.high)
                         .aspectRatio(contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                         .accessibilityLabel(name)
                         .scaleEffect(scale)
                         .offset(x: offset.width + dragged.width, y: offset.height + dragged.height)

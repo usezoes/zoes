@@ -11,12 +11,6 @@ struct HomeMachines {
 
     var hosts: [HostModel] { all ?? [current] }
 
-    /// One has sent its projects, and none still may.
-    var loaded: Bool {
-        hosts.contains(where: \.workspace.loaded)
-            && hosts.allSatisfy { $0.workspace.loaded || ![.online, .connecting, .reconnecting].contains($0.reachability(at: .now)) }
-    }
-
     /// Where a session starts when no project says: the machine last used, if it can.
     var starting: HostModel {
         guard let all, let last = LastSetup(from: .standard).machine else { return current }

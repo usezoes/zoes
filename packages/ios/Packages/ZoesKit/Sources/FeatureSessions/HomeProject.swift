@@ -14,8 +14,6 @@ struct HomeProject {
 
     var key: HomeSection.Key { checkouts[0].key }
     var name: String { checkouts[0].section.name }
-    /// The one machine it is on.
-    var machine: String? { checkouts.count == 1 ? checkouts[0].source.host.name : nil }
 
     /// As the desktop's `project/src/merged.rs`, without its merges by hand: two clones on one machine stay two projects.
     static func merge(_ sources: [HomeSource]) -> [Self] {

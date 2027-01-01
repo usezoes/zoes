@@ -1,10 +1,11 @@
 import DesignSystem
 import Domain
+import FeaturePairing
 import FeatureSessions
 import Stores
 import SwiftUI
 
-/// One stack: Settings is pushed from Home, and git, GitHub, files and terminals live in a worktree's screens, as each needs a tree.
+/// One stack: Settings is pushed from the drawer, and git, GitHub, files and terminals live in a worktree's screens, as each needs a tree.
 @MainActor
 struct PhoneRoot: View {
     let app: AppModel
@@ -45,7 +46,7 @@ private struct PhoneStack: View {
 
     var body: some View {
         NavigationStack(path: Binding(get: { navigator.sessionsPath }, set: { navigator.setPath($0, for: .sessions) })) {
-            PhoneHome(app: app, navigator: navigator)
+            PhoneStart(app: app, navigator: navigator)
                 .macSwitcher(app: app, navigator: navigator)
                 .routeDestinations(app: app, navigator: navigator, banner: true)
         }
@@ -57,12 +58,19 @@ private struct PhoneDrawer: View {
     let app: AppModel
     let navigator: Navigator
     @Binding var folds: DrawerFolds
+    @Environment(\.sessionLaunch) private var launch
 
     var body: some View {
         HomeDrawer(
             host: navigator.homeHost(in: app), all: navigator.allMachines ? app.sessionHosts : nil, current: navigator.sessionsPath.last, folds: $folds,
             open: { route in unanimated { navigator.openFromDrawer(route, in: app) } },
-            goHome: { unanimated { navigator.goHome() } })
+            start: startSession)
+    }
+
+    /// Back to the first screen and its draft; a session it is starting goes on without it.
+    private func startSession() {
+        if launch?.rootStarting == true { launch?.renewRoot() }
+        unanimated { navigator.showStart() }
     }
 
     /// The screen is already there as the drawer slides shut, instead of moving on a moving stack.
@@ -74,16 +82,20 @@ private struct PhoneDrawer: View {
 }
 
 @MainActor
-private struct PhoneHome: View {
+private struct PhoneStart: View {
     let app: AppModel
     let navigator: Navigator
+    /// The machine picked on the screen, when it isn't the app's.
+    @State private var pickedHost: HostModel?
 
     var body: some View {
         let host = navigator.homeHost(in: app)
         if let host, !host.reachability(at: .now).isFinal {
-            HomeOverview(
-                host: host, all: navigator.allMachines ? app.sessionHosts : nil, links: navigator.linksOpened, open: { navigator.openFromHome($0, in: app) },
-                showDrawer: { navigator.showsDrawer = true })
+            StartScreen(
+                host: host, all: navigator.allMachines ? app.sessionHosts : nil, showDrawer: { navigator.showsDrawer = true }, picked: { pickedHost = $0 },
+                sent: Destination.sentPrompt)
+                .environment(\.skillMenu, Destination.skillMenu)
+                .safeAreaInset(edge: .top, spacing: 0) { EndedStrip(app: app, host: pickedHost ?? host) }
         } else {
             Destination.root(
                 .sessions, host: host, app: app, pair: { navigator.pairing = PairingRequest() }, open: { navigator.openFromHome($0, in: app) },
@@ -112,13 +124,13 @@ extension Navigator {
         return app.hosts.first { $0.link == .online } ?? app.sessionHosts.first ?? selected
     }
 
-    /// Replaces the stack, so Back from it is Home.
+    /// Replaces the stack, so Back from it is the first screen.
     func openFromDrawer(_ route: Route, in app: AppModel) {
         showsDrawer = false
         if sessionsPath.last != route { openFromHome(route, in: app, inDetail: true) }
     }
 
-    func goHome() {
+    func showStart() {
         showsDrawer = false
         setPath([], for: .sessions)
     }

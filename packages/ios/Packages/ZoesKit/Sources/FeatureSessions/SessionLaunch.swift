@@ -2,16 +2,22 @@ import Domain
 import Observation
 import Stores
 
-/// The window keeps the draft while a fold replaces its navigation stack.
+/// Keeps drafts while their screens are replaced or covered.
 @MainActor
+@Observable
 package final class SessionLaunch {
-    fileprivate var active: (route: Route, host: HostModel, form: LaunchForm)? {
+    @ObservationIgnored fileprivate var active: (route: Route, host: HostModel, form: LaunchForm)? {
         willSet { active?.form.stopWatching() }
     }
+    @ObservationIgnored private var root: LaunchForm?
+    package private(set) var rootId = 0
 
     package init() {}
 
-    isolated deinit { active?.form.stopWatching() }
+    isolated deinit {
+        active?.form.stopWatching()
+        root?.stopWatching()
+    }
 
     package func keep(_ route: Route?) {
         if active?.route != route { active = nil }
@@ -22,6 +28,31 @@ package final class SessionLaunch {
         active = (route, form.host, form)
         return form
     }
+
+    func resumeRoot(_ form: LaunchForm) -> LaunchForm {
+        if let root { return root }
+        root = form
+        return form
+    }
+
+    package var rootStarting: Bool { root?.requestId != nil }
+
+    package func renewRoot() {
+        root?.stopWatching()
+        root = nil
+        rootId += 1
+    }
+
+    /// Hands what the first screen holds to the screen of the route returned, for the iPad, which has no first screen.
+    package func takeRoot() -> Route? {
+        guard let form = root, form.hasDraft || form.requestId != nil else { return nil }
+        let route = Route.newSession(mac: form.host.mac, project: nil)
+        active = (route, form.host, form)
+        root = nil
+        return route
+    }
+
+    fileprivate func keeps(_ form: LaunchForm) -> Bool { active?.form === form || root === form }
 }
 
 @MainActor
@@ -34,9 +65,13 @@ final class LaunchForm {
     var accessPicked = false
     var wantedProject: String?
     var followUp = ""
+    /// Opened before its machine listed its projects.
+    var awaitsProjects = false
+    var pickedByHand = false
+    var hasDraft: Bool { !draft.prompt.isEmpty || !images.list.isEmpty }
 
     func stopWatching(unlessKeptBy launch: SessionLaunch? = nil) {
-        guard let requestId, launch?.active?.form !== self else { return }
+        guard let requestId, launch?.keeps(self) != true else { return }
         host.workspace.watch(requestId, false)
     }
 

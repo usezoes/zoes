@@ -9,20 +9,7 @@ import Wire
 public enum SessionsGallery {
     @MainActor public static var scenes: [GalleryScene] {
         [
-            scene("d2.1", height: 1000) { home($0) },
-            scene("d2.2", height: 1000, dark: true) { home($0) },
             scene("d2.6") { sheet($0, ferry).overlay { ActionSheet(title: "Close Calendar drag to reschedule?", message: "The agent and its terminal end.", action: "Close Session") } },
-            scene("d2.8", host: HomeSample.host(empty: true)) { home($0) },
-            scene("home-ready", host: HomeSample.host(agents: [], projects: [HomeSample.projects[0]])) { home($0) },
-            scene("home-quiet", host: HomeSample.host(agents: HomeSample.agents.filter { $0.status == .idle })) { home($0) },
-            scene("home-worst", height: 1500, host: HomeSample.worst()) { home($0) },
-            scene("home-large-text", height: 1500) { home($0).dynamicTypeSize(.accessibility2) },
-            scene("home-offline", host: HomeSample.host(droppedFor: 600)) { home($0, saved: true) },
-            scene("home-no-connection", host: HomeSample.host(droppedFor: 600)) { home($0) },
-            scene("home-no-connection-dark", dark: true, host: HomeSample.host(droppedFor: 600)) { home($0) },
-            scene("home-first-load", host: HostModel.offline(hello: HomeSample.hello, messages: [], droppedFor: 600)) { home($0) },
-            scene("home-loading", host: HostModel.offline(hello: HomeSample.hello, messages: [])) { home($0) },
-            scene("home-all-machines", height: 1000) { home($0, all: [$0, HomeSample.studio()]) },
             scene("home-drawer") { drawer($0) },
             scene("home-drawer-dark", dark: true) { drawer($0) },
             scene("home-drawer-empty", host: HomeSample.host(empty: true)) { drawer($0) },
@@ -75,17 +62,13 @@ public enum SessionsGallery {
 
     @MainActor private static let ferry = Scope.project(HomeSample.ferry)
 
-    @MainActor static func home(_ host: HostModel, all: [HostModel]? = nil, saved: Bool = false) -> some View {
-        framed(HomeOverview(host: host, all: all, showsSaved: saved, open: { _ in }, showDrawer: {})).environment(\.macSwitch, sampleMacs)
-    }
-
     @MainActor static func drawer(_ host: HostModel, query: String = "") -> some View {
-        framed(HomeDrawer(host: host, all: nil, folds: .constant(DrawerFolds()), query: query, open: { _ in }, goHome: {})
+        framed(HomeDrawer(host: host, all: nil, folds: .constant(DrawerFolds()), query: query, open: { _ in }, start: {})
             .background(Palette.drawer.color.ignoresSafeArea())).environment(\.macSwitch, sampleMacs)
     }
 
     @MainActor static func sheet(_ host: HostModel, _ only: Scope) -> some View {
-        framed(HomeView(host: host, mac: Sample.mac, only: only, open: { _ in }, inSheet: true))
+        framed(HomeView(host: host, mac: Sample.mac, only: only, open: { _ in }))
     }
 
     /// The design's three Macs (2.4), the first one's.

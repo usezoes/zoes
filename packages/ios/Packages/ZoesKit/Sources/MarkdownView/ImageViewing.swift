@@ -14,11 +14,11 @@ public struct ViewedImage: Identifiable, @unchecked Sendable {
     }
 }
 
-/// Where a tapped image opens: the chat sets it, so a reply's images open full screen, zooming out of `namespace`'s
+/// Where a tapped image opens: the chat sets it, so a prompt's and a reply's images open full screen, zooming out of `namespace`'s
 /// thumbnail; markdown elsewhere has none, and its images only follow their links.
 public struct ImageViewing: Sendable {
     public let namespace: Namespace.ID
-    let show: @MainActor @Sendable (ViewedImage) -> Void
+    public let show: @MainActor @Sendable (ViewedImage) -> Void
 
     public init(namespace: Namespace.ID, show: @escaping @MainActor @Sendable (ViewedImage) -> Void) {
         self.namespace = namespace
@@ -40,7 +40,7 @@ extension EnvironmentValues {
 extension View {
     /// The thumbnail `id` that a full-screen image zooms out of, where the platform has the transition.
     @ViewBuilder
-    func viewedFrom(_ id: String, _ viewing: ImageViewing?) -> some View {
+    public func viewedFrom(_ id: String, _ viewing: ImageViewing?) -> some View {
         #if os(iOS)
             if let viewing { matchedTransitionSource(id: id, in: viewing.namespace) } else { self }
         #else

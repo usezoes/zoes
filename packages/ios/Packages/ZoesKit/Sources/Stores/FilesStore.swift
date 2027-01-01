@@ -38,12 +38,16 @@ public final class FilesStore: HostStore {
     /// What waits for a chat's draft, oldest first.
     public private(set) var additions: [ChatAddition] = []
 
+    /// Images uploaded from here, by where they landed.
+    @ObservationIgnored private let sent = NSCache<NSString, NSData>()
+
     /// How many previews stay cached; images and documents can be 20 MB each.
     static let previewsKept = 8
 
     public init(connection: DaemonConnection? = nil, macName: String = ErrorText.unnamedMac) {
         self.connection = connection
         self.macName = macName
+        sent.totalCostLimit = 64 << 20
     }
 
     // MARK: Tree
@@ -152,8 +156,9 @@ public final class FilesStore: HostStore {
     }
 
     /// The bytes of an image in the tree, as a markdown file there shows it; nil for anything else. With `agentId`, an
-    /// image that session's reply embeds, wherever it lies.
+    /// image that session's reply embeds or its prompt attached, wherever it lies.
     public func image(tree: String, path: String, agentId: String? = nil) async -> Data? {
+        if let data = sent.object(forKey: path as NSString) { return data as Data }
         guard case .fsRead(let read)? = try? await read(tree: tree, path: path, chat: agentId, bytes: nil), read.kind == .image else { return nil }
         return read.data
     }
@@ -199,7 +204,10 @@ public final class FilesStore: HostStore {
         for index in 0..<count {
             let reply = try await request(.attachPut(Attachments.chunk(index, of: data, uploadId: id, name: name)))
             uploads[id] = Double(index + 1) / Double(count)
-            if case .attachDone(let done) = reply { return done.path }
+            if case .attachDone(let done) = reply {
+                sent.setObject(data as NSData, forKey: done.path as NSString, cost: data.count)
+                return done.path
+            }
         }
         throw DaemonError.encoding("The machine didn't say where the image landed")
     }

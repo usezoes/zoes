@@ -2,7 +2,7 @@ import DesignSystem
 import Stores
 import SwiftUI
 
-/// The machine and Settings, over what takes Home's place on an iPhone.
+/// The machine and Settings, over what takes the first screen's place on an iPhone.
 @MainActor
 public struct HomeBar: View {
     let host: HostModel?

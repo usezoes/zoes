@@ -85,14 +85,13 @@ struct NavigatorTests {
         #expect(nav.held == nil)
     }
 
-    @Test("a link to the Mac on screen shuts what covers its Home")
+    @Test("a link to the Mac on screen shuts the drawer")
     func uncovers() {
         let nav = Navigator()
         nav.select(mac: online.id)
         nav.showsDrawer = true
         nav.open(.mac("mbp"), macs: [online])
         #expect(!nav.showsDrawer)
-        #expect(nav.linksOpened == 1)
     }
 
     @Test("a held link is dropped once the user goes somewhere else, or dismisses it")
@@ -445,7 +444,7 @@ struct SelectedHostTests {
         #expect(!restored.allMachines && restored.macId == offline.id)
     }
 
-    @Test("a session picked in the drawer takes the open one's place, so Back is Home")
+    @Test("a session picked in the drawer takes the open one's place, so Back is the first screen")
     func drawerPicks() {
         let app = AppModel()
         for ref in [online, offline] {
@@ -465,11 +464,11 @@ struct SelectedHostTests {
         nav.openFromDrawer(third, in: app)
         #expect(nav.sessionsPath == [third], "on the same machine too")
         nav.showsDrawer = true
-        nav.goHome()
+        nav.showStart()
         #expect(nav.sessionsPath.isEmpty && nav.allMachines && !nav.showsDrawer)
     }
 
-    @Test("Home and a chat give the swipe to the drawer, and what a chat opens keeps it for Back")
+    @Test("the first screen and a chat give the swipe to the drawer, and what a chat opens keeps it for Back")
     func swipes() {
         let nav = Navigator()
         #expect(nav.swipeShowsDrawer)

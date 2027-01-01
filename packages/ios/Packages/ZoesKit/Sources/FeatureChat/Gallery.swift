@@ -156,6 +156,19 @@ public enum ChatGallery {
                 .environment(\.frozenNow, Sample.now))
             }
         }
+        // A prompt's image open full screen, over the chat it was sent in.
+        let opened = [false, true].map { dark in
+            GalleryScene(dark ? "chat-image-open-dark" : "chat-image-open", dark: dark) {
+                let path = "/att/horizon.png"
+                let image = attachments[path].flatMap { ZoomableImage.decode($0, maxPixels: ZoomableImage.maxPixels) }
+                return AnyView(NavigationStack {
+                    ChatScreen(store: once("image-open") { wallet(WalletChat.solo) }, machine: "Mingo's MacBook Pro", openLink: { _ in }, live: false)
+                }
+                .modifier(Viewing(viewed: image.map { ViewedImage(id: path, image: $0, name: "horizon.png") }))
+                .environment(\.promptImages, PromptImages(scope: "gallery") { attachments[$0] })
+                .environment(\.frozenNow, Sample.now))
+            }
+        }
         // An HTML file the agent wrote, as its own row: the page drawn in the reply, opening full screen at Preview or Source.
         let writing = [false, true].map { dark in
             GalleryScene(dark ? "chat-html-file-dark" : "chat-html-file", dark: dark) {
@@ -176,7 +189,7 @@ public enum ChatGallery {
                 .environment(\.frozenNow, Sample.now))
             }
         }
-        return design + chats + details + narrow + keyboardUp + subAgents + viewing + writing + files
+        return design + chats + details + narrow + keyboardUp + subAgents + viewing + opened + writing + files
     }
 
     /// A pixel icon's PNG by the name a fixture gives it, as `assets/rocket.png`.
@@ -192,7 +205,7 @@ public enum ChatGallery {
     /// Opens tapped images full screen.
     private struct Viewing: ViewModifier {
         @Namespace private var images
-        @State private var viewed: ViewedImage?
+        @State var viewed: ViewedImage?
 
         func body(content: Content) -> some View {
             content
@@ -383,7 +396,7 @@ public enum ChatGallery {
                     overlay: overlay, startAt: startAt?(store))
             }
             .environment(\.frozenNow, Sample.now)
-            .environment(\.promptImages, attachments))
+            .environment(\.promptImages, PromptImages(scope: "gallery") { attachments[$0] }))
         }
     }
 
