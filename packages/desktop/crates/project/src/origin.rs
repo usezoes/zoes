@@ -17,9 +17,26 @@ pub fn same_origin(a: &str, b: &str) -> bool {
     norm(a) == norm(b)
 }
 
+pub fn github_repo(origin: &str) -> Option<String> {
+    let url = https_url(&origin.to_ascii_lowercase());
+    let path = if let Some(path) = url.strip_prefix("https://github.com/") {
+        path
+    } else {
+        let (account, path) = url.strip_prefix("git@github.com-")?.split_once(':')?;
+        if account.is_empty() || !account.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')) {
+            return None;
+        }
+        path
+    };
+    let repo = path.trim_end_matches('/').trim_end_matches(".git");
+    let (owner, name) = repo.split_once('/')?;
+    let valid = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+    (valid(owner) && valid(name)).then(|| repo.to_string())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{https_url, same_origin};
+    use super::{github_repo, https_url, same_origin};
 
     #[test]
     fn github_ssh_origins_become_https_and_others_stay() {
@@ -44,5 +61,22 @@ mod tests {
         assert!(same_origin("ssh://git@github.com/me/app/", "https://github.com/ME/app.git"));
         assert!(!same_origin("git@gitlab.com:me/app", "https://gitlab.com/me/app"));
         assert!(!same_origin("/srv/a.git", "/srv/b.git"));
+    }
+
+    #[test]
+    fn github_projects_use_the_full_owner_and_repo_across_clone_formats() {
+        for origin in ["git@github.com:Acme/App.git", "git@github.com-me:acme/App.git", "ssh://git@github.com/acme/App.git/", "https://github.com/acme/app"] {
+            assert_eq!(github_repo(origin).as_deref(), Some("acme/app"));
+        }
+        for origin in [
+            "https://gitlab.com/acme/app",
+            "git@other.github.com:acme/app",
+            "git@github.com-bad.example:acme/app",
+            "/repos/acme/app",
+            "https://github.com/acme/app repo:other",
+            "",
+        ] {
+            assert_eq!(github_repo(origin), None);
+        }
     }
 }
