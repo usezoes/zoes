@@ -31,6 +31,7 @@ impl Edit {
             return self.end..self.end;
         }
         let moved = |i: usize| match i {
+            _ if i == selection.start && !selection.is_empty() && self.range == (i..i) => i + self.text.len(),
             _ if i <= self.range.start => i,
             _ if i >= self.range.end => i - self.range.len() + self.text.len(),
             _ => self.range.start,
@@ -249,14 +250,18 @@ fn split(word: Token, said: &[Token]) -> usize {
 /// `ours`, which the user made of `heard`, with what `said` says differently or after it. Words the user changed or took
 /// out stay that way, and the words after all those heard before go last.
 ///
-/// Last words that `said` dropped are often heard again, and would then come as new. So those up to the last one the user
-/// changed stay, in the text and in what is returned to take for heard the next time. There a changed word stands as it was
+/// Words that `said` dropped are often heard again, and would then come as new. So its last ones, up to the last the user
+/// changed, stay in the text, and every changed one in what is returned to take for heard the next time. There it stands as
 /// heard before the change: as heard now, it could match the user's and be taken for one they left alone.
 fn merge(heard: &str, ours: &str, said: &str) -> (String, String) {
-    let ((heard, _), (ours, tail), (said, _)) = (tokens(heard), tokens(ours), tokens(said));
+    let ((heard, _), (ours, tail), (mut said, _)) = (tokens(heard), tokens(ours), tokens(said));
     let (words, all) = (words_in(&heard), words_in(&said));
     let (kept, _) = align(&heard, &ours, false);
     let (now, end) = align(&heard[..words], &said[..all], true);
+    // The words before it may stay, and `said` has no space there.
+    if let Some(i) = now.iter().position(|n| *n == Some(0)) {
+        said[0].lead = heard[i].lead;
+    }
     let stands = |i: usize| kept[i].is_some_and(|k| ours[k].text == heard[i].text);
     let until = |i: usize, n: usize| split(heard[i], &said[n..now[i + 1..].iter().flatten().next().copied().unwrap_or(all)]) + n;
     let end = now.last().copied().flatten().map_or(end, |n| end.max(until(words - 1, n)));
@@ -300,11 +305,14 @@ fn merge(heard: &str, ours: &str, said: &str) -> (String, String) {
     let lead = ours.first().map_or("", |t| t.lead);
 
     let mut next = Merged::default();
-    let mut from = 0;
-    for (i, n) in now.iter().enumerate().filter_map(|(i, n)| Some((i, (*n)?))).filter(|(i, _)| kept[*i].is_some() && !stands(*i)) {
-        next.add(&said[from..n]);
-        next.push(said[n].lead, heard[i].text);
-        from = until(i, n);
+    let (mut from, mut said_at) = (0, 0);
+    for i in 0..dropped {
+        if !stands(i) && (now[i].is_none() || kept[i].is_some()) {
+            next.add(&said[from..now[i].unwrap_or(said_at)]);
+            next.push(now[i].map_or(heard[i].lead, |n| said[n].lead), heard[i].text);
+            from = now[i].map_or(said_at, |n| until(i, n));
+        }
+        said_at = now[i].map_or(said_at, |n| until(i, n));
     }
     next.add(&said[from..all]);
     next.add(&heard[held]);
@@ -613,14 +621,16 @@ mod tests {
     #[test]
     fn a_word_corrected_or_taken_out_stays_so_however_much_a_hearing_drops_and_the_next_brings_back() {
         let words = ["fix", "the", "bug", "in", "a", "parser", "today"];
-        for (changed, heard) in (0..words.len()).flat_map(|i| (1..words.len()).map(move |n| (i, n))) {
+        let shorter = |n: usize| words[..n].join(" ");
+        let without = |n: usize| [&words[..n], &words[n + 1..]].concat().join(" ");
+        for (changed, heard) in (0..words.len()).flat_map(|i| (1..words.len()).map(shorter).chain([without(i)]).map(move |h| (i, h))) {
             for to in [Some("QQ"), None] {
                 let mut left = words.to_vec();
                 left.splice(changed..=changed, to);
                 let mut input = dictating(&words.join(" "));
                 input.selection = 0..input.value.len();
-                input.type_in(&left.join(" ")).hear(&words[..heard].join(" ")).hear(&words.join(" "));
-                assert_eq!(input.value, left.join(" "), "{:?} to {to:?}, {heard} heard", words[changed]);
+                input.type_in(&left.join(" ")).hear(&heard).hear(&words.join(" "));
+                assert_eq!(input.value, left.join(" "), "{:?} to {to:?}, {heard:?} heard", words[changed]);
             }
         }
     }
@@ -638,6 +648,8 @@ mod tests {
         input.cursor(3).hear("fix the bug in the parser");
         assert_eq!(input.selection, 3..3);
         input.select("parser").hear("fix the bug in the parser and add");
+        assert_eq!(&input.value[input.selection.clone()], "parser");
+        input.hear("fix the bug in the new parser and add");
         assert_eq!(&input.value[input.selection.clone()], "parser");
     }
 
