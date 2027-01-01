@@ -210,7 +210,7 @@ struct NewSessionView: View {
         .onChange(of: hosts.map(ObjectIdentifier.init), initial: true) { _, _ in
             // Trying again or pairing again replaces a machine's link, and the first screen outlives a machine removed.
             guard !starting, !hosts.contains(where: { $0 === host }),
-                  let again = hosts.first(where: { $0.credentials.host == host.credentials.host }) ?? root?.appHost else { return }
+                  let again = hosts.first(where: { $0.credentials.host == host.credentials.host }) ?? (images.list.isEmpty ? root?.appHost : nil) else { return }
             pick(host: again)
         }
         .onChange(of: online) { _, online in
@@ -419,7 +419,8 @@ struct NewSessionView: View {
         form.awaitsProjects = false
         var (fresh, accessPicked) = Self.draft(on: host, project: .first, place: nil, defaults: defaults)
         guard !form.pickedByHand else { return draft.project = fresh.project }
-        (fresh.prompt, fresh.seed) = (draft.prompt, draft.seed)
+        (fresh.prompt, fresh.seed, fresh.plan) = (draft.prompt, draft.seed, draft.plan)
+        if fresh.provider == draft.provider, let account = draft.account { fresh.account = account }
         draft = fresh
         form.accessPicked = accessPicked
         if let providers { check(providers) }

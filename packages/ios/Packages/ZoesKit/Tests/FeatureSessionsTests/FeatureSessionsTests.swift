@@ -791,13 +791,15 @@ struct NewSessionProjectTests {
             let view = start(on: host, SessionLaunch(), defaults: defaults)
             #expect(view.draft.project.isEmpty)
             view.draft.prompt = "Fix it"
+            (view.draft.plan, view.draft.account) = (true, "work")
             if picks { view.pick { $0.pick(provider: .codex) } }
             host.apply(Sample.snapshot.map { .message($0) })
             view.fillOnceLoaded()
-            #expect(view.draft.prompt == "Fix it")
+            #expect(view.draft.prompt == "Fix it" && view.draft.plan)
             return view
         }
-        #expect(open(picks: false).draft.project == Sample.projects[1].path)
+        let typed = open(picks: false)
+        #expect(typed.draft.project == Sample.projects[1].path && typed.draft.account == "work")
         let picked = open(picks: true)
         #expect(picked.draft.provider == .codex)
         #expect(picked.draft.project == Sample.projects[1].path)
