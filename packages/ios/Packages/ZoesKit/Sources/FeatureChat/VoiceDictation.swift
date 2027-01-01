@@ -16,8 +16,16 @@
         private var selected: String
         private(set) var download = Download.idle
         private(set) var receivedMB = 0
-        private(set) var started: Date?
-        private(set) var waitingForModel = false
+        private enum Capture { case idle, requesting, recording(Date), waiting, finishing }
+        private var capture = Capture.idle
+        var started: Date? {
+            if case .recording(let date) = capture { return date }
+            return nil
+        }
+        var waitingForModel: Bool {
+            if case .waiting = capture { return true }
+            return false
+        }
         private(set) var level: Float = 0
         private(set) var transcript = ""
         var error: String?
@@ -113,6 +121,7 @@
                 else { finished(text) }
             }
             take = recording
+            capture = .requesting
             if download == .ready { recording.write(language: selected) }
             Task { [self] in
                 guard take === recording else { return }
@@ -127,7 +136,7 @@
                     } interrupted: { [weak self] in
                         self?.stop()
                     }
-                    if take === recording { started = Date() }
+                    if take === recording { capture = .recording(Date()) }
                 } catch {
                     guard take === recording else { return }
                     cancel()
@@ -136,10 +145,17 @@
             }
         }
 
+        func interrupt() {
+            switch capture {
+            case .requesting: cancel()
+            case .recording: stop()
+            case .idle, .waiting, .finishing: break
+            }
+        }
+
         func stop() {
             microphone.stop()
-            started = nil
-            waitingForModel = showsProgress
+            capture = showsProgress ? .waiting : .finishing
             take?.end()
         }
 
@@ -147,8 +163,7 @@
             microphone.stop()
             take?.discard()
             take = nil
-            waitingForModel = false
-            started = nil
+            capture = .idle
             transcript = ""
             level = 0
         }

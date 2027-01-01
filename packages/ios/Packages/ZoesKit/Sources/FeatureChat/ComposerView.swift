@@ -79,17 +79,6 @@ struct ComposerView: View {
                 switch store.mode {
                 case .prompt:
                     box
-                        #if os(iOS)
-                            .onDisappear { cancelVoice?() }
-                            .onChange(of: store.agentId) { cancelVoice?() }
-                            .onChange(of: scenePhase) { if scenePhase == .background { voice.cancel() } }
-                            .onChange(of: voice.transcript) {
-                                if let insertion, voice.active { place(insertion.inserting(voice.transcript)) }
-                            }
-                            .onChange(of: voice.active) {
-                                if !voice.active { insertion = nil }
-                            }
-                        #endif
                     #if os(iOS)
                         if voice.error != nil || voice.showsProgress {
                             VoiceStatus(voice: voice)
@@ -125,7 +114,32 @@ struct ComposerView: View {
         }
         .onChange(of: outsideTaps) { _, _ in closedOn = store.draft.text }
         .onReceive(HardwareKeyboard.changes) { keyboard = HardwareKeyboard.attached }
-        .onChange(of: store.mode) { _, _ in expanded = false }
+        #if os(iOS)
+            .onDisappear { cancelVoice?() }
+            .onChange(of: store.agentId) { cancelVoice?() }
+            .onChange(of: scenePhase) { if scenePhase == .background { voice.interrupt() } }
+            .onChange(of: voice.transcript) {
+                if let insertion, voice.active { place(insertion.inserting(voice.transcript)) }
+            }
+            .onChange(of: voice.active) {
+                if !voice.active {
+                    insertion = nil
+                    editedDraft = nil
+                }
+            }
+        #endif
+        .onChange(of: store.mode) { _, mode in
+            expanded = false
+            #if os(iOS)
+                switch mode {
+                case .permission, .question:
+                    if voice.download == .asking { voice.cancelDownload() }
+                    voice.interrupt()
+                case .closed, .viewOnly: cancelVoice?()
+                case .prompt: break
+                }
+            #endif
+        }
         .onChange(of: store.armed) { _, armed in if armed { expanded = false } }
         // Its menus need the room above the box.
         .onChange(of: overlay) { _, overlay in if overlay != nil { expanded = false } }
