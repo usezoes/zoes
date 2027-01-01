@@ -45,33 +45,6 @@ pub(super) fn action(
         .child(icon(glyph, icon_size, TEXT_4))
 }
 
-/// The row under the pointer and the turn that begins its reply. A reply's text and the line under it are separate rows,
-/// so a hover group can't link them.
-#[derive(Default)]
-pub(super) struct Hovered {
-    row: String,
-    reply: Option<String>,
-}
-
-impl Hovered {
-    /// Whether `row` is in another reply than the last.
-    pub(super) fn enter(&mut self, row: &str, reply: Option<&str>) -> bool {
-        self.row = row.to_string();
-        let changed = self.reply.as_deref() != reply;
-        self.reply = reply.map(str::to_string);
-        changed
-    }
-
-    /// Whether that left a reply. GPUI can tell of leaving `row` after entering the next.
-    pub(super) fn leave(&mut self, row: &str) -> bool {
-        self.row == row && self.reply.take().is_some()
-    }
-
-    pub(super) fn is_on(&self, reply: &str) -> bool {
-        self.reply.as_deref() == Some(reply)
-    }
-}
-
 fn dot() -> Div {
     div().size(px(3.)).mx(px(8.)).rounded(px(2.)).bg(TEXT_5)
 }
@@ -142,28 +115,9 @@ pub(super) fn meta(
 
 #[cfg(test)]
 mod tests {
-    use super::{Hovered, format_timestamp, usage_label};
+    use super::{format_timestamp, usage_label};
     use chat::Usage;
     use chrono::FixedOffset;
-
-    #[test]
-    fn moving_within_a_reply_keeps_it_hovered_whichever_row_tells_first() {
-        let mut hovered = Hovered::default();
-        assert!(hovered.enter("a#1.0", Some("a")));
-        assert!(!hovered.enter("a#end", Some("a")));
-        assert!(!hovered.leave("a#1.0"));
-        assert!(hovered.is_on("a"));
-        assert!(hovered.leave("a#end"));
-        assert!(!hovered.is_on("a"));
-    }
-
-    #[test]
-    fn a_row_outside_any_reply_ends_the_hover_of_one_scrolled_away() {
-        let mut hovered = Hovered::default();
-        hovered.enter("a#1.0", Some("a"));
-        assert!(hovered.enter("b", None));
-        assert!(!hovered.is_on("a"));
-    }
 
     #[test]
     fn timestamps_read_twenty_four_hour_time() {
