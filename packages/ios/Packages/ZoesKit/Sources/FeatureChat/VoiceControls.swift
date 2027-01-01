@@ -101,7 +101,6 @@
 
     private struct VoiceWave: View {
         let voice: VoiceDictation
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         private static let bar: CGFloat = 3
         private static let pitch: CGFloat = 6
@@ -111,7 +110,7 @@
             Canvas { context, size in
                 let count = Int((size.width + Self.pitch - Self.bar) / Self.pitch)
                 for (ix, level) in VoiceLevels.last(count, of: levels).enumerated() {
-                    let height = max(Self.bar, size.height * (reduceMotion ? 0.5 : CGFloat(level)))
+                    let height = max(Self.bar, size.height * CGFloat(level))
                     let rect = CGRect(x: CGFloat(ix) * Self.pitch, y: (size.height - height) / 2, width: Self.bar, height: height)
                     context.fill(Capsule().path(in: rect), with: .color(Palette.text.color))
                 }

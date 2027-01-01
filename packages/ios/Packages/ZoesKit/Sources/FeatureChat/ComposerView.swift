@@ -43,7 +43,6 @@ struct ComposerView: View {
         @State private var voice = VoiceDictation()
         @State private var insertion: DictationInsertion?
         @State private var editedDraft: String?
-        @State private var sendsDictation = false
         @Environment(\.scenePhase) private var scenePhase
     #endif
     /// Where `PromptEditor` has the caret, in UTF-8 bytes.
@@ -116,8 +115,8 @@ struct ComposerView: View {
         .onChange(of: outsideTaps) { _, _ in closedOn = store.draft.text }
         .onReceive(HardwareKeyboard.changes) { keyboard = HardwareKeyboard.attached }
         #if os(iOS)
-            .onDisappear { cancelVoice?() }
-            .onChange(of: store.agentId) { cancelVoice?() }
+            .onDisappear { leaveVoice() }
+            .onChange(of: store.agentId) { leaveVoice() }
             .onChange(of: scenePhase) { if scenePhase == .background { voice.interrupt() } }
             .onChange(of: voice.transcript) {
                 if let insertion, voice.active { place(insertion.inserting(voice.transcript)) }
@@ -126,7 +125,6 @@ struct ComposerView: View {
                 if !voice.active {
                     insertion = nil
                     editedDraft = nil
-                    sendsDictation = false
                 }
             }
         #endif
@@ -654,15 +652,20 @@ struct ComposerView: View {
             }
             let edit = DictationInsertion(text, from: from, to: cursor)
             editedDraft = nil
-            voice.mic { words in
+            voice.mic { words, send in
                 guard store.draft.text == (editedDraft ?? text) else { return }
                 let target = editedDraft.map { DictationInsertion($0, to: cursor) } ?? edit
                 let result = target.inserting(words)
                 store.draft.text = result.text
-                place(result)
-                if sendsDictation { store.send() }
+                if send { store.send() } else { place(result) }
             }
             if voice.active { insertion = edit }
+        }
+
+        private func leaveVoice() {
+            guard voice.sending else { cancelVoice?(); return }
+            voice.finishUnseen()
+            voice = VoiceDictation()
         }
 
         private func place(_ edit: (text: String, caret: Int)) {
@@ -694,11 +697,8 @@ struct ComposerView: View {
             let sends = store.online && caps.allows(action) && voice.recording && voice.download == .ready
             return HStack(spacing: Space.xxs) {
                 VoiceRecording(voice: voice)
-                SendButton(action: action, empty: false, allowed: true, enabled: sends) {
-                    sendsDictation = true
-                    voice.stop()
-                }
-                .padding(.horizontal, 6)
+                SendButton(action: action, empty: false, allowed: true, enabled: sends, press: voice.send)
+                    .padding(.horizontal, 6)
             }
         }
     #endif

@@ -21,6 +21,8 @@
         var recording: Bool { capture == .recording }
         var waitingForModel: Bool { capture == .waiting }
         private(set) var levels: [Float] = []
+        private(set) var sending = false
+        private var unseen: VoiceDictation?
         private(set) var transcript = ""
         var error: String?
         var language: String {
@@ -96,7 +98,7 @@
             download = .idle
         }
 
-        func mic(_ finished: @escaping @MainActor (String) -> Void) {
+        func mic(_ finished: @escaping @MainActor (_ words: String, _ send: Bool) -> Void) {
             guard !active, download != .asking else { return }
             if download == .idle {
                 guard VoiceModels.missing(selected).isEmpty else { return chooseLanguage() }
@@ -110,9 +112,10 @@
                     self.transcript = text
                     return
                 }
+                let send = self.sending
                 self.cancel()
                 if text.isEmpty { self.error = "Couldn’t transcribe audio. Try again." }
-                else { finished(text) }
+                else { finished(text, send) }
             }
             take = recording
             capture = .requesting
@@ -152,6 +155,14 @@
             take?.end()
         }
 
+        func send() {
+            sending = true
+            stop()
+        }
+
+        /// The composer that owns this is gone, and words on their way out still have to be sent.
+        func finishUnseen() { unseen = self }
+
         func cancel() {
             microphone.stop()
             take?.discard()
@@ -159,6 +170,8 @@
             capture = .idle
             transcript = ""
             levels = []
+            sending = false
+            unseen = nil
         }
     }
 #endif
