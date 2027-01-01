@@ -9,7 +9,7 @@ mod side;
 
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
-use crate::git_ui::pull_requests::glyph as pr_glyph;
+use crate::git_ui::pull_requests::{glyph as pr_glyph, word as pr_word};
 use crate::handoff::THIS_MAC;
 use crate::status::{self, Status};
 use crate::util::drawn_cards;
@@ -467,15 +467,4 @@ impl Desktop {
 
 fn reply_hint(provider: &str) -> String {
     i18n::tf("Reply to {}…", &[&row::agent_short(provider)])
-}
-
-/// The word a row's PR pill reads.
-fn pr_word(pr: &git::github::Pr) -> &'static str {
-    match pr.state {
-        PrState::Merged => i18n::t("Merged"),
-        PrState::Closed => i18n::t("Closed"),
-        PrState::Open if pr.draft => i18n::t("Draft"),
-        // "Open" alone is translated as the verb.
-        PrState::Open => i18n::t("Open #{}").trim_end_matches(" #{}"),
-    }
 }

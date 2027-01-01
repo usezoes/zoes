@@ -193,6 +193,16 @@ pub(crate) fn detail(pr: &Pr) -> String {
     }
 }
 
+pub(crate) fn word(pr: &Pr) -> &'static str {
+    match pr.state {
+        PrState::Merged => i18n::t("Merged"),
+        PrState::Closed => i18n::t("Closed"),
+        PrState::Open if pr.draft => i18n::t("Draft"),
+        // "Open" alone is translated as the verb.
+        PrState::Open => i18n::t("Open #{}").trim_end_matches(" #{}"),
+    }
+}
+
 /// The PR's icon and its colour, as GitHub shows its state.
 pub(crate) fn glyph(pr: &Pr) -> (&'static str, Token) {
     match pr.state {

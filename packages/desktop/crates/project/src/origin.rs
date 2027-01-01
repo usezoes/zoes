@@ -4,7 +4,11 @@
 /// URL stays as it is.
 pub fn https_url(origin: &str) -> String {
     let origin = origin.trim();
-    match origin.strip_prefix("git@github.com:").or_else(|| origin.strip_prefix("ssh://git@github.com/")) {
+    match origin
+        .strip_prefix("git@github.com:")
+        .or_else(|| origin.strip_prefix("ssh://git@github.com/"))
+        .or_else(|| origin.strip_prefix("ssh://git@ssh.github.com:443/"))
+    {
         Some(path) => format!("https://github.com/{}.git", path.trim_end_matches('/').trim_end_matches(".git")),
         None => origin.to_string(),
     }
@@ -65,7 +69,13 @@ mod tests {
 
     #[test]
     fn github_projects_use_the_full_owner_and_repo_across_clone_formats() {
-        for origin in ["git@github.com:Acme/App.git", "git@github.com-me:acme/App.git", "ssh://git@github.com/acme/App.git/", "https://github.com/acme/app"] {
+        for origin in [
+            "git@github.com:Acme/App.git",
+            "git@github.com-me:acme/App.git",
+            "ssh://git@github.com/acme/App.git/",
+            "ssh://git@ssh.github.com:443/acme/app.git",
+            "https://github.com/acme/app",
+        ] {
             assert_eq!(github_repo(origin).as_deref(), Some("acme/app"));
         }
         for origin in [

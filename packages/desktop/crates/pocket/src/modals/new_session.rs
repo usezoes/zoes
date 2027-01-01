@@ -227,11 +227,21 @@ impl Draft {
         }
     }
 
-    /// The number of the linked pull request.
     fn accepts_review(&self, project: &str, url: &str, empty: bool) -> bool {
-        empty || (self.repo.as_deref() == Some(project) && self.source.review().is_some_and(|(pr, _)| pr == url))
+        if empty {
+            return true;
+        }
+        let Source::Pr { typed, .. } = &self.source else { return false };
+        if self.repo.as_deref() != Some(project) {
+            return false;
+        }
+        if typed.contains('/') {
+            return typed == url;
+        }
+        self.linked_pr().is_some_and(|n| parse_pr(url) == Some(n))
     }
 
+    /// The number of the linked pull request.
     fn linked_pr(&self) -> Option<u32> {
         match &self.source {
             Source::Pr { typed, .. } => parse_pr(typed),
@@ -1727,6 +1737,13 @@ mod tests {
         let url = "https://github.com/acme/app/pull/7";
         assert!(draft.accepts_review("/app", url, true));
         assert!(!draft.accepts_review("/app", url, false));
+        draft.link_pr("https://github.com/other/app/pull/7");
+        assert!(!draft.accepts_review("/app", url, false));
+        for typed in [url, "#7", "7"] {
+            draft.link_pr(typed);
+            assert!(draft.accepts_review("/app", url, false));
+            assert!(!draft.accepts_review("/other", url, false));
+        }
         draft.source = Source::Pr { typed: url.into(), review_title: Some("Fix CI".into()) };
         assert!(draft.accepts_review("/app", url, false));
         assert!(!draft.accepts_review("/other", url, false));

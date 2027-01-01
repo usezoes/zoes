@@ -4,7 +4,7 @@ use crate::desktop::chrome::{drag_area, with_caption};
 use crate::git_ui::pull_request::{INSET, PrEvent, READABLE, checks_badge, said, status_label};
 use crate::terminal_view::context::thousands;
 use crate::util::{ago_long, now_ms};
-use git::github::{Pr, PrState, base_branch};
+use git::github::{Pr, base_branch};
 use git::triage::Item;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -20,9 +20,8 @@ pub(super) enum Tab {
 }
 
 pub(super) fn state(pr: &Pr) -> (&'static str, &'static str, Token) {
-    let (glyph, name, tone) = status_label(pr);
-    let name = if pr.state == PrState::Open && !pr.draft { "Open" } else { name };
-    (glyph, i18n::t(name), tone)
+    let (glyph, _, tone) = status_label(pr);
+    (glyph, crate::git_ui::pull_requests::word(pr), tone)
 }
 
 pub(super) fn label(name: &str, color: u32) -> Div {
