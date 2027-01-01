@@ -34,7 +34,7 @@ Leave the files unchanged. Summarize both reports here with file paths.</code></
 				<p>With more than one account for an agent, name the one a worker should use. The agent finds its ID with <code>orchestrator_capabilities</code> and passes it as <code>target.account</code>.</p>
 				<pre><code>Delegate the migration to Claude Code on the account with the most weekly usage left.
 Tell me which account you picked.</code></pre>
-				<p>If you don't name one, the worker uses the project's account or the parent's. Zoes can also <a href="/docs/accounts#spread-sessions">spread workers over your accounts</a>.</p>
+				<p>If you don't name one, the worker uses the project's account, else the parent's. A worker of another agent uses that agent's default account instead of the parent's. Zoes can also <a href="/docs/accounts#spread-sessions">spread workers over your accounts</a>.</p>
 
 				<h2 id="run-on-another-machine">Run a task on another machine</h2>
 				<p>Check <a href="/docs/hosts#agent-access">machine access</a> before delegating. Ask the agent to list available machines and specify the platform or machine the task needs.</p>

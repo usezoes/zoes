@@ -31,6 +31,7 @@ import Docs from "../../layouts/Docs.astro";
 			<li>The account of the agent that starts it, when both are the same kind of agent. A fork uses the account of the chat it copies.</li>
 			<li>The default account.</li>
 		</ol>
+		<p>With <strong>Switch accounts near a limit</strong> on, an account near its limit gives way to one with room, unless the agent named it.</p>
 		<p>A session placed on another machine uses that machine’s project or default account.</p>
 
 		<h3 id="spread-sessions">Spread them over your accounts</h3>
@@ -39,14 +40,14 @@ import Docs from "../../layouts/Docs.astro";
 			<li>For Claude Code, turn on <strong>Claude Code usage access</strong>. Zoes can compare only accounts whose usage it has read.</li>
 			<li>Turn on <strong>Spread the sessions agents start over accounts</strong>. It’s off by default, and each machine has its own.</li>
 		</ol>
-		<p>Zoes skips accounts near a limit. It counts each session it places as 5% used until it reads that account again, so several sessions started together don’t all land on one account. If no account has known usage and room, the session uses the account of the agent that starts it.</p>
+		<p>Zoes skips accounts near a limit. It counts each session it places as 5% used until it reads that account again, so several sessions started together don’t all land on one account. If no account has known usage and room, Zoes goes on to the next step in the list above.</p>
 
 		<h3 id="name-an-account">Let an agent pick the account</h3>
 		<p>Use <strong>Rename</strong> to give each account a name you can say in a prompt, then ask for it:</p>
 		<pre><code>List my Claude Code accounts and how much of each limit is used.
 Delegate the test review to the account named Work.</code></pre>
 		<p>The agent sees each account’s ID, name, plan, usage and reset times. It never sees your email or login. For Claude Code, listing accounts checks each one’s usage at most once every four minutes, with usage access on.</p>
-		<p>Zoes never swaps an account the agent named. If it’s signed out, at its limit or no longer there, the session doesn’t start and the agent is told why. An agent can’t name an account for a session on another machine.</p>
+		<p>Zoes never starts the session on a different account than the agent named. If that account is signed out, at its limit or no longer there, the session doesn’t start and the agent is told why. A session that hits a limit later can still move to another account, with <strong>Switch accounts near a limit</strong> on. An agent can’t name an account for a session on another machine.</p>
 
 		<h2 id="backup-models">Continue on a backup model</h2>
 		<p>With <strong>Switch accounts near a limit</strong> on, list up to eight models for Claude Code and for Codex under <strong>Backup models</strong>, in the order to try them. One account is enough. When every account is at its limit, the session continues on the first one that has usage left, and returns to its own model after the reset. The list starts empty. A backup from another agent receives the conversation so far, so Settings names that agent next to it. A message that an agent or an automation sent never continues on another agent.</p>
