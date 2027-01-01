@@ -84,6 +84,18 @@ pub fn refreshed(mut listed: Worktrees, old: &Worktrees, unread: &[String]) -> W
     listed
 }
 
+/// Adds the `trees` pocketd lists for `project` to those git read, as trees of their own, so their sessions are placed
+/// before git answers, or if it fails.
+pub fn know(worktrees: &mut Worktrees, project: &str, trees: Vec<Worktree>) {
+    let known = worktrees.entry(project.to_string()).or_default();
+    for tree in trees {
+        match known.iter_mut().find(|w| w.path == tree.path) {
+            Some(w) => w.made = !w.main,
+            None => known.push(Worktree { made: !tree.main, ..tree }),
+        }
+    }
+}
+
 /// The folders of sessions no project held, each listed on its own once, and when each project was last listed that
 /// way, so a `refresh_git` begun before doesn't bring back what it read then.
 #[derive(Default)]
@@ -714,6 +726,30 @@ mod tests {
         let worktrees = trees("/a/foo", &["/a/foo", "/w/fix", "/w/spike"]);
         let hidden: Vec<String> = untracked(&worktrees["/a/foo"], |t| t == "/w/fix").into_iter().map(|w| w.path).collect();
         assert_eq!(hidden, list(&["/w/spike"]));
+    }
+
+    #[test]
+    fn a_session_is_placed_in_the_tree_its_pocketd_lists_before_git_has_read_it() {
+        let (app, fix) = ("//m1/app", "//m1/w/fix");
+        let place = |worktrees: &Worktrees| tree_of("//m1/w/fix/src", worktrees, |_| false, || list(&[app]));
+        let listed = || trees(app, &[app, fix]).remove(app).unwrap();
+        for read in [Worktrees::new(), trees(app, &[]), trees(app, &[app]), trees(app, &[app, fix])] {
+            let mut worktrees = read.clone();
+            assert_ne!(place(&worktrees), Some(fix.into()));
+            know(&mut worktrees, app, listed());
+            assert_eq!(place(&worktrees), Some(fix.into()), "git had read {read:?}");
+            let once = worktrees.clone();
+            know(&mut worktrees, app, listed());
+            assert_eq!(worktrees, once, "the same list again changes nothing");
+        }
+    }
+
+    #[test]
+    fn what_git_read_stays_beside_the_trees_pocketd_lists() {
+        let mut worktrees = trees("//m1/app", &["//m1/app", "//m1/app/agents-own"]);
+        know(&mut worktrees, "//m1/app", trees("", &["//m1/app", "//m1/w/fix"]).remove("").unwrap());
+        let made: Vec<(&str, bool)> = worktrees["//m1/app"].iter().map(|w| (w.path.as_str(), w.made)).collect();
+        assert_eq!(made, [("//m1/app", false), ("//m1/app/agents-own", false), ("//m1/w/fix", true)]);
     }
 
     #[test]
