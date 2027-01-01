@@ -5,12 +5,34 @@ use crate::triage::detail::Tab;
 use git::github::{self, Check, Comment, Gate, Note, Pr, PrState, Thread};
 use git::triage::Item;
 use gpui_kit::*;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 impl Fix {
     fn of<'a>(&self, pr: &'a Pr) -> (Vec<&'a Check>, Vec<&'a Thread>) {
         (pr.runs.iter().filter(|c| self.checks.contains(&c.name)).collect(), pr.threads.iter().filter(|t| self.threads.contains(&t.id)).collect())
+    }
+}
+
+/// The last press on each thread whose Resolve or Unresolve is on its way: never two at once for a thread, as GitHub could take them in
+/// either order.
+#[derive(Default)]
+pub(super) struct Resolving(HashMap<String, Undo>);
+
+impl Resolving {
+    /// Whether `change` goes out now, rather than after the one on its way.
+    fn press(&mut self, change: &Undo) -> bool {
+        self.0.insert(change.thread.clone(), change.clone()).is_none()
+    }
+
+    /// GitHub answered `sent`: the last press since, if it asks for something else.
+    fn answered(&mut self, sent: &Undo) -> Option<Undo> {
+        self.0.remove(&sent.thread).filter(|last| last.resolved != sent.resolved)
+    }
+
+    fn on(&self, url: &str) -> bool {
+        self.0.values().any(|change| change.tree == url)
     }
 }
 
@@ -72,6 +94,7 @@ impl Triage {
             PrEvent::Comment { tree, body } => self.comment(tree.clone(), body.clone(), window, cx),
             PrEvent::Reply { thread, body } => self.reply(item, thread, body, window, cx),
             PrEvent::Resolve { thread, resolved } => {
+                self.pr.update(cx, |p, cx| p.resolved(thread, None, cx));
                 self.resolve(Undo { tree: url, thread: thread.clone(), resolved: *resolved, account: Some(item.account) }, true, window, cx);
             }
             PrEvent::Undo => self.undo(window, cx),
@@ -216,7 +239,8 @@ impl Triage {
         }
     }
 
-    /// Runs `argv` with `input` as `account`, then `done` with what came of it, and reads the PR's page again if it is still open.
+    /// Runs `argv` with `input` as `account`, then `done` with what came of it, and reads the PR's page again if it is still open and its
+    /// threads are settled.
     #[expect(clippy::too_many_arguments, reason = "each is one part of what is posted, and as whom")]
     fn post(
         &mut self,
@@ -237,7 +261,8 @@ impl Triage {
             let res = task.await;
             this.update_in(cx, |t, window, cx| {
                 done(t, res, window, cx);
-                if t.open_url() == Some(&url) {
+                // A thread still on its way would come back as it was. Its own answer reads the page.
+                if t.open_url() == Some(&url) && !t.resolving.on(&url) {
                     t.read_detail(Duration::ZERO, window, cx);
                 }
                 cx.notify();
@@ -306,26 +331,68 @@ impl Triage {
     }
 
     fn resolve(&mut self, change: Undo, undo: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Undo { tree: url, thread, resolved, account } = change;
         let set = |pr: &mut Pr, thread: &str, to: bool| {
             if let Some(t) = pr.thread_mut(thread) {
                 t.resolved = to;
             }
         };
-        self.edit(&url, |pr| set(pr, &thread, resolved));
-        self.pr.update(cx, |p, cx| p.resolved(&thread, None, cx));
-        let me = account.clone().unwrap_or_default();
-        self.post(url.clone(), me, github::resolve_argv(&thread, resolved), String::new(), window, cx, move |t, res, _, cx| match res {
-            // Offered only now, as an Undo that overtook this on its way to GitHub would lose to it.
-            Ok(_) if undo => {
-                let text = if resolved { i18n::t("Resolved the conversation") } else { i18n::t("Reopened the conversation") };
-                t.pr.update(cx, |p, cx| p.notify_pr(text.into(), Some(Undo { tree: url, thread, resolved: !resolved, account }), cx));
+        self.edit(&change.tree, |pr| set(pr, &change.thread, change.resolved));
+        if !self.resolving.press(&change) {
+            return cx.notify();
+        }
+        let (me, argv) = (change.account.clone().unwrap_or_default(), github::resolve_argv(&change.thread, change.resolved));
+        self.post(change.tree.clone(), me, argv, String::new(), window, cx, move |t, res, window, cx| match (res, t.resolving.answered(&change)) {
+            (Ok(_), Some(last)) => t.resolve(last, true, window, cx),
+            (Ok(_), None) if undo => {
+                let text = if change.resolved { i18n::t("Resolved the conversation") } else { i18n::t("Reopened the conversation") };
+                t.pr.update(cx, |p, cx| p.notify_pr(text.into(), Some(Undo { resolved: !change.resolved, ..change }), cx));
             }
-            Ok(_) => {}
-            Err(e) => {
-                t.edit(&url, |pr| set(pr, &thread, !resolved));
+            (Ok(_), None) => {}
+            // It failed, but was taken back before that: nothing to change or tell.
+            (Err(_), Some(_)) => {}
+            (Err(e), None) => {
+                t.edit(&change.tree, |pr| set(pr, &change.thread, !change.resolved));
                 cx.emit(TriageEvent::Fail(i18n::tf("Couldn't update the conversation: {}", &[&e])));
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Resolving, Undo};
+
+    fn press(thread: &str, resolved: bool) -> Undo {
+        Undo { tree: "pr".into(), thread: thread.into(), resolved, account: None }
+    }
+
+    #[test]
+    fn an_unresolve_pressed_while_the_resolve_is_on_its_way_goes_out_after_it() {
+        let mut r = Resolving::default();
+        assert!(r.press(&press("a", true)));
+        assert!(!r.press(&press("a", false)));
+        let last = r.answered(&press("a", true)).unwrap();
+        assert!(!last.resolved);
+        assert!(r.press(&last));
+        assert!(r.answered(&last).is_none());
+    }
+
+    #[test]
+    fn pressing_back_to_what_was_sent_sends_nothing_more() {
+        let mut r = Resolving::default();
+        for resolved in [true, false, true] {
+            r.press(&press("a", resolved));
+        }
+        assert!(r.answered(&press("a", true)).is_none());
+    }
+
+    #[test]
+    fn threads_dont_wait_for_each_other_and_their_pr_is_settled_once_all_are() {
+        let mut r = Resolving::default();
+        assert!(r.press(&press("a", true)) && r.press(&press("b", true)));
+        r.answered(&press("b", true));
+        assert!(r.on("pr") && !r.on("another"));
+        r.answered(&press("a", true));
+        assert!(!r.on("pr"));
     }
 }

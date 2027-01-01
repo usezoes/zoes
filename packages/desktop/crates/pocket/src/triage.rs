@@ -120,6 +120,7 @@ pub(crate) struct Triage {
     drafts: HashMap<String, String>,
     /// What went to a session and isn't taken yet, by its request.
     sent: HashMap<String, Prompt>,
+    resolving: acts::Resolving,
     placeholder_locale: i18n::Locale,
     side: Side,
     _subs: [Subscription; 3],
@@ -171,6 +172,7 @@ impl Triage {
             ask,
             drafts: HashMap::new(),
             sent: HashMap::new(),
+            resolving: acts::Resolving::default(),
             placeholder_locale: i18n::current(),
             side: Side::default(),
             _subs: subs,
