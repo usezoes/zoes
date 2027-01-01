@@ -653,9 +653,13 @@ struct ComposerView: View {
             let edit = DictationInsertion(text, from: from, to: cursor)
             editedDraft = nil
             voice.mic { words, send in
-                guard store.draft.text == (editedDraft ?? text) else { return }
                 let target = editedDraft.map { DictationInsertion($0, to: cursor) } ?? edit
                 let result = target.inserting(words)
+                guard store.draft.text == (editedDraft ?? text) else {
+                    // Typed since Send, after coming back to the chat: the new draft stays as it is.
+                    if send { _ = store.send(text: result.text) }
+                    return
+                }
                 store.draft.text = result.text
                 if send { store.send() } else { place(result) }
             }
