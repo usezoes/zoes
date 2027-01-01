@@ -3,11 +3,12 @@ package app.zoes.chat
 import app.zoes.wire.Goal
 import java.util.Locale
 
-object GoalPill {
-    /** None once the goal is met, stuck or otherwise over. */
-    fun label(goal: Goal): String? = when (goal.status) {
-        "active" -> "Goal active"
-        "paused" -> "Goal paused"
+/** An agent's `/goal`, as the chat's menu and its sheet say it. */
+object GoalText {
+    /** How it stands. None once the goal is met, stuck or otherwise over. */
+    fun state(goal: Goal): String? = when (goal.status) {
+        "active" -> "Active"
+        "paused" -> "Paused"
         else -> null
     }
 

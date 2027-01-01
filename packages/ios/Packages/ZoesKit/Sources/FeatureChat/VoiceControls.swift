@@ -66,7 +66,7 @@
                     ProgressView().hitTarget().accessibilityLabel("Dictation in progress")
                 } else {
                     Button(action: start) {
-                        Image(systemName: checked ? "checkmark" : "mic")
+                        (checked ? Icon.check : .mic).image(size: 20)
                             .font(.system(size: 19)).foregroundStyle(Palette.text2.color)
                             .frame(width: 36, height: 36)
                             .background {

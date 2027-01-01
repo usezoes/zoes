@@ -14,7 +14,7 @@ extension Image {
 /// Outlines on a 24-unit grid that SF Symbols draws differently or not at all: the design's (page 02), drawn once per
 /// size since iOS can't draw an SVG file.
 enum DesktopIcon: String, CaseIterable {
-    case worktree, branch, commit, prOpen, prMerged, prClosed, prDraft, laptop
+    case worktree, branch, commit, prOpen, prMerged, prClosed, prDraft, laptop, mic
 
     @MainActor private static var drawn: [String: CGImage] = [:]
 
@@ -35,7 +35,7 @@ enum DesktopIcon: String, CaseIterable {
         context.translateBy(x: 0, y: CGFloat(pixels))
         context.scaleBy(x: unit, y: -unit)
         context.setStrokeColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
-        context.setLineWidth(1.5)
+        context.setLineWidth(self == .mic ? 1.8 : 1.5)
         context.setLineCap(.round)
         context.setLineJoin(.round)
         context.addPath(outline.cgPath)
@@ -106,6 +106,14 @@ enum DesktopIcon: String, CaseIterable {
             line(6, 8, 6, 16)
             line(18, 6, 18, 7)
             line(18, 10.5, 18, 12)
+        case .mic:
+            path.addRoundedRect(in: CGRect(x: 8, y: 2, width: 8, height: 12), cornerSize: CGSize(width: 4, height: 4), style: .circular)
+            line(13, 8, 16, 8)
+            path.move(to: CGPoint(x: 4.5, y: 10))
+            path.arc(to: CGPoint(x: 12, y: 17.5), radius: 7.5, clockwise: false)
+            path.arc(to: CGPoint(x: 19.5, y: 10), radius: 7.5, clockwise: false)
+            line(12, 17.5, 12, 22)
+            line(8, 22, 16, 22)
         case .laptop:
             path = LaptopOutline.Shape24().path(in: CGRect(x: 0, y: 0, width: 24, height: 24))
         }

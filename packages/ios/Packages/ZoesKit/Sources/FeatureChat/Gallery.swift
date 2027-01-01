@@ -262,8 +262,8 @@ public enum ChatGallery {
                 }
                 return s
             },
-            frame("6.6", overlay: .background) { wallet(WalletChat.running(background: 3), goal: goal("paused")) },
-            frame("6.13", overlay: .goal) { wallet(WalletChat.solo, goal: goal("active")) },
+            frame("6.6", work: .background) { wallet(WalletChat.running(background: 3), goal: goal("paused")) },
+            frame("6.13", work: .goal) { wallet(WalletChat.solo, goal: goal("active")) },
             frame("6.14", height: 924) {
                 let s = wallet(WalletChat.solo)
                 s.draft.text = "Also cap the delay at 10s"
@@ -370,7 +370,7 @@ public enum ChatGallery {
     }
 
     @MainActor static func frame(
-        _ id: String, height: CGFloat = 890, dark: Bool = false, overlay: ChatOverlay? = nil,
+        _ id: String, height: CGFloat = 890, dark: Bool = false, overlay: ChatOverlay? = nil, work: WorkSheet? = nil,
         startAt: (@MainActor (ChatStore) -> String?)? = nil, make: @escaping @MainActor () -> ChatStore
     ) -> GalleryScene {
         GalleryScene("d\(id)", size: CGSize(width: 393, height: height), dark: dark) {
@@ -380,7 +380,7 @@ public enum ChatGallery {
             return AnyView(NavigationStack {
                 ChatScreen(
                     store: store, machine: "Mingo's MacBook Pro", openLink: { _ in }, live: false, git: host.git.changes(walletCwd), more: more,
-                    overlay: overlay, startAt: startAt?(store))
+                    overlay: overlay, work: work, startAt: startAt?(store))
             }
             .environment(\.frozenNow, Sample.now)
             .environment(\.promptImages, attachments))

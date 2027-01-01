@@ -68,7 +68,7 @@ public enum Icon: String, CaseIterable, Hashable, Sendable {
         case .lock: "lock"
         case .cpu: "cpu"
         case .gauge: "gauge.with.dots.needle.33percent"
-        case .target: "scope"
+        case .target: "target"
         case .layers: "square.stack.3d.up"
         case .queue: "text.badge.plus"
         case .automation: "timer"

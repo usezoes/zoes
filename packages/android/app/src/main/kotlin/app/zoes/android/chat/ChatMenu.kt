@@ -16,15 +16,24 @@ import app.zoes.chat.ChatTitle
 import app.zoes.stores.HostModel
 import app.zoes.wire.GitTotals
 
-/** The screens of the tree this chat works in. */
+/** What the agent keeps at, over the screens of the tree this chat works in. */
 @Composable
-internal fun ChatMenu(host: HostModel, agentId: String, cwd: String, uncommitted: GitTotals?, github: Boolean, onOpen: (Route) -> Unit) {
+internal fun ChatMenu(
+    host: HostModel, agentId: String, cwd: String, uncommitted: GitTotals?, github: Boolean,
+    goal: String?, tasks: Int, onGoal: () -> Unit, onTasks: () -> Unit, onOpen: (Route) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         CircleButton(R.drawable.ic_more, "More", { open = !open })
         ZMenu(
             open, { open = false },
-            listOf(
+            listOfNotNull(
+                MenuSection(
+                    listOfNotNull(
+                        goal?.let { MenuItem("Goal", R.drawable.ic_target, hint = it, onClick = onGoal) },
+                        MenuItem("Background tasks", R.drawable.ic_layers, hint = "$tasks running", onClick = onTasks).takeIf { tasks > 0 },
+                    ),
+                ).takeIf { goal != null || tasks > 0 },
                 MenuSection(
                     listOfNotNull(
                         MenuItem("Changes", R.drawable.ic_commit, hint = uncommitted?.let { ChatTitle.change(it.files, it.added, it.removed) }) { onOpen(Route.Changes(host.id, cwd, agentId)) },

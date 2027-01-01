@@ -1,44 +1,44 @@
 import ChatModel
 import DesignSystem
 import Domain
+import Stores
 import SwiftUI
 
+/// What runs on past its turn. It closes once nothing does.
 @MainActor
-struct BackgroundTray: View {
-    let tasks: [Call]
-    let stops: Bool
-    let stop: () -> Void
+struct BackgroundSheet: View {
+    let store: ChatStore
     let show: (String) -> Void
-    let close: () -> Void
+    /// The last that ran, so the sheet keeps its height as it closes.
+    @State private var tasks: [Call]
+    @Environment(\.dismiss) private var dismiss
+
+    init(store: ChatStore, show: @escaping (String) -> Void) {
+        self.store = store
+        self.show = show
+        _tasks = State(initialValue: store.background)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: Space.s) {
-                Icon.layers.image(size: 14).font(.system(size: 12))
-                Text("\(tasks.count) in background")
-                Spacer(minLength: 0)
-                if stops {
-                    Button {
-                        Haptics.warning()
-                        stop()
-                    } label: {
-                        HStack(spacing: 6) {
-                            RoundedRectangle(cornerRadius: 2).fill(Palette.text2.color).frame(width: 8, height: 8)
-                            Text("Stop all")
-                        }
-                        .hitPad()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Stops what runs in the background")
+        FittedSheet {
+            WorkSheetHeader(title: "Background tasks")
+        } content: {
+            rows
+        } footer: {
+            if Background.stops(chatOnly: store.summary?.chatOnly ?? false, interrupt: store.capabilities.interrupt, busy: store.busy, tasks) {
+                Button("Stop all") {
+                    Haptics.warning()
+                    store.stopBackground()
                 }
-                Button(action: close) { Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).hitPad() }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Hide")
+                .buttonStyle(.action(.destructive, size: .large, fullWidth: true))
+                .accessibilityHint("Stops what runs in the background")
             }
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(Palette.text2.color)
-            .padding(.horizontal, Space.s)
-            .frame(minHeight: 30)
+        }
+        .onChange(of: store.background) { _, now in if now.isEmpty { dismiss() } else { tasks = now } }
+    }
+
+    private var rows: some View {
+        VStack(spacing: 6) {
             ForEach(tasks, id: \.id) { call in
                 Button {
                     show(call.id)

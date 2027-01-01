@@ -19,8 +19,6 @@ struct ComposerView: View {
     let headerHeight: CGFloat
     /// Bumped by each tap on the transcript, which closes the suggest list.
     let outsideTaps: Int
-    /// Shows a call in the transcript.
-    let show: (String) -> Void
     @Binding var mapOpen: Bool
     @Binding var overlay: ChatOverlay?
     let openLink: (MarkdownLink) -> Void
@@ -204,20 +202,8 @@ struct ComposerView: View {
 
     @ViewBuilder
     private var trays: some View {
-        let tasks = store.background
-        let showsTasks = overlay == .background && !tasks.isEmpty
         let queue = QueueSlot(store: store, canSteer: store.busy && caps.sendWhileWorking && store.online)
-        if showsTasks || queue.shows {
-            VStack(spacing: Space.s) {
-                if queue.shows { queue }
-                if showsTasks {
-                    BackgroundTray(
-                        tasks: tasks, stops: Background.stops(chatOnly: store.summary?.chatOnly ?? false, interrupt: caps.interrupt, busy: store.busy, tasks),
-                        stop: { store.stopBackground() }, show: show, close: { overlay = nil })
-                }
-            }
-            .tray()
-        }
+        if queue.shows { queue.tray() }
     }
 
     private var closedNote: some View {
@@ -243,7 +229,7 @@ struct ComposerView: View {
             #if os(iOS)
                 if voice.download == .asking { VoiceLanguage(voice: voice) }
             #endif
-            chips
+            agentsRow
             if !store.draft.references.isEmpty { references }
             if !store.draft.images.isEmpty {
                 AttachmentStrip(images: store.draft.images, locked: store.armed, detach: { store.detach($0) }, retry: { store.retryUpload($0) })
@@ -355,62 +341,20 @@ struct ComposerView: View {
     }
 
     @ViewBuilder
-    private var chips: some View {
-        let goal = store.summary?.goal.flatMap { g in GoalPill.label(g.status).map { (g, $0) } }
-        let tasks = store.background.count
+    private var agentsRow: some View {
         let agents = store.agents
         let (live, agentsLabel) = AgentMap.chipLabel(agents)
         let showsAgents = !agents.isEmpty && (live || mapOpen)
-        if goal != nil || tasks > 0 || showsAgents {
-            ScrollView(.horizontal) { HStack(spacing: 6) {
-                if let (g, words) = goal {
-                    Button { toggle(.goal) } label: {
-                        HStack(spacing: 5) {
-                            Icon.target.image(size: 13).font(.system(size: 11, weight: .medium))
-                            Text(words).accentShimmer(g.status == "active")
-                        }
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Palette.accent.color)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .background(Palette.accentBackground.color, in: Capsule(style: .circular))
-                        .overlay { if overlay == .goal { Capsule(style: .circular).strokeBorder(Palette.accent.color, lineWidth: Border.width) } }
-                        .hitPad(9)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(words)
-                }
-                if tasks > 0 {
-                    let open = overlay == .background
-                    Button { toggle(.background) } label: {
-                        HStack(spacing: 5) {
-                            Icon.layers.image(size: 13).font(.system(size: 11, weight: .medium))
-                            Text("\(tasks) in background")
-                        }
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle((open ? Palette.textInverse : Palette.text).color)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .background((open ? Palette.text : Palette.fill).color, in: Capsule())
-                        .hitPad(9)
-                    }
-                    .buttonStyle(.plain)
-                }
-                if showsAgents { agentsChip(live ? "\(agentsLabel) running" : agentsLabel, live: live) }
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, 10)
-            }
-            .scrollIndicators(.never)
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        if showsAgents {
+            agentsChip(live ? "\(agentsLabel) running" : agentsLabel, live: live)
+                .padding(.horizontal, 10)
+                .padding(.top, 10)
         }
     }
 
     @ViewBuilder
     private var leadingMenu: some View {
         switch overlay {
-        case .goal?:
-            if let goal = store.summary?.goal { goalMenu(goal).menuTransition(.bottomLeading, reduce: reduceMotion) }
         case .model?:
             if let agent = store.summary { modelPicker(agent).menuTransition(.bottomLeading, reduce: reduceMotion) }
         case .effort?:
@@ -420,48 +364,12 @@ struct ComposerView: View {
         }
     }
 
-    private func goalMenu(_ goal: Goal) -> some View {
-        let active = goal.status == "active"
-        var items: [ChatMenuItem] = []
-        if store.adapter.pausesGoal {
-            items.append(ChatMenuItem(title: active ? "Pause" : "Resume", icon: active ? nil : .play) { sendGoal(active ? "pause" : "resume") })
-        }
-        items.append(ChatMenuItem(title: "Clear the goal", icon: .trash, destructive: true) { sendGoal("clear") })
-        return ChatMenu(items: items) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Goal").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text2.color)
-                Text(goal.objective).font(.system(size: 14)).foregroundStyle(Palette.text.color).fixedSize(horizontal: false, vertical: true)
-                if let spent = Self.spent(goal) {
-                    Text(spent).font(.system(size: 12, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text2.color)
-                }
-            }
-            .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
-        }
-        .overlay(alignment: .bottomTrailing) {
-            // The pause glyph SF Symbols draws heavier than the design's two bars.
-            if store.adapter.pausesGoal && active {
-                HStack(spacing: 3) { ForEach(0..<2, id: \.self) { _ in Capsule().fill(Palette.text2.color).frame(width: 1.5, height: 10) } }
-                    .padding(.trailing, 18).padding(.bottom, RowHeight.single + 17).allowsHitTesting(false)
-            }
-        }
-    }
-
-    private static func spent(_ goal: Goal) -> String? {
-        guard (goal.tokenBudget ?? 0) == 0 else { return GoalPill.spent(goal) }
-        return goal.tokensUsed.flatMap { $0 > 0 ? AgentMap.tokens($0) : nil }
-    }
-
-    private func sendGoal(_ action: String) {
-        overlay = nil
-        store.goal(action)
-    }
-
     @ViewBuilder
     private var plusMenu: some View {
         AttachButtons { attachSource = $0 }
         #if os(iOS)
             if voice.download == .idle || voice.download == .ready {
-                Button(action: voice.chooseLanguage) { Label("Dictation · \(voice.languageName)", systemImage: "mic") }
+                Button(action: voice.chooseLanguage) { Label { Text("Dictation · \(voice.languageName)") } icon: { Icon.mic.image(size: 17) } }
             }
         #endif
         if let agent = store.summary {
@@ -546,11 +454,6 @@ struct ComposerView: View {
         } else {
             store.settings(access: value)
         }
-    }
-
-    private func toggle(_ o: ChatOverlay) {
-        Haptics.tap()
-        overlay = overlay == o ? nil : o
     }
 
     private func attach(_ data: Data, _ name: String, _ thumbnail: Data?) {
