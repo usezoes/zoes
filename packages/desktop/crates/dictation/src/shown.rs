@@ -299,12 +299,14 @@ fn merge(heard: &str, ours: &str, said: &str) -> (String, String) {
     out.add(&more[if out.takes_mark() { 0 } else { marks }..]);
     let lead = ours.first().map_or("", |t| t.lead);
 
-    let mut heard_next = said[..all].to_vec();
-    for (i, n) in now.iter().enumerate().filter_map(|(i, n)| Some((i, (*n)?))).filter(|(i, _)| kept[*i].is_some() && !stands(*i)) {
-        heard_next[n].text = heard[i].text;
-    }
     let mut next = Merged::default();
-    next.add(&heard_next);
+    let mut from = 0;
+    for (i, n) in now.iter().enumerate().filter_map(|(i, n)| Some((i, (*n)?))).filter(|(i, _)| kept[*i].is_some() && !stands(*i)) {
+        next.add(&said[from..n]);
+        next.push(said[n].lead, heard[i].text);
+        from = until(i, n);
+    }
+    next.add(&said[from..all]);
     next.add(&heard[held]);
     next.add(&said[all..]);
     (format!("{lead}{}", out.text), next.text)
@@ -565,6 +567,9 @@ mod tests {
         assert_eq!(input.value, "Open the web site in Firefox today");
         let mut input = dictating("Open the website");
         input.select("website").type_in("page").hear("Open the web site").hear("Open the web site now");
+        assert_eq!(input.value, "Open the page now");
+        let mut input = dictating("Open the website");
+        input.select("website").type_in("page").hear("Open the web site").hear("Open the website now");
         assert_eq!(input.value, "Open the page now");
     }
 
