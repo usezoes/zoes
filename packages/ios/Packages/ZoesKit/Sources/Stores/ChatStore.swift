@@ -9,9 +9,9 @@ import Wire
 @MainActor
 @Observable
 public final class ChatStore: HostStore {
-    /// Items asked for after a reconnect, and by each older page.
+    /// The most items asked for after a reconnect, and by each older page.
     public static let page = 500
-    /// Items asked for when nothing is held, so the first paint waits on few bytes; older ones page in.
+    /// Items asked for when nothing is held, so the first paint waits on few bytes; older ones page in. As many are cached.
     static let firstPage = 80
     /// How long a timeline page or a send may take on a slow link; a dropped connection still fails it at once.
     static let patience = Duration.seconds(60)
@@ -23,6 +23,7 @@ public final class ChatStore: HostStore {
     public let agentId: String
     @ObservationIgnored let connection: DaemonConnection?
     @ObservationIgnored let files: (any ChatFiles)?
+    @ObservationIgnored let cache: ChatCache?
     @ObservationIgnored let defaults: UserDefaults?
     @ObservationIgnored let clock: @MainActor () -> Int
 
@@ -39,7 +40,7 @@ public final class ChatStore: HostStore {
     public private(set) var folded = false
     public private(set) var hasOlder = false
     public private(set) var loadingOlder = false
-    /// The first page failed, after one retry.
+    /// The first page failed, after one retry. Not while the Mac is away: its return asks again.
     public private(set) var loadFailed = false
     /// The last older page failed; the next `loadOlder` asks again.
     public private(set) var olderFailed = false
@@ -106,6 +107,11 @@ public final class ChatStore: HostStore {
     /// The newest seq held when the link dropped. Items streamed in since may sit past a gap, so the next latest page
     /// checks for one from here.
     @ObservationIgnored var heldAtDrop: Int?
+    /// What's held is all there is up to now: a page landed on this connection, and every item since streams in.
+    @ObservationIgnored var current = false
+    /// The cached page the chat opened on, until pocketd's own takes its place.
+    @ObservationIgnored var restored: ChatPage?
+    @ObservationIgnored var savedRevision: Int?
     /// Screens showing the chat or one of its sub-agents: one opening over another may appear before the other goes.
     @ObservationIgnored var viewers = 0
     public var viewing: Bool { viewers > 0 }
@@ -188,13 +194,14 @@ public final class ChatStore: HostStore {
     }
 
     public init(
-        agentId: String, connection: DaemonConnection? = nil, files: (any ChatFiles)? = nil, defaults: UserDefaults? = nil,
+        agentId: String, connection: DaemonConnection? = nil, files: (any ChatFiles)? = nil, cache: ChatCache? = nil, defaults: UserDefaults? = nil,
         draftScope: String = "", clock: @escaping @MainActor () -> Int = { Int(Date().timeIntervalSince1970 * 1000) }
     ) {
         self.agentId = agentId
         draftKey = "chat.draft.\(draftScope).\(agentId)"
         self.connection = connection
         self.files = files
+        self.cache = cache
         self.defaults = defaults
         self.clock = clock
         if let data = defaults?.data(forKey: draftKey), let saved = try? JSONDecoder().decode(Draft.self, from: data) { draft = saved }
@@ -304,11 +311,14 @@ public final class ChatStore: HostStore {
         wizard?.sent = false
         checkpointsAsked = false
         checkpointLoad = .loading
+        current = false
         // Not agent.view: the host sends it, as in the background it must say nothing is viewed.
         if viewing { open() }
     }
 
     public func disconnected() {
+        save()
+        current = false
         if heldAtDrop == nil { heldAtDrop = items.last?.seq }
         loadingOlder = false
         online = false
@@ -320,7 +330,8 @@ public final class ChatStore: HostStore {
         let flipped = closed != isClosed
         if flipped { closed = isClosed }
         guard agent != summary else { return flipped }
-        let reset = summary.map { $0.resets != agent.resets } ?? false
+        let held = summary.map(\.resets) ?? restored.map(\.resets)
+        let reset = held.map { $0 != agent.resets } ?? false
         let wasWorking = summary.map(Composer.working)
         summary = agent
         if reset {
@@ -333,6 +344,8 @@ public final class ChatStore: HostStore {
             hasOlder = false
             olderFailed = false
             heldAtDrop = nil
+            current = false
+            restored = nil
             fetch()
         }
         if reset || wasWorking != Composer.working(agent) { scheduleFlush() }
@@ -341,14 +354,18 @@ public final class ChatStore: HostStore {
 
     /// Takes a page of the timeline: the latest, or with `older`, the one before what's held. A latest page that starts
     /// past `after`, the newest seq held when it was asked for, with more before it, leaves a gap: what's held before it
-    /// goes and the page is taken as the first, so items that aren't adjacent never show as if they were.
+    /// goes and the page is taken as the first, so items that aren't adjacent never show as if they were. Items it should
+    /// hold and doesn't are gone from the conversation.
     func page(_ timeline: AgentTimeline, older: Bool, after: Int? = nil) {
-        if !older, timeline.hasOlder, let after, let first = timeline.items.first?.seq, after < first {
-            items.removeAll { $0.seq < first }
-            index = Dictionary(uniqueKeysWithValues: items.enumerated().map { ($1.id, $0) })
-            unchanged = 0
-            primed = false
-            loaded = false
+        if !older, let after, let first = timeline.items.first?.seq {
+            let ids = Set(timeline.items.map(\.id))
+            let gap = timeline.hasOlder && after < first
+            forget { gap && $0.seq < first || (first...max(first, after)).contains($0.seq) && !ids.contains($0.id) }
+            if gap {
+                unchanged = 0
+                primed = false
+                loaded = false
+            }
         }
         if older || !loaded { hasOlder = timeline.hasOlder }
         if older, !timeline.items.isEmpty { olderLanded = true }
@@ -356,6 +373,36 @@ public final class ChatStore: HostStore {
         upsert(timeline.items)
         // An empty page upserts nothing, and the rows still have to count as folded.
         scheduleFlush()
+    }
+
+    private func forget(_ gone: (TimelineItem) -> Bool) {
+        guard let first = items.firstIndex(where: gone) else { return }
+        items.removeAll(where: gone)
+        index = Dictionary(uniqueKeysWithValues: items.enumerated().map { ($1.id, $0) })
+        unchanged = min(unchanged, first)
+        revision += 1
+    }
+
+    /// Shows the cached end of the chat until pocketd's page comes, unless its conversation started over since.
+    func restore() {
+        guard items.isEmpty, let page = cache?.page(agentId), !page.items.isEmpty else { return }
+        if let summary, summary.resets != page.resets { return }
+        restored = page
+        loaded = true
+        hasOlder = page.hasOlder
+        upsert(page.items)
+        heldAtDrop = items.last?.seq
+        savedRevision = revision
+        flush()
+    }
+
+    /// Caches the end of the chat, when no item can be missing from it.
+    func save() {
+        guard let cache, current, savedRevision != revision else { return }
+        savedRevision = revision
+        guard !items.isEmpty else { return cache.remove(agentId) }
+        let older = hasOlder || items.count > Self.firstPage
+        cache.save(ChatPage(provider: provider, resets: summary?.resets, hasOlder: older, items: items.suffix(Self.firstPage)), of: agentId)
     }
 
     /// Takes items in as the desktop does: replacing the one with its id, then in seq order.
@@ -448,6 +495,7 @@ public final class ChatStore: HostStore {
     public func disappear() {
         viewers = max(viewers - 1, 0)
         guard viewers == 0 else { return }
+        save()
         ticker?.cancel()
         ticker = nil
         // The app is still in front: without `front`, pocketd would take leaving the chat for leaving the app and push.
@@ -456,7 +504,7 @@ public final class ChatStore: HostStore {
 
     func open() {
         olderFailed = false
-        fetch()
+        if !current { fetch() }
         if providers == nil { request(.agentProviders()) { [weak self] in _ = self?.apply($0) } }
         loadCheckpoints()
         if hasCap(Caps.models), listedModels.isEmpty, !provider.isEmpty {
@@ -481,26 +529,38 @@ public final class ChatStore: HostStore {
         }
     }
 
-    /// Asks for the latest page; it upserts over what's held, so a reconnect keeps the pages paged in. A failure is
-    /// tried once more while the chat is on screen; a second one sets `loadFailed`.
+    /// Asks for the latest page or, with some held, for up to `page` from the oldest of it on: pocketd rewrites items in
+    /// place, so what came since the newest isn't enough. It lands over what's held, so a reconnect keeps the pages paged in.
+    /// A failure is tried once more while the chat is on screen; a second one sets `loadFailed`.
     func fetch(retrying: Bool = false) {
         let after = heldAtDrop ?? items.last?.seq
-        let limit = loaded || !items.isEmpty ? Self.page : Self.firstPage
+        let since = loaded ? items.first.map { max($0.seq - 1, 0) } : nil
         loadFailed = false
         fetching += 1
-        request(.agentTimeline(.init(agentId: agentId, limit: limit)), timeout: Self.patience) { [weak self] reply in
+        let ask = ClientMessage.AgentTimeline(agentId: agentId, sinceSeq: since, limit: since == nil ? Self.firstPage : Self.page)
+        request(.agentTimeline(ask), timeout: Self.patience) { [weak self] reply in
             guard let self else { return }
             fetching -= 1
             if case .agentTimeline(let t) = reply {
                 heldAtDrop = nil
+                if t.items.isEmpty, since != nil {
+                    // None of what's held is left, and `hasOlder` only says the ask had a start.
+                    forget { $0.seq <= after ?? 0 }
+                    loaded = false
+                    return fetch()
+                }
+                // What came while the app was away is history, not output to let out.
+                if restored != nil { primed = false }
+                restored = nil
                 page(t, older: false, after: after)
+                current = true
             }
         } failed: { [weak self] _ in
             guard let self else { return }
             fetching -= 1
             if !retrying, viewing, online {
                 fetch(retrying: true)
-            } else if !loaded, fetching == 0 {
+            } else if !loaded, fetching == 0, online {
                 loadFailed = true
             }
         }
@@ -520,6 +580,8 @@ public final class ChatStore: HostStore {
         request(.agentTimeline(.init(agentId: agentId, beforeSeq: oldest, limit: Self.page)), timeout: Self.patience) { [weak self] reply in
             guard let self else { return }
             loadingOlder = false
+            // A gap may have dropped the items this page sat right before.
+            guard items.first?.seq == oldest else { return loadOlder() }
             if case .agentTimeline(let t) = reply { page(t, older: true) }
         } failed: { [weak self] _ in
             self?.loadingOlder = false
@@ -529,7 +591,7 @@ public final class ChatStore: HostStore {
 
     // MARK: State the composer reads
 
-    public var provider: String { summary?.provider ?? "" }
+    public var provider: String { summary?.provider ?? restored?.provider ?? "" }
     public var adapter: Adapter { Adapter.for(provider, info?.chat) }
 
     public var info: ProviderInfo? { providers?.info(provider) }

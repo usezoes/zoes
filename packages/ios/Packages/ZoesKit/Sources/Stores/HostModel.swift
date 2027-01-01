@@ -30,6 +30,8 @@ public final class HostModel: Identifiable {
     public internal(set) var machines: [Machine] = []
     /// When the link last left online, or when it first dialed; nil while online.
     public private(set) var offlineSince: Date?
+    /// When the reader began waiting for the link: when it went, or when they came back to find it gone.
+    public private(set) var waitingSince: Date?
     /// A dial the user asked for is in flight.
     public private(set) var retrying = false
     @ObservationIgnored private var retryStarted = ContinuousClock.now
@@ -55,11 +57,15 @@ public final class HostModel: Identifiable {
     @ObservationIgnored private var active = true
     @ObservationIgnored private var leftAt: ContinuousClock.Instant?
     @ObservationIgnored private let now: @MainActor () -> Date
+    @ObservationIgnored let cache: ChatCache?
 
-    public init(credentials: Credentials, connection: DaemonConnection? = nil, now: @escaping @MainActor () -> Date = { Date() }) {
+    public init(credentials: Credentials, connection: DaemonConnection? = nil, cache: ChatCache? = nil, now: @escaping @MainActor () -> Date = { Date() }) {
         id = credentials.deviceId
         self.now = now
-        offlineSince = now()
+        self.cache = cache
+        let made = now()
+        offlineSince = made
+        waitingSince = made
         self.credentials = credentials
         let connection = connection ?? DaemonConnection(
             config: .init(
@@ -132,8 +138,10 @@ public final class HostModel: Identifiable {
         if active {
             if let leftAt { away = .now - leftAt }
             leftAt = nil
+            returned(after: away)
         } else if leftAt == nil {
             leftAt = .now
+            for chat in chats.values { chat.save() }
         }
         // A link that stayed up says hello again to no one, so the chat on screen tells pocketd it's viewed once more.
         let view = sceneView(front: hello?.has(Caps.front) ?? false)
@@ -141,6 +149,11 @@ public final class HostModel: Identifiable {
             if active { await connection.foregrounded(after: away) }
             if let view { _ = try? await connection.send(.agentView(view)) }
         }
+    }
+
+    /// A link that went while the app was away is a blip again: the reader has only now begun to wait for it.
+    func returned(after away: Duration) {
+        if offlineSince != nil, away >= .seconds(Reachability.reconnectingAfter) { waitingSince = now() }
     }
 
     public func retry() {
@@ -188,8 +201,9 @@ public final class HostModel: Identifiable {
     /// The chat store of an agent, made on first open.
     public func chat(_ agentId: String) -> ChatStore {
         if let chat = chats[agentId] { return chat }
-        let chat = ChatStore(agentId: agentId, connection: connection, files: files, defaults: .standard, draftScope: id)
+        let chat = ChatStore(agentId: agentId, connection: connection, files: files, cache: cache, defaults: .standard, draftScope: id)
         chat.seed(sessions.session(agentId)?.summary, requests: sessions.session(agentId)?.requests ?? [], hello: namedHello)
+        chat.restore()
         chats[agentId] = chat
         return chat
     }
@@ -216,6 +230,7 @@ public final class HostModel: Identifiable {
     private func drop(_ agentId: String) {
         chats[agentId] = nil
         released.removeAll { $0 == agentId }
+        cache?.remove(agentId)
     }
 
     private var stores: [any HostStore] {
@@ -232,6 +247,7 @@ public final class HostModel: Identifiable {
                 link = .online
                 retrying = false
                 offlineSince = nil
+                waitingSince = nil
                 if let namedHello { for store in stores { store.connected(namedHello) } }
                 if let view = sceneView(front: ok.has(Caps.front)) { Task { [connection] in _ = try? await connection.send(.agentView(view)) } }
             case .message(let message):
@@ -244,7 +260,10 @@ public final class HostModel: Identifiable {
                 case .retrying(let seconds): link = .retrying(seconds: seconds)
                 default: link = .ended(outcome)
                 }
-                if offlineSince == nil { offlineSince = now() }
+                if offlineSince == nil {
+                    offlineSince = now()
+                    waitingSince = offlineSince
+                }
                 for store in stores { store.disconnected() }
             }
         }
@@ -271,6 +290,7 @@ public final class HostModel: Identifiable {
         case .agentList:
             agentsListed = true
             for agentId in chats.keys where sessions.session(agentId) == nil { drop(agentId) }
+            cache?.keep(only: Set(sessions.sessions.keys))
         case .agentUpdate(let update) where update.agent.status == .closed:
             drop(update.agent.id)
         default:

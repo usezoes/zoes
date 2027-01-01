@@ -71,19 +71,20 @@ public enum Reachability: Hashable, Sendable {
 
 extension HostModel {
     public func reachability(at now: Date) -> Reachability {
-        Reachability(link: link, offlineFor: offlineSince.map { now.timeIntervalSince($0) } ?? 0)
+        Reachability(link: link, offlineFor: waitingSince.map { now.timeIntervalSince($0) } ?? 0)
     }
 
     /// When `reachability(at:)` changes, for a `TimelineView` that shows it.
     public var reachabilityMarks: [Date] {
-        guard let since = offlineSince else { return [] }
+        guard let since = waitingSince else { return [] }
         return [since, since + Reachability.reconnectingAfter, since + Reachability.unreachableAfter]
     }
 
     /// When the Mac went, in ms, once what this host shows from it is stale: it has answered before, and it has been gone
     /// longer than a blip. Nil otherwise.
     public func staleAsOf(at now: Date) -> Int? {
-        guard link != .online, hello != nil, let since = offlineSince, now.timeIntervalSince(since) >= Reachability.reconnectingAfter else { return nil }
+        guard link != .online, hello != nil, let since = offlineSince, let waitingSince,
+            now.timeIntervalSince(waitingSince) >= Reachability.reconnectingAfter else { return nil }
         return Int(since.timeIntervalSince1970 * 1000)
     }
 

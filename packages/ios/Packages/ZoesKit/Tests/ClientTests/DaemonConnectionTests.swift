@@ -7,10 +7,13 @@ import Wire
 let helloOk = HelloOk(serverId: "mac-1", hostname: "Mingo's Mac", protocolVersion: 3, caps: Caps.phone, protocol: .phone)
 
 private func connect(
-    _ server: TestServer, backoff: Backoff = Backoff(first: 0.05, cap: 0.2), pingAfter: Duration = .seconds(25), pongTimeout: Duration = .seconds(10)
+    _ server: TestServer, backoff: Backoff = Backoff(first: 0.05, cap: 0.2), pingAfter: Duration = .seconds(25), pongTimeout: Duration = .seconds(10),
+    revivalTimeout: Duration = .seconds(3), stuckDial: Duration = .seconds(1), awayLimit: Duration = Revival.awayLimit
 ) async -> (DaemonConnection, Recorder) {
     let connection = DaemonConnection(
-        config: .init(host: server.host, token: "tok", clientId: "ios-test", backoff: backoff, pingAfter: pingAfter, pongTimeout: pongTimeout))
+        config: .init(
+            host: server.host, token: "tok", clientId: "ios-test", backoff: backoff, pingAfter: pingAfter, pongTimeout: pongTimeout,
+            revivalTimeout: revivalTimeout, stuckDial: stuckDial, awayLimit: awayLimit))
     let recorder = Recorder(connection)
     await connection.start()
     return (connection, recorder)
@@ -240,7 +243,7 @@ struct DaemonConnectionTests {
             }
         }
         defer { server.stop() }
-        let (connection, recorder) = await connect(server, backoff: Backoff(first: 30, cap: 30))
+        let (connection, recorder) = await connect(server, backoff: Backoff(first: 30, cap: 30), awayLimit: .milliseconds(50))
         defer { Task { await connection.stop() } }
         #expect(await recorder.wait { $0.contains(where: \.isConnected) })
         let waiting = Task { try await connection.request(.agentCompact(.init(agentId: "a")), timeout: .seconds(30)) }
@@ -249,6 +252,58 @@ struct DaemonConnectionTests {
         await #expect(throws: DaemonError.closed) { try await waiting.value }
         #expect(await recorder.wait { $0.filter(\.isConnected).count == 2 })
         #expect(server.accepted == 2)
+    }
+
+    @Test("a socket that just came up is kept when the app's return is told after a long background")
+    func foregroundedOnAFreshSocket() async throws {
+        let server = try await TestServer(script: helloThenAck)
+        defer { server.stop() }
+        let (connection, recorder) = await connect(server)
+        defer { Task { await connection.stop() } }
+        #expect(await recorder.wait { $0.contains(where: \.isConnected) })
+        await connection.foregrounded(after: .seconds(600))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await recorder.events == [.connected(helloOk)])
+        #expect(server.accepted == 1)
+    }
+
+    @Test("a dial stuck since before the app came back is made again at once, and a new one is left to finish")
+    func foregroundedOnAStuckDial() async throws {
+        let server = try await TestServer { _, _ in }
+        defer { server.stop() }
+        let (connection, _) = await connect(server, stuckDial: .milliseconds(500))
+        defer { Task { await connection.stop() } }
+        await connection.foregrounded(after: .seconds(5))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(server.accepted == 1)
+        try await Task.sleep(for: .milliseconds(500))
+        await connection.foregrounded(after: .seconds(5))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(server.accepted == 2)
+    }
+
+    @Test("a dial under way when the app comes back gets the rest of its time, not hello's whole timeout")
+    func foregroundedOnAYoungDial() async throws {
+        let server = try await TestServer { _, _ in }
+        defer { server.stop() }
+        let (connection, recorder) = await connect(server, stuckDial: .milliseconds(400))
+        defer { Task { await connection.stop() } }
+        try await Task.sleep(for: .milliseconds(100))
+        await connection.foregrounded(after: .seconds(5))
+        #expect(await recorder.wait(seconds: 2) { $0.contains { $0.closed != nil } })
+    }
+
+    @Test("a socket found dead in front is dropped within the revival timeout, even with a longer ping already out")
+    func foregroundedOnADeadSocket() async throws {
+        let server = try await TestServer(answersPings: false, script: helloThenAck)
+        defer { server.stop() }
+        let (connection, recorder) = await connect(server, pongTimeout: .seconds(30), revivalTimeout: .milliseconds(200))
+        defer { Task { await connection.stop() } }
+        #expect(await recorder.wait { $0.contains(where: \.isConnected) })
+        await connection.verify()
+        try await Task.sleep(for: .milliseconds(50))
+        await connection.foregrounded(after: .seconds(5))
+        #expect(await recorder.wait(seconds: 2) { $0.contains { $0.closed != nil } })
     }
 
     @Test("coming back after a short background keeps the socket")

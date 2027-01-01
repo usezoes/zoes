@@ -29,6 +29,24 @@ struct LanRouteTests {
         #expect(lan.current(on: [Subnet(address: "192.168.1.7", mask: "0.0.0.0")!]) == nil, "a zero mask is no network")
     }
 
+    @Test("addresses that stayed silent while the Mac answered elsewhere are skipped on that network until the Mac is lost there too")
+    func silentNetwork() {
+        let named = LanRoute(addresses: ["192.168.1.20:4517"], pin: "k")
+        var tried = named
+        tried.failed()
+        var lan = named.learning(from: tried, unanswered: [home])
+        #expect(lan.current(on: [home]) == nil)
+        #expect(lan.current(on: [home, loopback]) == "192.168.1.20:4517", "another network")
+        #expect(named.learning(from: lan, unanswered: [home]).current(on: [home]) == nil, "the next hello remembers")
+        #expect(LanRoute(addresses: ["192.168.1.21:4517"], pin: "k").learning(from: lan, unanswered: [home]).current(on: [home]) != nil)
+        let roamed = named.learning(from: lan, unanswered: [loopback])
+        #expect(roamed.current(on: [home]) != nil, "after another network it gets a new try")
+        lan.restart()
+        #expect(lan.current(on: [home]) == nil)
+        lan.restart(afresh: true)
+        #expect(lan.current(on: [home]) == "192.168.1.20:4517")
+    }
+
     @Test("repeats, IPv6 and malformed addresses are dropped")
     func malformed() {
         let lan = LanRoute(addresses: ["192.168.1.20:4517", "192.168.1.20:4517", "[fd12::1]:4517", "192.168.1.300:4517", "192.168.1.21"], pin: "k")
@@ -138,5 +156,8 @@ struct DaemonConnectionLanTests {
         _ = try? await connection.request(.agentInterrupt(.init(agentId: "a")))
         #expect(await recorder.wait { $0.filter(\.isConnected).count == 2 })
         #expect(stalling.accepted == 1)
+        _ = try? await connection.request(.agentInterrupt(.init(agentId: "a")))
+        #expect(await recorder.wait { $0.filter(\.isConnected).count == 3 })
+        #expect(stalling.accepted == 1, "it stayed silent here, so the next redial doesn't wait on it")
     }
 }

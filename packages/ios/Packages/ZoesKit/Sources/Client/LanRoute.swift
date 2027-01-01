@@ -6,6 +6,8 @@ public struct LanRoute: Hashable, Sendable {
     public private(set) var addresses: [String]
     public private(set) var pin: String
     private var next = 0
+    /// The subnets where no address answered though the Mac was up, as on another network numbered like the Mac's.
+    private var silentOn: [Subnet]?
 
     /// `addresses` are `a.b.c.d:port`; repeats and anything else are dropped.
     public init(addresses: [String], pin: String) {
@@ -22,6 +24,7 @@ public struct LanRoute: Hashable, Sendable {
 
     /// The address to dial now, or nil once every one on these subnets had its turn and the Tailscale host's has come.
     public func current(on subnets: [Subnet]) -> String? {
+        guard subnets != silentOn else { return nil }
         let near = addresses.filter { address in Self.ipv4(address).map { ip in subnets.contains { $0.contains(ip) } } ?? false }
         return next < near.count ? near[next] : nil
     }
@@ -30,8 +33,19 @@ public struct LanRoute: Hashable, Sendable {
         next += 1
     }
 
-    public mutating func restart() {
+    /// `afresh` also tries again where no address answered, as the Mac is out of reach elsewhere too.
+    public mutating func restart(afresh: Bool = false) {
         next = 0
+        if afresh { silentOn = nil }
+    }
+
+    /// This route as a Mac just named it, skipping its addresses where `old` tried the same ones in vain. `unanswered` is
+    /// the phone's subnets when the Mac answered elsewhere.
+    func learning(from old: LanRoute?, unanswered subnets: [Subnet]?) -> LanRoute {
+        guard let old, let subnets, old.addresses == addresses, old.pin == pin else { return self }
+        var route = self
+        if old.next > 0 || old.silentOn == subnets { route.silentOn = subnets }
+        return route
     }
 
     static func ipv4(_ host: String) -> UInt32? {
