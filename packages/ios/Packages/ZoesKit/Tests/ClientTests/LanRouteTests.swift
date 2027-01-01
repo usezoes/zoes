@@ -43,6 +43,11 @@ struct LanRouteTests {
         #expect(roamed.current(on: [home]) != nil, "after another network it gets a new try")
         lan.restart()
         #expect(lan.current(on: [home]) == nil)
+        var back = lan
+        back.moved(to: [home])
+        #expect(back.current(on: [home]) == nil)
+        back.moved(to: [])
+        #expect(back.current(on: [home]) != nil, "leaving and coming back gets a new try")
         lan.restart(afresh: true)
         #expect(lan.current(on: [home]) == "192.168.1.20:4517")
     }

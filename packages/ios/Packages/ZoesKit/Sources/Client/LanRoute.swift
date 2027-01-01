@@ -39,6 +39,11 @@ public struct LanRoute: Hashable, Sendable {
         if afresh { silentOn = nil }
     }
 
+    /// Leaving the network where no address answered earns them a new try on the way back.
+    mutating func moved(to subnets: [Subnet]) {
+        if subnets != silentOn { silentOn = nil }
+    }
+
     /// This route as a Mac just named it, skipping its addresses where `old` tried the same ones in vain. `unanswered` is
     /// the phone's subnets when the Mac answered elsewhere.
     func learning(from old: LanRoute?, unanswered subnets: [Subnet]?) -> LanRoute {

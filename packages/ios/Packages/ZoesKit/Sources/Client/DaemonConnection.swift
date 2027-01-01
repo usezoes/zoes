@@ -241,6 +241,7 @@ public actor DaemonConnection {
         let now = Set(path.availableInterfaces.map(\.name))
         interfaces = now
         hasRoute = path.status == .satisfied
+        lan?.moved(to: config.subnets())
         if first { return }
         let carrierGone = carrier.map { !now.contains($0) } ?? false
         revive(Revival.onPath(online: isOnline, satisfied: hasRoute, carrierGone: carrierGone))

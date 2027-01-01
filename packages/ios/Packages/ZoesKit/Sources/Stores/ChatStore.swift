@@ -107,6 +107,8 @@ public final class ChatStore: HostStore {
     /// The newest seq held when the link dropped. Items streamed in since may sit past a gap, so the next latest page
     /// checks for one from here. 0 when nothing was held.
     @ObservationIgnored var heldAtDrop: Int?
+    /// A reply can land after the link it came on dropped, so it says nothing of what was missed since.
+    @ObservationIgnored private var drops = 0
     /// What's held is all there is up to now: a page landed on this connection, and every item since streams in.
     @ObservationIgnored var current = false
     /// The cached page the chat opened on, until pocketd's own takes its place.
@@ -319,6 +321,7 @@ public final class ChatStore: HostStore {
     public func disconnected() {
         save()
         current = false
+        drops += 1
         if heldAtDrop == nil { heldAtDrop = items.last?.seq ?? 0 }
         loadingOlder = false
         online = false
@@ -539,6 +542,7 @@ public final class ChatStore: HostStore {
     func fetch(retrying: Bool = false) {
         let after = heldAtDrop ?? items.last?.seq
         let since = loaded && after != 0 ? items.first.map { max($0.seq - 1, 0) } : nil
+        let asked = drops
         loadFailed = false
         fetching += 1
         let ask = ClientMessage.AgentTimeline(agentId: agentId, sinceSeq: since, limit: since == nil ? Self.firstPage : Self.page)
@@ -546,7 +550,7 @@ public final class ChatStore: HostStore {
             guard let self else { return }
             fetching -= 1
             if case .agentTimeline(let t) = reply {
-                heldAtDrop = nil
+                if drops == asked { heldAtDrop = nil }
                 if t.items.isEmpty, since != nil {
                     // None of what's held is left, and `hasOlder` only says the ask had a start.
                     forget { $0.seq <= after ?? 0 }
@@ -558,7 +562,7 @@ public final class ChatStore: HostStore {
                 if restored != nil { primed = false }
                 restored = nil
                 page(t, older: false, after: after, from: t.items.count < Self.page ? since.map { $0 + 1 } : nil)
-                current = true
+                if drops == asked { current = true }
             }
         } failed: { [weak self] _ in
             guard let self else { return }

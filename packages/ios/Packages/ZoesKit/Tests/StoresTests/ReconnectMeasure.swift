@@ -49,6 +49,7 @@ private func ms(_ d: Duration) -> Int { Int(d / .milliseconds(1)) }
 private func wait(_ seconds: Double = 30, _ done: () async -> Bool) async throws -> Int {
     let start = ContinuousClock.now
     while await !done(), ContinuousClock.now - start < .seconds(seconds) { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(await done(), "timed out")
     return ms(ContinuousClock.now - start)
 }
 
