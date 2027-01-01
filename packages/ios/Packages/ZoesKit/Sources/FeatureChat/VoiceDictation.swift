@@ -17,6 +17,7 @@
         private(set) var download = Download.idle
         private(set) var receivedMB = 0
         private(set) var started: Date?
+        private(set) var waitingForModel = false
         private(set) var level: Float = 0
         private(set) var transcript = ""
         var error: String?
@@ -138,6 +139,7 @@
         func stop() {
             microphone.stop()
             started = nil
+            waitingForModel = showsProgress
             take?.end()
         }
 
@@ -145,6 +147,7 @@
             microphone.stop()
             take?.discard()
             take = nil
+            waitingForModel = false
             started = nil
             transcript = ""
             level = 0

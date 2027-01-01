@@ -42,6 +42,7 @@ struct ComposerView: View {
         @State private var selection: TextSelection?
         @State private var voice = VoiceDictation()
         @State private var insertion: DictationInsertion?
+        @State private var editedDraft: String?
         @Environment(\.scenePhase) private var scenePhase
     #endif
     /// Where `PromptEditor` has the caret, in UTF-8 bytes.
@@ -245,7 +246,7 @@ struct ComposerView: View {
                 #endif
                 .onChange(of: store.draft.text) { _, _ in
                     #if os(iOS)
-                        if voice.active { voice.cancel() }
+                        if voice.active, store.draft.text != editedDraft { voice.cancel() }
                     #endif
                     store.drafted(cursor: cursor)
                     store.suggest.selected = shownRows?.lead ?? 0
@@ -593,7 +594,7 @@ struct ComposerView: View {
             if voice.active {
                 return {
                     voice.cancel()
-                    if let insertion { place(insertion.inserting("")) }
+                    if let insertion, editedDraft == nil { place(insertion.inserting("")) }
                 }
             }
         #endif
@@ -604,9 +605,10 @@ struct ComposerView: View {
         #if os(iOS)
             if voice.active, let insertion {
                 return Binding {
-                    insertion.inserting(voice.transcript).text
+                    editedDraft ?? insertion.inserting(voice.transcript).text
                 } set: { edited in
-                    voice.cancel()
+                    if voice.waitingForModel { editedDraft = edited }
+                    else { voice.cancel() }
                     store.draft.text = edited
                 }
             }
@@ -627,9 +629,11 @@ struct ComposerView: View {
                 }
             }
             let edit = DictationInsertion(text, from: from, to: cursor)
+            editedDraft = nil
             voice.mic { words in
-                guard store.draft.text == text else { return }
-                let result = edit.inserting(words)
+                guard store.draft.text == (editedDraft ?? text) else { return }
+                let target = editedDraft.map { DictationInsertion($0, to: cursor) } ?? edit
+                let result = target.inserting(words)
                 store.draft.text = result.text
                 place(result)
             }
