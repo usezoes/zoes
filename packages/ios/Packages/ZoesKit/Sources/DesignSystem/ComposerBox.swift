@@ -6,6 +6,7 @@ import SwiftUI
 public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View, Trailing: View>: View {
     let plusLabel: String
     let plusEnabled: Bool
+    let cancel: (() -> Void)?
     let text: String
     let maxRows: Int
     let headroom: CGFloat
@@ -21,12 +22,13 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
 
     /// `sizer` draws text as `editor` does, to measure how it wraps.
     public init(
-        plusLabel: String, plusEnabled: Bool = true, text: String, maxRows: Int, headroom: CGFloat, expanded: Binding<Bool>,
+        plusLabel: String, plusEnabled: Bool = true, cancel: (() -> Void)? = nil, text: String, maxRows: Int, headroom: CGFloat, expanded: Binding<Bool>,
         @ViewBuilder plus: () -> Plus, @ViewBuilder attached: () -> Attached, @ViewBuilder editor: () -> Editor,
         @ViewBuilder sizer: @escaping (String) -> Sizer, @ViewBuilder trailing: () -> Trailing
     ) {
         self.plusLabel = plusLabel
         self.plusEnabled = plusEnabled
+        self.cancel = cancel
         self.text = text
         self.maxRows = maxRows
         self.headroom = max(headroom, 0)
@@ -38,7 +40,7 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
         self.trailing = trailing()
     }
 
-    private var stacked: Bool { expanded || lines.stacks }
+    private var stacked: Bool { expanded || lines.stacks || (cancel != nil && !text.isEmpty) }
 
     private var height: CGFloat { lines.height(maxRows: maxRows) + (expanded ? headroom : 0) }
 
@@ -48,13 +50,21 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
         VStack(alignment: .leading, spacing: 0) {
             attached
             ComposerLayout(stacked: stacked) {
-                Menu { plus } label: {
-                    Icon.plus.image(size: 20).font(.system(size: 19, weight: .regular)).foregroundStyle(Palette.text2.color)
-                        .hitTarget()
+                if let cancel {
+                    Button(action: cancel) {
+                        Image(systemName: "xmark").font(.system(size: 17)).foregroundStyle(Palette.text2.color).hitTarget()
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityLabel(plusLabel)
+                } else {
+                    Menu { plus } label: {
+                        Icon.plus.image(size: 20).font(.system(size: 19, weight: .regular)).foregroundStyle(Palette.text2.color)
+                            .hitTarget()
+                    }
+                    .opensMenu()
+                    .disabled(!plusEnabled)
+                    .accessibilityLabel(plusLabel)
                 }
-                .opensMenu()
-                .disabled(!plusEnabled)
-                .accessibilityLabel(plusLabel)
                 editor
                     // UIKit lays text out taller than `sizer` measures it, so a draft that fits would still scroll as it's
                     // typed. A `TextField` needs a spare line to stop that, a `TextEditor` 4pt. Not `scrollDisabled`: a

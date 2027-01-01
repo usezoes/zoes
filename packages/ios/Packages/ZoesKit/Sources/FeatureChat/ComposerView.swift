@@ -40,9 +40,13 @@ struct ComposerView: View {
     @State private var opened: OpenRequest?
     #if os(iOS)
         @State private var selection: TextSelection?
+        @State private var voice = VoiceDictation()
+        @State private var insertion: DictationInsertion?
+        @Environment(\.scenePhase) private var scenePhase
     #endif
     /// Where `PromptEditor` has the caret, in UTF-8 bytes.
     @State private var caret: Int?
+    @State private var selectedFrom: Int?
 
     private var caps: Capabilities { store.capabilities }
 
@@ -74,6 +78,22 @@ struct ComposerView: View {
                 switch store.mode {
                 case .prompt:
                     box
+                        #if os(iOS)
+                            .onDisappear { cancelVoice?() }
+                            .onChange(of: store.agentId) { cancelVoice?() }
+                            .onChange(of: scenePhase) { if scenePhase == .background { voice.cancel() } }
+                            .onChange(of: voice.transcript) {
+                                if let insertion, voice.active { place(insertion.inserting(voice.transcript)) }
+                            }
+                            .onChange(of: voice.active) {
+                                if !voice.active { insertion = nil }
+                            }
+                        #endif
+                    #if os(iOS)
+                        if voice.error != nil || voice.showsProgress {
+                            VoiceStatus(voice: voice)
+                        }
+                    #endif
                 case .permission, .question:
                     if let request = store.requests.first { requestCard(request) }
                 case .viewOnly:
@@ -199,11 +219,15 @@ struct ComposerView: View {
 
     private var box: some View {
         ComposerBox(
-            plusLabel: "Attachments and settings", plusEnabled: !store.armed, text: store.draft.text,
+            plusLabel: cancelVoice == nil ? "Attachments and settings" : "Cancel dictation", plusEnabled: !store.armed, cancel: cancelVoice,
+            text: editorText.wrappedValue,
             maxRows: Composer.rows(height: Double(height)), headroom: store.armed ? 0 : room - headerHeight, expanded: $expanded
         ) {
             plusMenu
         } attached: {
+            #if os(iOS)
+                if voice.download == .asking { VoiceLanguage(voice: voice) }
+            #endif
             chips
             if !store.draft.references.isEmpty { references }
             if !store.draft.images.isEmpty {
@@ -220,12 +244,16 @@ struct ComposerView: View {
                     .pastesImages(attach)
                 #endif
                 .onChange(of: store.draft.text) { _, _ in
+                    #if os(iOS)
+                        if voice.active { voice.cancel() }
+                    #endif
                     store.drafted(cursor: cursor)
                     store.suggest.selected = shownRows?.lead ?? 0
                 }
                 // Skills can arrive after an exact command was typed and push it down; keep it the one Return runs.
                 .onChange(of: shownRows?.lead) { _, lead in store.suggest.selected = lead ?? 0 }
                 .onKeyPress(.return, phases: .down) { press in
+                    if cancelVoice != nil { return .handled }
                     guard !press.modifiers.contains(.shift), !expanded || press.modifiers.contains(.command) else { return .ignored }
                     if let rows = shownRows, rows.count > 0 {
                         pick(store.suggest.selected)
@@ -235,6 +263,10 @@ struct ComposerView: View {
                     return .handled
                 }
                 .onKeyPress(.escape) {
+                    if let cancelVoice {
+                        cancelVoice()
+                        return .handled
+                    }
                     guard store.draft.isEmpty, store.action == .stop else { return .ignored }
                     store.stop()
                     return .handled
@@ -412,6 +444,11 @@ struct ComposerView: View {
     @ViewBuilder
     private var plusMenu: some View {
         AttachButtons { attachSource = $0 }
+        #if os(iOS)
+            if voice.download == .idle || voice.download == .ready {
+                Button(action: voice.chooseLanguage) { Label("Dictation · \(voice.languageName)", systemImage: "mic") }
+            }
+        #endif
         if let agent = store.summary {
             let editable = store.hasCap(Caps.settings)
             let (model, set) = ModelPill.label(agent)
@@ -516,18 +553,18 @@ struct ComposerView: View {
 
     @ViewBuilder
     private var input: some View {
-        let placeholder = Composer.placeholder(working: store.busy, stopping: store.stopping, canQueue: caps.sendWhileWorking)
+        let placeholder = cancelVoice != nil ? "" : Composer.placeholder(working: store.busy, stopping: store.stopping, canQueue: caps.sendWhileWorking)
         if #available(iOS 26, macOS 26, *) {
-            PromptEditor(text: $store.draft.text, caret: $caret)
+            PromptEditor(text: editorText, caret: $caret, selectedFrom: $selectedFrom)
                 .padding(.vertical, -PromptEditor.inset)
                 .overlay(alignment: .topLeading) {
-                    if store.draft.text.isEmpty {
+                    if editorText.wrappedValue.isEmpty {
                         Text(placeholder).foregroundStyle(Palette.text3.color).padding(.leading, PromptEditor.lead).allowsHitTesting(false)
                     }
                 }
         } else {
             #if os(iOS)
-                TextField(placeholder, text: $store.draft.text, selection: $selection, axis: .vertical)
+                TextField(placeholder, text: editorText, selection: $selection, axis: .vertical)
             #else
                 TextField(placeholder, text: $store.draft.text, axis: .vertical)
             #endif
@@ -536,7 +573,7 @@ struct ComposerView: View {
 
     /// The suggest list's rows, unless it was closed on this draft or an expanded box leaves it no room.
     private var shownRows: SuggestRows? {
-        guard !expanded, closedOn != store.draft.text, let rows = store.suggestions(cursor: cursor) else { return nil }
+        guard cancelVoice == nil, !expanded, closedOn != store.draft.text, let rows = store.suggestions(cursor: cursor) else { return nil }
         if case .servers = rows { return rows }
         return rows.count > 0 ? rows : nil
     }
@@ -550,11 +587,84 @@ struct ComposerView: View {
         #endif
     }
 
+    private var cancelVoice: (() -> Void)? {
+        #if os(iOS)
+            if voice.download == .asking { return voice.cancelDownload }
+            if voice.active {
+                return {
+                    voice.cancel()
+                    if let insertion { place(insertion.inserting("")) }
+                }
+            }
+        #endif
+        return nil
+    }
+
+    private var editorText: Binding<String> {
+        #if os(iOS)
+            if voice.active, let insertion {
+                return Binding {
+                    insertion.inserting(voice.transcript).text
+                } set: { edited in
+                    voice.cancel()
+                    store.draft.text = edited
+                }
+            }
+        #endif
+        return $store.draft.text
+    }
+
+    #if os(iOS)
+        private func dictate() {
+            overlay = nil
+            let text = store.draft.text
+            var from: Int?
+            if focus.wrappedValue {
+                if #available(iOS 26, *) {
+                    from = selectedFrom
+                } else if case .selection(let range)? = selection?.indices, let start = range.lowerBound.samePosition(in: text.utf8) {
+                    from = text.utf8.distance(from: text.utf8.startIndex, to: start)
+                }
+            }
+            let edit = DictationInsertion(text, from: from, to: cursor)
+            voice.mic { words in
+                guard store.draft.text == text else { return }
+                let result = edit.inserting(words)
+                store.draft.text = result.text
+                place(result)
+            }
+            if voice.active { insertion = edit }
+        }
+
+        private func place(_ edit: (text: String, caret: Int)) {
+            caret = edit.caret
+            if #unavailable(iOS 26) {
+                selection = TextSelection(insertionPoint: edit.text.utf8.index(edit.text.utf8.startIndex, offsetBy: edit.caret))
+            }
+        }
+    #endif
+
+    @ViewBuilder
     private var actions: some View {
+        #if os(iOS)
+            if voice.download == .asking {
+                VoiceButton(voice: voice, start: dictate)
+            } else {
+                sendActions
+            }
+        #else
+            sendActions
+        #endif
+    }
+
+    private var sendActions: some View {
         HStack(spacing: 0) {
             if Composer.stopBesideSteer(store.action, interrupt: caps.interrupt) { GhostStop(enabled: store.online) { store.stop() } }
+            #if os(iOS)
+                VoiceButton(voice: voice, start: dictate).disabled(store.armed)
+            #endif
             SendButton(
-                action: store.action, empty: store.draft.isEmpty, allowed: caps.allows(store.action), enabled: store.online, armed: store.armed,
+                action: store.action, empty: store.draft.isEmpty, allowed: caps.allows(store.action), enabled: store.online && cancelVoice == nil, armed: store.armed,
                 queue: store.action == .steer && !store.draft.isEmpty ? { store.send(queue: true) } : nil
             ) {
                 if store.action == .stop { Haptics.warning() }
