@@ -45,11 +45,17 @@ pub(super) fn has_code(text: &str) -> bool {
     text.contains("```") || text.contains("~~~")
 }
 
+/// The colours for `code`, or while it is still being written those of the most of it they are known for.
+fn colours_for<'a>(known: &'a HashMap<String, markdown::Styles>, code: &str) -> Option<&'a markdown::Styles> {
+    let begun = || known.iter().filter(|(c, _)| code.starts_with(c.as_str())).max_by_key(|(c, _)| c.len()).map(|(_, s)| s);
+    known.get(code).or_else(begun)
+}
+
 /// Slow for long code, so it runs off the UI thread.
 pub(super) fn highlighter(text: &str, dark: bool) -> Highlighter {
     let colours: HashMap<String, markdown::Styles> =
         fences(text).into_iter().map(|(lang, code)| (code.trim_end().to_string(), markdown::highlight(lang, &code, dark))).collect();
-    Arc::new(move |block: &CodeBlock| colours.get(block.code().trim_end()).map(|c| c.to_vec()).unwrap_or_default())
+    Arc::new(move |block: &CodeBlock| colours_for(&colours, block.code().trim_end()).map(|c| c.to_vec()).unwrap_or_default())
 }
 
 /// Whether `text` holds a code block, a diagram or a table, which want more room than words.
@@ -114,7 +120,10 @@ pub(super) fn look(view: TextView, links: Links, open: Open, colours: Option<Hig
 
 #[cfg(test)]
 mod tests {
-    use super::{draws_diagram, fences, wide};
+    use super::{colours_for, draws_diagram, fences, wide};
+    use crate::chat::markdown::Styles;
+    use std::collections::HashMap;
+    use std::sync::Arc;
 
     #[test]
     fn code_a_diagram_or_a_table_gets_the_wide_bubble_and_words_do_not() {
@@ -131,6 +140,14 @@ mod tests {
         let text = "Run:\n\n```sh\nls\n```\n\n- then\n  ```go\n  a\n    b\n  ```\n\n~~~rust\nfn a() {";
         assert_eq!(fences(text), [("sh", "ls".into()), ("go", "a\n  b".into()), ("rust", "fn a() {".into())]);
         assert!(fences("Plain `code`").is_empty());
+    }
+
+    #[test]
+    fn code_still_being_written_keeps_the_colours_of_what_it_was() {
+        let styles = |n: usize| -> Styles { Arc::new(vec![(0..n, Default::default())]) };
+        let known = HashMap::from([("let".to_string(), styles(3)), ("let a".into(), styles(5)), ("fn".into(), styles(2))]);
+        let end = |code: &str| colours_for(&known, code).map(|s| s[0].0.end);
+        assert_eq!([end("let a"), end("let a = 1;"), end("let b"), end("if")], [Some(5), Some(5), Some(3), None]);
     }
 
     #[test]

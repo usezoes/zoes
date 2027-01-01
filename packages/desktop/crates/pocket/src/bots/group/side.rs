@@ -2,7 +2,7 @@
 
 use super::faces::stack;
 use super::feed::{my_answer, over, placed};
-use super::{Desktop, joined};
+use super::{Desktop, Groups, joined};
 use crate::bots::chat::bubble::time;
 use crate::bots::chat::doing::said;
 use crate::bots::dialog::{Dialog, NAME_MAX};
@@ -55,6 +55,16 @@ impl Filled {
             ..GroupEdit::default()
         };
         (edit != GroupEdit::default()).then_some(edit)
+    }
+}
+
+impl Groups {
+    /// The message whose exchange is open beside its group.
+    pub(in crate::bots) fn exchange(&self) -> Option<&str> {
+        match &self.side {
+            Some(Side::Exchange(id)) => Some(id),
+            _ => None,
+        }
     }
 }
 

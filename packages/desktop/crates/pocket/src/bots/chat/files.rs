@@ -118,6 +118,10 @@ struct Looked {
 pub(super) struct Files(HashMap<String, Looked>);
 
 impl Files {
+    pub(super) fn retain(&mut self, keep: impl Fn(&str) -> bool) {
+        self.0.retain(|id, _| keep(id));
+    }
+
     fn known(&self, id: &str, said: &str) -> Option<&Looked> {
         self.0.get(id).filter(|l| l.said == said)
     }

@@ -256,6 +256,7 @@ impl Desktop {
     }
 
     fn group_talk(&mut self, g: &Group, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.let_go_of_chats();
         self.ask_older_of_group(&g.id);
         let busy = self.talk_busy(&g.id);
         self.talk(&g.id, window, cx);

@@ -12,6 +12,7 @@ mod drafted;
 pub(super) mod emoji;
 mod files;
 mod glide;
+mod keep;
 mod links;
 pub(super) mod look;
 mod made;
@@ -79,6 +80,27 @@ pub(super) enum Kind {
     Group,
 }
 
+/// The colours of a message's code, worked out once at a time however fast it is written.
+#[derive(Default)]
+struct Coloured {
+    /// The length of the text and whether it is dark, as last asked for.
+    of: Option<(usize, bool)>,
+    colours: Option<look::Highlighter>,
+    busy: bool,
+}
+
+impl Coloured {
+    /// Whether they are to be worked out now for a text of `len`, which counts as begun.
+    fn wants(&mut self, len: usize, dark: bool) -> bool {
+        let now = Some((len, dark));
+        let wants = !self.busy && self.of != now;
+        if wants {
+            (self.of, self.busy) = (now, true);
+        }
+        wants
+    }
+}
+
 /// A chat as this window shows it.
 pub(super) struct Talk {
     pub(super) input: Entity<TextareaState>,
@@ -114,10 +136,14 @@ pub(super) struct Talk {
     /// Draws again once the line of what the agent does has to change.
     again: Option<Task<()>>,
     docs: Docs,
+    /// How many of `docs` there are once those far from the screen are forgotten again.
+    parsed_cap: usize,
+    /// When it was last drawn.
+    seen: Instant,
     /// The diagrams of each message that has one.
     diagrams: HashMap<String, (Entity<Diagrams>, Subscription)>,
-    /// The colours of each message's code, for the appearance they are of; `None` until the first are worked out.
-    colours: HashMap<String, (bool, Option<look::Highlighter>)>,
+    /// The colours of each message's code.
+    colours: HashMap<String, Coloured>,
     files: files::Files,
     /// Whether the way back to its end is offered.
     jump: bool,
@@ -185,6 +211,8 @@ impl Talk {
             waits: None,
             again: None,
             docs: Docs::default(),
+            parsed_cap: keep::PARSED,
+            seen: Instant::now(),
             diagrams: HashMap::new(),
             colours: HashMap::new(),
             files: Default::default(),
@@ -244,7 +272,13 @@ impl Talk {
             self.list.pause_following_tail();
             self.glide = Some(Glide::new(row));
         }
+        let top = self.list.logical_scroll_top();
+        let at = stays_at(&self.ids, &ids, &gone, top.item_ix);
         self.list.splice(gone, added);
+        if let Some(item_ix) = at {
+            let same = self.ids.get(top.item_ix) == ids.get(item_ix);
+            self.list.scroll_to(ListOffset { item_ix, offset_in_item: if same { top.offset_in_item } else { px(0.) } });
+        }
         self.ids = ids;
         // Its first rows changed with its last, as when a new link brought other messages: there is no row to stay at.
         if ends {
@@ -335,19 +369,17 @@ impl Talk {
     /// The colours of the code in `m`, a message of `chat`, which is this one; those it had until new ones are worked out.
     fn colours_of(&mut self, chat: &str, m: &Message, cx: &mut Context<Desktop>) -> Option<look::Highlighter> {
         let dark = is_dark();
-        let old = match self.colours.get(&m.id) {
-            Some((of, colours)) if *of == dark => return colours.clone(),
-            Some((_, colours)) => colours.clone(),
-            None => None,
-        };
-        self.colours.insert(m.id.clone(), (dark, old.clone()));
+        let held = self.colours.entry(m.id.clone()).or_default();
+        if !held.wants(m.text.len(), dark) {
+            return held.colours.clone();
+        }
+        let old = held.colours.clone();
         let (chat, id, text) = (chat.to_string(), m.id.clone(), m.text.clone());
         cx.spawn(async move |this, cx| {
             let colours = cx.background_spawn(async move { look::highlighter(&text, dark) }).await;
             this.update(cx, |this, cx| {
-                let held = this.bots.talks.get_mut(&chat).and_then(|t| t.colours.get_mut(&id));
-                if let Some((_, held)) = held.filter(|(of, _)| *of == dark) {
-                    *held = Some(colours);
+                if let Some(held) = this.bots.talks.get_mut(&chat).and_then(|t| t.colours.get_mut(&id)) {
+                    (held.colours, held.busy) = (Some(colours), false);
                     cx.notify();
                 }
             })
@@ -443,6 +475,7 @@ impl Desktop {
     /// The bot's `thread`, or its main chat for "", over the box to write in.
     pub(super) fn bot_talk(&mut self, bot: &Bot, thread: &str, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let chat = if thread.is_empty() { bot.id.clone() } else { thread.to_string() };
+        self.let_go_of_chats();
         self.ask_page(&chat, bot, thread);
         let busy = self.talk_busy(&chat);
         let making = self.is_making(&chat);
@@ -496,6 +529,8 @@ impl Desktop {
     /// The rows of `chat`, with the way back to its end once it is scrolled far up.
     pub(super) fn talk_list(&mut self, chat: &str, cx: &mut Context<Self>) -> AnyElement {
         let Some(talk) = self.bots.talks.get_mut(chat) else { return Empty.into_any_element() };
+        talk.seen = Instant::now();
+        talk.forget_far(self.agents.bots.chat(chat).map_or(&[], |c| &c.messages));
         let far = talk.far_up() && talk.glide.is_none();
         let (state, of, chat) = (talk.list.clone(), chat.to_string(), chat.to_string());
         let rows = list(state.clone(), cx.processor(move |this, ix, _, cx| this.talk_row(&chat, ix, cx))).size_full().pt(px(glide::TOP)).pb(px(glide::BOTTOM));
@@ -603,6 +638,12 @@ impl Desktop {
     }
 }
 
+/// Where the row `top` of `old`, or the first after it still there, is in `new`, when `gone` took it out. A page that came
+/// with a new last message takes all of them out.
+fn stays_at(old: &[String], new: &[String], gone: &Range<usize>, top: usize) -> Option<usize> {
+    old.get(top..).filter(|_| gone.contains(&top))?.iter().find_map(|id| new.iter().position(|n| n == id))
+}
+
 /// The rows of `old` that go, and how many of `new` come in their place; those before and after stay.
 fn swapped(old: &[String], new: &[String]) -> (Range<usize>, usize) {
     let (gone, added) = ::chat::splice(old, new);
@@ -625,10 +666,33 @@ pub(super) fn room(gap: Gap) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::swapped;
+    use super::{Coloured, stays_at, swapped};
 
     fn rows(ids: &str) -> Vec<String> {
         ids.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn a_chat_stays_at_the_row_on_screen_when_older_ones_come() {
+        let at = |old: &str, new: &str, top| {
+            let (old, new) = (rows(old), rows(new));
+            stays_at(&old, &new, &swapped(&old, &new).0, top)
+        };
+        assert_eq!(at("time-c c d", "time-a a b c d", 0), Some(3), "at its very top");
+        assert_eq!(at("time-c c d", "time-a a b c d", 1), None, "the list keeps it itself");
+        assert_eq!(at("c d e", "a b c d e new", 1), Some(3), "with a new last one");
+        assert_eq!(at("a b", "a b c", 0), None);
+        assert_eq!(at("a b", "x y", 0), None);
+    }
+
+    #[test]
+    fn code_is_coloured_once_at_a_time_and_again_once_more_was_written() {
+        let mut c = Coloured::default();
+        assert!(c.wants(5, false) && !c.wants(9, false));
+        c.busy = false;
+        assert!(c.wants(9, false));
+        c.busy = false;
+        assert!(!c.wants(9, false) && c.wants(9, true));
     }
 
     #[test]

@@ -382,6 +382,7 @@ impl Desktop {
             self.chat_closed(&agent, window, cx);
         }
         self.ask_main_chats();
+        self.let_go_of_chats();
         self.hand_off_creates(cx);
         self.focus_arrived_chat(window, cx);
         self.refresh_chats(cx);

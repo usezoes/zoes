@@ -201,7 +201,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<BotEvent> {
 
 impl Message {
     /// Whether it is between two bots, and so read where the one asked the other.
-    fn between(&self) -> bool {
+    pub(crate) fn between(&self) -> bool {
         !self.under.is_empty() && matches!(self.kind, Says::Text | Says::Threads | Says::Passed)
     }
 
@@ -312,7 +312,7 @@ impl Chat {
 
     /// Whether `bot` last worked for another bot of the group, and not for the user.
     pub fn worked_for_mate(&self, bot: &str) -> bool {
-        self.messages.iter().rev().find(|m| m.author == bot && m.kind == Says::Text).is_some_and(Message::between)
+        self.digest.to_mate.get(bot).copied().unwrap_or_default()
     }
 }
 

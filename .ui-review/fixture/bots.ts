@@ -13,6 +13,8 @@ const SHIP = process.env.FIXTURE_BOTS === "ship";
 const MATES = process.env.FIXTURE_BOTS === "mates";
 const GROUPS = process.env.FIXTURE_BOTS === "groups";
 const BOX = process.env.FIXTURE_BOTS === "box";
+/** FIXTURE_HISTORY=<n> puts n messages before Scout's own, all sent as one page. */
+const HISTORY = Number(process.env.FIXTURE_HISTORY ?? 0);
 const LATE = process.env.FIXTURE_LATE === "1";
 /** FIXTURE_CALM=<ms>: the second bot asks nothing, so that what is typed to it is said, and what was sent comes back that much later. */
 const CALM = Number(process.env.FIXTURE_CALM ?? 0);
@@ -88,9 +90,20 @@ export const BOT_ASKS: Record<string, any> = BOX ? {} : GROUPS ? groups.ASKS : W
 };
 
 const MIN = 60_000;
+const past = (i: number) => {
+  if (i % 2 === 0) return { from: "user", text: `What about report ${i}? See https://github.com/acme/app/pull/${i} first` };
+  const said = [
+    `Report ${i} is a copy of an older one, so I closed it. The cause is in \`src/upload/queue.ts\`.`,
+    `Three things changed:\n\n- **Uploads** go on after a drop\n- The queue keeps its order, see [the notes](https://example.com/${i})\n- \`retry\` waits longer each time`,
+    `Here is the fix for ${i}:\n\n\`\`\`ts\nexport async function ack${i}(id: string) {\n  const sent = await queue.find(id);\n  if (!sent) return null;\n  return sent.done();\n}\n\`\`\`\n\nIt passes the tests.`,
+    `| Day | Crashes |\n| --- | ---: |\n| Mon | ${i} |\n| Tue | ${i * 2} |\n\nMost of them come from one screen.`,
+  ];
+  return { from: "bot", text: said[((i - 1) / 2) % 4], ...(i % 7 === 0 && { reactions: [{ emoji: "👍", by: "user", at: 1 }] }) };
+};
 /** What was said in each main chat and thread, oldest first, by the bot's or the thread's id. `ago` is minutes. */
 const chats = (): Record<string, any[]> => BOX ? box.CHATS : RICH ? rich.CHATS : MATES ? mates.CHATS : GROUPS ? groups.CHATS : SHIP ? ship.CHATS : WORST ? worst.CHATS : ({
   b1: [
+    ...Array.from({ length: HISTORY }, (_, i) => ({ ago: 400 + (HISTORY - i) * 9, ...past(i) })),
     { from: "automation", ago: 300, title: "Morning bug digest" },
     { from: "bot", ago: 298, steps: 5, text: "Morning! Three new reports overnight:\n\n- **Uploads stall at 99%** on slow networks\n- **Opening a note offline** crashes the app\n- A white flash in dark mode" },
     { from: "user", ago: 190, text: "Take all three" },
@@ -416,7 +429,7 @@ export const botVerbs = (seeded: boolean, project: string, botDir: string, now: 
       case "bots.thread.delete": return (threads = threads.filter((t) => t.id !== f.threadId)), changed();
       case "bots.chat.get": {
         const all = messages.filter((m) => m.botId === f.botId && (f.threadId ? m.threadId === f.threadId : !m.threadId || m.main) && (!f.before || m.seq < f.before) && (!f.pinned || m.pinnedAt) && (!f.words || (m.text ?? "").toLowerCase().includes(f.words.toLowerCase())));
-        const page = all.slice(-(f.limit ?? 60));
+        const page = all.slice(-(HISTORY || (f.limit ?? 60)));
         return send({ type: "bots.chat", id: f.id, botId: f.botId, threadId: f.threadId, messages: page.map(wire), older: all.length > page.length }), true;
       }
       case "bots.send":
@@ -442,6 +455,12 @@ export const botVerbs = (seeded: boolean, project: string, botDir: string, now: 
         }
         const demoed = /checklist/i.test(f.text ?? "") && demo(f.threadId ? threads.find((t) => t.id === f.threadId).agentId : bot!.agentId!, /dark/i.test(f.text));
         const answer = () => say(send, f.botId, { threadId: f.threadId, from: "bot", text: demoed ? `It is on [the release checklist](${demoed}), and the last step waits for [ack.ts](src/upload/ack.ts).` : "Got it." });
+        if (/write slowly/i.test(f.text)) {
+          const code = past(5).text.repeat(8);
+          const part = { id: `bm${++seq}`, seq: ++seq, from: "bot", kind: "text", at: Date.now() };
+          for (let n = 1; n <= 30; n++) setTimeout(() => send({ type: "bots.message", botId: f.botId, message: { ...part, text: code.slice(0, n * 45) } }), n * 100);
+          return true;
+        }
         if (!/take your time/i.test(f.text)) return setTimeout(answer, 600), true;
         const agent = f.threadId ? threads.find((t) => t.id === f.threadId).agentId : bot!.agentId;
         status(agent, "working");

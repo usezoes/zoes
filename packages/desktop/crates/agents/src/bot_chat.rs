@@ -254,6 +254,9 @@ impl Message {
     }
 }
 
+/// How many messages an unanswered question keeps held, itself included.
+const ASKED: usize = 2000;
+
 /// The messages of a main chat or a thread that this desktop holds, oldest first.
 #[derive(Default, Debug)]
 pub struct Chat {
@@ -276,10 +279,12 @@ pub struct Chat {
 pub(crate) struct Digest {
     /// Those that wait for the user's answer.
     pub asks: Vec<usize>,
-    /// The threads started by any.
+    /// The threads started by any, in no order.
     pub threads: Vec<String>,
     /// What a bot asked others, by its id: itself, then all that was said under it.
     pub under: HashMap<String, Vec<usize>>,
+    /// Whether what each bot said last was to another bot, by the bot's id.
+    pub to_mate: HashMap<String, bool>,
 }
 
 impl Digest {
@@ -290,6 +295,12 @@ impl Digest {
                 d.asks.push(ix);
             }
             d.threads.extend(m.thread_ids.iter().cloned());
+            if m.kind == Says::Text {
+                match d.to_mate.get_mut(&m.author) {
+                    Some(last) => *last = m.between(),
+                    None => _ = d.to_mate.insert(m.author.clone(), m.between()),
+                }
+            }
             // One said under another that isn't held goes with none.
             if let Some(all) = d.under.get_mut(&m.under) {
                 all.push(ix);
@@ -305,12 +316,22 @@ impl Digest {
 impl Chat {
     fn changed(&mut self) {
         self.revision += 1;
-        self.digest = Digest::of(&self.messages);
+        let known = std::mem::replace(&mut self.digest, Digest::of(&self.messages));
+        // What messages let go of since began or said last still counts.
+        let gone: Vec<String> = known.threads.into_iter().filter(|t| !self.digest.threads.contains(t)).collect();
+        self.digest.threads.extend(gone);
+        for (bot, last) in known.to_mate {
+            self.digest.to_mate.entry(bot).or_insert(last);
+        }
     }
 
     /// Adds `m`, or puts it in the place of the one it changed.
     pub(crate) fn put(&mut self, m: Message) {
         let seq = m.seq;
+        // One that changed before those held comes with its own page.
+        if self.older && self.messages.first().is_some_and(|first| seq < first.seq) {
+            return;
+        }
         // What changes is nearly always the last.
         match self.messages.iter_mut().rev().find(|x| x.id == m.id) {
             Some(x) if x.seq == seq => *x = m,
@@ -352,6 +373,22 @@ impl Chat {
         let first = self.messages.first().map_or(i64::MAX, |m| m.seq);
         self.messages.splice(0..0, page.into_iter().filter(|m| m.seq < first));
         self.changed();
+    }
+
+    /// Lets go of the messages before `at`, which are asked for again once they are scrolled to, and says whether it did.
+    /// One that waits for the user's answer stays, with up to `ASKED` in all.
+    pub(crate) fn let_go(&mut self, at: usize) -> bool {
+        let ask = self.digest.asks.first().filter(|_| self.messages.len() <= ASKED);
+        let at = ask.map_or(at, |ask| at.min(*ask));
+        // The page on its way goes before the first held now.
+        if at == 0 || !self.loaded || self.asked_older {
+            return false;
+        }
+        self.messages.drain(..at);
+        self.messages.shrink_to_fit();
+        self.older = true;
+        self.changed();
+        true
     }
 
     /// What the bot said or was told last in its main chat, for its row in the list.
@@ -574,6 +611,43 @@ mod tests {
         assert_eq!((ids(&c), c.older), (vec!["x", "y", "new", "mine"], true));
         c.before(vec![says("w", 6, From::Bot, 0), says("x", 7, From::Bot, 0)], false);
         assert_eq!((ids(&c), c.older), (vec!["w", "x", "y", "new", "mine"], false));
+    }
+
+    #[test]
+    fn what_a_chat_let_go_of_comes_back_as_older_messages() {
+        let mut c = Chat::default();
+        c.newest((1..=6).map(|n| says(&n.to_string(), n, From::Bot, 0)).collect(), false);
+        c.let_go(4);
+        assert_eq!((ids(&c), c.older), (vec!["5", "6"], true));
+        c.put(says("2", 2, From::Bot, 0));
+        assert_eq!(ids(&c), ["5", "6"], "one that changed before them would hide what is between");
+        c.before(vec![says("3", 3, From::Bot, 0), says("4", 4, From::Bot, 0)], true);
+        assert_eq!(ids(&c), ["3", "4", "5", "6"]);
+    }
+
+    #[test]
+    fn a_group_still_knows_the_threads_and_the_last_words_it_let_go_of() {
+        let to_mate = Message { author: "b1".into(), to: vec!["b2".into()], under: "x".into(), thread_ids: vec!["t".into()], ..says("1", 1, From::Bot, 0) };
+        let mut c = Chat::default();
+        c.newest(vec![to_mate, says("2", 2, From::User, 0)], false);
+        assert!(c.worked_for_mate("b1"));
+        c.let_go(1);
+        assert_eq!((c.thread_ids(), c.worked_for_mate("b1")), (&["t".to_string()][..], true));
+        c.put(Message { author: "b1".into(), ..says("3", 3, From::Bot, 0) });
+        assert!(!c.worked_for_mate("b1"));
+    }
+
+    #[test]
+    fn a_chat_keeps_what_still_waits_for_the_users_answer() {
+        let mut c = Chat::default();
+        let ask = Message { kind: Says::Ask, ask: Some(Permission::default()), ..says("2", 2, From::Bot, 0) };
+        c.newest(vec![says("1", 1, From::Bot, 0), ask, says("3", 3, From::Bot, 0)], false);
+        c.let_go(2);
+        assert_eq!(ids(&c), ["2", "3"]);
+        assert!(!c.let_go(1));
+        c.newest(c.messages.clone().into_iter().chain((4..=ASKED as i64 + 2).map(|n| says(&n.to_string(), n, From::Bot, 0))).collect(), true);
+        c.let_go(ASKED - 1);
+        assert_eq!(c.messages.len(), 2, "but not without end");
     }
 
     #[test]

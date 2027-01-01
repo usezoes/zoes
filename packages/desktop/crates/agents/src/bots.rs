@@ -331,6 +331,16 @@ impl Bots {
         self.0.values().find_map(|h| h.chats.get(id))
     }
 
+    /// Every chat held, by its id.
+    pub fn chats(&self) -> impl Iterator<Item = (&str, &Chat)> {
+        self.0.values().flat_map(|h| &h.chats).map(|(id, c)| (id.as_str(), c))
+    }
+
+    /// Lets go of the messages of `chat` before `at`, as `Chat::let_go`.
+    pub fn let_go(&mut self, chat: &str, at: usize) -> bool {
+        self.hold_of(chat).and_then(|h| h.chats.get_mut(chat)).is_some_and(|c| c.let_go(at))
+    }
+
     /// Whether the newest page of `chat` is still to be asked for, which counts as asking.
     pub fn wants_page(&mut self, chat: &str) -> bool {
         let Some(hold) = self.hold_of(chat) else { return false };
@@ -1221,6 +1231,22 @@ mod tests {
         assert_eq!(answer.answers["Behind a flag?"], "Yes");
         a.apply(Event::Connected { scopes: vec![], caps: vec!["bots.v3".into()], version: String::new() });
         assert!(a.bots.wants_page("b1"), "a new link asks again");
+    }
+
+    #[test]
+    fn a_chat_lets_go_of_nothing_while_an_older_page_is_on_its_way() {
+        let mut a = Agents::default();
+        a.apply(Event::Bot(event("bots_list.json")));
+        assert!(a.bots.wants_page("b1"));
+        a.apply(Event::Bot(event("bots_chat.json")));
+        let count = |a: &Agents| a.bots.chat("b1").unwrap().messages.len();
+        let held = count(&a);
+        assert!(a.bots.wants_older("b1").is_some());
+        a.bots.let_go("b1", 1);
+        assert_eq!(count(&a), held, "the page ends where they begin");
+        a.apply(Event::Bot(BotEvent::Chat { chat: "b1".into(), messages: vec![], older: true, earlier: true }));
+        a.bots.let_go("b1", 1);
+        assert_eq!(count(&a), held - 1);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use agents::bot_chat::Message;
 use gpui_kit::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use theme::*;
 
@@ -57,6 +57,10 @@ pub(super) struct Pops {
 impl Pops {
     pub(super) fn see(&mut self, messages: &[Message]) {
         self.new.retain(|_, pop| pop.part() < 1.);
+        if self.held.len() > 2 * messages.len() {
+            let ids: HashSet<&str> = messages.iter().map(|m| m.id.as_str()).collect();
+            self.held.retain(|id, _| ids.contains(id.as_str()));
+        }
         for m in messages {
             let now = || m.reacted().into_iter().map(|r| r.emoji).collect::<Vec<_>>();
             let Some(held) = self.held.get_mut(&m.id) else {

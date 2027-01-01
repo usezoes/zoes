@@ -118,7 +118,11 @@ impl Docs {
         self.text.get(key).or_else(|| self.code.get(key))
     }
 
-    pub(super) fn retain(&mut self, keep: impl Fn(&str) -> bool) {
+    pub(crate) fn len(&self) -> usize {
+        self.text.len() + self.code.len()
+    }
+
+    pub(crate) fn retain(&mut self, keep: impl Fn(&str) -> bool) {
         self.text.retain(|key, _| keep(key));
         self.code.retain(|key, _| keep(key));
     }
