@@ -49,25 +49,23 @@ impl Shown {
         !self.touched
     }
 
-    /// Takes in a change the user made, returning whether there was one: several at once read as one that spans them. What is typed right after
+    /// Takes in a change the user made: several at once read as one that spans them. What is typed right after
     /// the words is among them while `listening`, as more words come after it; once all is said, it is the user's own.
-    pub fn follow(&mut self, value: &str, listening: bool) -> bool {
+    pub fn follow(&mut self, value: &str, listening: bool) {
         if value == self.value {
-            return false;
+            return;
         }
         let words = self.at.clone();
         let (old, new) = changed(&self.value, value, words.end);
         let shifted = |i: usize| i - old.end + new.end;
-        let typed_on = old.is_empty() && old.start == words.end && (listening || words.is_empty());
-        let (before, after) = (old.end <= words.start && !typed_on, old.start >= words.end && !typed_on);
-        if before {
+        let typed_on = old.is_empty() && old.start == words.end;
+        if old.end <= words.start && !typed_on {
             self.at = shifted(words.start)..shifted(words.end);
-        } else if !after {
+        } else if old.start < words.end || typed_on && listening {
             self.at = words.start.min(old.start)..if old.end <= words.end { shifted(words.end) } else { new.end };
             self.touched = true;
         }
         self.value = value.into();
-        true
     }
 
     /// The edit that shows `said`, all that is heard by now, leaving what the user changed as they left it. None when it
@@ -236,7 +234,8 @@ fn align(from: &[Token], to: &[Token], more: bool) -> (Vec<Option<usize>>, usize
 /// out stay that way, and the words after all those heard before go last.
 ///
 /// Last words that `said` dropped are often heard again, and would then come as new. So those up to the last one the user
-/// changed stay, in the text and in what is returned to take for heard the next time.
+/// changed stay, in the text and in what is returned to take for heard the next time. There a changed word stands as it was
+/// heard before the change: as heard now, it could match the user's and be taken for one they left alone.
 fn merge(heard: &str, ours: &str, said: &str) -> (String, String) {
     let ((heard, _), (ours, tail), (said, _)) = (tokens(heard), tokens(ours), tokens(said));
     let (words, all) = (words_in(&heard), words_in(&said));
@@ -264,6 +263,9 @@ fn merge(heard: &str, ours: &str, said: &str) -> (String, String) {
             }
             // Most hearings end in a full stop that the next one moves, so closing marks go with the end, not the word.
             let ends = i == words || i + 1 == heard.len() && i < words && k + 1 == ours.len();
+            if i == words && ours[k].lead != heard[i].lead {
+                out.text.push_str(ours[k].lead);
+            }
             if ends && stands(i) && more.is_empty() {
                 out.add(&said[all..]);
             }
@@ -278,19 +280,24 @@ fn merge(heard: &str, ours: &str, said: &str) -> (String, String) {
     out.add(&more[if out.takes_mark() { 0 } else { marks }..]);
     let lead = ours.first().map_or("", |t| t.lead);
 
+    let mut heard_next = said[..all].to_vec();
+    for (i, n) in now.iter().enumerate().filter_map(|(i, n)| Some((i, (*n)?))).filter(|(i, _)| kept[*i].is_some() && !stands(*i)) {
+        heard_next[n].text = heard[i].text;
+    }
     let mut next = Merged::default();
-    next.add(&said[..all]);
+    next.add(&heard_next);
     next.add(&heard[held]);
     next.add(&said[all..]);
     (format!("{lead}{}", out.text), next.text)
 }
 
+/// What the user typed in `ours`: the words that aren't `heard` ones, or what they left of those.
 fn typed(heard: &str, ours: &str) -> String {
     let ((heard, _), (ours, _)) = (tokens(heard), tokens(ours));
     let (kept, _) = align(&heard, &ours, false);
     let mut out = Merged::default();
     for (k, token) in ours.iter().enumerate() {
-        if !kept.contains(&Some(k)) {
+        if !kept.iter().zip(&heard).any(|(of, h)| *of == Some(k) && h.text.contains(token.text)) {
             out.push(token.lead, token.text);
         }
     }
@@ -531,6 +538,10 @@ mod tests {
         let mut input = dictating("Fix the bug.");
         input.type_in("\n\n").hear("Fix the bug. Add a test.");
         assert_eq!(input.value, "Fix the bug\n\nAdd a test.");
+        let mut input = dictating("Fix the bug.");
+        input.cursor(11).type_in("\n").hear("Fix the bug.");
+        assert_eq!(input.value, "Fix the bug\n.");
+        assert_eq!(input.hear("Fix the bug. Add a test.").value, "Fix the bug\nAdd a test.");
     }
 
     #[test]
@@ -572,6 +583,13 @@ mod tests {
     }
 
     #[test]
+    fn a_corrected_word_stays_the_users_when_it_is_heard_as_they_wrote_it_and_then_otherwise() {
+        let mut input = dictating("fix the bug");
+        input.select("bug").type_in("issue").hear("fix the issue").hear("fix the issues today");
+        assert_eq!(input.value, "fix the issue today");
+    }
+
+    #[test]
     fn a_hearing_leaves_the_cursor_and_a_selection_where_the_user_put_them() {
         let mut input = dictating("fix the bug");
         input.cursor(3).hear("fix the bug in the parser");
@@ -589,10 +607,20 @@ mod tests {
     }
 
     #[test]
+    fn words_that_first_come_after_the_stop_go_before_what_is_typed_since() {
+        let mut input = Input::new("please", 6..6);
+        input.shown = Some(Shown::new(&input.value, 6..6));
+        input.type_in(" thanks").hear_after_stop("fix");
+        assert_eq!(input.value, "please fix thanks");
+    }
+
+    #[test]
     fn cancelling_takes_the_words_out_and_leaves_what_was_typed() {
         assert_eq!(dictating("fix the bug").cancel().value, "");
         assert_eq!(dictating("fix the bug").type_in(" in parser.rs").hear("fix the bug and then").cancel().value, "in parser.rs");
         assert_eq!(dictating("fix the bug").backspace().cancel().value, "");
+        assert_eq!(dictating("fix the tech").backspace().hear("fix the test").cancel().value, "");
+        assert_eq!(dictating("fix the bug").select("bug").type_in("login issue").hear("fix the bug now").cancel().value, "login issue");
         let mut input = Input::new("please now", 6..6);
         assert_eq!(input.hear("fix it").value, "please fix it now");
         assert_eq!(input.cancel().value, "please now");

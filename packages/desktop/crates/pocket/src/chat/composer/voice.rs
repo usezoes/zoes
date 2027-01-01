@@ -335,8 +335,8 @@ pub(crate) struct Mic {
     writes: bool,
     /// A language just came, so the mic can be used.
     came: bool,
-    /// The input whose undo takes back the words since the last key press in one step, and what waits for the next one.
-    step: Option<(Entity<TextareaState>, Subscription)>,
+    /// Whether this dictation has written words, which one undo takes back along with the next ones.
+    written: bool,
 }
 
 struct Take {
@@ -352,8 +352,9 @@ struct Take {
 #[derive(Default)]
 struct Unwritten {
     words: Option<String>,
-    /// The input when last written or looked at: another by now means the user typed.
+    /// The input as last written or typed.
     seen: String,
+    typed: bool,
     waiting: bool,
 }
 
@@ -366,12 +367,17 @@ enum Turn {
 }
 
 impl Unwritten {
-    fn turn(&mut self, input: &str, composing: bool) -> Turn {
+    fn changed(&mut self, input: String) {
+        self.typed |= self.seen != input;
+        self.seen = input;
+    }
+
+    fn turn(&mut self, composing: bool) -> Turn {
         if self.waiting || self.words.is_none() {
             return Turn::Nothing;
         }
-        if composing || self.seen != input {
-            (self.seen, self.waiting) = (input.into(), true);
+        if std::mem::take(&mut self.typed) || composing {
+            self.waiting = true;
             return Turn::Wait;
         }
         self.words.take().map_or(Turn::Nothing, Turn::Write)
@@ -428,7 +434,7 @@ fn read(recording: Arc<Recording>, dir: PathBuf, langs: Vec<&'static str>) -> Un
 impl Mic {
     pub(super) fn new(speech: Entity<Speech>, cx: &App) -> Self {
         let writes = !speech.read(cx).writes().is_empty();
-        Self { speech, take: None, kept: Vec::new(), said: None, choosing: false, writes, came: false, step: None }
+        Self { speech, take: None, kept: Vec::new(), said: None, choosing: false, writes, came: false, written: false }
     }
 
     fn drop_take(&mut self) {
@@ -491,7 +497,7 @@ impl ComposerState {
             return;
         }
         self.mic.drop_take();
-        (self.mic.said, self.mic.choosing, self.mic.came) = (None, false, false);
+        (self.mic.said, self.mic.choosing, self.mic.came, self.mic.written) = (None, false, false, false);
         let unwritten = Unwritten { seen: self.typed_in(&target, cx).0, ..Default::default() };
         self.mic.take = Some(Take { recording: Arc::default(), turn: Arc::default(), writing: false, wrote: None, unwritten });
         cx.notify();
@@ -540,6 +546,7 @@ impl ComposerState {
                         let lost = this.update(cx, |this, cx| {
                             let on = this.voice.listening().is_some_and(|(_, at)| at == since);
                             on.then(|| {
+                                this.pin(cx);
                                 this.voice.stop(Instant::now());
                                 cx.notify();
                                 ask(json!({ "op": "mic.cancel" }), HEAR_WITHIN, cx)
@@ -583,6 +590,7 @@ impl ComposerState {
         }
         // Before the stop: after it, what is typed right after the words no longer counts as among them.
         self.follow_input(target, cx);
+        self.pin(cx);
         let now = Instant::now();
         match if keep { self.voice.stop(now) } else { self.voice.cancel(now) } {
             Order::Nothing => {}
@@ -610,7 +618,6 @@ impl ComposerState {
             let edit = self.voice.shown.take().and_then(|(_, shown)| shown.take_out());
             self.edit_input(&target, edit, window, cx);
         }
-        self.end_step(cx);
     }
 
     fn end(&mut self, op: &'static str, window: &mut Window, cx: &mut Context<Self>) {
@@ -694,9 +701,9 @@ impl ComposerState {
 
     fn write_heard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(target) = self.voice.hearing().cloned() else { return };
-        let (input, composing) = (self.typed_in(&target, cx).0, self.composing(&target, cx));
+        let composing = self.composing(&target, cx);
         let Some(take) = &mut self.mic.take else { return };
-        match take.unwritten.turn(&input, composing) {
+        match take.unwritten.turn(composing) {
             Turn::Nothing => {}
             Turn::Write(words) => {
                 self.write_dictated(&target, &words, window, cx);
@@ -741,7 +748,6 @@ impl ComposerState {
             Done::Nothing => return,
             Done::Insert { target, text } => {
                 self.write_dictated(&target, &text, window, cx);
-                self.end_step(cx);
                 let take = self.mic.take.take();
                 match (take, lang) {
                     (Some(take), Some(lang)) if self.mic.speech.read(cx).unmet() => {
@@ -778,10 +784,11 @@ impl ComposerState {
         if !self.voice.retry(target) {
             return cx.emit(ChatBoxEvent::Failed(t("Another chat is being dictated to").into()));
         }
-        self.mic.said = None;
+        (self.mic.said, self.mic.written) = (None, false);
         let unwritten = Unwritten { seen: self.typed_in(target, cx).0, ..Default::default() };
         let kept = self.mic.kept.iter().position(|(of, _)| of == target).map(|at| self.mic.kept.remove(at).1);
         self.mic.take = kept.map(|kept| Take { wrote: None, unwritten, ..kept });
+        self.shown_in(target, cx);
         if self.mic.stranded(cx) {
             self.mic.speech.update(cx, |s, cx| s.start(guess(), cx));
         }
@@ -842,7 +849,6 @@ impl ComposerState {
                         said.lang = lang;
                         if this.still_said(&target, cx) {
                             this.write_dictated(&target, &words.text, window, cx);
-                            this.end_step(cx);
                         }
                     }
                     _ => {
@@ -933,30 +939,46 @@ impl ComposerState {
         }
     }
 
-    /// Takes in what the user did to the words in `target`; returns whether that was anything.
-    fn follow_input(&mut self, target: &Target, cx: &App) -> bool {
+    /// Takes in what the user did to the words in `target`.
+    fn follow_input(&mut self, target: &Target, cx: &App) {
         let ((value, _), listening) = (self.typed_in(target, cx), self.voice.listening().is_some());
-        self.voice.shown.as_mut().filter(|(of, _)| of == target).is_some_and(|(_, shown)| shown.follow(&value, listening))
+        if let Some((_, shown)) = self.voice.shown.as_mut().filter(|(of, _)| of == target) {
+            shown.follow(&value, listening);
+        }
     }
 
     /// An input was typed in. Each change is followed by itself, as two at once read as one that spans them.
     pub(crate) fn input_changed(&mut self, cx: &mut Context<Self>) {
-        let Some(target) = self.voice.shown.as_ref().map(|(target, _)| target.clone()) else { return };
-        if self.follow_input(&target, cx) {
-            self.end_step(cx);
+        if let Some(input) = self.voice.hearing().map(|target| self.typed_in(target, cx).0)
+            && let Some(take) = &mut self.mic.take
+        {
+            take.unwritten.changed(input);
+        }
+        if let Some(target) = self.voice.shown.as_ref().map(|(target, _)| target.clone()) {
+            self.follow_input(&target, cx);
         }
     }
 
     fn write_dictated(&mut self, target: &Target, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.follow_input(target, cx);
-        let shown = self.voice.shown.take().filter(|(of, _)| of == target).map(|(_, shown)| shown);
-        let mut shown = shown.unwrap_or_else(|| {
-            let (value, selection) = self.typed_in(target, cx);
-            Shown::new(&value, selection)
-        });
-        let edit = shown.hear(text);
-        self.voice.shown = Some((target.clone(), shown));
+        let edit = self.shown_in(target, cx).hear(text);
         self.edit_input(target, edit, window, cx);
+    }
+
+    /// The words in `target`, or where they will go: at its cursor as it stands now.
+    fn shown_in(&mut self, target: &Target, cx: &App) -> &mut Shown {
+        let shown = self.voice.shown.take().filter(|(of, _)| of == target).unwrap_or_else(|| {
+            let (value, selection) = self.typed_in(target, cx);
+            (target.clone(), Shown::new(&value, selection))
+        });
+        &mut self.voice.shown.insert(shown).1
+    }
+
+    /// Keeps the place for words that come only after the stop, ahead of what is typed from then on.
+    fn pin(&mut self, cx: &App) {
+        if let Some(target) = self.voice.listening().map(|(target, _)| target.clone()) {
+            self.shown_in(&target, cx);
+        }
     }
 
     fn edit_input(&mut self, target: &Target, edit: Option<Edit>, window: &mut Window, cx: &mut Context<Self>) {
@@ -967,32 +989,19 @@ impl ComposerState {
             }
             return;
         };
-        self.begin_step(&input, cx);
+        let joins = std::mem::replace(&mut self.mic.written, true);
         input.update(cx, |s, cx| {
             let (selection, reversed) = (edit.carry(s.selected_range()), s.is_selection_reversed());
+            if joins {
+                s.resume_undo_group()
+            } else {
+                s.begin_undo_group()
+            }
             s.set_selected_range(edit.range, cx);
             s.replace_text_in_range(None, &edit.text, window, cx);
             s.set_selected_range_with_direction(selection, reversed, cx);
+            s.end_undo_group();
         });
-    }
-
-    /// Has the words written in `input` from here on undone together, up to the next key press: the user's own edits stay
-    /// steps of their own.
-    fn begin_step(&mut self, input: &Entity<TextareaState>, cx: &mut Context<Self>) {
-        if self.mic.step.as_ref().is_some_and(|(of, _)| of == input) {
-            return;
-        }
-        self.end_step(cx);
-        input.update(cx, |s, _| s.begin_undo_group());
-        let this = cx.weak_entity();
-        let pressed = cx.intercept_keystrokes(move |_, _, cx| _ = this.update(cx, |this, cx| this.end_step(cx)));
-        self.mic.step = Some((input.clone(), pressed));
-    }
-
-    fn end_step(&mut self, cx: &mut Context<Self>) {
-        if let Some((input, _)) = self.mic.step.take() {
-            input.update(cx, |s, _| s.end_undo_group());
-        }
     }
 }
 
@@ -1066,20 +1075,24 @@ mod tests {
     #[test]
     fn words_wait_until_the_typing_rests_and_then_only_the_newest_are_written() {
         let mut unwritten = Unwritten { seen: "fix".into(), ..Default::default() };
-        let mut hear = |words: &str, input: &str, composing: bool| {
+        let hear = |unwritten: &mut Unwritten, words: &str| {
             unwritten.words = Some(words.into());
-            unwritten.turn(input, composing)
+            unwritten.turn(false)
         };
-        assert_eq!(hear("fix it", "fix", false), Turn::Write("fix it".into()));
-        assert_eq!(hear("fix it now", "fix i", false), Turn::Wait);
-        assert_eq!(hear("fix it now please", "fix i", false), Turn::Nothing, "one wait at a time");
+        unwritten.changed("fix".into());
+        assert_eq!(hear(&mut unwritten, "fix it"), Turn::Write("fix it".into()));
+        unwritten.changed("fix i".into());
+        assert_eq!(hear(&mut unwritten, "fix it now"), Turn::Wait);
+        assert_eq!(hear(&mut unwritten, "fix it now please"), Turn::Nothing, "one wait at a time");
+        unwritten.changed("fix in".into());
+        unwritten.changed("fix i".into());
         unwritten.rested();
-        assert_eq!(unwritten.turn("fix in", false), Turn::Wait, "typed on meanwhile");
+        assert_eq!(unwritten.turn(false), Turn::Wait, "typed and taken back meanwhile");
         unwritten.rested();
-        assert_eq!(unwritten.turn("fix in", true), Turn::Wait, "a character is being composed");
+        assert_eq!(unwritten.turn(true), Turn::Wait, "a character is being composed");
         unwritten.rested();
-        assert_eq!(unwritten.turn("fix in", false), Turn::Write("fix it now please".into()));
-        assert_eq!(unwritten.turn("fix in", false), Turn::Nothing);
+        assert_eq!(unwritten.turn(false), Turn::Write("fix it now please".into()));
+        assert_eq!(unwritten.turn(false), Turn::Nothing);
     }
 
     #[test]
