@@ -2,7 +2,6 @@
     import CVoice
     import Foundation
     import Observation
-    import Stores
 
     @MainActor @Observable
     final class VoiceDictation {
@@ -22,10 +21,9 @@
         var recording: Bool { capture == .recording }
         var waitingForModel: Bool { capture == .waiting }
         private(set) var levels: [Float] = []
-        /// The draft Send was pressed on, until its last words are in.
-        private var held: ChatStore.Draft?
-        var sending: Bool { held != nil }
+        private(set) var sending = false
         private var unseen: VoiceDictation?
+        private var holdDraft: (@MainActor (Bool) -> Void)?
         private(set) var transcript = ""
         var error: String?
         var language: String {
@@ -101,7 +99,7 @@
             download = .idle
         }
 
-        func mic(_ finished: @escaping @MainActor (_ words: String, _ held: ChatStore.Draft?) -> Void) {
+        func mic(holdDraft: @escaping @MainActor (Bool) -> Void, _ finished: @escaping @MainActor (_ words: String, _ send: Bool) -> Void) {
             guard !active, download != .asking else { return }
             if download == .idle {
                 guard VoiceModels.missing(selected).isEmpty else { return chooseLanguage() }
@@ -115,12 +113,13 @@
                     self.transcript = text
                     return
                 }
-                let held = self.held
+                let send = self.sending
                 self.cancel()
                 if text.isEmpty { self.error = "Couldn’t transcribe audio. Try again." }
-                else { finished(text, held) }
+                else { finished(text, send) }
             }
             take = recording
+            self.holdDraft = holdDraft
             capture = .requesting
             if download == .ready { recording.write(language: selected) }
             Task { [self] in
@@ -158,13 +157,16 @@
             take?.end()
         }
 
-        func send(_ draft: ChatStore.Draft) {
-            held = draft
+        func send() {
+            sending = true
             stop()
         }
 
         /// The composer that owns this is gone, and words on their way out still have to be sent.
-        func finishUnseen() { unseen = self }
+        func finishUnseen() {
+            unseen = self
+            holdDraft?(true)
+        }
 
         func cancel() {
             microphone.stop()
@@ -173,7 +175,9 @@
             capture = .idle
             transcript = ""
             levels = []
-            held = nil
+            sending = false
+            holdDraft?(false)
+            holdDraft = nil
             unseen = nil
         }
     }

@@ -140,6 +140,7 @@ struct ComposerView: View {
                 }
             #endif
         }
+        .disabled(store.awaitsWords)
         .onChange(of: store.armed) { _, armed in if armed { expanded = false } }
         // Its menus need the room above the box.
         .onChange(of: overlay) { _, overlay in if overlay != nil { expanded = false } }
@@ -652,13 +653,12 @@ struct ComposerView: View {
             }
             let edit = DictationInsertion(text, from: from, to: cursor)
             editedDraft = nil
-            voice.mic { words, held in
+            voice.mic(holdDraft: { store.awaitsWords = $0 }) { words, send in
+                guard store.draft.text == (editedDraft ?? text) else { return }
                 let target = editedDraft.map { DictationInsertion($0, to: cursor) } ?? edit
                 let result = target.inserting(words)
-                if let held { return store.send(held, text: result.text) }
-                guard store.draft.text == (editedDraft ?? text) else { return }
                 store.draft.text = result.text
-                place(result)
+                if send { store.send() } else { place(result) }
             }
             if voice.active { insertion = edit }
         }
@@ -698,7 +698,7 @@ struct ComposerView: View {
             let sends = store.online && caps.allows(action) && voice.recording && voice.download == .ready
             return HStack(spacing: Space.xxs) {
                 VoiceRecording(voice: voice)
-                SendButton(action: action, empty: false, allowed: true, enabled: sends, press: { voice.send(store.draft) })
+                SendButton(action: action, empty: false, allowed: true, enabled: sends, press: voice.send)
                     .padding(.horizontal, 6)
             }
         }
