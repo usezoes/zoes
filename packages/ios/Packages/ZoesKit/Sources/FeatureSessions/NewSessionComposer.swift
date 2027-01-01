@@ -127,7 +127,7 @@ extension NewSessionView {
 
     @ViewBuilder
     private var machineRow: some View {
-        if hosts.count > 1 {
+        if picksMachine {
             Menu {
                 ForEach(hosts) { other in
                     MenuChoice(other.name, detail: other.reachability(at: .now).label, icon: Icon.laptop.image(size: 17), picked: other.id == host.id) { pick(host: other) }
@@ -138,8 +138,11 @@ extension NewSessionView {
         }
     }
 
+    /// Also with one machine left, when the draft's own was removed.
+    private var picksMachine: Bool { hosts.contains { $0 !== host } }
+
     private var machineLabel: some View {
-        SetupRow("Machine", value: host.name, mark: hosts.count > 1 ? .picks : nil) { Icon.laptop.image(size: 17).font(.system(size: 14)) }
+        SetupRow("Machine", value: host.name, mark: picksMachine ? .picks : nil) { Icon.laptop.image(size: 17).font(.system(size: 14)) }
     }
 
     @ViewBuilder
