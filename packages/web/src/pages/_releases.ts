@@ -2,11 +2,18 @@ import ActiveSessions from "../components/ActiveSessions.astro";
 import BoardChat from "../components/BoardChat.astro";
 import CloudMachines from "../components/CloudMachines.astro";
 import ExpandComposer from "../components/ExpandComposer.astro";
+import PullRequests from "../components/PullRequests.astro";
 import SessionGroups from "../components/SessionGroups.astro";
 import SidebarStyle from "../components/SidebarStyle.astro";
 import TurnDetails from "../components/TurnDetails.astro";
 
 export const releases = [
+	{
+		version: "0.1.111", date: "2027-01-01",
+		title: "Every pull request that needs you",
+		summary: "The new Pull requests page lists the pull requests from your GitHub accounts, starting with the ones that need you. Read, review and merge them there, or send the fixes to an agent. You can also dictate prompts on desktop and iPhone with a language model that runs on your own device, no Claude or Codex login needed.",
+		Demo: PullRequests,
+	},
 	{
 		version: "0.1.110", date: "2026-12-30",
 		title: "Manage your Board from a chat",
