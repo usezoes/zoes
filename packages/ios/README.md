@@ -26,9 +26,13 @@ Code that needs the iOS SDK (UIKit, ActivityKit, WidgetKit, SwiftTerm's view, iO
 
 ```sh
 brew install xcodegen
+# Install Rust with rustup, then add the device and Apple silicon simulator targets.
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 make gen        # writes Zoes.xcodeproj from project.yml
 open Zoes.xcodeproj
 ```
+
+The Voice target builds the same [tinyasr](../desktop/THIRD_PARTY.md) sources as desktop. Dictation downloads the chosen language and English on demand. Audio stays on the device.
 
 Set your team under Signing for the three targets, then run the `Zoes` scheme. The app needs push notifications, an App Group and keychain sharing, all named in the `.entitlements` files. Release is `dev.mingo.anywhere` with the group `group.dev.mingo.anywhere`; Debug is the separate Zoes Dev app, `dev.mingo.anywhere.dev` with `group.dev.mingo.anywhere.dev`, so both install side by side. Both sets are in `project.yml`.
 

@@ -30,6 +30,9 @@ jobs:
           # A dev build's "What to Test" is its latest commits.
           fetch-depth: 20
 
+      - name: Rust target for dictation
+        run: rustup target add aarch64-apple-ios
+
       - name: XcodeGen
         run: brew install xcodegen
 

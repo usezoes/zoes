@@ -73,7 +73,8 @@ def package_targets():
             return
         seen.add(name)
         for dep in libs[name]:
-            visit(dep)
+            if dep in libs:
+                visit(dep)
         order.append(name)
 
     for name in sorted(libs):
@@ -86,7 +87,7 @@ common = [
     "-I", catalyst_stdlib(), "-module-cache-path", work + "/module-cache",
     "-Fsystem", patched_swiftui(), "-Fsystem", IOS_FRAMEWORKS, "-I", SDK + "/System/iOSSupport/usr/lib/swift", "-I", mods,
     "-Xcc", "-I" + checkouts + "/swift-cmark/src/include", "-Xcc", "-I" + checkouts + "/swift-cmark/extensions/include",
-    "-parse-as-library",
+    "-I", KIT + "/Sources/CVoice", "-parse-as-library",
 ]
 
 gaps = {

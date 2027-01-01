@@ -1,0 +1,4 @@
+module CVoice {
+    header "include/CVoice.h"
+    export *
+}
