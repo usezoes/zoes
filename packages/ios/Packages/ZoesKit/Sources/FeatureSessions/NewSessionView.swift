@@ -198,7 +198,7 @@ struct NewSessionView: View {
         // At first too, as the first screen's draft can be older than its view.
         .onChange(of: workspace.loaded, initial: true) { _, _ in fillOnceLoaded() }
         .onChange(of: root.flatMap { $0.followsApp ? $0.appHost.id : nil }, initial: true) { _, id in
-            guard let id, form.follows(id) else { return }
+            guard form.follows(id) else { return }
             // Moving would upload its images to a machine nobody picked for them.
             if !starting, images.list.isEmpty, let root { pick(host: root.appHost) }
         }

@@ -75,12 +75,12 @@ final class LaunchForm {
     var pickedByHand = false
     var hasDraft: Bool { !draft.prompt.isEmpty || !images.list.isEmpty }
 
-    /// The app's machine as the draft last followed it, so a rebuilt view leaves one picked since alone.
+    /// The app's machine as the draft last saw it, nil for All machines, so a rebuilt view leaves one picked since alone.
     private var followed: String?
 
-    func follows(_ id: String) -> Bool {
+    func follows(_ id: String?) -> Bool {
         defer { followed = id }
-        return followed != id
+        return id != nil && followed != id
     }
 
     func stopWatching(unlessKeptBy launch: SessionLaunch? = nil) {
