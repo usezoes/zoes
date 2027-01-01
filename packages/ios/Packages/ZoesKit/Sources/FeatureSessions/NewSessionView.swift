@@ -192,28 +192,15 @@ struct NewSessionView: View {
         (workspace.accounts[draft.provider.rawValue] ?? []).filter(\.signedIn)
     }
 
-    // A view of its own: with its modifiers among `page`'s, the compiler can't type-check them in time.
+    // Views of their own: with their modifiers among `page`'s, the compiler can't type-check them in time.
     var body: some View {
-        page
-        // At first too, as the first screen's draft can be older than its view.
-        .onChange(of: workspace.loaded, initial: true) { _, _ in fillOnceLoaded() }
-        .onChange(of: root.flatMap { $0.followsApp ? $0.appHost.id : nil }, initial: true) { _, id in
-            guard form.follows(id) else { return }
-            // Moving would upload its images to a machine nobody picked for them.
-            if !starting, images.list.isEmpty, let root { pick(host: root.appHost) }
-        }
+        placed
         .onChange(of: workspace.ownProjects.map(\.path)) { _, paths in
             guard let wantedProject = form.wantedProject, !paths.isEmpty else { return }
             draft.move(from: wantedProject, to: workspace.ownProjects, listed: workspace.models[draft.provider.rawValue] ?? [])
             form.wantedProject = nil
         }
         .onChange(of: places) { _, _ in settlePlace() }
-        .onChange(of: hosts.map(ObjectIdentifier.init), initial: true) { _, _ in
-            // Trying again or pairing again replaces a machine's link, and the first screen outlives a machine removed.
-            guard !starting, !hosts.contains(where: { $0 === host }),
-                  let again = hosts.first(where: { $0.credentials.host == host.credentials.host }) ?? (images.list.isEmpty ? root?.appHost : nil) else { return }
-            pick(host: again)
-        }
         .onChange(of: online) { _, online in
             if online && !checked {
                 Task { await load() }
@@ -226,6 +213,32 @@ struct NewSessionView: View {
         .task(id: skillsTask) {
             if let skillsAsked { await workspace.loadSkills(skillsAsked) }
         }
+    }
+
+    /// At first too, as the first screen's draft can be older than its view.
+    private var placed: some View {
+        page
+        .onChange(of: workspace.loaded, initial: true) { _, _ in fillOnceLoaded() }
+        .onChange(of: followedId, initial: true) { _, id in follow(id) }
+        .onChange(of: hosts.map(ObjectIdentifier.init), initial: true) { _, _ in replaceLostHost() }
+    }
+
+    private var followedId: String? {
+        guard let root, root.followsApp else { return nil }
+        return root.appHost.id
+    }
+
+    private func follow(_ id: String?) {
+        guard form.follows(id) else { return }
+        // Moving would upload its images to a machine nobody picked for them.
+        if !starting, images.list.isEmpty, let root { pick(host: root.appHost) }
+    }
+
+    /// Trying again or pairing again replaces a machine's link, and the first screen outlives a machine removed.
+    private func replaceLostHost() {
+        guard !starting, !hosts.contains(where: { $0 === host }) else { return }
+        let again = hosts.first { $0.credentials.host == host.credentials.host }
+        if let new = again ?? (images.list.isEmpty ? root?.appHost : nil) { pick(host: new) }
     }
 
     private var skillsTask: [String?] {
