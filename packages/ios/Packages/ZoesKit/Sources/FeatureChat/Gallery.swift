@@ -380,10 +380,27 @@ public enum ChatGallery {
             return AnyView(NavigationStack {
                 ChatScreen(
                     store: store, machine: "Mingo's MacBook Pro", openLink: { _ in }, live: false, git: host.git.changes(walletCwd), more: more,
-                    overlay: overlay, work: work, startAt: startAt?(store))
+                    overlay: overlay, startAt: startAt?(store))
             }
+            .overlay(alignment: .bottom) { if let work { sheet(work, store) } }
             .environment(\.frozenNow, Sample.now)
             .environment(\.promptImages, attachments))
+        }
+    }
+
+    /// Drawn in place: a real sheet has its own window, which the gallery doesn't capture.
+    @MainActor private static func sheet(_ work: WorkSheet, _ store: ChatStore) -> some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.32)
+            Group {
+                switch work {
+                case .goal: if let goal = store.summary?.goal { GoalSheet(store: store, goal: goal) }
+                case .background: BackgroundSheet(store: store) { _ in }
+                }
+            }
+            .frame(height: 280)
+            .background(Palette.bg.color)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: Radius.sheet, topTrailingRadius: Radius.sheet, style: .continuous))
         }
     }
 

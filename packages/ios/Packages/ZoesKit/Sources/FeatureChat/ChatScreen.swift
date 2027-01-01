@@ -33,7 +33,7 @@ struct ChatScreen: View {
     @State private var details: TurnDetails?
     @State private var work: WorkSheet?
     /// The background task to show once its sheet is gone: another can't open over it.
-    @State private var showing: String?
+    @State private var showing: Call?
     /// The composer takes the keyboard once the details are gone: it had it before, or something was put in its draft.
     @State private var refocuses = false
     /// Taps on the transcript, which close the suggest list.
@@ -46,7 +46,7 @@ struct ChatScreen: View {
     init(
         store: ChatStore, machine: String, openAgent: @escaping (_ callId: String) -> Void = { _ in },
         openLink: @escaping (MarkdownLink) -> Void, turnChanges: @escaping (TurnChangesRequest) -> AnyView = { _ in AnyView(EmptyView()) }, live: Bool = true, git: TreeChanges? = nil, more: [ChatMenuItem] = [], overlay: ChatOverlay? = nil,
-        work: WorkSheet? = nil, startAt: String? = nil
+        startAt: String? = nil
     ) {
         self.store = store
         self.machine = machine
@@ -58,7 +58,6 @@ struct ChatScreen: View {
         self.more = more
         self.startAt = startAt
         _overlay = State(initialValue: overlay)
-        _work = State(initialValue: work)
     }
 
     var body: some View {
@@ -172,15 +171,11 @@ struct ChatScreen: View {
         return items
     }
 
+    /// A sub-agent opens on its own screen; a command is shown in its reply's details.
     private func showPicked() {
-        guard let showing else { return }
-        self.showing = nil
-        show(showing)
-    }
-
-    /// A background sub-agent opens on its own screen; a command is shown in its reply's details.
-    private func show(_ callId: String) {
-        if store.background.contains(where: { $0.id == callId && $0.agent != nil }) { openAgent(callId) } else { reveal(call: callId) }
+        guard let call = showing else { return }
+        showing = nil
+        if call.agent != nil { openAgent(call.id) } else { reveal(call: call.id) }
     }
 
     private func reveal(call id: String) {

@@ -8,12 +8,12 @@ import SwiftUI
 @MainActor
 struct BackgroundSheet: View {
     let store: ChatStore
-    let show: (String) -> Void
+    let show: (Call) -> Void
     /// The last that ran, so the sheet keeps its height as it closes.
     @State private var tasks: [Call]
     @Environment(\.dismiss) private var dismiss
 
-    init(store: ChatStore, show: @escaping (String) -> Void) {
+    init(store: ChatStore, show: @escaping (Call) -> Void) {
         self.store = store
         self.show = show
         _tasks = State(initialValue: store.background)
@@ -41,7 +41,7 @@ struct BackgroundSheet: View {
         VStack(spacing: 6) {
             ForEach(tasks, id: \.id) { call in
                 Button {
-                    show(call.id)
+                    show(call)
                 } label: {
                     HStack(spacing: Space.s) {
                         Group {
