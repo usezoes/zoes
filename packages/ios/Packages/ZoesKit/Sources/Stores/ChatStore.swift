@@ -356,12 +356,12 @@ public final class ChatStore: HostStore {
     /// Takes a page of the timeline: the latest, or with `older`, the one before what's held. A latest page that starts
     /// past `after`, the newest seq held when it was asked for, with more before it, leaves a gap: what's held before it
     /// goes and the page is taken as the first, so items that aren't adjacent never show as if they were. Items it should
-    /// hold and doesn't are gone from the conversation.
-    func page(_ timeline: AgentTimeline, older: Bool, after: Int? = nil) {
+    /// hold and doesn't are gone from the conversation. It should hold all from its first item on, or from `from`.
+    func page(_ timeline: AgentTimeline, older: Bool, after: Int? = nil, from: Int? = nil) {
         if !older, let after, let first = timeline.items.first?.seq {
             let ids = Set(timeline.items.map(\.id))
             let gap = timeline.hasOlder && after < first
-            forget { gap && $0.seq < first || (first...max(first, after)).contains($0.seq) && !ids.contains($0.id) }
+            forget { gap && $0.seq < first || ((from ?? first)...max(first, after)).contains($0.seq) && !ids.contains($0.id) }
             if gap {
                 unchanged = 0
                 primed = false
@@ -557,7 +557,7 @@ public final class ChatStore: HostStore {
                 // What came while the app was away is history, not output to let out.
                 if restored != nil { primed = false }
                 restored = nil
-                page(t, older: false, after: after)
+                page(t, older: false, after: after, from: t.items.count < Self.page ? since.map { $0 + 1 } : nil)
                 current = true
             }
         } failed: { [weak self] _ in
