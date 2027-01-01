@@ -66,6 +66,8 @@ struct ChatCacheTests {
         let known = launch()
         known.apply([.message(.agentList(.init(agents: [agent(resets: 2)])))])
         #expect(known.chat("a1").items.isEmpty)
+        #expect(known.cache?.page("a1") == nil)
+        known.cache?.save(ChatPage(provider: "claude", resets: 1, hasOlder: false, items: items(1...3)), of: "a1")
 
         let early = launch()
         let chat = early.chat("a1")
@@ -73,6 +75,19 @@ struct ChatCacheTests {
         early.apply([.message(.agentList(.init(agents: [agent(resets: 2)])))])
         #expect(chat.items.isEmpty)
         #expect(!chat.loaded)
+        #expect(early.cache?.page("a1") == nil)
+    }
+
+    @Test("a closed chat still on screen doesn't write its file again as it goes")
+    func closedOnScreen() {
+        let host = launch()
+        let chat = open(host, 1...3)
+        chat.appear()
+        var closed = agent()
+        closed.status = .closed
+        host.apply([.message(.agentUpdate(.init(agent: closed)))])
+        chat.disappear()
+        #expect(host.cache?.page("a1") == nil)
     }
 
     @Test("items streamed in past a gap aren't cached until the page that fills it")

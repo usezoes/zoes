@@ -346,6 +346,7 @@ public final class ChatStore: HostStore {
             heldAtDrop = nil
             current = false
             restored = nil
+            cache?.remove(agentId)
             fetch()
         }
         if reset || wasWorking != Composer.working(agent) { scheduleFlush() }
@@ -386,7 +387,10 @@ public final class ChatStore: HostStore {
     /// Shows the cached end of the chat until pocketd's page comes, unless its conversation started over since.
     func restore() {
         guard items.isEmpty, let page = cache?.page(agentId), !page.items.isEmpty else { return }
-        if let summary, summary.resets != page.resets { return }
+        if let summary, summary.resets != page.resets {
+            cache?.remove(agentId)
+            return
+        }
         restored = page
         loaded = true
         hasOlder = page.hasOlder
@@ -398,7 +402,7 @@ public final class ChatStore: HostStore {
 
     /// Caches the end of the chat, when no item can be missing from it.
     func save() {
-        guard let cache, current, savedRevision != revision else { return }
+        guard let cache, current, !closed, savedRevision != revision else { return }
         savedRevision = revision
         guard !items.isEmpty else { return cache.remove(agentId) }
         let older = hasOlder || items.count > Self.firstPage
@@ -547,6 +551,7 @@ public final class ChatStore: HostStore {
                     // None of what's held is left, and `hasOlder` only says the ask had a start.
                     forget { $0.seq <= after ?? 0 }
                     loaded = false
+                    scheduleFlush()
                     return fetch()
                 }
                 // What came while the app was away is history, not output to let out.
