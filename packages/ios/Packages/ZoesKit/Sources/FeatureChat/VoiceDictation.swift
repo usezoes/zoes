@@ -16,17 +16,11 @@
         private var selected: String
         private(set) var download = Download.idle
         private(set) var receivedMB = 0
-        private enum Capture { case idle, requesting, recording(Date), waiting, finishing }
+        private enum Capture { case idle, requesting, recording, waiting, finishing }
         private var capture = Capture.idle
-        var started: Date? {
-            if case .recording(let date) = capture { return date }
-            return nil
-        }
-        var waitingForModel: Bool {
-            if case .waiting = capture { return true }
-            return false
-        }
-        private(set) var level: Float = 0
+        var recording: Bool { capture == .recording }
+        var waitingForModel: Bool { capture == .waiting }
+        private(set) var levels: [Float] = []
         private(set) var transcript = ""
         var error: String?
         var language: String {
@@ -128,15 +122,14 @@
                 do {
                     try await microphone.start { [weak self] samples in
                         recording.push(samples)
-                        let peak = samples.reduce(Float.zero) { max($0, abs($1)) }
                         Task { @MainActor in
                             guard let self, self.take === recording else { return }
-                            self.level = min(1, peak * 5)
+                            self.levels = VoiceLevels.adding(samples, to: self.levels)
                         }
                     } interrupted: { [weak self] in
                         self?.stop()
                     }
-                    if take === recording { capture = .recording(Date()) }
+                    if take === recording { capture = .recording }
                 } catch {
                     guard take === recording else { return }
                     cancel()
@@ -165,7 +158,7 @@
             take = nil
             capture = .idle
             transcript = ""
-            level = 0
+            levels = []
         }
     }
 #endif

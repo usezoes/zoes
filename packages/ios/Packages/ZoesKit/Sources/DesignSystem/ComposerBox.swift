@@ -7,6 +7,7 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
     let plusLabel: String
     let plusEnabled: Bool
     let cancel: (() -> Void)?
+    let dictating: Bool
     let text: String
     let maxRows: Int
     let headroom: CGFloat
@@ -20,15 +21,16 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSize
 
-    /// `sizer` draws text as `editor` does, to measure how it wraps.
+    /// `sizer` draws text as `editor` does, to measure how it wraps. While `dictating`, `trailing` fills the row under the editor.
     public init(
-        plusLabel: String, plusEnabled: Bool = true, cancel: (() -> Void)? = nil, text: String, maxRows: Int, headroom: CGFloat, expanded: Binding<Bool>,
+        plusLabel: String, plusEnabled: Bool = true, cancel: (() -> Void)? = nil, dictating: Bool = false, text: String, maxRows: Int, headroom: CGFloat, expanded: Binding<Bool>,
         @ViewBuilder plus: () -> Plus, @ViewBuilder attached: () -> Attached, @ViewBuilder editor: () -> Editor,
         @ViewBuilder sizer: @escaping (String) -> Sizer, @ViewBuilder trailing: () -> Trailing
     ) {
         self.plusLabel = plusLabel
         self.plusEnabled = plusEnabled
         self.cancel = cancel
+        self.dictating = dictating
         self.text = text
         self.maxRows = maxRows
         self.headroom = max(headroom, 0)
@@ -40,7 +42,7 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
         self.trailing = trailing()
     }
 
-    private var stacked: Bool { expanded || lines.stacks || (cancel != nil && !text.isEmpty) }
+    private var stacked: Bool { expanded || dictating || lines.stacks || (cancel != nil && !text.isEmpty) }
 
     private var height: CGFloat { lines.height(maxRows: maxRows) + (expanded ? headroom : 0) }
 
@@ -52,7 +54,11 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
             ComposerLayout(stacked: stacked) {
                 if let cancel {
                     Button(action: cancel) {
-                        Image(systemName: "xmark").font(.system(size: 17)).foregroundStyle(Palette.text2.color).hitTarget()
+                        Image(systemName: "xmark").font(.system(size: dictating ? 14 : 17))
+                            .foregroundStyle((dictating ? Palette.text : Palette.text2).color)
+                            .frame(width: 32, height: 32)
+                            .background((dictating ? Palette.fill.color : .clear), in: Circle())
+                            .hitTarget()
                     }
                     .buttonStyle(.pressable)
                     .accessibilityLabel(plusLabel)
@@ -173,7 +179,9 @@ private struct ComposerLayout: Layout {
         subviews[1].place(
             at: CGPoint(x: bounds.minX + (stacked ? Self.leading : plus.width), y: bounds.minY),
             proposal: ProposedViewSize(width: stacked ? widths.above : widths.beside, height: nil))
-        subviews[2].place(at: CGPoint(x: bounds.maxX, y: bounds.maxY), anchor: .bottomTrailing, proposal: .unspecified)
+        subviews[2].place(
+            at: CGPoint(x: bounds.maxX, y: bounds.maxY), anchor: .bottomTrailing,
+            proposal: stacked ? ProposedViewSize(width: bounds.width - plus.width, height: nil) : .unspecified)
         subviews[3].place(at: bounds.origin, proposal: ProposedViewSize(width: widths.beside, height: nil))
         subviews[4].place(at: bounds.origin, proposal: ProposedViewSize(width: widths.above, height: nil))
     }

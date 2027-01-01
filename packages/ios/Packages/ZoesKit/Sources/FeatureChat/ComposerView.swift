@@ -43,6 +43,7 @@ struct ComposerView: View {
         @State private var voice = VoiceDictation()
         @State private var insertion: DictationInsertion?
         @State private var editedDraft: String?
+        @State private var sendsDictation = false
         @Environment(\.scenePhase) private var scenePhase
     #endif
     /// Where `PromptEditor` has the caret, in UTF-8 bytes.
@@ -125,6 +126,7 @@ struct ComposerView: View {
                 if !voice.active {
                     insertion = nil
                     editedDraft = nil
+                    sendsDictation = false
                 }
             }
         #endif
@@ -234,7 +236,7 @@ struct ComposerView: View {
 
     private var box: some View {
         ComposerBox(
-            plusLabel: cancelVoice == nil ? "Attachments and settings" : "Cancel dictation", plusEnabled: !store.armed, cancel: cancelVoice,
+            plusLabel: cancelVoice == nil ? "Attachments and settings" : "Cancel dictation", plusEnabled: !store.armed, cancel: cancelVoice, dictating: dictating,
             text: editorText.wrappedValue,
             maxRows: Composer.rows(height: Double(height)), headroom: store.armed ? 0 : room - headerHeight, expanded: $expanded
         ) {
@@ -568,7 +570,7 @@ struct ComposerView: View {
 
     @ViewBuilder
     private var input: some View {
-        let placeholder = cancelVoice != nil ? "" : Composer.placeholder(working: store.busy, stopping: store.stopping, canQueue: caps.sendWhileWorking)
+        let placeholder = cancelVoice != nil && !dictating ? "" : Composer.placeholder(working: store.busy, stopping: store.stopping, canQueue: caps.sendWhileWorking)
         if #available(iOS 26, macOS 26, *) {
             PromptEditor(text: editorText, caret: $caret, selectedFrom: $selectedFrom)
                 .padding(.vertical, -PromptEditor.inset)
@@ -599,6 +601,14 @@ struct ComposerView: View {
         #if os(iOS)
             let text = store.draft.text
             selection = TextSelection(insertionPoint: text.utf8.index(text.utf8.startIndex, offsetBy: min(at, text.utf8.count)))
+        #endif
+    }
+
+    private var dictating: Bool {
+        #if os(iOS)
+            voice.active
+        #else
+            false
         #endif
     }
 
@@ -650,6 +660,7 @@ struct ComposerView: View {
                 let result = target.inserting(words)
                 store.draft.text = result.text
                 place(result)
+                if sendsDictation { store.send() }
             }
             if voice.active { insertion = edit }
         }
@@ -667,6 +678,8 @@ struct ComposerView: View {
         #if os(iOS)
             if voice.download == .asking {
                 VoiceButton(voice: voice, start: dictate)
+            } else if voice.active {
+                dictationActions
             } else {
                 sendActions
             }
@@ -675,6 +688,21 @@ struct ComposerView: View {
         #endif
     }
 
+    #if os(iOS)
+        private var dictationActions: some View {
+            let action = ChatModel.action(working: store.busy, stopping: store.stopping, empty: false)
+            let sends = store.online && caps.allows(action) && voice.recording && voice.download == .ready
+            return HStack(spacing: Space.xxs) {
+                VoiceRecording(voice: voice)
+                SendButton(action: action, empty: false, allowed: true, enabled: sends) {
+                    sendsDictation = true
+                    voice.stop()
+                }
+                .padding(.horizontal, 6)
+            }
+        }
+    #endif
+
     private var sendActions: some View {
         HStack(spacing: 0) {
             if Composer.stopBesideSteer(store.action, interrupt: caps.interrupt) { GhostStop(enabled: store.online) { store.stop() } }
@@ -682,7 +710,7 @@ struct ComposerView: View {
                 VoiceButton(voice: voice, start: dictate).disabled(store.armed)
             #endif
             SendButton(
-                action: store.action, empty: store.draft.isEmpty, allowed: caps.allows(store.action), enabled: store.online && cancelVoice == nil, armed: store.armed,
+                action: store.action, empty: store.draft.isEmpty, allowed: caps.allows(store.action), enabled: store.online, armed: store.armed,
                 queue: store.action == .steer && !store.draft.isEmpty ? { store.send(queue: true) } : nil
             ) {
                 if store.action == .stop { Haptics.warning() }

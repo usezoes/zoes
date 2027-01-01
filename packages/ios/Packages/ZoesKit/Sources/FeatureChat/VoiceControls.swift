@@ -30,7 +30,7 @@
         let voice: VoiceDictation
         let start: () -> Void
         @State private var checked = false
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        private static let downloadHeight: CGFloat = 36
 
         var body: some View {
             Group {
@@ -40,30 +40,12 @@
                         Label(cached ? "Use language" : "Download · \(voice.totalMB) MB", systemImage: cached ? "checkmark" : "arrow.down.to.line")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(Palette.textInverse.color)
-                            .padding(.horizontal, 14).frame(height: 36)
+                            .padding(.horizontal, 14).frame(height: Self.downloadHeight)
                             .background(Palette.text.color, in: Capsule())
                             .hitPad()
                     }
-                } else if let started = voice.started {
-                    Button(action: voice.stop) {
-                        HStack(spacing: 7) {
-                            Text(started, style: .timer).monospacedDigit().fixedSize()
-                            HStack(spacing: 2) {
-                                ForEach([9, 14, 16, 12, 8], id: \.self) { height in
-                                    Capsule().fill(Palette.accent.color)
-                                        .frame(width: 2, height: CGFloat(height) * (reduceMotion ? 0.8 : max(0.2, CGFloat(voice.level))))
-                                }
-                            }
-                        }
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Palette.text.color)
-                        .padding(.horizontal, 11).frame(height: 32)
-                        .background(Palette.fill.color, in: Capsule())
-                        .hitPad()
-                    }
-                    .accessibilityLabel("Stop and edit")
-                } else if voice.active {
-                    ProgressView().hitTarget().accessibilityLabel("Dictation in progress")
+                    // As far from the box's side as its hit target keeps it from the bottom.
+                    .padding(.trailing, (HitTarget.minimum - Self.downloadHeight) / 2)
                 } else {
                     Button(action: start) {
                         Image(systemName: checked ? "checkmark" : "mic")
@@ -91,6 +73,51 @@
                 try? await Task.sleep(for: .seconds(1.5))
                 checked = false
             }
+        }
+    }
+
+    struct VoiceRecording: View {
+        let voice: VoiceDictation
+
+        var body: some View {
+            HStack(spacing: Space.m) {
+                VoiceWave(voice: voice)
+                if voice.recording {
+                    Button(action: voice.stop) {
+                        RoundedRectangle(cornerRadius: 3).fill(Palette.text.color).frame(width: 11, height: 11)
+                            .frame(width: 32, height: 32)
+                            .background(Palette.fill.color, in: Circle())
+                            .hitPad()
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityLabel("Stop and edit")
+                } else {
+                    ProgressView().frame(width: 32, height: 32).accessibilityLabel("Dictation in progress")
+                }
+            }
+            .padding(.leading, Space.m)
+        }
+    }
+
+    private struct VoiceWave: View {
+        let voice: VoiceDictation
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        private static let bar: CGFloat = 3
+        private static let pitch: CGFloat = 6
+
+        var body: some View {
+            let levels = voice.levels
+            Canvas { context, size in
+                let count = Int((size.width + Self.pitch - Self.bar) / Self.pitch)
+                for (ix, level) in VoiceLevels.last(count, of: levels).enumerated() {
+                    let height = max(Self.bar, size.height * (reduceMotion ? 0.5 : CGFloat(level)))
+                    let rect = CGRect(x: CGFloat(ix) * Self.pitch, y: (size.height - height) / 2, width: Self.bar, height: height)
+                    context.fill(Capsule().path(in: rect), with: .color(Palette.text.color))
+                }
+            }
+            .frame(maxWidth: .infinity).frame(height: 22)
+            .accessibilityHidden(true)
         }
     }
 
