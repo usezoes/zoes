@@ -475,8 +475,9 @@ pub struct Settings {
     pub(crate) saves: Saves,
     /// The store changed since the fields last followed it.
     resync: bool,
-    /// The last value on its way to pocketd.
-    saving: Task<()>,
+    /// The last read or write of pocketd's config.
+    in_turn: Task<()>,
+    turns: host::Turns,
     /// Each nav item's focus, per `Section::ALL`, so arrows can move it.
     nav_focus: Vec<FocusHandle>,
     /// Each row control's focus, by row id, so a search result can focus it.
@@ -572,7 +573,8 @@ impl Settings {
             toasts: Toasts::default(),
             saves: Saves::default(),
             resync: false,
-            saving: Task::ready(()),
+            in_turn: Task::ready(()),
+            turns: host::Turns::default(),
             nav_focus: Section::ALL.iter().map(|_| cx.focus_handle().tab_stop(true)).collect(),
             focus: HashMap::new(),
             _subs: subs,

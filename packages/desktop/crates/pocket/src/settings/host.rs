@@ -9,6 +9,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use i18n::{t, tf};
 use serde_json::{Map, Value, json};
+use std::collections::HashMap;
 use store::Store;
 use store::prefs::agents::Args;
 
@@ -26,6 +27,32 @@ pub(crate) struct Host {
     pub time_field: TextField,
     pub port_field: TextField,
     pub renaming: Option<Rename>,
+}
+
+/// The saves sent to pocketd, in order.
+#[derive(Default)]
+pub(crate) struct Turns {
+    last: usize,
+    /// By config key, the last one made on the page.
+    page: HashMap<String, usize>,
+}
+
+impl Turns {
+    pub fn last(&self) -> usize {
+        self.last
+    }
+
+    fn take(&mut self) {
+        self.last += 1;
+    }
+
+    fn page_saved(&mut self, key: String) {
+        self.page.insert(key, self.last);
+    }
+
+    pub fn page_saved_since(&self, key: &str, turn: usize) -> bool {
+        self.page.get(key).is_some_and(|at| *at > turn)
+    }
 }
 
 /// A paired phone whose name is open for editing.
@@ -250,12 +277,15 @@ impl Desktop {
         if self.capturing {
             return;
         }
-        cx.spawn(async |this, cx| {
-            let (status, devices, cli) = cx
-                .background_executor()
-                .spawn(async { (daemon::request(&json!({"op": "status"})), daemon::request(&json!({"op": "devices"})), daemon::cli::installed()) })
-                .await;
+        let turn = self.settings.read(cx).turns.last();
+        let read = self.in_turn(cx, || (daemon::request(&json!({"op": "status"})), daemon::request(&json!({"op": "devices"})), daemon::cli::installed()));
+        cx.spawn(async move |this, cx| {
+            let Ok((status, devices, cli)) = read.await else { return };
             this.update(cx, |d, cx| {
+                // A row moved since, so this may hold its old value.
+                if d.settings.read(cx).turns.last() != turn {
+                    return d.load_host(cx);
+                }
                 if let Ok(reply) = &status
                     && let Some(config) = reply.status.as_ref().and_then(|s| s.config.as_ref())
                     && mirror(&mut d.store, config)
@@ -278,18 +308,31 @@ impl Desktop {
         .detach();
     }
 
-    /// Has pocketd keep a row's value. One at a time in the order the rows moved, so both end on the same value.
-    pub(super) fn save_config(&mut self, (key, text): Config, cx: &mut Context<Self>) -> Task<Result<(), String>> {
-        let (done, saved) = oneshot::channel();
+    /// Has pocketd keep a value its row on the page already shows.
+    pub(super) fn save_config(&mut self, config: Config, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        let key = config.0.clone();
+        let saved = self.queue_save(config, cx);
+        self.settings.update(cx, |s, _| s.turns.page_saved(key));
+        saved
+    }
+
+    pub(super) fn queue_save(&mut self, (key, text): Config, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        self.settings.update(cx, |s, _| s.turns.take());
+        let saved = self.in_turn(cx, move || daemon::request(&json!({"op": "config-set", "key": key, "text": text})).map(drop).map_err(|e| e.to_string()));
+        cx.background_spawn(async move { saved.await.unwrap_or_else(|e| Err(e.to_string())) })
+    }
+
+    /// Runs what reads or writes pocketd's config one at a time, so a row and pocketd end on the same value.
+    fn in_turn<T: Send + 'static>(&mut self, cx: &mut Context<Self>, work: impl FnOnce() -> T + Send + 'static) -> oneshot::Receiver<T> {
+        let (done, result) = oneshot::channel();
         self.settings.update(cx, |s, cx| {
-            let before = std::mem::replace(&mut s.saving, Task::ready(()));
-            s.saving = cx.background_spawn(async move {
+            let before = std::mem::replace(&mut s.in_turn, Task::ready(()));
+            s.in_turn = cx.background_spawn(async move {
                 before.await;
-                let reply = daemon::request(&json!({"op": "config-set", "key": key, "text": text}));
-                done.send(reply.map(drop).map_err(|e| e.to_string())).ok();
+                done.send(work()).ok();
             });
         });
-        cx.background_spawn(async move { saved.await.unwrap_or_else(|e| Err(e.to_string())) })
+        result
     }
 
     /// Sends pocketd a row it keeps too, then runs the row's effect. When pocketd refuses, as an older one does for keys it
@@ -335,9 +378,27 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{mirror, parse_port, port_field, service_line, tailnet_line};
+    use super::{Turns, mirror, parse_port, port_field, service_line, tailnet_line};
     use serde_json::json;
     use store::Store;
+
+    #[test]
+    fn only_a_later_page_save_of_the_same_key_outranks_a_change_by_key() {
+        let mut turns = Turns::default();
+        let save = |turns: &mut Turns, page: Option<&str>| {
+            turns.take();
+            page.into_iter().for_each(|key| turns.page_saved(key.into()));
+            turns.last()
+        };
+        save(&mut turns, Some("port"));
+        let asked = save(&mut turns, None);
+        assert!(!turns.page_saved_since("port", asked));
+        save(&mut turns, Some("listen"));
+        save(&mut turns, None);
+        assert!(!turns.page_saved_since("port", asked));
+        save(&mut turns, Some("port"));
+        assert!(turns.page_saved_since("port", asked));
+    }
 
     #[test]
     fn pocketd_settings_land_in_the_store_and_report_a_change_once() {
