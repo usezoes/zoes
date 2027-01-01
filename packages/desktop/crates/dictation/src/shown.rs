@@ -97,10 +97,10 @@ impl Shown {
     pub fn take_out(mut self) -> Option<Edit> {
         let (before, ours, after) = (&self.value[..self.at.start], &self.value[self.at.clone()], &self.value[self.at.end..]);
         let typed = if self.touched { typed(&self.heard, ours) } else { String::new() };
-        let text = match (self.under.as_str(), typed.trim()) {
+        let text = match (self.under.as_str(), typed.trim_end()) {
             (under, "") => under.to_string(),
             ("", typed) => spaced(before, after, typed),
-            (under, typed) => format!("{under} {typed}"),
+            (under, typed) => format!("{under}{}", spaced(under, "", typed)),
         };
         self.write(text)
     }
@@ -126,8 +126,8 @@ impl Shown {
 
 /// `text` as typed between `before` and `after`, spaced from the words beside it.
 fn spaced(before: &str, after: &str, text: &str) -> String {
-    let text = text.trim();
-    let lead = if before.ends_with(|c: char| !c.is_whitespace()) { " " } else { "" };
+    let text = if before.is_empty() { text.trim() } else { text.trim_matches(' ') };
+    let lead = if before.ends_with(|c: char| !c.is_whitespace()) && !text.starts_with(char::is_whitespace) { " " } else { "" };
     let trail = if after.starts_with(char::is_alphanumeric) { " " } else { "" };
     format!("{lead}{text}{trail}")
 }
@@ -213,7 +213,9 @@ fn align(from: &[Token], to: &[Token], more: bool) -> (Vec<Option<usize>>, usize
         }
     }
     let last = rest.len() * wide;
-    let end = if more { (0..wide).min_by_key(|&j| (cost[last + j], j.abs_diff(rest.len()))).unwrap_or(0) } else { others.len() };
+    let heard_as_last = |j: usize| j > 0 && plain_rest.last() == Some(&plain_others[j - 1]);
+    let best = (0..wide).min_by_key(|&j| (cost[last + j], !heard_as_last(j), j.abs_diff(rest.len())));
+    let end = if more { best.unwrap_or(0) } else { others.len() };
     let mut became: Vec<Option<usize>> = (0..same).map(Some).chain(rest.iter().map(|_| None)).collect();
     let (mut i, mut j) = (rest.len(), end);
     while i > 0 {
@@ -230,6 +232,20 @@ fn align(from: &[Token], to: &[Token], more: bool) -> (Vec<Option<usize>>, usize
     (became, same + end)
 }
 
+/// How many of `said` are `word` written apart, as "web site" is "website": one when they aren't.
+fn split(word: Token, said: &[Token]) -> usize {
+    let word = word.text.to_lowercase();
+    let mut left = word.as_str();
+    for (i, part) in said.iter().enumerate() {
+        match left.strip_prefix(part.text.to_lowercase().as_str()) {
+            Some("") => return i + 1,
+            Some(rest) => left = rest,
+            None => break,
+        }
+    }
+    1
+}
+
 /// `ours`, which the user made of `heard`, with what `said` says differently or after it. Words the user changed or took
 /// out stay that way, and the words after all those heard before go last.
 ///
@@ -242,6 +258,8 @@ fn merge(heard: &str, ours: &str, said: &str) -> (String, String) {
     let (kept, _) = align(&heard, &ours, false);
     let (now, end) = align(&heard[..words], &said[..all], true);
     let stands = |i: usize| kept[i].is_some_and(|k| ours[k].text == heard[i].text);
+    let until = |i: usize, n: usize| split(heard[i], &said[n..now[i + 1..].iter().flatten().next().copied().unwrap_or(all)]) + n;
+    let end = now.last().copied().flatten().map_or(end, |n| end.max(until(words - 1, n)));
     let more = if end < all { &said[end..] } else { &[] };
     let dropped = now.iter().rposition(Option::is_some).map_or(0, |i| i + 1);
     let held = dropped..(dropped..words).rfind(|&i| !stands(i)).map_or(dropped, |i| i + 1);
@@ -260,10 +278,11 @@ fn merge(heard: &str, ours: &str, said: &str) -> (String, String) {
                     out.add(&said[said_at..n]);
                 }
                 out.push(if ours[k].lead == heard[i].lead { said[n].lead } else { ours[k].lead }, said[n].text);
+                out.add(&said[n + 1..until(i, n)]);
             }
             // Most hearings end in a full stop that the next one moves, so closing marks go with the end, not the word.
             let ends = i == words || i + 1 == heard.len() && i < words && k + 1 == ours.len();
-            if i == words && ours[k].lead != heard[i].lead {
+            if i == words && stands(i) && ours[k].lead != heard[i].lead {
                 out.text.push_str(ours[k].lead);
             }
             if ends && stands(i) && more.is_empty() {
@@ -271,7 +290,7 @@ fn merge(heard: &str, ours: &str, said: &str) -> (String, String) {
             }
         }
         if let Some(n) = became {
-            said_at = n + 1;
+            said_at = until(i, n);
         }
     }
     out.add(&ours[ours_at..]);
@@ -298,6 +317,9 @@ fn typed(heard: &str, ours: &str) -> String {
     let mut out = Merged::default();
     for (k, token) in ours.iter().enumerate() {
         if !kept.iter().zip(&heard).any(|(of, h)| *of == Some(k) && h.text.contains(token.text)) {
+            if out.text.is_empty() && token.lead.contains('\n') {
+                out.text.push_str(token.lead);
+            }
             out.push(token.lead, token.text);
         }
     }
@@ -534,6 +556,19 @@ mod tests {
     }
 
     #[test]
+    fn a_word_heard_as_two_stays_before_what_was_typed_after_it() {
+        let mut input = dictating("Open the website");
+        input.type_in(" in Firefox").hear("Open the web site and log in");
+        assert_eq!(input.value, "Open the web site in Firefox and log in");
+        let mut input = dictating("Open the website today");
+        input.cursor(16).type_in(" in Firefox").hear("Open the web site today");
+        assert_eq!(input.value, "Open the web site in Firefox today");
+        let mut input = dictating("Open the website");
+        input.select("website").type_in("page").hear("Open the web site").hear("Open the web site now");
+        assert_eq!(input.value, "Open the page now");
+    }
+
+    #[test]
     fn a_new_paragraph_starts_where_it_was_typed() {
         let mut input = dictating("Fix the bug.");
         input.type_in("\n\n").hear("Fix the bug. Add a test.");
@@ -542,6 +577,9 @@ mod tests {
         input.cursor(11).type_in("\n").hear("Fix the bug.");
         assert_eq!(input.value, "Fix the bug\n.");
         assert_eq!(input.hear("Fix the bug. Add a test.").value, "Fix the bug\nAdd a test.");
+        let mut input = dictating("Fix it.");
+        input.select(".").type_in("\n!");
+        assert_eq!(input.hear("Fix it.").hear("Fix it.").value, "Fix it\n!");
     }
 
     #[test]
@@ -621,6 +659,7 @@ mod tests {
         assert_eq!(dictating("fix the bug").backspace().cancel().value, "");
         assert_eq!(dictating("fix the tech").backspace().hear("fix the test").cancel().value, "");
         assert_eq!(dictating("fix the bug").select("bug").type_in("login issue").hear("fix the bug now").cancel().value, "login issue");
+        assert_eq!(Input::new("Intro", 5..5).hear("fix it").type_in("\nnext").cancel().value, "Intro\nnext");
         let mut input = Input::new("please now", 6..6);
         assert_eq!(input.hear("fix it").value, "please fix it now");
         assert_eq!(input.cancel().value, "please now");
