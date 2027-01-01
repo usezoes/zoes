@@ -110,7 +110,9 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
             .hidden()
             .accessibilityHidden(true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                withAnimation(lines.measured && !reduceMotion ? .composer : nil) { lines[keyPath: line] = height }
+                // A new line is already drawing when measured. Animating its clip cuts off descenders and the caret.
+                let shrinking = height < lines[keyPath: line]
+                withAnimation(shrinking && lines.measured && !reduceMotion ? .composer : nil) { lines[keyPath: line] = height }
             }
     }
 
