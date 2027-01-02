@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -65,6 +66,10 @@ func (s *Store) read(ctx context.Context, provider, id string) {
 	defer s.mu.Unlock()
 	if s.usage == nil {
 		s.usage = map[string]Usage{}
+	}
+	if errors.Is(err, errNoChatGPTUsage) {
+		delete(s.usage, key)
+		return
 	}
 	if err != nil {
 		if old, ok := s.usage[key]; ok {

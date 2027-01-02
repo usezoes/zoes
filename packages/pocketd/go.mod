@@ -8,6 +8,7 @@ require (
 	github.com/gen2brain/malgo v0.11.28
 	github.com/klauspost/compress v1.20.5
 	github.com/mingo023/zoes-device v0.1.9
+	github.com/pelletier/go-toml/v2 v2.2.4
 	github.com/yuin/goldmark v1.8.8
 	golang.org/x/sys v0.49.0
 	golang.org/x/term v0.46.0
