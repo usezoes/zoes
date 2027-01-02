@@ -46,7 +46,7 @@ private struct HostedChat: View {
     @State private var simulator: SimulatorPage?
     @State private var toast: Toast?
     @State private var viewed: ViewedImage?
-    @Namespace private var images
+    @State private var thumbnails = Thumbnails()
 
     init(host: HostModel, agentId: String, turnChanges: @escaping (TurnChangesRequest) -> AnyView, open: @escaping (Route) -> Void) {
         self.host = host
@@ -67,9 +67,10 @@ private struct HostedChat: View {
         .toast($toast)
         .simulator($simulator, toast: $toast) { simulated($0) }
         .environment(\.repoImages, cwd.map(replyImages))
+        .environment(\.promptImages, cwd.map(promptImages))
         .environment(\.pageText, cwd.map(pageText))
-        .environment(\.imageViewing, ImageViewing(namespace: images) { viewed = $0 })
-        .viewing($viewed, in: images)
+        .environment(\.imageViewing, ImageViewing(thumbnails: thumbnails) { viewed = $0 })
+        .viewing($viewed, from: thumbnails)
         #if os(iOS)
             .fullScreenCover(item: $linkedPage) { page in
                 LinkedPageScreen(page: page, files: host.files, agentId: agentId)
@@ -101,14 +102,22 @@ private struct HostedChat: View {
         }
     }
 
+    /// Two machines may hold the same path; a session on another one is named `machine/id`.
+    private var machine: String { agentId.split(separator: "/").dropLast().joined(separator: "/") }
+
+    private func promptImages(_ cwd: String) -> PromptImages {
+        let (files, agentId) = (host.files, self.agentId)
+        return PromptImages(scope: [mac, machine].joined(separator: "\u{0}"), online: host.link == .online) { path in
+            await files.image(tree: cwd, path: path, agentId: agentId)
+        }
+    }
+
     /// A reply's images: of files in the session's folder, or anywhere else pocketd lets the reply show.
     private func replyImages(_ cwd: String) -> RepoImages {
         let (files, agentId) = (host.files, self.agentId)
-        // Two hosts may hold the same path.
-        return RepoImages(scope: mac + "\u{0}" + cwd) { source in
+        return RepoImages(scope: [mac, machine, cwd].joined(separator: "\u{0}"), online: host.link == .online) { source in
             let source = source.removingPercentEncoding ?? source
-            guard let path = FileText.linked(source, from: "", tree: cwd) else { return await files.image(tree: cwd, path: source, agentId: agentId) }
-            return await files.image(tree: cwd, path: path)
+            return await files.image(tree: cwd, path: FileText.linked(source, from: "", tree: cwd) ?? source, agentId: agentId)
         }
     }
 

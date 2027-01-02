@@ -1,6 +1,6 @@
 import Wire
 
-/// What stacks over the composer box and sits in its bar: trays, the pills and the context ring.
+/// What runs, waits and fills up around a chat: its background tasks, queue, goal, model and context.
 
 /// Sub-agents and commands left running past their turn.
 public enum Background {
@@ -13,11 +13,6 @@ public enum Background {
     public static func doing(_ call: Call) -> String? {
         if let c = latest(call) { return Agent.step(c) }
         return call.agent != nil ? "Starting…" : nil
-    }
-
-    /// The newest step any task took: the folded tray's one line.
-    public static func newest(_ tasks: [Call]) -> String? {
-        tasks.compactMap(latest).max { $0.at < $1.at }.map(Agent.step)
     }
 
     public static func name(_ call: Call) -> String {
@@ -45,13 +40,13 @@ public enum Queue {
     }
 }
 
-/// An agent's `/goal`, as a pill in the composer's bar.
-public enum GoalPill {
-    /// The pill's words; none once the goal is met, stuck or otherwise over.
-    public static func label(_ status: String) -> String? {
+/// An agent's `/goal`, as the chat's menu and its sheet say it.
+public enum GoalText {
+    /// How it stands; none once the goal is met, stuck or otherwise over.
+    public static func state(_ status: String) -> String? {
         switch status {
-        case "active": "Goal active"
-        case "paused": "Goal paused"
+        case "active": "Active"
+        case "paused": "Paused"
         default: nil
         }
     }
@@ -145,7 +140,7 @@ public enum ContextMeter {
 
     /// The whole percent of `window` that `used` fills, capped at 100; an empty window reads as 0.
     public static func percent(_ used: Int, _ window: Int) -> Int {
-        window > 0 ? min(used * 100 / window, 100) : 0
+        window <= 0 ? 0 : used >= window ? 100 : window.dividingFullWidth(max(used, 0).multipliedFullWidth(by: 100)).quotient
     }
 
     /// Judged on the whole percent, so 74.99% is still low at 75.

@@ -542,6 +542,41 @@ pub const IDS: [&str; COUNT] = {
     ids
 };
 
+/// The command that installs `id` on a machine running Windows or not; empty when this build knows none for it.
+pub fn install_command(id: &str, windows: bool) -> &'static str {
+    let Some(agent) = get(id) else { return "" };
+    let command = agent.install.command;
+    match (windows, agent.id) {
+        (false, _) => command,
+        (true, "claude") => "irm https://claude.ai/install.ps1 | iex",
+        (true, "codex") => r#"powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex""#,
+        // The rest are POSIX shell pipelines, but for the package managers, which run anywhere.
+        (true, _) if command.starts_with("curl") => "",
+        (true, _) => command,
+    }
+}
+
+/// What the Install button runs for `install_command`, under `shell` on Windows; none when there is no command.
+pub fn install_argv(id: &str, windows: bool, shell: &str) -> Option<Vec<String>> {
+    let command = install_command(id, windows);
+    if command.is_empty() {
+        return None;
+    }
+    let argv = if windows {
+        // Codex's installer asks questions no one can answer from a button.
+        let script = match known(id).id {
+            "codex" => "$env:CODEX_NON_INTERACTIVE = '1'; irm https://chatgpt.com/codex/install.ps1 | iex",
+            _ => command,
+        };
+        // Without `Stop`, a failed download ends as a success.
+        let script = format!("$ErrorActionPreference = 'Stop'; {script}");
+        vec![shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"].into_iter().map(String::from).chain([script]).collect()
+    } else {
+        ["/bin/bash", "-o", "pipefail", "-c", command].map(String::from).to_vec()
+    };
+    Some(argv)
+}
+
 /// Where `id` sits in `ALL`.
 pub fn index(id: &str) -> Option<usize> {
     IDS.iter().position(|p| *p == id)
@@ -602,6 +637,32 @@ mod tests {
         for (id, efforts, plan) in expected {
             let info = builtin_info(id);
             assert_eq!((info.efforts.iter().map(String::as_str).collect::<Vec<_>>(), info.plan, info.chat), (efforts.to_vec(), plan, None), "{id}");
+        }
+    }
+
+    #[test]
+    fn the_install_button_runs_the_command_shown_under_the_machines_own_shell() {
+        let posix = install_argv("claude", false, "/bin/zsh").unwrap();
+        assert_eq!(posix, ["/bin/bash", "-o", "pipefail", "-c", "curl -fsSL https://claude.ai/install.sh | bash"]);
+        let windows = install_argv("claude", true, "pwsh.exe").unwrap();
+        assert_eq!(windows[0], "pwsh.exe");
+        assert_eq!(windows.last().unwrap(), "$ErrorActionPreference = 'Stop'; irm https://claude.ai/install.ps1 | iex");
+        let codex = install_argv("codex", true, "pwsh.exe").unwrap();
+        assert!(codex.last().unwrap().contains("$env:CODEX_NON_INTERACTIVE = '1'; irm https://chatgpt.com/codex/install.ps1 | iex"));
+        assert_eq!(install_argv("cursor", true, "pwsh.exe"), None, "there is no Windows command to run");
+    }
+
+    #[test]
+    fn windows_is_never_told_to_pipe_into_a_posix_shell() {
+        assert_eq!(install_command("claude", false), "curl -fsSL https://claude.ai/install.sh | bash");
+        assert_eq!(install_command("claude", true), "irm https://claude.ai/install.ps1 | iex");
+        assert!(install_command("codex", true).contains("install.ps1"));
+        assert_eq!(install_command("opencode", true), "npm i -g opencode-ai");
+        assert_eq!(install_command("cursor", true), "");
+        assert_eq!(install_command("nobody", false), "", "an agent this build doesn't know isn't given another's command");
+        for id in IDS {
+            let command = install_command(id, true);
+            assert!(!command.contains("| bash") && !command.contains("| sh"), "{id}: {command}");
         }
     }
 

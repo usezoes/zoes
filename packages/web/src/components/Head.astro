@@ -1,10 +1,14 @@
 ---
+import type { Translate } from "../data/home";
+
 export type Cover = { src: string; width: number; height: number; alt: string };
 
 type Props = {
 	title: string;
 	description: string;
 	path: string;
+	locale?: string;
+	t?: Translate;
 	cover?: Cover;
 	article?: { author: string; published: string; modified: string };
 	rss?: boolean;
@@ -18,6 +22,8 @@ const {
 	title,
 	description,
 	path,
+	locale = "en_US",
+	t = String,
 	cover,
 	article,
 	rss,
@@ -25,7 +31,7 @@ const {
 } = Astro.props;
 const url = new URL(path, Astro.site).href;
 const image = new URL(cover?.src ?? "/assets/og-night.jpg", Astro.site).href;
-const imageAlt = cover?.alt ?? "Zoes. Your agents. One workspace. Five paper cutout coding agents work together at a curved desk under a crescent moon.";
+const imageAlt = cover?.alt ?? t("Zoes. Your agents. One workspace. Five paper cutout coding agents work together at a curved desk under a crescent moon.");
 ---
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -33,10 +39,10 @@ const imageAlt = cover?.alt ?? "Zoes. Your agents. One workspace. Five paper cut
 <meta name="description" content={description}>
 {article && <meta name="author" content={article.author}>}
 <link rel="canonical" href={url}>
-{rss && <link rel="alternate" type="application/rss+xml" title="Zoes blog" href={new URL("/blog/rss.xml", Astro.site).href}>}
+{rss && <link rel="alternate" type="application/rss+xml" title={t("Zoes blog")} href={new URL("/blog/rss.xml", Astro.site).href}>}
 <meta property="og:type" content={article ? "article" : "website"}>
-<meta property="og:site_name" content="Zoes, coding agent workspace">
-<meta property="og:locale" content="en_US">
+<meta property="og:site_name" content={t("Zoes, coding agent workspace")}>
+<meta property="og:locale" content={locale}>
 <meta property="og:title" content={title}>
 <meta property="og:description" content={description}>
 <meta property="og:url" content={url}>
@@ -57,7 +63,7 @@ const imageAlt = cover?.alt ?? "Zoes. Your agents. One workspace. Five paper cut
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
 <meta name="color-scheme" content={Astro.props.paper ? "light dark" : "dark"}>
-{Astro.props.paper && <script is:inline>
+{Astro.props.paper && <script define:vars={{ lightLabel: t("Switch to light mode"), darkLabel: t("Switch to dark mode") }}>
 (() => {
 	const system = matchMedia("(prefers-color-scheme: dark)");
 	const tint = document.querySelector('meta[name="theme-color"]');
@@ -72,7 +78,7 @@ const imageAlt = cover?.alt ?? "Zoes. Your agents. One workspace. Five paper cut
 		tint.content = dark ? "#1e1726" : light;
 		if (button) {
 			button.setAttribute("aria-pressed", String(dark));
-			button.title = dark ? "Switch to light mode" : "Switch to dark mode";
+			button.title = dark ? lightLabel : darkLabel;
 		}
 	}
 	function restore() {
@@ -94,7 +100,7 @@ const imageAlt = cover?.alt ?? "Zoes. Your agents. One workspace. Five paper cut
 	});
 })();
 </script>}
-<link rel="preload" href="/fonts/geist-basic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href={`/fonts/${Astro.props.paper ? "allo" : "geist"}-basic.woff2`} as="font" type="font/woff2" crossorigin>
 <style is:inline>
 /* Geist and Geist Mono 1.10 (OFL, /fonts/OFL.txt), variable 100–900, Latin subset with every OpenType feature kept */
 /* Each -basic file: pyftsubset of the full one (its unicode-range, default features; ss08 and tnum too for Geist). The later rule wins on overlap. */
@@ -102,5 +108,7 @@ const imageAlt = cover?.alt ?? "Zoes. Your agents. One workspace. Five paper cut
 @font-face { font-family: "Geist"; src: url("/fonts/geist-basic.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; unicode-range: U+20-7E, U+A0, U+A9, U+B7, U+D7, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2039-203A, U+2190-2193, U+21A9, U+21B5, U+21E7, U+2212; }
 @font-face { font-family: "Geist Mono"; src: url("/fonts/geist-mono.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; unicode-range: U+A1-2265, U+2326-232B, U+23CE, U+2500-25FF; }
 @font-face { font-family: "Geist Mono"; src: url("/fonts/geist-mono-basic.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; unicode-range: U+20-7E, U+A0, U+B7, U+D7, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2190-2193, U+21A9, U+21B5, U+21E7, U+2212; }
+/* Allo 1.2.5 (OFL, /fonts/allo-OFL.txt): AlloVariableFriendly pinned at opsz 20 (half the size) with wght 400–740, subset to the same characters as geist-basic. Geist covers the rest. */
+@font-face { font-family: "Allo"; src: url("/fonts/allo-basic.woff2") format("woff2"); font-weight: 400 740; font-style: normal; font-display: swap; unicode-range: U+20-7E, U+A0, U+A9, U+B7, U+D7, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2039-203A, U+2190-2193, U+21A9, U+21B5, U+21E7, U+2212; }
 </style>
 <slot />

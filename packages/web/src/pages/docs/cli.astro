@@ -39,6 +39,10 @@ zoes ticket list [--json]
 zoes ticket read [--json] &lt;id&gt;
 zoes ticket update [--title &lt;text&gt;] [--provider &lt;agent&gt;] [--base &lt;branch&gt;] [--prompt &lt;text|-&gt;] &lt;id&gt;
 zoes ticket delete &lt;id&gt;
+zoes setting list [--json] [&lt;word&gt;...]
+zoes setting get [--json] &lt;key&gt;
+zoes setting set &lt;key&gt; &lt;value&gt;
+zoes setting reset &lt;key&gt;
 zoes host add [--name &lt;text&gt;] [--json] &lt;ssh-alias&gt;</code></pre>
 
 				<h2 id="conventions">Conventions</h2>
@@ -156,6 +160,23 @@ zoes host add [--name &lt;text&gt;] [--json] &lt;ssh-alias&gt;</code></pre>
 				<pre><code>zoes ticket delete &lt;id&gt;</code></pre>
 				<p>Deletes the ticket.</p>
 
+				<h2 id="setting-list">setting list</h2>
+				<pre><code>zoes setting list [--json] [&lt;word&gt;...]</code></pre>
+				<p>Prints one line per setting of the app: its key, value, and name. Words narrow the list to the settings that hold all of them in their key, page, group, name, or hint. <code>--json</code> adds each setting's default and the options or range it takes. The <code>setting</code> commands need the Zoes app open on this computer.</p>
+
+				<h2 id="setting-get">setting get</h2>
+				<pre><code>zoes setting get [--json] &lt;key&gt;</code></pre>
+				<p>Prints the setting's value.</p>
+
+				<h2 id="setting-set">setting set</h2>
+				<pre><code>zoes setting set &lt;key&gt; &lt;value&gt;</code></pre>
+				<p>Changes the setting in the open app, as its row in Settings does. For example, <code>zoes setting set theme tokyo-night</code>. A switch takes <code>on</code> or <code>off</code>. A value the setting doesn't take fails with exit code 1 and changes nothing.</p>
+				<p>An agent can do the same from a Zoes chat, except for settings that decide what agents may do, which programs run, or what leaves the machine. See <a href="/docs/tools">Agent tools</a>.</p>
+
+				<h2 id="setting-reset">setting reset</h2>
+				<pre><code>zoes setting reset &lt;key&gt;</code></pre>
+				<p>Puts the setting back to its default.</p>
+
 				<h2 id="host-add">host add</h2>
 				<pre><code>zoes host add [--name &lt;text&gt;] [--json] &lt;ssh-alias&gt;</code></pre>
 				<p>Adds the host that <code>~/.ssh/config</code> names by this alias as a <a href="/docs/hosts">machine</a>, or takes the machine already added for the alias, and prints its id. Unless the machine is already connected, pocketd starts installing itself there. The command doesn't wait for the install, and the app shows how it goes. <code>--name</code> names a machine the command adds. <code>--json</code> prints its id, name and link state.</p>
@@ -209,6 +230,7 @@ zoes host add [--name &lt;text&gt;] [--json] &lt;ssh-alias&gt;</code></pre>
 						<tr><td><code>cloud.port</code></td><td>1024 to 65535</td><td>4521</td><td>Port for direct connections between devices on the same Zoes Cloud account.</td></tr>
 						<tr><td><code>awake.enabled</code></td><td><code>true</code>, <code>false</code></td><td><code>true</code></td><td>Prevent idle sleep while agents work on macOS.</td></tr>
 						<tr><td><code>awake.lingerMinutes</code></td><td>0 to 60</td><td>2</td><td>Minutes to keep the Mac awake after the last agent stops working.</td></tr>
+						<tr><td><code>chat.sleepMinutes</code></td><td>0 to 1440</td><td>0</td><td>Minutes before an idle chat sleeps. Zero keeps chats awake.</td></tr>
 						<tr><td><code>restore.resumeAgents</code></td><td><code>true</code>, <code>false</code></td><td><code>true</code></td><td>Whether agents resume after pocketd or the machine restarts.</td></tr>
 					</tbody>
 				</table>

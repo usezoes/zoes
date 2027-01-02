@@ -148,12 +148,15 @@ impl Desktop {
             Event::Browser(req) => return self.browser_request(req, window, cx),
             #[cfg(not(any(feature = "cef", target_os = "windows", target_os = "macos")))]
             Event::Browser(_) => return,
+            Event::Setting(req) => return self.on_setting_request(req, window, cx),
             Event::Setup(setup) => return self.on_project_setup(setup, window, cx),
             Event::Registry(list) => return self.on_registry(host, list, cx),
             Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, window, cx),
             Event::WorktreeDeleted { request, reply } => return self.on_deleted(request, reply, cx),
             Event::PortStopped { request, stopped } => return self.on_port_stopped(request, stopped, cx),
             Event::Down => {
+                self.agents.apply_from(host, Event::Down);
+                cx.notify();
                 if host.is_none() {
                     self.fleet.hosts.unreachable();
                 }
@@ -182,7 +185,10 @@ impl Desktop {
         }
         if let (Event::Connected { version, .. }, None) = (&ev, host) {
             self.cloud_connected(cx);
-            self.terminals.update(cx, |t, _| t.link.connected(channel::version(), version, channel::is_release(), Instant::now()));
+            self.terminals.update(cx, |t, cx| {
+                t.link.connected(channel::version(), version, channel::is_release(), Instant::now());
+                cx.notify();
+            });
             if self.terminals.read(cx).link.stale().is_some() {
                 self.relaunch_if_replaced(cx);
                 cx.spawn(async |this, cx| {
@@ -218,6 +224,10 @@ impl Desktop {
             Event::Delegations { agent, .. } | Event::Delegated { agent, .. } => Some(agent.clone()),
             _ => None,
         };
+        if let (true, Some(host)) = (connected, host) {
+            // The new-session page reads this to tell a missing CLI from a signed-out one.
+            self.outbox.host_providers(host);
+        }
         if connected {
             self.renames.connected(host);
             self.delegated_reconnected(host);
@@ -251,12 +261,11 @@ impl Desktop {
         {
             self.git_refresh.cadence.wake();
         }
-        // A sandbox learns its account's usage from a turn, and the next read of it is minutes away.
-        if let (Some(before), Some(id)) = (&listed, host)
-            && self.is_sandbox(id)
-            && turn_changed(before, &self.agents.list, |cwd| hosts::split(cwd).0 == Some(id))
-        {
-            self.check_accounts(Some(id.into()), false, cx);
+        if let Some(before) = &listed {
+            let machine = host.map(str::to_owned);
+            if self.accounts.claude_usage.get(&machine) == Some(&true) && claude_replied(before, &self.agents.list, host) {
+                self.check_accounts(machine, false, cx);
+            }
         }
         self.chat_entries_steered(cx);
         if connected {
@@ -282,6 +291,7 @@ impl Desktop {
         if listed.is_some() {
             let agents = &self.agents;
             self.pr.update(cx, |p, cx| p.settle(|id| agents.get(id).and_then(Status::of), cx));
+            self.settle_triage(cx);
         }
         for agent in listed.map(|before| gone(&before, &self.agents.list)).unwrap_or_default() {
             self.chat_closed(&agent, window, cx);
@@ -353,6 +363,7 @@ impl Desktop {
             Event::ContextPreview { request, preview } => self.context_prepared(&request, preview, window, cx),
             Event::PromptFailed { agent, request, reason } => {
                 self.settle_context(&agent, &request, Some(&reason), window, cx);
+                self.github.triage.update(cx, |t, cx| t.refused(&request, &reason, cx));
                 // A chat not yet opened has no send to fail.
                 if let Some(v) = self.chats.views.get(&agent) {
                     v.update(cx, |v, _| v.send_failed(&request, &reason));
@@ -362,6 +373,7 @@ impl Desktop {
             Event::PromptState { agent, request, state } => {
                 if state == agents::PromptState::Taken {
                     self.settle_context(&agent, &request, None, window, cx);
+                    self.github.triage.update(cx, |t, _| t.taken(&request));
                 }
                 if let Some(v) = self.chats.views.get(&agent) {
                     v.update(cx, |v, _| v.prompt_state(&request, state));
@@ -536,6 +548,15 @@ pub(crate) fn exited_terminal(list: &[Summary], ev: &Event) -> Option<String> {
     (a.status == "closed" && known.restore != "failed").then(|| known.terminal_id.clone())
 }
 
+fn claude_replied(before: &[Summary], after: &[Summary], host: Option<&str>) -> bool {
+    after.iter().any(|a| {
+        a.provider == "claude"
+            && hosts::session::untag(&a.id).0 == host
+            && matches!(a.status.as_str(), "idle" | "done")
+            && before.iter().any(|b| b.id == a.id && b.status != a.status)
+    })
+}
+
 fn turn_changed(before: &[Summary], after: &[Summary], in_project: impl Fn(&str) -> bool) -> bool {
     let started_or_moved = after.iter().any(|a| before.iter().find(|b| b.id == a.id).is_none_or(|b| Status::of(b) != Status::of(a)) && in_project(&a.cwd));
     started_or_moved || before.iter().any(|b| !after.iter().any(|a| a.id == b.id) && in_project(&b.cwd))
@@ -561,7 +582,7 @@ pub(crate) fn upgrade_toast(prev: Option<&Host>, next: &Host) -> Option<String> 
 
 #[cfg(test)]
 mod tests {
-    use super::{ALLOW, Alerts, DENY, Notice, body, exited_terminal, gone, stop_failed, turn_changed, upgrade_toast, wants_banner};
+    use super::{ALLOW, Alerts, DENY, Notice, body, claude_replied, exited_terminal, gone, stop_failed, turn_changed, upgrade_toast, wants_banner};
     use crate::status::Status;
     use agents::{Agents, Event, Host, Permission, Summary};
     use store::Notifications;
@@ -578,6 +599,18 @@ mod tests {
         assert_eq!(gone(&before, &after.list), ["a", "c"]);
         after.apply_from(None, Event::Agent(Box::new(agent("b", "closed"))));
         assert_eq!(gone(&before[1..2], &after.list), ["b"]);
+    }
+
+    #[test]
+    fn only_a_claude_reply_on_this_machine_reads_its_account_again() {
+        let chat = |status| Summary { provider: "claude".into(), ..agent("box/a", status) };
+        let before = [chat("working")];
+        let after = [chat("idle")];
+        assert!(claude_replied(&before, &after, Some("box")));
+        assert!(!claude_replied(&before, &after, None));
+        assert!(!claude_replied(&after, &before, Some("box")));
+        assert!(!claude_replied(&after, &after, Some("box")));
+        assert!(!claude_replied(&before, &[Summary { provider: "codex".into(), ..chat("idle") }], Some("box")));
     }
 
     #[test]

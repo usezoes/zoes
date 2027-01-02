@@ -4,7 +4,7 @@ use crate::ids::PAIR;
 use crate::linklog::LinkLog;
 use crate::resend::{Resend, is_prompt};
 use crate::timelines::Timelines;
-use crate::{Event, Outbox, cloud, hosts, queue};
+use crate::{Event, Outbox, app_settings, cloud, hosts, queue};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -72,9 +72,15 @@ pub fn connect_with(sock: &Path, token: Option<String>, peer: Peer, log: Option<
 
 // Only the long-lived reader below dispatches browser requests, this Mac's
 // agents' and a host's. One-shot lookups use hello directly and must never
-// become a browser route.
+// become a browser route. Nor may they take setting requests, which only this
+// Mac's pocketd may send.
 fn serving_hello(token: Option<&str>, peer: Peer) -> Value {
     let mut message = hello(token, peer);
+    if peer == Peer::ThisMac
+        && let Some(caps) = message["caps"].as_array_mut()
+    {
+        caps.push(json!(app_settings::CAP));
+    }
     if peer != Peer::Cloud
         && cfg!(any(feature = "browser", target_os = "windows", target_os = "macos"))
         && let Some(caps) = message["caps"].as_array_mut()
@@ -82,6 +88,10 @@ fn serving_hello(token: Option<&str>, peer: Peer) -> Value {
         caps.push(json!("browser.v1"));
     }
     message
+}
+
+fn offers(hello: &Value, cap: &str) -> bool {
+    hello["caps"].as_array().is_some_and(|caps| caps.iter().any(|v| v == cap))
 }
 
 pub(crate) fn hello(token: Option<&str>, peer: Peer) -> Value {
@@ -160,6 +170,7 @@ impl Carry {
         loop {
             let left = until.saturating_duration_since(Instant::now());
             match queue.recv_timeout(left) {
+                Ok(m) if stale_later(&m) => _ = self.report(tx, vec![Event::AutomationError(UNSENT.into())]),
                 Ok(m) => {
                     let events = if is_prompt(&m) { self.resend.hold(m.clone(), Instant::now()) } else { Vec::new() };
                     self.held.push_back(m);
@@ -250,10 +261,16 @@ pub(crate) fn serve<S: Socket>(
         let Ok(mut f) = serde_json::from_str::<Frame>(&raw) else { continue };
         match f.kind.as_str() {
             "browser.request" => {
-                if hello["caps"].as_array().is_some_and(|caps| caps.iter().any(|v| v == "browser.v1"))
+                if offers(hello, "browser.v1")
                     && let Ok(request) = serde_json::from_str(&raw)
                 {
                     carry.report(tx, vec![Event::Browser(request)])?;
+                }
+                continue;
+            }
+            "setting.request" => {
+                if offers(hello, app_settings::CAP) {
+                    carry.report(tx, Vec::from_iter(app_settings::decode(&f.kind, &raw)))?;
                 }
                 continue;
             }
@@ -399,6 +416,11 @@ fn prepares_ticket(m: &Value) -> bool {
     m["type"] == "board.save" && m["id"].as_str().is_some_and(|id| id.starts_with(crate::ids::BOARD_PREPARE))
 }
 
+/// Whether `m` would surprise the user if it went out once pocketd is back, rather than when they asked.
+fn stale_later(m: &Value) -> bool {
+    matches!(m["type"].as_str(), Some("automation.run" | "automation.enable" | "automation.delete"))
+}
+
 /// The failure event for requests that the app tracks.
 pub(super) fn refused(m: &Value, reason: &str) -> Option<Event> {
     let field = |key: &str| m[key].as_str().unwrap_or_default().to_string();
@@ -435,6 +457,20 @@ mod tests {
     use uds_windows::UnixListener;
 
     type Ws = tungstenite::WebSocket<UnixStream>;
+
+    #[test]
+    fn an_automation_isnt_run_paused_or_deleted_later_when_the_link_is_down() {
+        let (ask, queue) = std::sync::mpsc::channel();
+        let (tx, mut events) = unbounded();
+        for kind in ["automation.run", "automation.enable", "automation.delete", "automation.save"] {
+            ask.send(json!({"type": kind, "id": kind})).unwrap();
+        }
+        let mut carry = Carry::new("vps".into(), None);
+        carry.wait_out(&queue, &tx, Duration::from_millis(50));
+        assert_eq!(carry.held.iter().map(|m| m["type"].clone()).collect::<Vec<_>>(), [json!("automation.save")], "what was typed is kept");
+        let refused = std::iter::from_fn(|| events.try_recv().ok()).filter(|ev| matches!(ev, Event::AutomationError(m) if m == UNSENT)).count();
+        assert_eq!(refused, 3);
+    }
 
     #[test]
     fn an_acknowledged_setup_reports_failure_when_its_connection_drops() {
@@ -556,7 +592,7 @@ mod tests {
     #[test]
     fn browser_requests_come_from_this_mac_and_hosts_and_require_an_in_app_browser() {
         let mut local = CAPS.to_vec();
-        local.extend(["cloud.v1", "sandbox.v1"]);
+        local.extend(["cloud.v1", "sandbox.v1", "desktop-settings.v1"]);
         if cfg!(any(feature = "browser", target_os = "windows", target_os = "macos")) {
             local.push("browser.v1");
         }
@@ -567,6 +603,15 @@ mod tests {
         for peer in [Peer::ThisMac, Peer::Host] {
             assert!(!offers(hello(None, peer)), "a one-shot lookup takes no requests");
         }
+    }
+
+    #[test]
+    fn only_this_macs_pocketd_may_ask_for_a_setting() {
+        assert!(offers(&serving_hello(None, Peer::ThisMac), app_settings::CAP));
+        for peer in [Peer::Host, Peer::Cloud] {
+            assert!(!offers(&serving_hello(None, peer), app_settings::CAP));
+        }
+        assert!(!offers(&hello(None, Peer::ThisMac), app_settings::CAP), "a one-shot lookup takes no requests");
     }
 
     #[test]

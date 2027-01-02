@@ -47,16 +47,30 @@ pub(crate) struct Rename {
     _sub: Subscription,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Read {
+    List,
+    Auto,
+    Manual,
+}
+
 #[derive(Default)]
 pub(crate) struct Accounts {
     /// Each machine's accounts, as its pocketd last listed them.
     pub(crate) lists: HashMap<Host, Vec<Account>>,
     /// Whether each machine moves an agent at its account's limit to another; one too old to isn't listed.
     pub(crate) auto_switch: HashMap<Host, bool>,
+    pub(crate) claude_usage: HashMap<Host, bool>,
+    /// Whether each machine starts agents' sessions on the account with the most left; one too old to isn't listed.
+    pub(crate) spread: HashMap<Host, bool>,
+    /// Each machine's backup models by agent; one too old to keep any isn't listed.
+    pub(crate) backups: HashMap<Host, BTreeMap<String, Vec<daemon::Backup>>>,
     /// Machines whose list or usage is being read.
     pub(crate) checking: HashSet<Host>,
     /// Machines to read again once their read in flight ends.
-    again: HashSet<Host>,
+    again: HashMap<Host, Read>,
+    revision: HashMap<Host, u64>,
+    pub(crate) reading_claude: HashSet<Host>,
     /// When usage was last read, in ms.
     pub(crate) checked_at: i64,
     /// The account whose ⋯ menu is open.
@@ -135,13 +149,44 @@ impl Accounts {
         self.lists.get(host).map_or(&[], Vec::as_slice)
     }
 
+    fn revision(&self, host: &Host) -> u64 {
+        self.revision.get(host).copied().unwrap_or_default()
+    }
+
+    fn next_revision(&mut self, host: &Host) -> u64 {
+        let revision = self.revision.entry(host.clone()).or_default();
+        *revision += 1;
+        *revision
+    }
+
+    fn take_current(&mut self, host: &Host, revision: u64, m: Msg) -> bool {
+        if self.revision(host) != revision {
+            return false;
+        }
+        self.take(host, m);
+        true
+    }
+
+    /// Notes the lists a backups op sets before pocketd answers, so the next edit starts from them.
+    fn set_backups(&mut self, host: &Host, msg: &Value) {
+        let Ok(set) = serde_json::from_value::<BTreeMap<String, Vec<daemon::Backup>>>(msg["backups"].clone()) else { return };
+        self.backups.entry(host.clone()).or_default().extend(set);
+    }
+
     /// Shows a machine's accounts as its pocketd answered with them.
     fn take(&mut self, host: &Host, m: Msg) {
         self.flash.seen(host, &m.accounts, Instant::now());
         self.lists.insert(host.clone(), m.accounts);
-        match m.auto_switch {
-            Some(on) => _ = self.auto_switch.insert(host.clone(), on),
-            None => _ = self.auto_switch.remove(host),
+        match m.backups {
+            Some(backups) => _ = self.backups.insert(host.clone(), backups),
+            None => _ = self.backups.remove(host),
+        }
+        for (settings, value) in [(&mut self.auto_switch, m.auto_switch), (&mut self.claude_usage, m.claude_usage), (&mut self.spread, m.spread)] {
+            if let Some(on) = value {
+                settings.insert(host.clone(), on);
+            } else {
+                settings.remove(host);
+            }
         }
     }
 
@@ -151,14 +196,17 @@ impl Accounts {
         session_label(self.list(&host), provider, account)
     }
 
-    /// The account an agent's composer shows, and whether it can switch to another; none until it has usage to show or another to switch to.
-    /// In a `sandbox` usage comes only with a reply, so there a signed-in one shows without it.
+    pub(crate) fn claude_access(&self, host: &Host, provider: &str) -> Option<bool> {
+        if provider == "claude" { self.claude_usage.get(host).copied() } else { None }
+    }
+
+    /// A single Claude login can grant usage access from its chip before it has any limits to show.
     pub(crate) fn chip(&self, host: &Host, provider: &str, account: &str, sandbox: bool) -> Option<(&Account, bool)> {
         let list = self.list(host);
         let a = in_use(list, provider, account)?;
         // A pocketd that names no switching at a limit is too old to switch by hand either.
         let switch = shared(list, provider) && self.auto_switch.contains_key(host);
-        (switch || a.usage.is_some() || sandbox && a.signed_in).then_some((a, switch))
+        (switch || a.usage.is_some() || a.signed_in && (sandbox || self.claude_access(host, provider).is_some())).then_some((a, switch))
     }
 
     /// Drops a create's account unless its machine lists it: an older pocketd refuses keys it doesn't know.
@@ -171,6 +219,14 @@ impl Accounts {
             spec.remove("account");
         }
     }
+}
+
+pub(crate) fn claude_usage_op(on: bool) -> Value {
+    json!({"op": "accounts.claudeusage", "text": if on { "on" } else { "off" }})
+}
+
+pub(crate) fn spread_op(on: bool) -> Value {
+    json!({"op": "accounts.spread", "text": if on { "on" } else { "off" }})
 }
 
 pub(crate) fn host_of(project: Option<&str>) -> Host {
@@ -419,41 +475,54 @@ impl Desktop {
 
     /// Reads the machine's accounts, then, with `usage`, has its pocketd fetch their usage. A failed read keeps what was shown.
     pub(crate) fn check_accounts(&mut self, host: Host, usage: bool, cx: &mut Context<Self>) {
+        self.read_accounts(host, if usage { Read::Auto } else { Read::List }, cx);
+    }
+
+    fn read_accounts(&mut self, host: Host, read: Read, cx: &mut Context<Self>) {
         let Ok(client) = self.start_client(host.as_deref()) else { return };
         if !self.accounts.checking.insert(host.clone()) {
-            self.accounts.again.insert(host);
+            self.accounts.again.entry(host).and_modify(|old| *old = read.max(*old)).or_insert(read);
             return;
         }
+        let revision = self.accounts.revision(&host);
         let bg = cx.background_executor().clone();
-        let ask = move |op: &'static str| {
+        let ask = move |refresh: Option<&'static str>| {
             let client = client.clone();
-            bg.spawn(async move { client.accounts(op == "accounts.usage") })
-        };
-        let take = |host: &Host, reply: Result<Msg, String>, d: &mut Desktop| {
-            if let Ok(m) = reply {
-                d.accounts.take(host, m);
-            }
+            bg.spawn(async move { client.accounts(refresh) })
         };
         cx.spawn(async move |this, cx| {
-            let listed = ask("accounts").await;
-            let ok = listed.is_ok();
-            _ = this.update(cx, |d, cx| {
-                take(&host, listed, d);
-                cx.notify();
-            });
-            if usage && ok {
-                let fetched = ask("accounts.usage").await;
-                _ = this.update(cx, |d, _| {
-                    if fetched.is_ok() {
-                        d.accounts.checked_at = now_ms();
+            let listed = ask(None).await;
+            // Older daemons would also poll Claude Code on an accounts.usage request.
+            let access = listed.as_ref().ok().and_then(|m| m.claude_usage);
+            let visible = this
+                .update(cx, |d, cx| {
+                    if let Ok(m) = listed {
+                        d.accounts.take_current(&host, revision, m);
                     }
-                    take(&host, fetched, d);
+                    cx.notify();
+                    !crate::desktop::close::hidden() && (d.capturing || cx.active_window().is_some())
+                })
+                .unwrap_or(false);
+            if read != Read::List && access.is_some() {
+                let mode = if access != Some(true) || !visible {
+                    ""
+                } else if read == Read::Manual {
+                    "manual"
+                } else {
+                    "auto"
+                };
+                let fetched = ask(Some(mode)).await;
+                _ = this.update(cx, |d, _| {
+                    if let Ok(m) = fetched {
+                        d.accounts.checked_at = now_ms();
+                        d.accounts.take_current(&host, revision, m);
+                    }
                 });
             }
             _ = this.update(cx, |d, cx| {
                 d.accounts.checking.remove(&host);
-                if d.accounts.again.remove(&host) {
-                    d.check_accounts(host, true, cx);
+                if let Some(next) = d.accounts.again.remove(&host) {
+                    d.read_accounts(host, next, cx);
                 }
                 cx.notify();
             });
@@ -462,7 +531,7 @@ impl Desktop {
     }
 
     /// Reads this Mac's accounts and every connected host's, with their usage.
-    pub(crate) fn refresh_accounts(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn refresh_accounts(&mut self, manual: bool, cx: &mut Context<Self>) {
         let online: Vec<Host> = self
             .fleet
             .hosts
@@ -473,7 +542,7 @@ impl Desktop {
             .chain(self.fleet.cloud.reads.keys().filter(|id| !self.space_offline(&crate::spaces::Space::Host((*id).clone()))).map(|id| Some(id.clone())))
             .collect();
         for host in std::iter::once(None).chain(online) {
-            self.check_accounts(host, true, cx);
+            self.read_accounts(host, if manual { Read::Manual } else { Read::Auto }, cx);
         }
         cx.notify();
     }
@@ -481,13 +550,37 @@ impl Desktop {
     /// Runs an accounts op on the machine and shows the list it answers with, or its error.
     pub(crate) fn account_op(&mut self, host: Host, msg: Value, cx: &mut Context<Self>) {
         let Some(reach) = self.machine(&host) else { return };
+        let backups = msg["op"] == "accounts.backups";
+        let change = backups || msg["op"] == "accounts.claudeusage" || msg["op"] == "accounts.spread";
+        if backups {
+            self.accounts.set_backups(&host, &msg);
+        }
+        let refresh = msg["op"] == "accounts.usage" && msg["key"] == "claude";
+        if refresh && !self.accounts.reading_claude.insert(host.clone()) {
+            return;
+        }
+        let revision = if change { self.accounts.next_revision(&host) } else { self.accounts.revision(&host) };
         let reply = cx.background_executor().spawn(async move { daemon::request_to(&endpoint(&reach), &msg, TIMEOUT) });
         cx.spawn(async move |this, cx| {
             let reply = reply.await;
             _ = this.update(cx, |d, cx| {
+                if refresh {
+                    d.accounts.reading_claude.remove(&host);
+                }
                 match reply {
-                    Ok(m) => d.accounts.take(&host, m),
-                    Err(e) => d.fail(e, cx),
+                    Ok(m) => {
+                        if !d.accounts.take_current(&host, revision, m) {
+                            d.check_accounts(host.clone(), false, cx);
+                        } else if change {
+                            d.accounts.next_revision(&host);
+                        }
+                    }
+                    Err(e) => {
+                        d.fail(e, cx);
+                        if backups {
+                            d.check_accounts(host.clone(), false, cx);
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -509,6 +602,7 @@ impl Desktop {
             return;
         }
         let Some(reach) = self.machine(&key.host) else { return };
+        let revision = self.accounts.revision(&key.host);
         let msg = key.op("accounts.signin");
         let signin = self.new_sign_in(key.clone(), window, cx);
         self.accounts.signins.push(signin);
@@ -520,7 +614,7 @@ impl Desktop {
                     Ok(m) if m.ev == "spawned" => d.sign_in_spawned(&key, m.id, m.text, cx),
                     Ok(m) => {
                         d.accounts.signins.retain(|s| !s.on(&key.host, &key.provider));
-                        d.accounts.take(&key.host, m);
+                        d.accounts.take_current(&key.host, revision, m);
                     }
                     Err(e) => {
                         d.accounts.signins.retain(|s| !s.on(&key.host, &key.provider));
@@ -664,6 +758,51 @@ mod tests {
 
     fn window(percent: f64, resets_at: i64) -> Option<Window> {
         Some(Window { percent, resets_at })
+    }
+
+    #[test]
+    fn claude_usage_access_is_per_machine_and_absent_on_old_daemons() {
+        let mut accounts = Accounts::default();
+        let remote = Some("other".to_owned());
+        accounts.take(&None, serde_json::from_value(json!({"claudeUsage":false})).unwrap());
+        accounts.take(&remote, serde_json::from_value(json!({"claudeUsage":true})).unwrap());
+        assert!(!accounts.claude_usage[&None]);
+        assert!(accounts.claude_usage[&remote]);
+        accounts.lists.insert(None, vec![account("claude", BUILT_IN)]);
+        assert!(accounts.chip(&None, "claude", "", false).is_some());
+        accounts.lists.insert(None, vec![account("codex", BUILT_IN)]);
+        assert!(accounts.chip(&None, "codex", "", false).is_none());
+        accounts.take(&remote, daemon::Msg::default());
+        assert!(!accounts.claude_usage.contains_key(&remote));
+    }
+
+    #[test]
+    fn an_older_read_cannot_restore_revoked_usage() {
+        let mut accounts = Accounts::default();
+        let before = accounts.revision(&None);
+        let enable = accounts.next_revision(&None);
+        let revoke = accounts.next_revision(&None);
+        let older = || serde_json::from_value(json!({"claudeUsage":true,"accounts":[{"id":"builtin","provider":"claude","usage":{"at":1}}]})).unwrap();
+        assert!(!accounts.take_current(&None, enable, older()));
+        assert!(accounts.list(&None).is_empty());
+        assert!(accounts.take_current(&None, revoke, serde_json::from_value(json!({"claudeUsage":false})).unwrap()));
+        assert!(!accounts.take_current(&None, enable, older()));
+        assert!(!accounts.take_current(&None, before, older()));
+        assert!(!accounts.claude_usage[&None]);
+        assert!(accounts.list(&None).is_empty());
+    }
+
+    #[test]
+    fn a_second_backup_edit_starts_from_the_first_and_no_older_read_undoes_it() {
+        let mut accounts = Accounts::default();
+        let reply = || serde_json::from_value(json!({"backups":{"claude":[{"provider":"claude","model":"a"},{"provider":"claude","model":"b"}]}})).unwrap();
+        let read = accounts.revision(&None);
+        assert!(accounts.take_current(&None, read, reply()));
+
+        accounts.next_revision(&None);
+        accounts.set_backups(&None, &json!({"op":"accounts.backups","key":"claude","backups":{"claude":[{"provider":"claude","model":"b"}]}}));
+        assert!(!accounts.take_current(&None, read, reply()));
+        assert_eq!(accounts.backups[&None]["claude"], [daemon::Backup { provider: "claude".into(), model: "b".into(), ..Default::default() }]);
     }
 
     #[test]
@@ -885,6 +1024,15 @@ mod tests {
         assert_eq!(accounts.auto_switch.get(&None), Some(&false));
         accounts.take(&None, reply(None));
         assert_eq!((accounts.auto_switch.get(&None), accounts.list(&None).len()), (None, 1));
+    }
+
+    #[test]
+    fn a_machine_whose_pocketd_names_no_spreading_shows_no_toggle() {
+        let mut accounts = Accounts::default();
+        accounts.take(&None, serde_json::from_value(json!({"spread": false})).unwrap());
+        assert_eq!(accounts.spread.get(&None), Some(&false));
+        accounts.take(&None, daemon::Msg::default());
+        assert_eq!(accounts.spread.get(&None), None);
     }
 
     fn screen(output: &str) -> Vec<String> {

@@ -56,6 +56,7 @@ data class AgentSummary(
     val chatOnly: Boolean? = null,
     /** Its model's own settings, by `ModelSetting.id`. */
     val options: Map<String, String>? = null,
+    val waking: Boolean? = null,
 )
 
 @Serializable

@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 
 	"pocketd/internal/agent"
+	"pocketd/internal/appsettings"
 	"pocketd/internal/automation"
 	"pocketd/internal/board"
 	"pocketd/internal/broker"
@@ -81,6 +82,7 @@ var updateCopy = map[string]string{
 
 type Server struct {
 	Browser       *browser.Bridge
+	AppSettings   *appsettings.Relay
 	HostLinks     *hostlink.Service
 	Tasks         *sharework.Service
 	MachinePolicy *machinepolicy.Service
@@ -183,8 +185,10 @@ type Server struct {
 }
 
 type conn struct {
-	browser     *browser.Desktop
-	stopBrowser func()
+	browser         *browser.Desktop
+	stopBrowser     func()
+	appSettings     *appsettings.Desktop
+	stopAppSettings func()
 	// pinging says keepalive runs: for every TCP conn, and for one taking browser requests.
 	pinging atomic.Bool
 
@@ -433,6 +437,9 @@ func (c *conn) handle(raw []byte) {
 				return cap == proto.CapBoardCommentFiles || cap == proto.CapBoardCommentStorage
 			})
 		}
+		if !c.ownerOnSocket() || m.ClientID != proto.ClientDesktop || c.s.AppSettings == nil {
+			caps = slices.DeleteFunc(caps, func(cap string) bool { return cap == proto.CapDesktopSettings })
+		}
 		if !local || c.direct != nil || !browserOwner(who, c.ctx) || m.ClientID != proto.ClientDesktop || c.s.Browser == nil {
 			caps = slices.DeleteFunc(caps, func(cap string) bool { return cap == proto.CapBrowser })
 		}
@@ -499,6 +506,7 @@ func (c *conn) handle(raw []byte) {
 		c.sandboxHello()
 		c.helloAreas()
 		c.helloBrowser()
+		c.helloSettings()
 		if msgs != nil {
 			go c.forward(msgs)
 		}
@@ -569,6 +577,9 @@ func (c *conn) helloAreas() {
 func (c *conn) closeAreas() {
 	if c.stopBrowser != nil {
 		c.stopBrowser()
+	}
+	if c.stopAppSettings != nil {
+		c.stopAppSettings()
 	}
 	c.closeTerminal()
 	c.closeWorkspace()
@@ -829,6 +840,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.portVerb(m)
 	case "browser.result":
 		return c.answerBrowser(m)
+	case "setting.request", "setting.result":
+		return c.settingVerb(m)
 	case "sim.open":
 		return c.simVerb(m)
 	case "worktree.create", "worktree.delete", "worktree.inspect", "branch.list", "account.list", "agent.account":
@@ -884,6 +897,9 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 			err = errors.New("This agent takes a message only after its current step")
 		}
 	case "agent.compact":
+		if err := a.Wake(); err != nil {
+			return err
+		}
 		err = a.Driver().Compact()
 	case "agent.settings":
 		err = launch.Switch(a, m.Model, m.Effort, m.Options, m.Access)
@@ -895,47 +911,38 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 				c.send(errorReply(m.ID, err))
 				return
 			}
+			if s := a.Summary(); c.s.Launch != nil {
+				list = skills.Merge(s.Provider, list, c.skillPlace(s.Provider, c.s.Launch.SessionConfigDir(s.Provider, s.Account, s.Cwd), s.Cwd))
+			}
 			c.send(proto.NewAgentCommands(m.ID, a.ID(), list))
 		}()
 		return nil
 	case "agent.mcp":
-		lister, ok := a.Driver().(agent.McpLister)
-		if !ok {
-			return errors.New("This agent can't list its MCP servers")
-		}
-		// Codex takes a while to list them, and a reconnect to make one; the conn's other messages don't wait.
-		go func() {
+		return c.chatAction(a, m.ID, func() (any, error) {
+			lister, ok := a.Driver().(agent.McpLister)
+			if !ok {
+				return nil, errors.New("This agent can't list its MCP servers")
+			}
 			var url string
-			var err error
 			if m.Action != "" {
+				var err error
 				url, err = lister.McpAct(m.Action, m.Server)
+				if err != nil {
+					return nil, err
+				}
 			}
-			var servers []proto.McpServer
-			if err == nil {
-				servers, err = lister.Mcp()
-			}
-			if err != nil {
-				c.send(errorReply(m.ID, err))
-				return
-			}
-			c.send(proto.NewAgentMcp(m.ID, a.ID(), servers, url))
-		}()
-		return nil
+			servers, err := lister.Mcp()
+			return proto.NewAgentMcp(m.ID, a.ID(), servers, url), err
+		})
 	case "agent.btw":
-		asker, ok := a.Driver().(agent.SideAsker)
-		if !ok {
-			return errors.New("This agent can't take a side question")
-		}
-		// The answer takes a model call; the conn's other messages don't wait.
-		go func() {
-			answer, err := asker.Btw(m.Text)
-			if err != nil {
-				c.send(errorReply(m.ID, err))
-				return
+		return c.chatAction(a, m.ID, func() (any, error) {
+			asker, ok := a.Driver().(agent.SideAsker)
+			if !ok {
+				return nil, errors.New("This agent can't take a side question")
 			}
-			c.send(proto.NewAgentBtw(m.ID, a.ID(), answer))
-		}()
-		return nil
+			answer, err := asker.Btw(m.Text)
+			return proto.NewAgentBtw(m.ID, a.ID(), answer), err
+		})
 	case "agent.suggest":
 		if c.s.Launch == nil {
 			return errors.New("Suggestions are off")
@@ -950,16 +957,10 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		}()
 		return nil
 	case "agent.remote_control":
-		// Turning it on registers the session with claude.ai; the conn's other messages don't wait.
-		go func() {
+		return c.chatAction(a, m.ID, func() (any, error) {
 			url, err := a.RemoteControl(m.Enabled)
-			if err != nil {
-				c.send(errorReply(m.ID, err))
-				return
-			}
-			c.send(proto.NewAgentRemoteControl(m.ID, a.ID(), url))
-		}()
-		return nil
+			return proto.NewAgentRemoteControl(m.ID, a.ID(), url), err
+		})
 	case "agent.retitle":
 		return c.regenerate(a, m.ID)
 	case "agent.close":
@@ -971,5 +972,26 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return err
 	}
 	c.send(proto.NewAck(m.ID))
+	return nil
+}
+
+// A wake can take as long as starting the provider. Observers can list
+// a running chat's MCP servers but cannot start the process.
+func (c *conn) chatAction(a *agent.Agent, id string, act func() (any, error)) error {
+	drive := c.who.Has(peer.Drive)
+	go func() {
+		if drive {
+			if err := a.Wake(); err != nil {
+				c.send(errorReply(id, err))
+				return
+			}
+		}
+		reply, err := act()
+		if err != nil {
+			c.send(errorReply(id, err))
+			return
+		}
+		c.send(reply)
+	}()
 	return nil
 }

@@ -1,0 +1,16 @@
+# Activity with no sessions, open while Settings turns the app Chinese, then each filter menu.
+fixture empty
+click #nav-activity
+click #nav-settings
+click #language
+click #language-2
+key escape
+shot activity-empty
+hand-click #activity-filter-chip-0
+shot activity-empty-projects
+key escape
+hand-click #activity-filter-chip-1
+shot activity-empty-agents
+key escape
+hand-click #activity-filter-chip-2
+shot activity-empty-hosts

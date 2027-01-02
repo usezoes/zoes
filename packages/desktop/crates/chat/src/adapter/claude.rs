@@ -12,6 +12,10 @@ impl Backend for Claude {
         Capabilities { interrupt: true, compact: true, send_while_working: true, sub_agents: true, send_now: false }
     }
 
+    fn checks_goal(&self) -> bool {
+        true
+    }
+
     fn transcript(&self, items: &[agents::Item]) -> Transcript {
         crate::timeline::fold(items)
     }

@@ -28,7 +28,6 @@ mod inbox;
 mod lightbox;
 mod machine_notice;
 mod machines;
-mod mascot;
 mod modals;
 mod models;
 mod notch;
@@ -50,12 +49,14 @@ mod sidechat;
 mod sign_in;
 mod slide;
 mod spaces;
+mod speech;
 mod star;
 mod status;
 mod syntax;
 mod terminal_view;
 mod terminals;
 mod themes;
+mod triage;
 mod updates;
 mod util;
 mod welcome;
@@ -199,7 +200,7 @@ fn main() {
                                 d.poll_git(tick, cx);
                             }
                             if tick % accounts::CHECK_EVERY == 0 {
-                                d.refresh_accounts(cx);
+                                d.refresh_accounts(false, cx);
                             }
                         };
                         if this.update(cx, refresh).is_err() {

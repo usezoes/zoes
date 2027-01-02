@@ -11,6 +11,16 @@ The notification sounds in `crates/pocket/assets/sounds/` are the HQ previews of
 - `shimmer.mp3`: [UX Quick Shimmer 07](https://freesound.org/people/PLukx/sounds/703287/) by PLukx
 - `ding-dong.mp3`: [Soft Bell – Ding Dong](https://freesound.org/people/LegitCheese/sounds/571513/) by LegitCheese
 
+## Dictation
+
+`vendor/tinyasr/` is the source of [tinyasr](https://github.com/dkaraush/tinyasr) at commit `c2e03f2`, changed only in its `Cargo.toml` and formatted by `cargo fmt`, under the Apache License, Version 2.0 (`vendor/tinyasr/LICENSE`, or http://www.apache.org/licenses/LICENSE-2.0).
+
+Dictation downloads these models when asked to; none ships with Zoes:
+
+- tinyasr's speech models, from [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR), under the Apache License, Version 2.0. They were trained on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) by ESPnet, under CC BY.
+- [Silero VAD](https://github.com/snakers4/silero-vad), MIT License, Copyright (c) 2020-present Silero Team
+- tinyasr's language detector, built on the encoder of [Whisper](https://github.com/openai/whisper), MIT License, Copyright (c) 2022 OpenAI
+
 ## VS Code Source Control Graph
 
 The commit graph's lane layout and drawing (`crates/git/src/graph.rs`, `crates/pocket/src/git_ui/graph/lanes.rs`) follow `src/vs/workbench/contrib/scm/browser/scmHistory.ts` from [microsoft/vscode](https://github.com/microsoft/vscode).

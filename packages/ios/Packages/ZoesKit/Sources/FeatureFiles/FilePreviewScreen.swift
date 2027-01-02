@@ -200,7 +200,7 @@ struct FilePreviewScreen: View {
     }
 
     private var sourcePicker: some View {
-        Picker("View", selection: Binding(get: { showsSource }, set: setSource)) {
+        Picker("View", selection: Binding(get: { showsSource }, set: { setSource($0) })) {
             Text("Preview").tag(false)
             Text("Source").tag(true)
         }

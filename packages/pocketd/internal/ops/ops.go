@@ -17,13 +17,13 @@ import (
 
 	"pocketd/internal/devices"
 	"pocketd/internal/hostop"
+	"pocketd/internal/mic"
 	"pocketd/internal/owners"
 	"pocketd/internal/pairing"
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
 	"pocketd/internal/sysstat"
 	"pocketd/internal/terminal"
-	"pocketd/internal/voice"
 )
 
 type Msg struct {
@@ -63,8 +63,7 @@ type Msg struct {
 	// Login spawns the host's login shell in its login env, running Argv in it when set.
 	Login bool     `json:"login,omitempty"`
 	Argv  []string `json:"argv,omitempty"`
-	// Agent is the provider Argv runs, Cmd being a shell, so it starts on its Project's account; for voice.start, the one
-	// dictated to, with its account in Key and its Project in Cwd.
+	// Agent is the provider Argv runs, Cmd being a shell, so it starts on its Project's account.
 	Agent  string `json:"agent,omitempty"`
 	SignIn bool   `json:"-"`
 	// The rest are exec's and fs.*'s.
@@ -101,7 +100,12 @@ type Msg struct {
 	Token    string             `json:"token,omitempty"`
 	Accounts []accounts.Account `json:"accounts,omitempty"`
 	// AutoSwitch is whether an agent at its account's limit moves to another, on an accounts reply.
-	AutoSwitch *bool `json:"autoSwitch,omitempty"`
+	AutoSwitch  *bool `json:"autoSwitch,omitempty"`
+	ClaudeUsage *bool `json:"claudeUsage,omitempty"`
+	// Spread is whether a session an agent starts goes to the account with the most left, on an accounts reply.
+	Spread *bool `json:"spread,omitempty"`
+	// Backups is by agent id: every agent's on an accounts reply ({} for none), Key's in accounts.backups.
+	Backups map[string][]accounts.Backup `json:"backups,omitzero"`
 	// Trees answers worktree.subagents.
 	Trees []Tree `json:"trees,omitempty"`
 	// Cached: the client holds this conn's last reply to the same request.
@@ -224,8 +228,8 @@ type Server struct {
 	Owners *owners.Store
 	// Accounts answers the accounts.* ops; nil refuses them.
 	Accounts func(ctx context.Context, m Msg) Msg
-	// Voice answers the voice.* ops; nil refuses them.
-	Voice *voice.Dictation
+	// Mic answers the mic.* ops; nil refuses them.
+	Mic *mic.Recorder
 	// Cloud answers the cloud.* ops; nil refuses them. It is called in the order the ops arrive, so a cancel can't
 	// overtake the login before it, and the func it returns does what may wait on the network.
 	Cloud func(m Msg) func(ctx context.Context) Msg
@@ -450,7 +454,7 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 			}
 			c.Send(Msg{Ev: "ok"})
 			continue
-		case "accounts", "accounts.usage", "accounts.signin", "accounts.rename", "accounts.default", "accounts.signout", "accounts.remove", "accounts.switch", "accounts.autoswitch":
+		case "accounts", "accounts.usage", "accounts.signin", "accounts.rename", "accounts.default", "accounts.signout", "accounts.remove", "accounts.switch", "accounts.autoswitch", "accounts.spread", "accounts.backups", "accounts.claudeusage":
 			if s.Accounts == nil {
 				c.Send(Msg{Ev: "error", Error: "accounts unsupported"})
 				continue
@@ -458,13 +462,13 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 			// Usage and signing out wait on the network.
 			go func() { c.Send(s.Accounts(ctx, m)) }()
 			continue
-		case "voice.check", "voice.start", "voice.heard", "voice.stop", "voice.cancel":
-			if s.Voice == nil {
-				c.Send(Msg{Ev: "error", Error: "voice unsupported"})
+		case "mic.start", "mic.heard", "mic.stop", "mic.cancel":
+			if s.Mic == nil {
+				c.Send(Msg{Ev: "error", Error: "mic unsupported"})
 				continue
 			}
-			// Starting waits on the agent, and stopping on its transcript.
-			go func() { c.Send(s.voiceOp(ctx, m)) }()
+			// Starting waits for the first sound, and stopping for the last.
+			go func() { c.Send(s.micOp(ctx, m)) }()
 			continue
 		case "cloud.status", "cloud.login", "cloud.logout", "cloud.cancel":
 			if s.Cloud == nil {

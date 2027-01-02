@@ -1,0 +1,19 @@
+# At narrow widths the fourth column is cut in half. Scroll to the last column and back without folding empty columns.
+fixture sessions
+env FIXTURE_BOARD=empty CAPTURE_WINDOW=1200x900
+board
+type Fix the flaky parser test
+click #board-add
+shot board-narrow
+scroll 625 109 -800 0
+move #board-col-5 #board-column-more-5
+shot board-narrow-end
+scroll 625 109 800 0
+hand-pan 517 165 0 20
+move #board-col-0 #ticket-t13
+# A deliberate drop on Working opens Review.
+hand-hold 410 170 220 150
+shot board-drag-working
+hand-release
+move #form-start
+shot board-drag-review

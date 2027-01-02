@@ -5,6 +5,7 @@ mod form;
 mod gallery;
 pub(crate) mod glyph;
 pub(crate) mod logic;
+mod machine;
 pub(crate) mod overview;
 mod page;
 pub(crate) mod parts;
@@ -19,7 +20,10 @@ use crate::modals::new_session::default_first;
 use agents::automations::{Automations as Snapshot, Run};
 use agents::{Decision, Permission};
 use gpui_kit::*;
+use hosts::session::{Outboxes, untag};
 use logic::{after_escape, keep_open, reachable};
+use machine::{Blocked, Choice, folder_for, folder_on, signed_out};
+use project::start::checkout;
 pub(crate) use side::{Project, Side};
 use std::sync::Arc;
 
@@ -27,6 +31,7 @@ use std::sync::Arc;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Menu {
     Add,
+    Machine,
     Project,
     Checkout,
     Branch,
@@ -38,12 +43,21 @@ pub(crate) enum AutomationsEvent {
     CloseMenus,
     ToggleMenu(Menu),
     LoadBranches(String),
+    PickProject(String),
+    /// A machine by its id, "" for this Mac.
+    PickMachine(String),
     Save,
-    Toggle { id: String, enabled: bool },
+    Toggle {
+        id: String,
+        enabled: bool,
+    },
     Run(String),
     AskDelete(String),
     OpenSession(String),
-    Resolve { request: String, decision: Decision },
+    Resolve {
+        request: String,
+        decision: Decision,
+    },
 }
 
 pub struct Automations {
@@ -192,6 +206,11 @@ impl Automations {
     }
 }
 
+/// This computer's IANA time zone, empty when it can't be told.
+fn this_zone() -> String {
+    iana_time_zone::get_timezone().unwrap_or_default()
+}
+
 impl Desktop {
     pub(crate) fn open_automations(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.agents.automations_offered() {
@@ -219,9 +238,21 @@ impl Desktop {
     pub(crate) fn automations_side(&self, cx: &App) -> Side {
         let a = self.automations.read(cx);
         let data = &self.agents.automations;
-        let current = a.form.values(cx).folder;
-        let folders = self.store.without_scratch(self.projects(cx));
-        let wanted = data.items.iter().map(|x| x.folder.as_str()).chain(folders.iter().map(String::as_str)).chain(std::iter::once(current.as_str()));
+        let current = a.form.folder();
+        let merges = &self.aside.merges;
+        let host = hosts::split(current).0;
+        let project = merges.id_of(current).to_string();
+        let on_offer = |checkouts: &[String]| !a.form.editing() || checkout(checkouts, host).is_some();
+        let folders: Vec<String> = merges.projects().iter().filter(|p| on_offer(&p.checkouts)).map(|p| p.id.clone()).collect();
+        let machine = Some(self.automation_choice(host, current));
+        let provider = a.form.values(cx).provider;
+        let signed_out = host
+            .filter(|h| signed_out(provider, self.accounts.lists.get(&Some(h.to_string())).map(Vec::as_slice)))
+            .map(|h| format!("{} isn't signed in on {}", self.agent_name(provider), self.host_name(h)));
+        let machines =
+            if a.menu == Some(Menu::Machine) { self.machine_order().iter().map(|s| self.automation_choice(s.host(), current)).collect() } else { Vec::new() };
+        let hosts = data.items.iter().filter_map(|x| hosts::split(&x.folder).0).map(|h| (h.to_string(), self.host_name(h))).collect();
+        let wanted = data.items.iter().map(|x| x.folder.as_str()).chain(folders.iter().map(String::as_str)).chain([current, project.as_str()]);
         let projects = wanted
             .filter(|f| !f.is_empty())
             .map(|f| {
@@ -237,7 +268,53 @@ impl Desktop {
             .map(|p| (p.agent_id.clone(), p.clone()))
             .collect();
         let folder = self.project.clone().filter(|p| !self.store.is_scratch(p)).or_else(|| folders.first().cloned()).unwrap_or_default();
-        Side { labels, projects, folders, titles, asks, defaults: self.store.automations.clone(), folder, beside: self.lead_width(cx) }
+        Side {
+            labels,
+            projects,
+            folders,
+            project,
+            machine,
+            signed_out,
+            machines,
+            hosts,
+            titles,
+            asks,
+            defaults: self.store.automations.clone(),
+            folder,
+            beside: self.lead_width(cx),
+        }
+    }
+
+    fn automation_choice(&self, host: Option<&str>, folder: &str) -> Choice {
+        let machine = self.composer_machine(host, None);
+        let has = hosts::split(folder).0 == host || checkout(self.aside.merges.checkouts(folder), host).is_some();
+        let blocked = Blocked::of(machine.reach, self.agents.automations_on(host.unwrap_or_default()), has);
+        Choice { machine, blocked }
+    }
+
+    fn pick_automation_project(&mut self, id: &str, cx: &mut Context<Self>) {
+        let current = self.automations.read(cx).form.folder().to_string();
+        let runs = |host: Option<&str>| self.automation_choice(host, id).blocked.is_none();
+        let folder = folder_for(self.aside.merges.checkouts(id), &current, runs).map_or(current.clone(), String::from);
+        self.automations.update(cx, |a, cx| a.set_folder(folder, cx));
+    }
+
+    fn pick_automation_machine(&mut self, machine: &str, cx: &mut Context<Self>) {
+        let current = self.automations.read(cx).form.folder().to_string();
+        if let Some(folder) = folder_on(self.aside.merges.checkouts(&current), &current, machine).map(String::from) {
+            self.automations.update(cx, |a, cx| a.set_folder(folder, cx));
+        }
+    }
+
+    /// Sends to `host`'s pocketd, or says why it can't: a channel that is down holds what it's given, so a run would start whenever it's back.
+    fn send_or_fail(&self, host: Option<&str>, send: impl FnOnce(&Outboxes) -> bool, cx: &mut Context<Self>) -> bool {
+        let blocked = host.and_then(|h| Blocked::of(self.machine_reach(host), self.agents.automations_on(h), true));
+        if blocked.is_none() && send(&self.outbox) {
+            return true;
+        }
+        let name = self.host_name(host.unwrap_or_default());
+        self.fail(if blocked == Some(Blocked::Outdated) { Blocked::Outdated.line(&name) } else { format!("{name} isn't connected") }, cx);
+        false
     }
 
     fn automations_chips(&self, cx: &App) -> Option<Chips> {
@@ -268,8 +345,14 @@ impl Desktop {
             }
             AutomationsEvent::LoadBranches(folder) => self.load_branches(folder.clone(), cx),
             AutomationsEvent::Save => self.save_automation(cx),
-            AutomationsEvent::Toggle { id, enabled } => self.outbox.local.automation_enable(id, *enabled),
-            AutomationsEvent::Run(id) => self.outbox.local.automation_run(id),
+            AutomationsEvent::PickProject(id) => self.pick_automation_project(id, cx),
+            AutomationsEvent::PickMachine(machine) => self.pick_automation_machine(machine, cx),
+            AutomationsEvent::Toggle { id, enabled } => {
+                self.send_or_fail(untag(id).0, |o| o.automation_enable(id, *enabled), cx);
+            }
+            AutomationsEvent::Run(id) => {
+                self.send_or_fail(untag(id).0, |o| o.automation_run(id), cx);
+            }
             AutomationsEvent::AskDelete(id) => self.ask_delete_automation(id.clone(), cx),
             AutomationsEvent::OpenSession(agent) => self.focus_agent(agent, window, cx),
             AutomationsEvent::Resolve { request, decision } => self.outbox.resolve(request, *decision),
@@ -297,12 +380,12 @@ impl Desktop {
         if folder.is_empty() {
             return;
         }
-        let (runner, dir) = (hosts::runner_for(&folder), folder.clone());
+        let worktrees = self.store.worktrees_dir(&folder, &self.host_agents.shared_of(&folder));
+        let (client, dir) = (self.start_client(hosts::split(&folder).0), folder.clone());
         let task = cx.background_executor().spawn(async move {
-            let current = git::read(&runner, &dir, false).map(|r| r.branch).unwrap_or_default();
-            let mut branches = git::dated_branches(&runner, &dir);
-            default_first(&mut branches, "", &current);
-            branches
+            let Ok(mut read) = client.and_then(|c| c.branches(&dir, &worktrees)) else { return Vec::new() };
+            default_first(&mut read.branches, "", &read.current);
+            read.branches
         });
         cx.spawn(async move |this, cx| {
             let branches = task.await;
@@ -314,9 +397,11 @@ impl Desktop {
     fn save_automation(&mut self, cx: &mut Context<Self>) {
         let v = self.automations.read(cx).form.values(cx);
         let (own, efforts) = (self.store.agents.provider(v.provider), self.launch_efforts(v.provider, &v.model));
-        let v = v.settled(self.store.agents.access(), &own.model, &own.effort, &efforts);
+        let v = v.settled(self.store.agents.access(), &own.model, &own.effort, &efforts).zoned(this_zone);
         let Ok(draft) = v.draft() else { return };
-        self.outbox.local.automation_save(draft);
+        if !self.send_or_fail(hosts::split(&v.folder).0, |o| o.automation_save(draft), cx) {
+            return;
+        }
         self.automations.update(cx, |a, cx| a.set_editing(false, cx));
         cx.notify();
     }
@@ -351,7 +436,8 @@ impl Desktop {
     }
 
     pub(crate) fn delete_automation(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.outbox.local.automation_delete(id);
-        self.automations.update(cx, |a, _| a.forget(id));
+        if self.send_or_fail(untag(id).0, |o| o.automation_delete(id), cx) {
+            self.automations.update(cx, |a, _| a.forget(id));
+        }
     }
 }

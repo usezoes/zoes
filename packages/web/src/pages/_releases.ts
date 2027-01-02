@@ -1,11 +1,32 @@
 import ActiveSessions from "../components/ActiveSessions.astro";
+import BoardChat from "../components/BoardChat.astro";
 import CloudMachines from "../components/CloudMachines.astro";
 import ExpandComposer from "../components/ExpandComposer.astro";
+import PullRequests from "../components/PullRequests.astro";
+import SendPullRequest from "../components/SendPullRequest.astro";
 import SessionGroups from "../components/SessionGroups.astro";
 import SidebarStyle from "../components/SidebarStyle.astro";
 import TurnDetails from "../components/TurnDetails.astro";
 
 export const releases = [
+	{
+		version: "0.1.112", date: "2027-01-02",
+		title: "Send a pull request to an agent",
+		summary: "Pick Send to agent on the Pull requests page to start a session with that pull request already linked, then say what you want done. The page now lists only pull requests from the projects in your sidebar, and you can resize the list. On iPhone, the app opens on New session, and dictation shows a live waveform.",
+		Demo: SendPullRequest,
+	},
+	{
+		version: "0.1.111", date: "2027-01-01",
+		title: "Every pull request that needs you",
+		summary: "The new Pull requests page lists the pull requests from your GitHub accounts, starting with the ones that need you. Read, review and merge them there, or send the fixes to an agent. You can also dictate prompts on desktop and iPhone with a language model that runs on your own device, no Claude or Codex login needed.",
+		Demo: PullRequests,
+	},
+	{
+		version: "0.1.110", date: "2026-12-30",
+		title: "Manage your Board from a chat",
+		summary: "Ask a chat to add a ticket, set its labels and priority, start it or complete every ticket in the project, and the Board updates to match. Idle chats can now sleep to free memory until your next message: pick a delay under Settings › General › Quitting & sleep. The desktop app also speaks Korean.",
+		Demo: BoardChat,
+	},
 	{
 		version: "0.1.109", date: "2026-12-29",
 		title: "See only your active sessions",

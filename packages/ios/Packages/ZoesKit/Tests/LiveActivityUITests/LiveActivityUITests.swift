@@ -1,5 +1,6 @@
 import ActivityModel
 import Foundation
+import SwiftUI
 import Testing
 @testable import LiveActivityUI
 
@@ -14,6 +15,15 @@ struct LiveActivityUITests {
         stale.isStale = true
         #expect(stale.answer == nil)
         #expect(states["working"]?.answer == nil && states["all-done"]?.answer == nil)
+    }
+
+    @Test("the expanded island fits the room iOS gives it")
+    @MainActor func expandedFits() {
+        for (name, snapshot) in LiveActivityGallery.states() {
+            var height = CGFloat.infinity
+            ImageRenderer(content: IslandRegion.expanded(snapshot).frame(width: 330)).render { size, _ in height = size.height }
+            #expect(height <= IslandRegion.expandedRoom, "\(name)")
+        }
     }
 
     @Test("the whole activity opens its top session, or the Mac when nothing is on top")

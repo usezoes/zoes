@@ -97,7 +97,7 @@ mod tests {
     use git::github::{Check, Outcome, Pr, PrState};
 
     fn pr(runs: &[(&str, Outcome)]) -> Pr {
-        Pr { runs: runs.iter().map(|(n, o)| Check { name: n.to_string(), outcome: *o, url: String::new() }).collect(), ..Default::default() }
+        Pr { runs: runs.iter().map(|(n, o)| Check { name: n.to_string(), outcome: *o, url: String::new(), job: None }).collect(), ..Default::default() }
     }
 
     #[test]

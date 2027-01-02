@@ -756,6 +756,35 @@ func TestASessionIsSavedOnceTheFilePiNamesForItExists(t *testing.T) {
 	}
 }
 
+func TestSleepLeavesPiRunningWhileItHasWork(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "session.jsonl")
+	if err := os.WriteFile(file, []byte("first"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, busy := range []string{`"pendingMessageCount":1`, `"isStreaming":true`, `"isCompacting":true`} {
+		s, _, _, _ := start(t, opts{state: fmt.Sprintf(`{"sessionId":"s1","sessionFile":%q,%s}`, file, busy)})
+		if saved, err := s.Saved(); err != nil || saved {
+			t.Fatalf("could restart with %s: %v", busy, err)
+		}
+	}
+}
+
+func TestSleepRequiresPiToRestoreTheSessionAndSettings(t *testing.T) {
+	for _, launch := range []state.Launch{{Model: "company/new"}, {Effort: "high"}} {
+		s, a, _, _ := scripted(t, opts{state: `{"sessionId":"s1","model":{"provider":"company","id":"old"},"thinkingLevel":"low"}`,
+			answer: func(_ *agent, kind string, _ map[string]any) string {
+				if kind == "set_thinking_level" {
+					return "!refused"
+				}
+				return ""
+			}})
+		s.Shown, s.Wake = true, "s1"
+		if _, err := s.Open(a, launch, false); err == nil || s.Prompt("next") == nil {
+			t.Fatalf("sent despite failing to restore %+v", launch)
+		}
+	}
+}
+
 func TestAPiThatAnswersTooLateSaysWhatItDidntAnswer(t *testing.T) {
 	was := CallWait
 	CallWait = 50 * time.Millisecond

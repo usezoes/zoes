@@ -39,7 +39,6 @@ import app.zoes.android.design.Space
 import app.zoes.android.design.Zoes
 import app.zoes.android.design.composerCard
 import app.zoes.android.design.fades
-import app.zoes.chat.Call
 import app.zoes.chat.Composer
 import app.zoes.chat.ComposerMode
 import app.zoes.chat.Wizard
@@ -58,7 +57,7 @@ private const val DRAFT_SAVED_MS = 500L
 @Composable
 fun ChatComposer(
     host: HostModel, agentId: String, store: ComposerStore, draft: TextFieldState,
-    onBack: () -> Unit, onShowTask: (Call) -> Unit, onShowAgents: () -> Unit, onNew: (prompt: String) -> Unit,
+    onBack: () -> Unit, onShowAgents: () -> Unit, onNew: (prompt: String) -> Unit,
 ) {
     val hostState by host.state.collectAsState()
     val composer by store.state.collectAsState()
@@ -104,7 +103,7 @@ fun ChatComposer(
                     }
                     mode == ComposerMode.WATCH_ONLY -> Note { Text(Composer.watchOnly(machine), style = Zoes.meta.copy(fontSize = 14.sp), color = Zoes.colors.text2, textAlign = TextAlign.Center) }
                     mode == ComposerMode.CLOSED -> Note { Closed(onBack) }
-                    else -> PromptBox(host, agentId, store, draft, onShowTask, onShowAgents, onNew)
+                    else -> PromptBox(host, agentId, store, draft, onShowAgents, onNew)
                 }
             }
             composer.notice?.let {

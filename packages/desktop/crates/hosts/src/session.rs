@@ -1,5 +1,6 @@
 //! Terminals and agents on hosts next to this Mac's: their ids carry the host's, and ops go back to the pocketd holding them.
 
+use agents::automations::{Automation, AutomationDraft, Run};
 use agents::locals::Local;
 use agents::{Decision, Event, McpAction, Outbox, Summary};
 use daemon::{Daemon, Info, Msg};
@@ -123,7 +124,30 @@ fn tag_delegation(host: &str, d: &mut agents::delegations::Delegation) {
     }
 }
 
-/// An agent event from host `host`'s pocketd in the desktop's terms, as `tag_msg`; false for news only this Mac's pocketd gives: pairing, the phone, automations, hosts, the cloud account.
+fn tag_automation(host: &str, a: &mut Automation) {
+    a.id = tag(host, &a.id);
+    a.folder = crate::place(host, &a.folder);
+    for session in [&mut a.created_by, &mut a.bound] {
+        if !session.is_empty() {
+            *session = tag(host, session);
+        }
+    }
+}
+
+fn tag_run(host: &str, r: &mut Run) {
+    r.id = tag(host, &r.id);
+    r.automation_id = tag(host, &r.automation_id);
+    for id in [&mut r.agent_id, &mut r.terminal_id] {
+        if !id.is_empty() {
+            *id = tag(host, id);
+        }
+    }
+    if !r.worktree.is_empty() {
+        r.worktree = crate::place(host, &r.worktree);
+    }
+}
+
+/// An agent event from host `host`'s pocketd in the desktop's terms, as `tag_msg`; false for news only this Mac's pocketd gives: pairing, the phone, hosts, the cloud account.
 pub fn tag_event(host: &str, ev: &mut Event) -> bool {
     let t = |id: &mut String| *id = tag(host, id);
     match ev {
@@ -208,17 +232,23 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
             }
         }
         Event::Browser(request) => t(&mut request.agent_id),
+        Event::Automations { automations, runs } => {
+            automations.iter_mut().for_each(|a| tag_automation(host, a));
+            runs.iter_mut().for_each(|r| tag_run(host, r));
+        }
         Event::Connected { .. }
         | Event::Down
         | Event::Providers { .. }
         | Event::SettingsFailed(_)
         | Event::RetitleFailed(_)
+        | Event::AutomationError(_)
         | Event::ContextPreview { .. }
         | Event::Btw { .. }
         | Event::Suggestion { .. }
         | Event::RegistryFailed(_)
         | Event::MoveFailed(_) => {}
-        Event::Workspace(_)
+        Event::Setting(_)
+        | Event::Workspace(_)
         | Event::Host(_)
         | Event::Cloud(_)
         | Event::Sandbox(_)
@@ -226,8 +256,6 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::PairCode { .. }
         | Event::Paired(_)
         | Event::PairFailed(_)
-        | Event::Automations { .. }
-        | Event::AutomationError(_)
         | Event::Board { .. }
         | Event::BoardError(_)
         | Event::BoardMutation { .. }
@@ -253,7 +281,7 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
 /// This Mac's pocketd's agent channel and each linked host's, sending every message to the pocketd its ids name, in that one's terms.
 #[derive(Clone)]
 pub struct Outboxes {
-    /// For what only this Mac's pocketd does: pairing, the phone, automations.
+    /// For what only this Mac's pocketd does: pairing, the phone, the Board.
     pub local: Outbox,
     hosts: Arc<Mutex<HashMap<String, Outbox>>>,
 }
@@ -314,11 +342,10 @@ impl Outboxes {
         self.split_ids(ids, false, Outbox::seen);
     }
 
-    fn by_id(&self, id: &str, send: impl FnOnce(&Outbox, &str)) {
+    /// Sends `send` to the pocketd holding `id`, with that pocketd's own id; false with no channel to that one.
+    fn by_id(&self, id: &str, send: impl FnOnce(&Outbox, &str)) -> bool {
         let (host, theirs) = untag(id);
-        if let Some(out) = self.to(host) {
-            send(&out, theirs);
-        }
+        self.to(host).map(|out| send(&out, theirs)).is_some()
     }
 
     pub fn timeline(&self, agent_id: &str) {
@@ -433,6 +460,34 @@ impl Outboxes {
         let (host, path) = crate::split(project);
         if let Some(out) = self.to(host) {
             out.skills(provider, account, path);
+        }
+    }
+
+    /// Saves `draft` on the pocketd holding its folder, which runs it; false with no channel to that one.
+    pub fn automation_save(&self, draft: AutomationDraft) -> bool {
+        let folder = draft.folder.clone();
+        self.by_path(&folder, |o, path| {
+            let id = draft.id.as_deref().map(|id| untag(id).1.to_string());
+            o.automation_save(AutomationDraft { id, folder: path.into(), ..draft });
+        })
+    }
+
+    pub fn automation_enable(&self, id: &str, enabled: bool) -> bool {
+        self.by_id(id, |o, id| o.automation_enable(id, enabled))
+    }
+
+    pub fn automation_delete(&self, id: &str) -> bool {
+        self.by_id(id, Outbox::automation_delete)
+    }
+
+    pub fn automation_run(&self, id: &str) -> bool {
+        self.by_id(id, Outbox::automation_run)
+    }
+
+    /// Asks host's pocketd which agents it finds.
+    pub fn host_providers(&self, host: &str) {
+        if let Some(out) = self.to(Some(host)) {
+            out.providers();
         }
     }
 
@@ -590,7 +645,7 @@ impl Outboxes {
 /// The last terminal list each pocketd sent, so one pocketd's list doesn't drop another's terminals.
 #[derive(Default)]
 pub struct Lists {
-    local: Vec<Info>,
+    local: Option<Vec<Info>>,
     hosts: HashMap<String, Vec<Info>>,
 }
 
@@ -598,10 +653,15 @@ impl Lists {
     /// Records `items` from `host` (this Mac's for `None`), already tagged; every pocketd's terminals together.
     pub fn listed(&mut self, host: Option<&str>, items: Vec<Info>) -> Vec<Info> {
         match host {
-            None => self.local = items,
+            None => self.local = Some(items),
             Some(h) => _ = self.hosts.insert(h.into(), items),
         }
         self.all()
+    }
+
+    /// Whether `host`'s pocketd (this Mac's for `None`) has sent its list.
+    pub fn answered(&self, host: Option<&str>) -> bool {
+        host.map_or(self.local.is_some(), |h| self.hosts.contains_key(h))
     }
 
     /// Forgets a host taken off this Mac; its terminals leave the list.
@@ -611,7 +671,7 @@ impl Lists {
     }
 
     fn all(&self) -> Vec<Info> {
-        self.local.iter().chain(self.hosts.values().flatten()).cloned().collect()
+        self.local.iter().flatten().chain(self.hosts.values().flatten()).cloned().collect()
     }
 }
 
@@ -655,6 +715,19 @@ mod tests {
         let all = lists.listed(None, vec![]);
         assert_eq!(all, vec![info("devbox/b", "//devbox/y")]);
         assert!(lists.forget("devbox").is_empty());
+    }
+
+    #[test]
+    fn a_pocketd_has_answered_once_it_sent_a_list_even_an_empty_one_until_it_is_forgotten() {
+        let mut lists = Lists::default();
+        let answered = |lists: &Lists| [None, Some("devbox")].map(|host| lists.answered(host));
+        assert_eq!(answered(&lists), [false, false]);
+        lists.listed(None, vec![]);
+        assert_eq!(answered(&lists), [true, false]);
+        lists.listed(Some("devbox"), vec![]);
+        assert_eq!(answered(&lists), [true, true]);
+        lists.forget("devbox");
+        assert_eq!(answered(&lists), [true, false]);
     }
 
     #[test]
@@ -703,6 +776,54 @@ mod tests {
 
         assert!(!tag_event("devbox", &mut Event::Paired("iPhone".into())));
         assert!(tag_event("devbox", &mut Event::Providers { providers: Vec::new() }), "a host's agents are its own to report");
+    }
+
+    #[test]
+    fn a_hosts_automations_and_runs_are_named_as_the_hosts() {
+        let snapshot: Value = serde_json::from_str(include_str!("../../../../pocketd/internal/proto/testdata/golden/server/automations.json")).unwrap();
+        let mut ev = Event::Automations {
+            automations: serde_json::from_value(snapshot["automations"].clone()).unwrap(),
+            runs: serde_json::from_value(snapshot["runs"].clone()).unwrap(),
+        };
+        assert!(tag_event("devbox", &mut ev));
+        let Event::Automations { automations, runs } = ev else { unreachable!() };
+        assert_eq!((automations[0].id.as_str(), automations[0].folder.as_str()), ("devbox/au1", "//devbox/Users/me/app"));
+        assert_eq!((automations[0].bound.as_str(), automations[0].created_by.as_str()), ("", ""), "no session is not the host's");
+        assert_eq!((runs[0].automation_id.as_str(), runs[0].agent_id.as_str()), ("devbox/au1", "devbox/a1"));
+        assert_eq!((runs[0].worktree.as_str(), runs[1].worktree.as_str()), ("//devbox/Users/me/app-wt/review-prs", ""));
+        assert!(tag_event("devbox", &mut Event::AutomationError("Still working".into())), "a refusal there is the user's to see");
+    }
+
+    #[test]
+    fn an_automation_is_saved_and_changed_on_the_machine_its_folder_is_on() {
+        let (out, here, there) = outboxes();
+        let draft = |id: Option<&str>, folder: &str| AutomationDraft {
+            id: id.map(String::from),
+            name: "Nightly".into(),
+            prompt: "Look".into(),
+            provider: "claude".into(),
+            folder: folder.into(),
+            schedule: agents::automations::Schedule::Webhook,
+            enabled: true,
+            access: String::new(),
+            new_worktree: false,
+            base: String::new(),
+            model: String::new(),
+            effort: String::new(),
+            time_zone: String::new(),
+        };
+        assert!(out.automation_save(draft(None, "//devbox/home/me/app")));
+        assert!(out.automation_save(draft(Some("devbox/au1"), "//devbox/home/me/app")));
+        assert!(out.automation_enable("devbox/au1", false) && out.automation_run("devbox/au1") && out.automation_delete("devbox/au1"));
+        let sent: Vec<Value> = there.try_iter().collect();
+        assert_eq!((&sent[0]["automation"]["folder"], sent[0]["automation"].get("id")), (&json!("/home/me/app"), None));
+        assert_eq!(sent[1]["automation"]["id"], "au1");
+        assert!(sent[2..].iter().all(|m| m["automationId"] == "au1"));
+        assert!(here.try_recv().is_err());
+
+        assert!(out.automation_save(draft(Some("au1"), "/me/app")) && out.automation_run("au1"));
+        assert_eq!(here.try_iter().map(|m| m["type"].clone()).collect::<Vec<_>>(), [json!("automation.save"), json!("automation.run")]);
+        assert!(!out.automation_save(draft(None, "//gone/app")) && !out.automation_run("gone/au1"));
     }
 
     #[test]

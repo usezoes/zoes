@@ -283,6 +283,7 @@ type AgentSummary struct {
 	Error      string `json:"error,omitempty"`
 	Attached   bool   `json:"attached"`
 	Restore    string `json:"restore,omitempty"`
+	Waking     bool   `json:"waking,omitempty"`
 	Compacting bool   `json:"compacting,omitempty"`
 	Pinned     bool   `json:"pinned,omitempty"`
 	RemoteURL  string `json:"remoteUrl,omitempty"`
@@ -337,6 +338,11 @@ type Goal struct {
 	Status      string `json:"status"`
 	TokensUsed  int64  `json:"tokensUsed,omitempty"`
 	TokenBudget int64  `json:"tokenBudget,omitempty"`
+	// StartedAt is when it would have begun had it never paused, in Unix ms; 0 while it isn't active.
+	StartedAt int64 `json:"startedAt,omitempty"`
+	// Unmet is why Claude's judge last found it unmet, at CheckedAt; Codex has no judge.
+	Unmet     string `json:"unmet,omitempty"`
+	CheckedAt int64  `json:"checkedAt,omitempty"`
 }
 
 type PermissionRequest struct {

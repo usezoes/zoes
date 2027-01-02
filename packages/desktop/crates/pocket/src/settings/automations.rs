@@ -1,9 +1,8 @@
-use super::catalog::{Look, Setting};
+use super::catalog::{Config, Look, Setting};
 use super::deferred::with_window;
 use super::fields::{Bounds, NumberField, Unit, spoken};
 use super::{Settings, SettingsEvent, action, card, field_box, row};
 use crate::automations::logic::{stamp, up_next};
-use crate::desktop::Desktop;
 use crate::util::now_ms;
 use agents::automations::Automation;
 use chrono::Local;
@@ -55,7 +54,9 @@ pub(super) const ROWS: &[Setting] = &[
         |s, i| s.automations.agent = LaunchPick::PROVIDERS[i].into(),
     )
     .hint("The agent a new automation starts with")
-    .offers(super::agents::offered_provider),
+    .names(&LaunchPick::PROVIDERS)
+    .offers(super::agents::offered_provider)
+    .user_only(),
     Setting::custom("automation-schedule", DEFAULTS, "Schedule", |d, s, cx| d.schedule_row(s, cx))
         .resets(
             |s| format!("{}, {} days", s.automations.time, s.automations.days.len()),
@@ -72,7 +73,8 @@ pub(super) const ROWS: &[Setting] = &[
         |s| ACCESSES.iter().position(|a| *a == s.automations.access).unwrap_or(1),
         |s, i| s.automations.access = ACCESSES[i].into(),
     )
-    .hint(concat!("Ask pauses the run until you approve it from the ", channel::this_machine!(bare), " or phone")),
+    .hint(concat!("Ask pauses the run until you approve it from the ", channel::this_machine!(bare), " or phone"))
+    .user_only(),
     Setting::switch("automation-worktree", DEFAULTS, "Run in a new worktree", |s| s.automations.new_worktree, |s, on| s.automations.new_worktree = on)
         .hint("Each run gets its own worktree and branch"),
     Setting::switch(
@@ -83,7 +85,7 @@ pub(super) const ROWS: &[Setting] = &[
         |s, on| s.automations.grace_hours = if on { CATCH_UP } else { 0 },
     )
     .hint(concat!("Runs a missed schedule once when the ", channel::this_machine!(bare), " wakes"))
-    .effect(set_grace),
+    .mirrors(grace),
     Setting::choice(
         "missed-grace",
         "Missed runs",
@@ -95,7 +97,7 @@ pub(super) const ROWS: &[Setting] = &[
     )
     .hint(concat!("Older missed runs are skipped, as when the ", channel::this_machine!(bare), " was asleep"))
     .under(|s| s.automations.grace_hours > 0)
-    .effect(set_grace),
+    .mirrors(grace),
     Setting::stepper(
         "run-history",
         "History",
@@ -107,15 +109,15 @@ pub(super) const ROWS: &[Setting] = &[
     )
     .hint("Per automation; older runs leave the list")
     .advanced()
-    .effect(|d, cx| d.set_host("automations.history", d.store.automations.history.to_string(), cx)),
+    .mirrors(|s| ("automations.history".into(), s.automations.history.to_string())),
 ];
 
 fn grace_index(hours: u32) -> usize {
     GRACE.iter().position(|h| *h == hours).unwrap_or(2)
 }
 
-fn set_grace(d: &mut Desktop, cx: &mut Context<Desktop>) {
-    d.set_host("automations.graceHours", d.store.automations.grace_hours.to_string(), cx)
+fn grace(s: &Store) -> Config {
+    ("automations.graceHours".into(), s.automations.grace_hours.to_string())
 }
 
 /// "3 automations · next run Thu 09:00".
@@ -185,7 +187,7 @@ impl Settings {
         let (title, line) = if starting {
             (t("Starting Zoes\u{2019}s background service\u{2026}").to_string(), t("This usually takes a few seconds").to_string())
         } else {
-            let missed = missed(&self.side.automations.items, now_ms());
+            let missed = missed(self.side.automations.local(), now_ms());
             (t("Zoes\u{2019}s background service is off").to_string(), off_line(missed, self.store.automations.grace_hours > 0))
         };
         let start = (!starting)
@@ -219,7 +221,7 @@ impl Settings {
     }
 
     fn runs_row(&mut self, cx: &mut Context<Self>) -> Div {
-        let items = &self.side.automations.items;
+        let items = self.side.automations.local();
         let next = up_next(items, 1).first().map(|&i| stamp(items[i].next_run_at, now_ms(), &Local));
         let title = div().flex().items_center().gap(px(8.)).child(ui::dot(8., SUCCESS)).child(t("Zoes's background service is on"));
         let open = self.side.can_open_automations.then(|| {

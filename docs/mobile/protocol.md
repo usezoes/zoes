@@ -299,7 +299,8 @@ PR = {number, title, url, state:"OPEN"|"CLOSED"|"MERGED", draft, base, head,
    // mtime = unix ms here and in fs.read, as hostop.List
 
 → {type:"fs.read", id, tree, path, max?:int, agentId?}          // max default 524288 for text
-   // With agentId, path must be absolute and match an image embedded as ![alt](path) in that session
+   // With agentId, path must be absolute and match an image embedded as ![alt](path) in that session,
+   //   or an image listed under the "# Attached images" that ends one of that session's prompts,
    //   or the exact .html/.htm path returned by a successful Zoes html_render call in that session,
    //   or the exact .html/.htm path the agent's reply links as [text](path) or names in a code span.
    //   Nothing in a code block counts as a link.
@@ -308,7 +309,7 @@ PR = {number, title, url, state:"OPEN"|"CLOSED"|"MERGED", draft, base, head,
    text?, truncated?:bool, language?, mime?, data?}             // data = base64 image bytes (≤20 MB)
    // decided from stat first (preview.rs classify). text: the first max bytes, cut back to a whole character,
    //   truncated:true when the file is longer; binary = a NUL in the first 8 KiB or not UTF-8.
-   // image (png jpg jpeg gif webp bmp ico): data + mime. svg is text with mime "image/svg+xml".
+   // image (png jpg jpeg gif webp heic bmp ico): data + mime. svg is text with mime "image/svg+xml".
    // tooLarge: an image over 20 MB, or text over 16 MB. unreadable: missing, a folder, or not a regular file.
 
 → {type:"fs.search", id, tree, query, limit?:int}               // limit default 50

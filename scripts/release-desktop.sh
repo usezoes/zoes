@@ -49,6 +49,7 @@ build() {
       exe=.exe
       ;;
   esac
+  cp "$DESKTOP/vendor/tinyasr/LICENSE" "$OUT/Zoes/tinyasr-LICENSE"
   (cd "$ROOT/packages/pocketd" && CGO_ENABLED=1 GOOS="${PLATFORM%-*}" GOARCH="${PLATFORM#*-}" CC="$cc" go build -trimpath \
     -ldflags "-s -w -X main.version=$VERSION -X pocketd/internal/config.channel=release -X pocketd/internal/crashreport.dsn=${ZOES_SENTRY_DSN:-}" -o "$OUT/Zoes/pocketd$exe" ./cmd/pocketd)
 }

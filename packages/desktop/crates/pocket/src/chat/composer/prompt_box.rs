@@ -91,18 +91,9 @@ impl ComposerState {
         } else {
             None
         };
-        let voice = (!view_only)
-            .then(|| {
-                voice::control(
-                    &cx.entity(),
-                    &self.voice,
-                    voice::Target::Chat(agent.id.clone()),
-                    voice::Recipient::chat(agent),
-                    id(format!("chat-mic:{terminal}")),
-                    cx.reduce_motion(),
-                )
-            })
-            .flatten();
+        let (host, target) = (cx.entity(), voice::Target::Chat(agent.id.clone()));
+        let voice = (!view_only).then(|| voice::control(&host, self, target.clone(), id(format!("chat-mic:{terminal}")), cx.reduce_motion(), cx)).flatten();
+        let hint = (!view_only).then(|| voice::hint(&host, self, &target, cx)).flatten();
         let attach = (!view_only).then(|| {
             attachments::attach_button(
                 id(format!("chat-attach:{terminal}")),
@@ -156,21 +147,22 @@ impl ComposerState {
             }
         };
         let accept_right = accept.clone();
-        let text = crate::composer::prompt_text().child(input);
+        let text = crate::composer::prompt_text().child(voice::hinted(input, hint, typed.is_empty()));
         let divider = attach.is_some().then(crate::composer::well::divider);
         // The bar's padding around a send button's height, so it stands as tall with no button as with one.
         let bar = crate::composer::prompt_bar()
             .min_h(px(4. + send_button::SIZE + 11.))
             .children(attach)
             .children(divider)
-            .children(self.goal_pill(agent, view_only, cx))
+            .children(self.goal_pill(agent, view_only, window, cx))
             .child(self.model_pill(&pill, cx))
             .children(map)
             .child(div().flex_1().min_w_0().truncate().text_right().text_size(px(12.)).text_color(TEXT_4).children(ghost.map(|_| "Tab to use the suggestion")))
             .children(access.map(|shown| self.access_pill(&agent.id, shown, cx)))
             .children(voice)
             .children(send);
-        crate::composer::rich::rich_keys(&self.input, frame_on(self.suggest_keys(listed, div(), cx), typing), cx)
+        let framed = voice::folds(frame_on(self.suggest_keys(listed, div(), cx), typing), &host, self, &target);
+        crate::composer::rich::rich_keys(&self.input, framed, cx)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -183,7 +175,7 @@ impl ComposerState {
                     if this.cancel_dictation(&dictating, window, cx) {
                         return cx.stop_propagation();
                     }
-                    if this.draft.escape_account() || this.draft.escape_model() {
+                    if this.draft.escape_account() || this.draft.escape_goal() || this.draft.escape_model() {
                         cx.stop_propagation();
                         return cx.notify();
                     }

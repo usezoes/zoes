@@ -4,8 +4,9 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, Bounds, ClickEvent, ContentMask, Element, ElementId, Entity, Global,
     GlobalElementId, Hitbox, HitboxBehavior, Img, InspectorElementId, InteractiveElement,
-    IntoElement, LayoutId, MouseButton, ParentElement, Pixels, Refineable as _, SharedString,
-    Stateful, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div, point, px,
+    IntoElement, LayoutId, MouseButton, MouseUpEvent, ParentElement, Pixels, Point,
+    Refineable as _, SharedString, Stateful, StatefulInteractiveElement as _, StyleRefinement,
+    Styled, Window, div, point, px,
 };
 
 use crate::StyledExt;
@@ -250,6 +251,40 @@ pub(super) fn linked_image(
             cx.stop_propagation();
             handle_link_click(&aux_handler, aux_url.clone(), event.clone(), window, cx);
         })
+}
+
+/// The farthest a press slips before its release and still clicks a link, even over a letter.
+const CLICK_SLIP: f64 = 4.;
+
+/// Ends the press that `up` released on a link of `view`, and says whether it
+/// clicked the link rather than selected text, by a drag, a shift-click or
+/// several clicks. `on_link` tells whether a point is on that link.
+pub(crate) fn end_link_press(
+    view: Option<&Entity<TextViewState>>,
+    up: &MouseUpEvent,
+    on_link: impl Fn(Point<Pixels>) -> bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let (multi_click, points) = view.map_or((false, None), |view| {
+        let view = view.read(cx);
+        (view.has_view_selection(), view.selection_points(cx))
+    });
+    let selected = points.is_some_and(|(from, to)| {
+        up.modifiers.shift
+            || (up.button == MouseButton::Left && !on_link(from))
+            || ((to - from).magnitude() > CLICK_SLIP
+                && !TextSelection::selected_text(window, cx).trim().is_empty())
+    });
+    if multi_click || selected {
+        return false;
+    }
+    if up.button == MouseButton::Left {
+        TextSelection::collapse(window, cx);
+    } else {
+        TextSelection::end(window, cx);
+    }
+    true
 }
 
 pub(crate) fn handle_link_click(
@@ -2516,6 +2551,82 @@ mod tests {
         for text in ["Cell A", "Cell B", "Cell C", "Cell D"] {
             assert!(copied.contains(text), "{text} not in {copied:?}");
         }
+    }
+
+    /// A pointer move over the text redraws it without its `TextView`.
+    #[gpui::test]
+    fn a_selection_stays_painted_as_the_pointer_moves_over_the_text(cx: &mut TestAppContext) {
+        const SELECTION: u32 = 0xf020b0;
+
+        struct SelectionRoot {
+            text_view: Entity<TextViewState>,
+        }
+
+        impl Render for SelectionRoot {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size(px(520.)).child(crate::TextSelectionLayer).child(
+                    TextView::new(&self.text_view).scrollable(true).style(
+                        TextViewStyle::default().with_selection(gpui::rgb(SELECTION).into()),
+                    ),
+                )
+            }
+        }
+
+        cx.update(crate::init);
+        let (root, cx) = cx.add_window_view(|_, cx| SelectionRoot {
+            text_view: cx.new(|cx| {
+                TextViewState::markdown(
+                    "A paragraph of text.\n\n| Name | Notes |\n| --- | --- |\n| one | two three |",
+                    cx,
+                )
+            }),
+        });
+        let cx: &mut VisualTestContext = cx;
+        cx.run_until_parked();
+        // Not refreshed, so each frame draws only what changed.
+        let draw = |cx: &mut VisualTestContext| {
+            cx.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                let selection: gpui::Background = gpui::rgb(SELECTION).into();
+                window
+                    .painted_quads()
+                    .into_iter()
+                    .filter(|quad| quad.background == selection)
+                    .map(|quad| quad.bounds)
+                    .collect::<Vec<_>>()
+            })
+        };
+        draw(cx);
+        let text_bounds = root.read_with(cx, |root, cx| {
+            root.text_view.read(cx).selection_adapter.text_bounds()
+        });
+        assert_eq!(text_bounds.len(), 5, "{text_bounds:?}");
+
+        for text in [text_bounds[0], text_bounds[4]] {
+            let at = |x: f32| point(text.left() + px(x), text.center().y);
+            cx.simulate_mouse_down(at(2.), MouseButton::Left, Modifiers::default());
+            draw(cx);
+            cx.simulate_mouse_move(at(40.), MouseButton::Left, Modifiers::default());
+            draw(cx);
+            cx.simulate_mouse_up(at(40.), MouseButton::Left, Modifiers::default());
+            let selected = draw(cx);
+            assert_eq!(selected.len(), 1, "{selected:?}");
+            let copied = cx.update(|window, cx| crate::TextSelection::selected_text(window, cx));
+            assert!(!copied.trim().is_empty());
+
+            for over in text_bounds.iter().map(|bounds| bounds.center()) {
+                cx.simulate_mouse_move(over, None, Modifiers::default());
+                assert_eq!(draw(cx), selected, "the pointer at {over:?}");
+            }
+            assert_eq!(
+                cx.update(|window, cx| crate::TextSelection::selected_text(window, cx)),
+                copied
+            );
+        }
+        root.read_with(cx, |root, cx| {
+            let recorded = root.text_view.read(cx).selection_adapter.text_bounds();
+            assert_eq!(recorded, text_bounds, "a frame records its text once");
+        });
     }
 
     /// Text in a right-aligned or centered column is selected where it is
@@ -5282,6 +5393,220 @@ mod tests {
         assert!(clicks[1].1.is_middle_click());
         assert!(clicks[2].1.is_right_click());
         assert_eq!(cx.opened_url(), None);
+    }
+
+    struct LinkClicksRoot {
+        state: Entity<TextViewState>,
+        clicks: usize,
+    }
+
+    impl Render for LinkClicksRoot {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let root = cx.entity();
+            let extensions = crate::text::MarkdownExtensions::default().plugin(
+                crate::text::markdown_ext::TestInlinePlugin::new("math")
+                    .parse_with(|node, _| {
+                        matches!(node, markdown::mdast::Node::InlineMath(_))
+                            .then(|| super::super::MarkdownNode::new("math", ()).text("formula"))
+                    })
+                    .render_with(|_, _, _, _| {
+                        Some(super::super::InlineElement::new(div().child("formula")))
+                    }),
+            );
+            div().w(px(300.)).child(crate::TextSelectionLayer).child(
+                TextView::new(&self.state)
+                    .selectable(true)
+                    .markdown_extensions(extensions)
+                    .on_link_click(move |_, _, _, cx| root.update(cx, |root, _| root.clicks += 1)),
+            )
+        }
+    }
+
+    /// A window showing `markdown`, and the bounds of its first run of text.
+    fn link_clicks<'a>(
+        markdown: &'static str,
+        cx: &'a mut TestAppContext,
+    ) -> (
+        Entity<LinkClicksRoot>,
+        &'a mut VisualTestContext,
+        Bounds<Pixels>,
+    ) {
+        cx.update(crate::init);
+        let (root, cx) = cx.add_window_view(|_, cx| LinkClicksRoot {
+            state: cx.new(|cx| TextViewState::markdown(markdown, cx)),
+            clicks: 0,
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = root.read_with(cx, |root, cx| {
+            root.state.read(cx).selection_adapter.text_bounds()[0]
+        });
+        (root, cx, bounds)
+    }
+
+    /// A left press at `at` that slips `(x, y)` pixels before its release, with a frame after each event.
+    fn slipped_click(at: gpui::Point<Pixels>, (x, y): (f32, f32), cx: &mut VisualTestContext) {
+        let to = at + point(px(x), px(y));
+        cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    fn a_slipped_click_opens(link: &'static str, cx: &mut TestAppContext) {
+        for slip in [(0., 0.), (0.5, 0.), (2., 1.), (-3., 2.), (4., 0.), (0., 6.)] {
+            // Eight starts a pixel apart, so some slips cross the middle of a letter and select it.
+            for from in 10..18 {
+                let (root, cx, bounds) = link_clicks(link, cx);
+                let at = point(bounds.left() + px(from as f32), bounds.center().y);
+                slipped_click(at, slip, cx);
+                root.read_with(cx, |root, cx| {
+                    let got = (root.clicks, root.state.read(cx).selected_text());
+                    assert_eq!(
+                        got,
+                        (1, String::new()),
+                        "pressed at {from}, slipped {slip:?}"
+                    );
+                });
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn a_slipped_click_on_a_link_opens_it_and_selects_nothing(cx: &mut TestAppContext) {
+        a_slipped_click_opens("[example](https://example.com)", cx);
+    }
+
+    #[gpui::test]
+    fn a_slipped_click_on_a_linked_object_opens_it_and_selects_nothing(cx: &mut TestAppContext) {
+        a_slipped_click_opens("[$x$](https://example.com)", cx);
+    }
+
+    #[gpui::test]
+    fn a_drag_over_a_link_selects_its_text_without_opening_it(cx: &mut TestAppContext) {
+        for from in 10..18 {
+            let (root, cx, bounds) = link_clicks("[example](https://example.com)", cx);
+            let at = point(bounds.left() + px(from as f32), bounds.center().y);
+            slipped_click(at, (5., 0.), cx);
+            root.read_with(cx, |root, cx| {
+                let selected = !root.state.read(cx).selected_text().trim().is_empty();
+                assert_eq!(root.clicks, usize::from(!selected), "pressed at {from}");
+            });
+        }
+        let (root, cx, bounds) = link_clicks("[example](https://example.com)", cx);
+        slipped_click(
+            point(bounds.left() + px(1.), bounds.center().y),
+            (30., 0.),
+            cx,
+        );
+        root.read_with(cx, |root, cx| {
+            let selected = root.state.read(cx).selected_text();
+            assert!("example".starts_with(selected.trim()) && !selected.trim().is_empty());
+            assert_eq!(root.clicks, 0);
+        });
+    }
+
+    #[gpui::test]
+    fn a_shift_click_selects_from_a_link_just_clicked(cx: &mut TestAppContext) {
+        for slip in [(0., 0.), (0.5, 0.), (0., 6.), (4., 0.)] {
+            for from in 10..18 {
+                let (root, cx, bounds) =
+                    link_clicks("Some words [example](https://example.com)", cx);
+                let link = point(bounds.right() - px(from as f32), bounds.center().y);
+                slipped_click(link, slip, cx);
+                let start = point(bounds.left() + px(1.), bounds.center().y);
+                cx.simulate_click(start, Modifiers::shift());
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+                root.read_with(cx, |root, cx| {
+                    let selected = root.state.read(cx).selected_text();
+                    assert!(
+                        selected.starts_with("Some words"),
+                        "pressed at {from}, slipped {slip:?}: {selected:?}"
+                    );
+                });
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn a_shift_click_beside_the_last_click_on_a_link_selects(cx: &mut TestAppContext) {
+        for from in 10..18 {
+            let (root, cx, bounds) = link_clicks("[example](https://example.com)", cx);
+            let at = point(bounds.left() + px(from as f32), bounds.center().y);
+            cx.simulate_click(at, Modifiers::default());
+            cx.simulate_click(at + point(px(4.), px(0.)), Modifiers::shift());
+            root.read_with(cx, |root, _| {
+                assert_eq!(root.clicks, 1, "pressed at {from}")
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn a_drag_from_beside_a_link_does_not_open_it(cx: &mut TestAppContext) {
+        let (root, cx, bounds) = link_clicks("[example](https://example.com)", cx);
+        for gap in [1., 30.] {
+            let beside = point(bounds.right() + px(gap), bounds.center().y);
+            slipped_click(beside, (-gap - 1., 0.), cx);
+            root.read_with(cx, |root, _| assert_eq!(root.clicks, 0, "{gap} beside"));
+        }
+    }
+
+    #[gpui::test]
+    fn a_middle_click_on_a_link_keeps_the_selection(cx: &mut TestAppContext) {
+        let selected = |root: &Entity<LinkClicksRoot>, cx: &mut VisualTestContext| {
+            root.read_with(cx, |root, cx| root.state.read(cx).selected_text())
+        };
+        let mut kept = 0;
+        for from in 0..8 {
+            let (root, cx, bounds) = link_clicks("Some words [example](https://example.com)", cx);
+            let at = point(bounds.left() + px(from as f32), bounds.center().y);
+            slipped_click(at, (4., 0.), cx);
+            let before = selected(&root, cx);
+            let link = point(bounds.right() - px(10.), bounds.center().y);
+            cx.simulate_mouse_down(link, MouseButton::Middle, Modifiers::default());
+            cx.simulate_mouse_up(link, MouseButton::Middle, Modifiers::default());
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(selected(&root, cx), before, "pressed at {from}");
+            root.read_with(cx, |root, _| assert_eq!(root.clicks, 1));
+            kept += usize::from(!before.trim().is_empty());
+        }
+        assert!(kept > 0, "no slip selected a letter");
+    }
+
+    #[gpui::test]
+    fn a_link_opens_on_a_click_right_after_text_was_selected(cx: &mut TestAppContext) {
+        let (root, cx, bounds) = link_clicks("Some words [example](https://example.com)", cx);
+        slipped_click(
+            point(bounds.left() + px(1.), bounds.center().y),
+            (30., 0.),
+            cx,
+        );
+        let link = point(bounds.right() - px(10.), bounds.center().y);
+        // Both in one update: a quick click is released before the frame that shows the selection gone.
+        cx.update(|window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::MouseDown(MouseDownEvent {
+                    position: link,
+                    modifiers: Modifiers::default(),
+                    button: MouseButton::Left,
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                gpui::PlatformInput::MouseUp(MouseUpEvent {
+                    position: link,
+                    modifiers: Modifiers::default(),
+                    button: MouseButton::Left,
+                    click_count: 1,
+                }),
+                cx,
+            );
+        });
+        root.read_with(cx, |root, _| assert_eq!(root.clicks, 1));
     }
 
     #[gpui::test]

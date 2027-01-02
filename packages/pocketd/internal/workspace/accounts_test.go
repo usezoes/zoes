@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"pocketd/internal/accounts"
@@ -70,4 +71,27 @@ func TestASlowLookupForAgyDoesNotHoldTheList(t *testing.T) {
 	if waited := time.Since(start); waited > 700*time.Millisecond {
 		t.Fatalf("the list waited %v", waited)
 	}
+}
+
+func TestAccountListReusesUsageForEightMinutes(t *testing.T) {
+	s := &accounts.Store{Root: t.TempDir(), Home: t.TempDir()}
+	probes := 0
+	s.Agy = func() (string, []string, bool) {
+		probes++
+		return "", nil, false
+	}
+	l := &AccountList{Store: s, Running: func(string, string) int { return 0 }}
+	synctest.Test(t, func(t *testing.T) {
+		l.List(t.Context(), "")
+		time.Sleep(8*time.Minute - time.Second)
+		l.List(t.Context(), "")
+		if probes != 1 {
+			t.Fatalf("after 7m59s: %d probes, want 1", probes)
+		}
+		time.Sleep(2 * time.Second)
+		l.List(t.Context(), "")
+		if probes != 2 {
+			t.Fatalf("after 8m01s: %d probes, want 2", probes)
+		}
+	})
 }

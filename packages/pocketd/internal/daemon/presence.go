@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"pocketd/internal/accounts"
@@ -52,10 +53,14 @@ type presence struct {
 	unfollow   context.CancelFunc
 	asks       map[string]int // open permission requests by permissionKey
 	launch     state.Launch
-	hooked     bool   // a SessionStart came; a restored Agent has its Conversation before that
-	reported   bool   // an OSC 7501 report came: status is theirs, not the hooks'
-	heard      int    // reports and prompts so far, so a Stop hook can tell none followed it
-	typed      bool   // the user started it in a shell: Pocket never restarts it
+	hooked     bool // a SessionStart came; a restored Agent has its Conversation before that
+	reported   bool // an OSC 7501 report came: status is theirs, not the hooks'
+	heard      int  // reports and prompts so far, so a Stop hook can tell none followed it
+	typed      bool // the user started it in a shell: Pocket never restarts it
+	picked     bool // the user picked its account
+	left       *state.Left
+	stuck      bool   // its turn ended at a limit, with no account to move to
+	woken      bool   // an agent or an automation sent its last message, which can't go to another agent
 	resend     string // what it is sent once it switches at its account's limit
 	drafted    bool   // Claude's input may hold text the user typed
 	stashed    bool   // Claude holds a draft put aside with Ctrl+S
@@ -73,7 +78,7 @@ type presence struct {
 	report sync.Mutex
 }
 
-func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) *presence {
+func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) {
 	ctx, cancel := context.WithCancel(context.Background())
 	argv, s := invoked(p.Argv), (*stream)(nil)
 	if inner := piped(argv); inner != nil {
@@ -94,10 +99,15 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 		return c
 	}
 	origin := t.TakeOrigin()
-	h := d.adopt(pr, driver)
+	h, ok := d.adopt(pr, driver)
+	if !ok {
+		cancel()
+		return
+	}
 	if h != nil {
 		pr.a = h.a
 		pr.previous = h.saved.Previous
+		pr.picked, pr.left, pr.woken = h.saved.AccountPicked, h.saved.Left, h.woken
 		pr.handoffEpoch = pr.a.Timeline.HandoffEpoch()
 		if pr.a.Provider() != provider {
 			pr.a.ChangeProvider(provider, h.saved.Launch.Model, h.saved.Account)
@@ -111,7 +121,7 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 		pr.launch = l
 	}
 	// A handed-down agent never restarted, so a switch since its launch outlives the argv.
-	if h != nil && (h.carried || h.saved.SwitchingProvider) && h.saved.Launch != nil {
+	if h != nil && (h.carried || h.saved.SwitchingProvider || h.saved.Sleeping) && h.saved.Launch != nil {
 		pr.launch = *h.saved.Launch
 	}
 	pr.a.SetTerminal(info.ID)
@@ -124,7 +134,11 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 		pr.a.SetModel(pr.launch.Model)
 	}
 	if d.Accounts != nil {
-		pr.a.SetAccount(d.Accounts.Of(provider, p.Env))
+		account := d.Accounts.Of(provider, p.Env)
+		pr.a.SetAccount(account)
+		if s != nil && provider == providers.Claude.ID && d.canReportClaudeUsage(p.Env) {
+			s.reportUsage = d.Accounts.Reporter(provider, storeAccount(account))
+		}
 	}
 	if origin != "" {
 		pr.a.SetOrigin(origin)
@@ -137,7 +151,7 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 	d.present[info.ID] = pr
 	d.mu.Unlock()
 	d.catchUp(pr)
-	return pr
+	d.attach(pr)
 }
 
 // launched reads the launch of provider's agent from the command line pocketd
@@ -189,8 +203,12 @@ func (d *Daemon) Running(provider, id string) int {
 // place names the Project and Worktree pr's Terminal was opened in. The
 // branch can move under a running agent, so each turn end places it again.
 func (d *Daemon) place(pr *presence) {
-	p, _ := worktree.Find(d.Registry.Load(), pr.t.Info().Cwd)
-	pr.a.SetLocation(p.Project, p.ProjectID, p.Tree, p.Worktree, p.Branch, p.Main)
+	d.placeAgent(pr.a, pr.t.Info().Cwd)
+}
+
+func (d *Daemon) placeAgent(a *agent.Agent, cwd string) {
+	p, _ := worktree.Find(d.Registry.Load(), cwd)
+	a.SetLocation(p.Project, p.ProjectID, p.Tree, p.Worktree, p.Branch, p.Main)
 }
 
 // cleared is a turn the user stopped: it ends like any other, so the agent may switch.
@@ -211,7 +229,13 @@ func (d *Daemon) cleared(pr *presence) {
 func (d *Daemon) turnEnded(pr *presence, failed bool) {
 	pr.a.TurnEnded(failed)
 	d.place(pr)
-	go d.switchPending(pr)
+	if !failed {
+		pr.kept()
+	}
+	go func() {
+		d.unstick(pr)
+		d.switchPending(pr)
+	}()
 }
 
 // StopSettle is how long Claude has to mark a stop in its transcript.
@@ -438,8 +462,13 @@ func (pr *presence) save(e *state.Terminal) {
 	}
 	pr.mu.Lock()
 	launch := pr.launch
+	e.AccountPicked, e.Left = pr.picked, pr.left
 	e.TranscriptPath = pr.transcript
 	pr.mu.Unlock()
+	if e.Sleeping {
+		launch.Model = cmp.Or(s.Model, launch.Model)
+		launch.Effort = cmp.Or(s.Effort, launch.Effort)
+	}
 	e.Previous = pr.previousChats()
 	e.Provider, e.ConversationID, e.Launch = pr.provider, s.ProviderSessionID, &launch
 	e.AgentID, e.CreatedAt, e.UpdatedAt, e.Status, e.Failed, e.Origin, e.Pinned = s.ID, s.CreatedAt, s.UpdatedAt, pr.a.Turn(), s.Failed, s.Origin, s.Pinned
@@ -595,6 +624,7 @@ func (pr *presence) switched(model, effort string) {
 	pr.mu.Lock()
 	if model != "" {
 		pr.launch.Model = model
+		pr.left = nil
 	}
 	if effort != "" {
 		pr.launch.Effort = effort

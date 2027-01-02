@@ -57,7 +57,7 @@ struct QuestionSheet: View {
             }
             HStack(spacing: 10) {
                 Icon.edit.image(size: 16).font(.system(size: 14)).foregroundStyle(Palette.text3.color).accessibilityHidden(true)
-                TextField(wizard.currentPlaceholder, text: Binding(get: { wizard.currentTyped }, set: type), axis: .vertical)
+                TextField(wizard.currentPlaceholder, text: Binding(get: { wizard.currentTyped }, set: { type($0) }), axis: .vertical)
                     .lineLimit(1...4)
                     .textFieldStyle(.plain)
                     .font(Typography.body)

@@ -19,8 +19,10 @@ pub(super) const ROWS: &[Setting] = &[
         s.agents.enable(LaunchPick::PROVIDERS[i]);
     })
     .hint("Starts in a project that hasn't picked one, and in new agent tabs")
+    .names(&LaunchPick::PROVIDERS)
     .offers(offered_provider)
-    .shows(|s, live| index_of(s.agents.default_agent(live))),
+    .shows(|s, live| index_of(s.agents.default_agent(live)))
+    .user_only(),
     Setting::choice(
         "permission-mode",
         NEW,
@@ -30,8 +32,12 @@ pub(super) const ROWS: &[Setting] = &[
         |s| access_index(s.agents.access()),
         |s, i| s.agents.access = ACCESSES[i].into(),
     )
-    .hint("Agent's settings uses the agent's own config. Full skips every approval"),
-    Setting::switch("plan-mode", NEW, "Start in plan mode", |s| s.agents.plan, |s, on| s.agents.plan = on).hint("For providers that support plan mode"),
+    .hint("Agent's settings uses the agent's own config. Full skips every approval")
+    .names(&ACCESSES)
+    .user_only(),
+    Setting::switch("plan-mode", NEW, "Start in plan mode", |s| s.agents.plan, |s, on| s.agents.plan = on)
+        .hint("For providers that support plan mode")
+        .user_only(),
     Setting::switch("start-as-chat", NEW, "Start as a chat", |s| s.agents.start_as_chat, |s, on| s.agents.start_as_chat = on)
         .hint("Experimental. New chat in a tab's + menu always starts one"),
     Setting::choice(
@@ -73,7 +79,8 @@ pub(super) const ROWS: &[Setting] = &[
     )
     .hint("Paste only lets you edit before sending"),
     Setting::switch("suggest-next", "Composer", "Suggest a next message", |s| s.agents.suggest_next, |s, on| s.agents.suggest_next = on)
-        .hint("After a reply, an empty composer shows a likely follow-up. Tab inserts it. Each guess is a short model call on your account"),
+        .hint("After a reply, an empty composer shows a likely follow-up. Tab inserts it. Each guess is a short model call on your account")
+        .user_only(),
     Setting::choice(
         "add-to-chat-to",
         "Composer",
@@ -150,7 +157,7 @@ fn not_installed_label(n: usize) -> String {
 }
 
 /// Whether the switch can turn `provider` off: the last agent on offer stays on.
-fn can_disable(prefs: &store::prefs::agents::Agents, provider: &str, live: &::agents::Agents) -> bool {
+pub(super) fn can_disable(prefs: &store::prefs::agents::Agents, provider: &str, live: &::agents::Agents) -> bool {
     prefs.disabled.contains(provider) || prefs.offered(live) != [provider]
 }
 
@@ -162,7 +169,7 @@ pub(super) fn make_default(prefs: &mut store::prefs::agents::Agents, provider: &
 
 /// The command that installs a provider this build knows one for.
 fn install_command(provider: &str) -> Option<&'static str> {
-    providers::get(provider).map(|b| b.install.command).filter(|c| !c.is_empty())
+    Some(providers::install_command(provider, cfg!(windows))).filter(|c| !c.is_empty())
 }
 
 /// What Settings remembers of the Agents page itself.
@@ -377,7 +384,7 @@ mod tests {
         access_index, can_disable, install_command, listed_providers, make_default, not_installed_label, offered_provider, split_installed, status_line,
         status_source, toggle_enabled,
     };
-    use agents::providers::ProviderInfo;
+    use agents::providers::{self, ProviderInfo};
     use store::Store;
 
     #[test]
@@ -469,8 +476,8 @@ mod tests {
 
     #[test]
     fn only_a_provider_this_build_knows_an_install_for_offers_install() {
-        assert_eq!(install_command("claude"), Some("curl -fsSL https://claude.ai/install.sh | bash"));
-        assert!(install_command("grok").is_some());
+        assert_eq!(install_command("claude"), Some(providers::install_command("claude", cfg!(windows))));
+        assert_eq!(install_command("pi"), Some("npm i -g @earendil-works/pi-coding-agent"));
         assert_eq!(install_command("nobody"), None);
     }
 

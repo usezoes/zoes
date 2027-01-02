@@ -501,3 +501,50 @@ private func waitFor(_ done: @MainActor () -> Bool) async throws {
     #expect(sent.map(\.path) == ["/home/dev/app/out/report.pdf", "/home/dev/app/out/missing.pdf", "out/missing.pdf", "out/report.pdf"])
     #expect(sent.map(\.agentId) == ["devbox/a1", "devbox/a1", nil, nil])
 }
+
+@Test("an image a reply shows inside a folder that is no project is asked for again by its whole path, naming the chat")
+@MainActor func readReplyImageOutsideAnyProject() async throws {
+    let png = Data([0x89, 0x50, 0x4E, 0x47])
+    let server = try await TestServer { peer, frame in
+        switch frame.message {
+        case .hello: peer.send(ServerFrame(id: frame.id, .helloOk(Sample.hello)))
+        case .fsRead(let r) where r.agentId != nil && r.path == "/scratch/out/shot.png":
+            peer.send(ServerFrame(id: frame.id, .fsRead(FsRead(tree: r.tree, path: r.path, kind: .image, size: 4, mtime: 1, data: png))))
+        case .fsRead: peer.send(ServerFrame(id: frame.id, .error(.init(message: "This folder isn't a project on your Mac", code: "not_a_tree"))))
+        default: break
+        }
+    }
+    defer { server.stop() }
+    let connection = DaemonConnection(config: .init(host: server.host, token: "t", clientId: "c"))
+    await connection.start()
+    defer { Task { await connection.stop() } }
+    for _ in 0..<200 where await !connection.isOnline { try await Task.sleep(for: .milliseconds(5)) }
+    let files = FilesStore(connection: connection)
+    #expect(await files.image(tree: "/scratch", path: "out/shot.png", agentId: "a1") == png)
+    #expect(await files.image(tree: "/scratch", path: "out/shot.png", agentId: "devbox/a1") == png)
+    #expect(await files.image(tree: "/scratch", path: "out/shot.png") == nil)
+    let sent = server.received.compactMap { if case .fsRead(let r) = $0.message { r } else { nil } }
+    #expect(sent.map(\.path) == ["out/shot.png", "/scratch/out/shot.png", "/scratch/out/shot.png", "out/shot.png"])
+    #expect(sent.map(\.agentId) == [nil, "a1", "devbox/a1", nil])
+    #expect(sent.allSatisfy { $0.bytes == nil }, "a file that isn't an image stays on the Mac")
+}
+
+@Test("an image uploaded from here shows by its path without asking the machine for it back")
+@MainActor func sentImage() async throws {
+    let server = try await TestServer { peer, frame in
+        switch frame.message {
+        case .hello: peer.send(ServerFrame(id: frame.id, .helloOk(Sample.hello)))
+        case .attachPut(let put): peer.send(ServerFrame(id: frame.id, .attachDone(AttachDone(uploadId: put.uploadId, path: "/att/a.png"))))
+        default: break
+        }
+    }
+    defer { server.stop() }
+    let connection = DaemonConnection(config: .init(host: server.host, token: "t", clientId: "c"))
+    await connection.start()
+    defer { Task { await connection.stop() } }
+    for _ in 0..<200 where await !connection.isOnline { try await Task.sleep(for: .milliseconds(5)) }
+    let files = FilesStore(connection: connection)
+    let path = try await files.upload(Data("png".utf8), name: "a.png")
+    #expect(await files.image(tree: "/project", path: path, agentId: "a1") == Data("png".utf8))
+    #expect(!server.received.contains { if case .fsRead = $0.message { true } else { false } })
+}

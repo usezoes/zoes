@@ -19,7 +19,7 @@ export default {
 		{ id: "remote-machines", title: "Remote machines", html: "<p>Orca can pair a Remote Orca Server, work on an SSH host, or give a worktree its own cloud VM, all on machines and cloud accounts you control.</p>\n<p>Zoes has one remote path: SSH. Add a Mac, Linux or Windows machine as a <a href=\"/docs/hosts\">host</a>, and Zoes installs its background service there over SSH, with your keys and <code>~/.ssh/config</code>. The host's projects and sessions show in the same sidebar, and their agents run on the host. You can also hand a running session to a connected host, with its code and conversation.</p>" },
 		{ id: "agents", title: "Agents", html: "<p>Orca works with any CLI agent: \"if it runs in a terminal, it runs in Orca.\" Its site names more than twenty, and it can move a session between chat and terminal without losing context.</p>\n<p>Zoes runs ten agent CLIs, each by name: Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent and Antigravity. Each one runs as a chat. Claude Code and Codex also run in a real terminal and still report Working, Needs you or Done from there. Zoes uses the CLIs you already signed in to; see <a href=\"/docs/agents\">Supported agents</a>.</p>" },
 		{ id: "status", title: "Status across every session", html: "<p>Orca's mobile companion notifies you when an agent needs you.</p>\n<p>In Zoes, status is the core of the window. Each session is Working, Needs you, Done, Failed or Idle. Sessions that need you, failed or finished light up in the sidebar, gather in the inbox, add to the Dock badge and send a notification, while Activity lists every session across projects. With a dozen agents running, that is the view you work from. See <a href=\"/docs/sessions\">Sessions and status</a>.</p>" },
-		{ id: "accounts-and-closing", title: "Accounts and closing the window", html: "<p>Orca needs no account for local use. Its relay, which reaches the phone when it is not on the same network as the desktop, uses an Orca account; without it the phone connects over a LAN or Tailscale. Orca's mobile docs also say closing the desktop app drops the phone connection.</p>\n<p>Zoes has no account at all. Sessions keep running after you close the window, because a background service owns the terminals. Zoes's iPhone app is coming soon; it pairs with your Mac over Tailscale.</p>" },
+		{ id: "accounts-and-closing", title: "Accounts and closing the window", html: "<p>Orca needs no account for local use. Its relay, which reaches the phone when it is not on the same network as the desktop, uses an Orca account; without it the phone connects over a LAN or Tailscale. Orca's mobile docs also say closing the desktop app drops the phone connection.</p>\n<p>Zoes has no account at all. Sessions keep running after you close the window, because a background service owns the terminals. Zoes's iPhone and iPad app is <a href=\"/download/ios\">on the App Store</a>; it pairs with your Mac over Tailscale.</p>" },
 		{ id: "automation", title: "Automation and scripting", html: "<p>Both apps have scheduled prompts and a CLI. Orca's CLI lets agents drive the environment, and it has GitHub and Linear task views.</p>\n<p>Zoes's <a href=\"/docs/automations\">automations</a> keep firing while the window is closed. The <a href=\"/docs/board\">Board</a> holds tickets across projects, and starting one creates a worktree and a session. A chat can <a href=\"/docs/delegation\">delegate work</a> to other sessions. The <a href=\"/docs/cli\">zoes command</a> and its agent skill start sessions, send prompts and manage tickets:</p>\n<pre><code>zoes session create --new-worktree --provider codex --prompt \"Fix the flaky login test\"\nanywhere session wait &lt;id&gt; &amp;&amp; echo ready for review\nanywhere ticket create --project app --start \"Cache the avatar images\"</code></pre>" },
 	],
 	table: [
@@ -34,7 +34,7 @@ export default {
 		["Scheduled prompts", "Automations that fire with the window closed", "Automations"],
 		["Planning", "Board of tickets across projects", "GitHub and Linear task views"],
 		["CLI", "<code>zoes</code> and an agent skill", "Orca CLI"],
-		["Phone", "iPhone and iPad app coming soon", "iOS and Android companion, beta"],
+		["Phone", "iPhone and iPad app on the App Store, iOS 18+", "iOS and Android companion, beta"],
 		["Account", "None", "None for local use; Orca account for its relay"],
 	],
 	betterPick: [
@@ -42,7 +42,7 @@ export default {
 		"You want a browser with Design mode, an iOS Simulator or Android emulator beside the agent, or Computer Use.",
 		"You want coordinator agents that split work and start workers in their own workspaces.",
 		"You want a cloud VM per worktree, or a Remote Orca Server.",
-		"You want a phone app today, on iOS or Android, or a first-class Windows desktop app.",
+		"You want an Android app, or a first-class Windows desktop app.",
 		"You want a plugin catalog.",
 	],
 	whyZoes: [
@@ -57,7 +57,7 @@ export default {
 		{ q: "Does Zoes run on Windows?", a: "Not as a desktop app yet. Orca ships a Windows desktop app; Zoes's desktop app runs on macOS 13 or later and Linux x86_64. A Windows machine can still join Zoes as an SSH host, and its projects and sessions show in your sidebar." },
 		{ q: "Can I use my Claude Code subscription with Zoes?", a: "Yes. Both apps work this way: Orca asks you to bring your own agent subscriptions, and Zoes runs the Claude Code CLI you already signed in to, so your plan or API key does the work. Neither resells model access." },
 		{ q: "Can Zoes run agents on another machine like Orca?", a: "Yes, over SSH. Add a Mac, Linux or Windows machine as a host and Zoes installs its background service there. The host's projects and sessions show in the same sidebar. Zoes has no cloud VMs." },
-		{ q: "Does Zoes have a mobile app?", a: "Not yet. A native iPhone and iPad app is coming soon. It pairs with your Mac over Tailscale, with push notifications and Live Activities. Orca's mobile companion is in beta on iOS and Android." },
+		{ q: "Does Zoes have a mobile app?", a: "Yes. The native iPhone and iPad app is on the App Store for iOS 18 or later. It pairs with your Mac over Tailscale, with push notifications and Live Activities. Orca's mobile companion is in beta on iOS and Android." },
 	],
 	cta: "Run many agents, see who needs you, and review their work. No account required.",
 } satisfies Alternative;

@@ -15,6 +15,7 @@ use gpui_kit::Div;
 use gpui_kit::SharedString;
 use gpui_kit::{Entity, component::input::InputState};
 use hosts::checklist::Checklist;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -214,6 +215,9 @@ pub(crate) struct MachineSide {
     pub(crate) title: String,
     pub(crate) name: String,
     pub(crate) auto_switch: Option<bool>,
+    pub(crate) claude_usage: Option<bool>,
+    pub(crate) spread: Option<bool>,
+    pub(crate) backups: Option<BTreeMap<String, Vec<daemon::Backup>>>,
     pub(crate) list: Vec<daemon::Account>,
     pub(crate) signins: Vec<SignInSide>,
 }
@@ -309,16 +313,16 @@ impl Desktop {
     }
 
     fn gh_side(&self, projects: &[String], cx: &App) -> GhSide {
-        let rows = if self.gh_accounts.any_choice() {
+        let rows = if self.github.accounts.any_choice() {
             projects
                 .iter()
                 .enumerate()
                 .map(|(card, project)| {
-                    let chosen = self.gh_accounts.chosen(&self.store.repos, project).map(str::to_string);
-                    let signed = self.gh_accounts.accounts_of(project);
+                    let chosen = self.github.accounts.chosen(&self.store.repos, project).map(str::to_string);
+                    let signed = self.github.accounts.accounts_of(project);
                     GhAccountRow {
                         card,
-                        checking: chosen.is_none() && self.gh_accounts.detecting(project),
+                        checking: chosen.is_none() && self.github.accounts.detecting(project),
                         chosen,
                         active: signed.map_or("", |s| s.active.as_str()).to_string(),
                         accounts: signed.map(|s| s.accounts.clone()).unwrap_or_default(),
@@ -438,6 +442,9 @@ impl Desktop {
                 title: host.as_deref().map_or_else(|| channel::this_machine!().into(), |id| self.host_name(id)),
                 name: self.machine_name(&host),
                 auto_switch: accounts.auto_switch.get(&host).copied(),
+                claude_usage: accounts.claude_usage.get(&host).copied(),
+                spread: accounts.spread.get(&host).copied(),
+                backups: accounts.backups.get(&host).cloned(),
                 list: accounts.list(&host).to_vec(),
                 signins: accounts.signins.iter().filter(|s| s.key.host == host).map(|s| self.sign_in_side(s, cx)).collect(),
                 host,

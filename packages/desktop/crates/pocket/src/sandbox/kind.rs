@@ -82,7 +82,7 @@ pub(crate) fn condition(m: &Machine) -> Option<String> {
         _ if m.queue.is_some() => m.queue.map(in_line),
         _ if m.starting => Some(t("Starting").into()),
         _ if m.paused => Some(t("Paused").into()),
-        _ => m.full().then(|| t("Full").into()),
+        _ => m.full().then(|| t("At capacity").into()),
     }
 }
 
@@ -113,6 +113,6 @@ mod tests {
         assert_eq!(condition(&up), None);
         assert_eq!(condition(&Machine { starting: true, queue: Some(2), ..up.clone() }).as_deref(), Some("#2 in line"));
         assert_eq!(condition(&Machine { starting: true, ..up.clone() }).as_deref(), Some("Starting"));
-        assert_eq!(condition(&Machine { working: 4, ..up }).as_deref(), Some("Full"));
+        assert_eq!(condition(&Machine { working: 4, ..up }).as_deref(), Some("At capacity"));
     }
 }

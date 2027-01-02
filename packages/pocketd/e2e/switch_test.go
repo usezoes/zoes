@@ -22,19 +22,20 @@ func resumingAccounts(h *Harness) {
 	h.resume = true
 	root := filepath.Join(h.Home, ".anywhere", "accounts")
 	os.MkdirAll(filepath.Join(root, "claude", "work"), 0o700)
-	os.WriteFile(filepath.Join(root, "claude", "work", ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"tok"}}`), 0o600)
-	os.MkdirAll(filepath.Join(h.Home, ".claude"), 0o700)
-	os.WriteFile(filepath.Join(h.Home, ".claude", ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"tok"}}`), 0o600)
+	os.WriteFile(filepath.Join(root, "claude", "work", ".claude.json"), []byte(`{"oauthAccount":{"emailAddress":"work@example.com"}}`), 0o600)
+	os.WriteFile(filepath.Join(h.Home, ".claude.json"), []byte(`{"oauthAccount":{"emailAddress":"home@example.com"}}`), 0o600)
 	os.WriteFile(filepath.Join(root, "accounts.json"), []byte(`{"accounts":[{"id":"work","provider":"claude","email":"work@example.com"}]}`), 0o600)
 }
 
-func (h *Harness) accountsOp(m ops.Msg) {
+func (h *Harness) accountsOp(m ops.Msg) ops.Msg {
 	h.t.Helper()
 	c := h.Ops()
 	c.Send(m)
-	if r, err := c.Recv(); err != nil || r.Ev != "accounts" {
+	r, err := c.Recv()
+	if err != nil || r.Ev != "accounts" {
 		h.t.Fatalf("%s: %+v %v", m.Op, r, err)
 	}
+	return r
 }
 
 // runningOn counts the agents on claude's account id, once it has some or after a few seconds.
@@ -186,13 +187,15 @@ func TestANewDefaultLeavesRunningAgentsWhereTheyAre(t *testing.T) {
 }
 
 // onWork has the test's Project pick claude's account "work".
-func onWork(h *Harness) {
+func onWork(h *Harness) { h.projectPicks("work") }
+
+func (h *Harness) projectPicks(account string) {
 	path := filepath.Join(h.Home, "desktop.json")
 	var f registry.File
 	raw, _ := os.ReadFile(path)
 	json.Unmarshal(raw, &f)
 	r := f.Repos[h.Repo]
-	r.Accounts = map[string]string{"claude": "work"}
+	r.Accounts = map[string]string{"claude": account}
 	f.Repos[h.Repo] = r
 	raw, _ = json.Marshal(f)
 	os.WriteFile(path, raw, 0o600)
@@ -273,10 +276,8 @@ func TestASessionStartsOnTheAccountJustSignedInWhenTheBuiltInLoginIsSignedOut(t 
 		t.Fatalf("signin: %+v %v", r, err)
 	}
 	dir := filepath.Join(h.Home, ".zoes", "accounts", "claude", r.Text)
-	for name, text := range map[string]string{".claude.json": `{"oauthAccount":{"emailAddress":"me@work.dev"}}`, ".credentials.json": `{"claudeAiOauth":{"accessToken":"tok"}}`} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(dir, ".claude.json"), []byte(`{"oauthAccount":{"emailAddress":"me@work.dev"}}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	c.Send(ops.Msg{Op: "close", ID: r.ID})
 	h.eventually("the account kept", func() bool {

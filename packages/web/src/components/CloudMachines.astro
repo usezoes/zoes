@@ -4,25 +4,29 @@ import instabox from "../../../desktop/crates/theme/assets/icons/instabox.svg?ra
 import linux from "../../../desktop/crates/theme/assets/icons/linux.svg?raw";
 import nvidia from "../../../desktop/crates/theme/assets/icons/nvidia.svg?raw";
 import windows from "../../../desktop/crates/theme/assets/icons/windows.svg?raw";
+import type { Translate } from "../data/home";
 
+type Props = { t?: Translate };
+const { t = String } = Astro.props;
 const size = 18;
 const color = "var(--tint)";
 const glyph = (svg: string) => `<span class="z-icon" style="--s:${size}px;color:${color}" aria-hidden="true">${svg}</span>`;
-const joins = (name: string, working: number, seats: number) => `Joins ${name}, ${working} of ${seats} agents working.`;
+const joins = (name: string, working: number, seats: number) => t("Joins {}, {} of {} agents working.")
+	.replace("{}", name).replace("{}", String(working)).replace("{}", String(seats));
 
 const machines = [
-	{ name: "Automatic", chip: "Instabox", about: "joins zoes-1", tint: "#c2adff", glyph: icon("cloud", size, color), line: joins("zoes-1", 3, 8) },
+	{ name: t("Automatic"), chip: "Instabox", about: t("joins zoes-1"), tint: "#c2adff", glyph: icon("cloud", size, color), line: joins("zoes-1", 3, 8) },
 	{ name: "zoes-1", about: "4 vCPU, 8 GB", tint: "#ffcf70", glyph: glyph(linux), working: 3, seats: 8, line: joins("zoes-1", 3, 8) },
 	{ name: "zoes-2", about: "L4", tint: "#a6df60", glyph: glyph(nvidia), working: 1, seats: 4, line: joins("zoes-2", 1, 4) },
 	{ name: "zoes-3", about: "macOS", tint: "#ffb8cc", glyph: icon("apple", size, color), working: 2, seats: 8, line: joins("zoes-3", 2, 8) },
-	{ name: "zoes-4", about: "Windows", tint: "#75c9ff", glyph: glyph(windows), starting: true, line: "Starting zoes-4, you can send now." },
+	{ name: "zoes-4", about: "Windows", tint: "#75c9ff", glyph: glyph(windows), starting: true, line: t("Starting zoes-4, you can send now.") },
 ];
 ---
-<div class="cloud-machines z-ui" role="group" aria-label="Try picking a cloud machine">
+<div class="cloud-machines z-ui" role="group" aria-label={t("Try picking a cloud machine")}>
 	<img class="scene" src="/orbit/paper/sandboxes.webp" loading="lazy" width="1200" height="961" alt="">
 	<div class="form">
 		<div class="prompt">
-			<p>Run the test suite and fix what fails</p>
+			<p>{t("Run the test suite and fix what fails")}</p>
 			<span class="send" set:html={icon("arrow-up", 16)} />
 		</div>
 		<div class="chips">
@@ -35,13 +39,13 @@ const machines = [
 			<Fragment set:html={icon("bolt", 15, "#ffcf70")} />
 			{machines.map(({ line }, i) => <span data-machine={i} hidden={i !== 0}>{line}</span>)}
 		</div>
-		<div class="z-menu z-pop" role="group" aria-label="Instabox machines">
+		<div class="z-menu z-pop" role="group" aria-label={t("Instabox machines")}>
 			<div class="z-menu-label"><span class="z-icon" style="--s:16px" aria-hidden="true" set:html={instabox} />Instabox</div>
 			{machines.map(({ name, about, glyph, tint, working = 0, seats = 0, starting }, i) => (
 				<button type="button" class="z-menu-row" style={`--tint:${tint}`} aria-pressed={i === 0}>
 					<span class="lead" set:html={glyph} />
 					<span class="z-grow z-truncate">{name} <small>{about}</small></span>
-					{starting && <small class="starting"><Fragment set:html={spinner(14, "currentColor")} />Starting</small>}
+					{starting && <small class="starting"><Fragment set:html={spinner(14, "currentColor")} />{t("Starting")}</small>}
 					{seats > 0 && <span class="seats" aria-hidden="true">{Array.from({ length: seats }, (_, seat) => <i class:list={{ taken: seat < working, yours: seat === working }} />)}</span>}
 					<Fragment set:html={icon("circle-check", 16, color, "check")} />
 				</button>

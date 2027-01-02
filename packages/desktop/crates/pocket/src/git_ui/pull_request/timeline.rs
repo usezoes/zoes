@@ -130,14 +130,14 @@ mod tests {
 
     #[test]
     fn an_open_pr_ends_with_its_failed_checks_then_the_conflict() {
-        let run = |name: &str, outcome| Check { name: name.into(), outcome, url: String::new() };
+        let run = |name: &str, outcome| Check { name: name.into(), outcome, url: String::new(), job: None };
         let pr = Pr { runs: vec![run("lint", Outcome::Passed), run("test", Outcome::Failed)], mergeable: Mergeable::Conflicting, ..Pr::default() };
         assert_eq!(timeline(&pr), [Entry::Check(1), Entry::Conflict]);
     }
 
     #[test]
     fn a_merged_or_closed_pr_ends_with_how_it_ended_and_nothing_holding_it_back() {
-        let failed = vec![Check { name: "test".into(), outcome: Outcome::Failed, url: String::new() }];
+        let failed = vec![Check { name: "test".into(), outcome: Outcome::Failed, url: String::new(), job: None }];
         for state in [PrState::Merged, PrState::Closed] {
             let pr = Pr { state, runs: failed.clone(), mergeable: Mergeable::Conflicting, ..Pr::default() };
             assert_eq!(timeline(&pr), [Entry::Ended]);

@@ -1,6 +1,8 @@
 /// Semantic hues come in tiers: `…Bar` for dots, bars and swatches; the plain name for text on a surface; `…Background` for a tinted line or band.
 public enum Palette {
     public static let bg = Token(0xFFFCF5FF, 0x121212FF)
+    /// The iPhone's drawer, a step down from the screen that slides off it.
+    public static let drawer = Token(0xF7F5EFFF, 0x0B0B0BFF)
     /// Rows, cards, the composer.
     public static let surface = Token(0xFFFFFFFF, 0x1B1B1AFF)
     /// The 1pt hairline around groups and between rows.

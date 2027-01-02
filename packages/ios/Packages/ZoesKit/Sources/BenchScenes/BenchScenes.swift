@@ -64,6 +64,7 @@ public enum BenchScenes {
         var extras = [
             Scenario(name: "chat-send", up: true, make: chatSend), Scenario(name: "chat-reply", make: chatReply), Scenario(name: "chat-agents", up: true, make: { chatAgents() }),
             Scenario(name: "chat-subagent", make: { chatAgents(open: "tu-a1") }),
+            Scenario(name: "chat-live", up: true, make: chatLive),
             Scenario(name: "chat-burst", up: true, make: { chat(burst: true) }),
             Scenario(name: "chat-open", up: true, follows: true, make: chatOpen), Scenario(name: "chat-reopen", up: true, make: chatReopen),
         ]
@@ -137,6 +138,69 @@ public enum BenchScenes {
         }
     #endif
 
+    /// A reply streaming at the end of a chat, with tools and every kind of block that grows.
+    public static func chatLive() -> Screen {
+        var items = Sample.chatPerf(items: 60)
+        let seq = items.count
+        items.append(TimelineItem(id: "l-u", seq: seq + 1, ts: Sample.now, body: .user(text: "Fix the scroll")))
+        let agent = AgentSummary(
+            id: agentId, terminalId: "t-perf", title: "Perf", cwd: "/Users/mingo/dev/zoes", provider: "claude", model: "claude-opus-5-5",
+            effort: "high", access: "edits", status: .working, attached: true, epoch: 1, maxSeq: seq + 1, createdAt: Sample.now - 600_000,
+            updatedAt: Sample.now, branch: "perf", tokensUsed: 48_000, contextWindow: 1_000_000)
+        let host = HostModel.offline(hello: Sample.hello, messages: [.agentList(.init(agents: [agent]))])
+        let store = host.chat(agentId)
+        host.apply([.message(.agentTimeline(.init(agentId: agentId, epoch: 1, items: items, hasOlder: false, maxSeq: seq + 1)))])
+        store.flush()
+        let idle: @MainActor () -> Void = {}
+        var next = seq + 1
+        var updates: [@MainActor () -> Void] = []
+        func stream(_ item: TimelineItem, wait: Int) {
+            updates.append { host.apply([.message(.agentStream(.init(agentId: agentId, epoch: 1, item: item)))]) }
+            updates += Array(repeating: idle, count: wait)
+        }
+        func write(_ id: String, _ text: String) {
+            next += 1
+            var shown = ""
+            for (n, character) in text.enumerated() {
+                shown.append(character)
+                if n % 24 == 23 || shown.count == text.count { stream(TimelineItem(id: id, seq: next, ts: Sample.now, body: .assistant(text: shown)), wait: 5) }
+            }
+        }
+        func read(_ id: String, _ path: String) {
+            next += 1
+            for status in [ToolCall.Status.running, .ok] {
+                stream(TimelineItem(id: id, seq: next, ts: Sample.now, body: .tool(.init(toolUseId: id, name: "Read", detail: .read(path: path), status: status, durationMs: 10))), wait: 20)
+            }
+        }
+        write("l-1", "I'll start with the list, since that is where the rows are laid out, and then read how it follows its end while the reply grows.")
+        read("l-r1", "Sources/TranscriptView.swift")
+        read("l-r2", "Sources/RowView.swift")
+        write("l-2", """
+            The list keeps to its end as the reply grows. Three kinds of block grow in their own way:
+
+            - A paragraph wraps onto a new line of 24 points.
+            - A code block takes a line at a time.
+            - A table becomes one once its second line arrives.
+
+            ```swift
+            func follow() {
+                guard following else { return }
+                proxy.scrollTo(end, anchor: .bottom)
+            }
+            ```
+
+            | Block | Grows by |
+            |---|---|
+            | Text | 24 pt |
+            | Code | 18 pt |
+
+            That covers every block a reply is made of, and the words stay readable while they arrive on the screen one by one.
+            """)
+        next += 1
+        stream(TimelineItem(id: "l-end", seq: next, ts: Sample.now, body: .result(ok: true, durationMs: 9000, error: nil, usage: nil)), wait: 60)
+        return Screen(view: AnyView(NavigationStack { ChatView(host: host, agentId: agentId) }), updates: updates)
+    }
+
     public static func chatSend() -> Screen {
         let items = Sample.chatPerf(items: Int(ProcessInfo.processInfo.environment["UIBENCH_ITEMS"] ?? "") ?? 5000)
         let seq = items.count
@@ -175,7 +239,8 @@ public enum BenchScenes {
         }]
         updates += Array(repeating: {}, count: 20)
         updates.append {
-            let echo = TimelineItem(id: "r-u", seq: seq + 1, ts: Sample.now, body: .user(text: prompt))
+            // Sent just now: an older prompt wouldn't settle the send.
+            let echo = TimelineItem(id: "r-u", seq: seq + 1, ts: Int(Date.now.timeIntervalSince1970 * 1000), body: .user(text: prompt))
             host.apply([.message(.agentStream(.init(agentId: agentId, epoch: 1, item: echo)))])
         }
         var text = ""
@@ -230,7 +295,7 @@ public enum BenchScenes {
             marks = ProcessInfo.processInfo.environment["UIBENCH_PREWARM"] != nil ? [60: "prewarm"] : [:]
             for n in 0..<cycles { (marks[180 + n * 92], marks[180 + n * 92 + 46]) = ("push", "pop") }
         }
-        // `UIBENCH_ROOT=home`: pushed from the Home screen, as the app is, so the first push doesn't also pay for first text.
+        // `UIBENCH_ROOT=home`: pushed from the New session screen, as the app is, so the first push doesn't also pay for first text.
         let home = ProcessInfo.processInfo.environment["UIBENCH_ROOT"] == "home"
         return Screen(view: AnyView(BenchStack(host: host, nav: nav, home: home)), updates: updates, marks: marks)
     }

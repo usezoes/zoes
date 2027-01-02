@@ -9,6 +9,7 @@ import (
 	"pocketd/internal/accounts"
 	"pocketd/internal/config/configtest"
 	"pocketd/internal/daemon"
+	"pocketd/internal/proto"
 )
 
 // Without this, the skills scan would read ~/.antigravity.
@@ -65,5 +66,39 @@ func TestASessionKeepsItsAccountAndANewOneTakesItsProjects(t *testing.T) {
 		if got := l.SessionAccount("claude", c.account, c.project); got != c.want {
 			t.Errorf("account %q in %s: %q, want %q", c.account, c.project, got, c.want)
 		}
+	}
+}
+
+func TestARunningSessionKeepsItsAccountsConfigWhereANewOneWouldMove(t *testing.T) {
+	l := launcher(t, `["/p"]`)
+	home := t.TempDir()
+	s := &accounts.Store{Root: filepath.Join(home, "accounts"), Home: home}
+	l.d.Accounts = s
+	os.MkdirAll(s.Root, 0o755)
+	// Signed out, so a new session is given another.
+	if err := os.WriteFile(filepath.Join(s.Root, "accounts.json"), []byte(`{"accounts":[{"id":"work","provider":"claude"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if dir, _ := l.ConfigDir("claude", "work", "/p"); dir != filepath.Join(home, ".claude") {
+		t.Fatalf("a new session's is %q", dir)
+	}
+	if dir := l.SessionConfigDir("claude", "work", "/p"); dir != s.Dir("claude", "work") {
+		t.Fatalf("the running one's is %q", dir)
+	}
+	if dir := l.SessionConfigDir("claude", "gone", "/p"); dir != filepath.Join(home, ".claude") {
+		t.Fatalf("one on an account unknown here: %q", dir)
+	}
+}
+
+func TestAnAgentsSessionNeverStartsOnAnotherAccountThanItNamed(t *testing.T) {
+	l := launcher(t, `["/p"]`)
+	twoAccounts(t, l)
+	l.d.Accounts.Hit("claude", "work", accounts.Limit{})
+	s := proto.LaunchSpec{Project: "/p", Provider: "claude", Access: "ask", Account: "work", Checkout: proto.Checkout{Worktree: "/p"}}
+
+	r := l.Create(Who{Owner: true, Parent: &proto.AgentSummary{Provider: "claude"}}, "r1", s, func(string, string) {}, func(Creating) {})
+
+	if r.Err == nil || r.Err.Code != proto.CodeUnknownAccount {
+		t.Fatalf("got %+v", r.Err)
 	}
 }

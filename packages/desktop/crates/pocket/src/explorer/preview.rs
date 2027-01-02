@@ -252,6 +252,8 @@ pub struct CodeSync {
     /// The views already hold this file, so its scroll position stays.
     pub same: bool,
     pub reload: bool,
+    /// Where the rendered markdown scrolls to, once per opened file.
+    pub top: Option<ListOffset>,
 }
 
 /// The file one pane shows and what its editors hold.
@@ -269,6 +271,8 @@ pub struct FilePane<V = Views> {
     pub(crate) marks: Rc<[(usize, Mark)]>,
     /// Markdown or HTML shown as its source.
     pub(crate) md_source: bool,
+    /// The views still hold the last file's scroll position.
+    scroll_pending: bool,
     /// Built on the pane's first render, since editors need the window.
     pub(crate) views: Option<V>,
 }
@@ -286,6 +290,7 @@ impl<V> Default for FilePane<V> {
             code_text: SharedString::default(),
             marks: Rc::default(),
             md_source: false,
+            scroll_pending: false,
             views: None,
         }
     }
@@ -302,6 +307,7 @@ impl<V> FilePane<V> {
             self.stale = true;
             self.copying = None;
             self.md_source = source;
+            self.scroll_pending = true;
         }
     }
 
@@ -365,11 +371,13 @@ pub struct PreviewState<V = Views> {
     pub(crate) drafts: HashMap<String, SharedString>,
     /// A file's line and column to put the cursor on once its text is in the editor.
     goto: Option<(String, u32, u32)>,
+    /// Where each markdown file was scrolled to in a pane that no longer shows it.
+    scroll_tops: HashMap<(PaneId, String), ListOffset>,
 }
 
 impl<V> Default for PreviewState<V> {
     fn default() -> Self {
-        Self { panes: HashMap::new(), autosave: None, drafts: HashMap::new(), goto: None }
+        Self { panes: HashMap::new(), autosave: None, drafts: HashMap::new(), goto: None, scroll_tops: HashMap::new() }
     }
 }
 
@@ -439,6 +447,16 @@ impl<V> PreviewState<V> {
         }
     }
 
+    pub fn remember_top(&mut self, pane: PaneId, top: ListOffset) {
+        if let Some(f) = self.panes.get(&pane)
+            && f.markdown()
+            && !f.scroll_pending
+            && let Some(file) = f.file.clone()
+        {
+            self.scroll_tops.insert((pane, file), top);
+        }
+    }
+
     /// What `pane`'s views must load since its file last changed, once per change.
     pub fn take_sync(&mut self, pane: PaneId) -> Option<CodeSync> {
         let f = self.panes.get_mut(&pane)?;
@@ -453,7 +471,9 @@ impl<V> PreviewState<V> {
         f.code_file = f.file.clone();
         f.code_text = text.clone();
         f.marks = gutter(&f.diff).into();
-        Some(CodeSync { text, language, same, reload })
+        let due = f.text().is_some() && std::mem::take(&mut f.scroll_pending);
+        let top = f.file.clone().filter(|_| due).map(|p| self.scroll_tops.get(&(pane, p)).copied().unwrap_or_default());
+        Some(CodeSync { text, language, same, reload, top })
     }
 
     /// Keeps `pane`'s editor text as the draft of the file it holds, dropping the draft once the text matches the file on disk, and reloads other panes holding that file. Returns the file when that flipped whether it's dirty.
@@ -512,6 +532,8 @@ impl<V> PreviewState<V> {
             }
         }
         self.drafts = self.drafts.drain().map(|(p, text)| (workspace::moved(&p, from, to).unwrap_or(p), text)).collect();
+        let moved: Vec<_> = self.scroll_tops.iter().filter_map(|((pane, p), top)| Some(((*pane, workspace::moved(p, from, to)?), *top))).collect();
+        self.scroll_tops.extend(moved);
     }
 
     /// The panes whose PDF is yet to be read.
@@ -555,6 +577,24 @@ impl Previews {
         Self { state: PreviewState::default(), look: look(&Files::default()), code_size: 0, views: HashMap::new(), videos: Videos::default() }
     }
 
+    pub(crate) fn open(&mut self, pane: PaneId, path: String, source: bool, cx: &App) {
+        self.remember_tops(cx);
+        self.state.open(pane, path, source);
+    }
+
+    /// Shows no file in any pane, so each loads its own again.
+    pub(crate) fn clear_files(&mut self, cx: &App) {
+        self.remember_tops(cx);
+        self.state.panes.values_mut().for_each(|f| f.file = None);
+    }
+
+    fn remember_tops(&mut self, cx: &App) {
+        let tops: Vec<_> = self.panes.iter().filter_map(|(pane, f)| Some((*pane, f.views.as_ref()?.md.read(cx).scroll_top()))).collect();
+        for (pane, top) in tops {
+            self.state.remember_top(pane, top);
+        }
+    }
+
     /// [`PreviewState::apply`], and the page of a PDF that changed draws it again.
     pub(crate) fn land(&mut self, pane: PaneId, file: (String, Option<Preview>, Option<Stamp>, Vec<Line>)) -> bool {
         let path = file.0.clone();
@@ -595,7 +635,8 @@ impl Previews {
         self.views.entry(pane).or_insert_with(|| cx.new(|cx| FileView { pane, model, focus: cx.focus_handle() })).clone()
     }
 
-    pub(crate) fn retain_panes(&mut self, panes: &[PaneId]) {
+    pub(crate) fn retain_panes(&mut self, panes: &[PaneId], cx: &App) {
+        self.remember_tops(cx);
         self.state.retain_panes(panes);
         self.views.retain(|p, _| panes.contains(p) || is_preview(*p));
     }
@@ -634,7 +675,7 @@ impl Previews {
                 s.set_tab_size(TabSize { tab_size: tab, hard_tabs: false }, cx);
             });
         }
-        let Some(CodeSync { text, language, same, reload }) = self.state.take_sync(pane) else { return self.go_to_line(pane, window, cx) };
+        let Some(CodeSync { text, language, same, reload, top }) = self.state.take_sync(pane) else { return self.go_to_line(pane, window, cx) };
         let Some(FilePane { views: Some(views), code_text, .. }) = self.state.pane(pane) else { return };
         views.code.update(cx, |s, cx| {
             if !same {
@@ -651,10 +692,10 @@ impl Previews {
         if reload {
             views.md.update(cx, |md, cx| {
                 md.set_text(if language == "markdown" { code_text.as_str() } else { "" }, cx);
-                if !same {
-                    md.list_state().scroll_to(ListOffset::default());
-                }
             });
+        }
+        if let Some(top) = top {
+            views.md.update(cx, |md, cx| md.restore_scroll_top(top, cx));
         }
         // The cursor scrolls into view only once the editor has laid out its new text, a frame from now.
         if self.state.goto.is_some() {
@@ -1020,6 +1061,7 @@ mod tests {
     use crate::chat::files;
     use crate::desktop::MAIN;
     use git::{Kind, Line};
+    use gpui_kit::{ListOffset, px};
     use std::path::Path;
     use std::time::{Duration, Instant, SystemTime};
     use workspace::tree::PaneId;
@@ -1257,6 +1299,77 @@ mod tests {
         assert_eq!((f.preview.clone(), f.md_source, f.stale), (Some(text("# a")), true, false));
         f.open("/r/b.md".into(), false);
         assert_eq!((f.file.as_deref(), f.preview.clone(), f.md_source, f.stale), (Some("/r/b.md"), None, false, true));
+    }
+
+    fn read(state: &mut PreviewState<()>, path: &str) -> Option<ListOffset> {
+        state.open(MAIN, path.into(), false);
+        state.apply(MAIN, (path.into(), Some(text("# a")), None, Vec::new()));
+        state.take_sync(MAIN).unwrap().top
+    }
+
+    const HALFWAY: ListOffset = ListOffset { item_ix: 20, offset_in_item: px(4.) };
+
+    #[test]
+    fn a_markdown_file_opens_again_where_it_was_left_and_a_new_one_at_its_top() {
+        let mut state = PreviewState::default();
+        assert_eq!(read(&mut state, "/r/a.md"), Some(ListOffset::default()));
+        state.remember_top(MAIN, HALFWAY);
+        assert_eq!(read(&mut state, "/r/b.md"), Some(ListOffset::default()));
+        state.remember_top(MAIN, ListOffset::default());
+        assert_eq!(read(&mut state, "/r/a.md"), Some(HALFWAY));
+        state.remember_top(MAIN, HALFWAY);
+        state.retain_panes(&[]);
+        assert_eq!(read(&mut state, "/r/a.md"), Some(HALFWAY));
+    }
+
+    #[test]
+    fn a_file_scrolls_to_where_it_was_left_only_once_its_text_loads() {
+        let mut state = PreviewState::default();
+        read(&mut state, "/r/a.md");
+        state.remember_top(MAIN, HALFWAY);
+        state.retain_panes(&[]);
+        state.open(MAIN, "/r/a.md".into(), false);
+        assert_eq!(state.take_sync(MAIN).unwrap().top, None);
+        state.apply(MAIN, ("/r/a.md".into(), Some(text("# a")), None, Vec::new()));
+        assert_eq!(state.take_sync(MAIN).unwrap().top, Some(HALFWAY));
+        state.apply(MAIN, ("/r/a.md".into(), Some(text("# b")), None, Vec::new()));
+        assert_eq!(state.take_sync(MAIN).unwrap().top, None);
+    }
+
+    #[test]
+    fn a_file_left_before_its_text_shows_keeps_where_it_was_left_before() {
+        let mut state = PreviewState::default();
+        read(&mut state, "/r/a.md");
+        state.remember_top(MAIN, HALFWAY);
+        state.retain_panes(&[]);
+        state.open(MAIN, "/r/a.md".into(), false);
+        state.apply(MAIN, ("/r/a.md".into(), Some(text("# a")), None, Vec::new()));
+        state.remember_top(MAIN, ListOffset::default());
+        assert_eq!(state.take_sync(MAIN).unwrap().top, Some(HALFWAY));
+    }
+
+    #[test]
+    fn two_panes_on_one_file_each_keep_their_own_place() {
+        let mut state = PreviewState::default();
+        for pane in [MAIN, OTHER] {
+            show(&mut state, pane, "/r/a.md", "# a");
+        }
+        state.remember_top(MAIN, HALFWAY);
+        state.remember_top(OTHER, ListOffset::default());
+        state.retain_panes(&[]);
+        assert_eq!(read(&mut state, "/r/a.md"), Some(HALFWAY));
+    }
+
+    #[test]
+    fn a_file_renamed_while_no_pane_shows_it_keeps_its_place() {
+        let mut state = PreviewState::default();
+        read(&mut state, "/r/b.md");
+        state.remember_top(MAIN, ListOffset::default());
+        read(&mut state, "/r/a.md");
+        state.remember_top(MAIN, HALFWAY);
+        state.retain_panes(&[]);
+        state.move_files("/r/a.md", "/r/b.md");
+        assert_eq!(read(&mut state, "/r/b.md"), Some(HALFWAY));
     }
 
     #[test]

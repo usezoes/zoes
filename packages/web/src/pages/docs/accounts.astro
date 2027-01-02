@@ -1,7 +1,7 @@
 ---
 import Docs from "../../layouts/Docs.astro";
 ---
-<Docs title="Manage agent accounts – Zoes docs" description="Add Claude Code, Codex and Antigravity accounts, choose a default for new sessions, track usage and switch at a limit." path="/docs/accounts">
+<Docs title="Manage agent accounts – Zoes docs" description="Add Claude Code, Codex and Antigravity accounts, choose a default for new sessions, track usage and keep working near a limit." path="/docs/accounts">
 	<article>
 		<h1>Manage agent accounts</h1>
 		<p class="lede">Use different Claude Code, Codex or Antigravity logins for different projects. Each machine has its own agent accounts and usage meters.</p>
@@ -16,12 +16,44 @@ import Docs from "../../layouts/Docs.astro";
 		<h2 id="default-account">Choose a default</h2>
 		<p>Open the account menu and choose <strong>Use for new agents</strong>. The choice applies to new sessions. To give one project a different default, open <strong>Settings › Projects</strong> and choose the account for that project.</p>
 
-		<h2 id="usage">Check usage and switch at a limit</h2>
-		<p>Zoes checks usage every five minutes while the app is open. The <strong>5h</strong> and <strong>Week</strong> meters show the usage windows the provider reports.</p>
-		<p>With a second account for the same agent, <strong>Switch accounts at a limit</strong> resumes a session on the account with the most usage left when it reaches a limit. It is on until you turn it off.</p>
+		<h2 id="usage">Check usage and switch near a limit</h2>
+		<p>In <strong>Settings › Accounts</strong>, turn on <strong>Claude Code usage access</strong> for the machine you use. Access is off by default. You can also open the account menu in a Claude Code chat and choose <strong>Allow</strong>. Zoes asks Claude Code for your limits without sending a chat message. Claude Code also reports limits as you chat. Turning access off clears the meters.</p>
+		<p>While Zoes is visible, it checks the default Claude Code login at most once every four minutes. Use the refresh button in a chat to check the account that chat uses, at most once a minute. If a check fails, Zoes keeps the last reading and waits five minutes before trying again. Each failure doubles the wait, up to an hour.</p>
+		<p>Zoes checks Codex and Antigravity usage every five minutes while the app is open.</p>
+		<p>With a second account for the same agent, <strong>Switch accounts near a limit</strong> moves a session to the account with the most usage left. The next message moves it at 85% of the five-hour limit or 95% of the weekly one, once Zoes has read the usage of an account with room, and a turn that hits a limit continues on the new account. A session you started on a chosen account stays there until it hits the limit. Switching is on until you turn it off.</p>
+
+		<h2 id="agents-sessions">Choose accounts for the sessions agents start</h2>
+		<p>An agent can <a href="/docs/delegation">start other sessions</a>. On the same machine, Zoes gives each one the first account that applies:</p>
+		<ol>
+			<li>The account the agent named for it.</li>
+			<li>The account chosen for the project in <strong>Settings › Projects</strong>, while it’s signed in.</li>
+			<li>The account with the most usage left, with <strong>Spread the sessions agents start over accounts</strong> on.</li>
+			<li>The account of the agent that starts it, when both are the same kind of agent. A fork uses the account of the chat it copies.</li>
+			<li>The default account.</li>
+		</ol>
+		<p>With <strong>Switch accounts near a limit</strong> on, an account near its limit gives way to one with room, unless the agent named it.</p>
+		<p>A session placed on another machine uses that machine’s project or default account.</p>
+
+		<h3 id="spread-sessions">Spread them over your accounts</h3>
+		<ol>
+			<li>In <strong>Settings › Accounts</strong>, add a second account for the same agent. The switch can’t be turned on without one.</li>
+			<li>For Claude Code, turn on <strong>Claude Code usage access</strong>. Zoes can compare only accounts whose usage it has read.</li>
+			<li>Turn on <strong>Spread the sessions agents start over accounts</strong>. It’s off by default, and each machine has its own.</li>
+		</ol>
+		<p>Zoes skips accounts near a limit. It counts each session it places as 5% used until it reads that account again, so several sessions started together don’t all land on one account. If no account has known usage and room, Zoes goes on to the next step in the list above.</p>
+
+		<h3 id="name-an-account">Let an agent pick the account</h3>
+		<p>Use <strong>Rename</strong> to give each account a name you can say in a prompt, then ask for it:</p>
+		<pre><code>List my Claude Code accounts and how much of each limit is used.
+Delegate the test review to the account named Work.</code></pre>
+		<p>The agent sees each account’s ID, name, plan, usage and reset times. It never sees your email or login. For Claude Code, listing accounts checks each one’s usage at most once every four minutes, with usage access on.</p>
+		<p>Zoes never starts the session on a different account than the agent named. If that account is signed out, at its limit or no longer there, the session doesn’t start and the agent is told why. A session that hits a limit later can still move to another account, with <strong>Switch accounts near a limit</strong> on. An agent can’t name an account for a session on another machine.</p>
+
+		<h2 id="backup-models">Continue on a backup model</h2>
+		<p>With <strong>Switch accounts near a limit</strong> on, list up to eight models for Claude Code and for Codex under <strong>Backup models</strong>, in the order to try them. One account is enough. When every account is at its limit, the session continues on the first one that has usage left, and returns to its own model after the reset. The list starts empty. A backup from another agent receives the conversation so far, so Settings names that agent next to it. A message that an agent or an automation sent never continues on another agent.</p>
 
 		<h2 id="sign-out">Sign out or remove an account</h2>
-		<p>Choose <strong>Sign out</strong> from the account menu to disconnect a login. Close sessions that use an added account before removing it. The built-in login stays in the list when signed out.</p>
+		<p>Choose <strong>Sign out</strong> from the account menu to disconnect a login. Close sessions that use an added account before removing it or signing it in again. An added account can't use a login another account already has. The built-in login stays in the list when signed out.</p>
 
 		<h2 id="zoes-cloud">When to sign in to Zoes Cloud</h2>
 		<p>You can run local agents without a Zoes account. Use <a href="/docs/cloud">Zoes Cloud</a> to find your computers from another computer or an iPhone. Sign in to each agent separately on the machine where it runs. For a rented machine, follow the <a href="/docs/sandboxes#set-up">Instabox sign-in steps</a>.</p>

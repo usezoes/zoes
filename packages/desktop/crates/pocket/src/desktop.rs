@@ -33,7 +33,7 @@ use crate::fleet::Fleet;
 use crate::git_ui::changes::Changes;
 use crate::git_ui::commit::Commits;
 use crate::git_ui::diff::{At, DiffState};
-use crate::git_ui::gh_accounts::GhAccounts;
+use crate::git_ui::github::Github;
 use crate::git_ui::graph::Graph;
 use crate::git_ui::pull_request::PrSide;
 use crate::git_ui::pull_requests::PullRequests;
@@ -97,7 +97,7 @@ pub struct Desktop {
     pub(crate) chats: ChatState,
     pub(crate) changes: Entity<Changes>,
     pub(crate) prs: PullRequests,
-    pub(crate) gh_accounts: GhAccounts,
+    pub(crate) github: Github,
     pub(crate) pr: Entity<PrSide>,
     pub(crate) graph: Entity<Graph>,
     pub(crate) commit: Commits,
@@ -160,13 +160,14 @@ impl Desktop {
         let sidebar = cx.new(|cx| Sidebar::new(store.agent_skips.clone(), window, cx));
         let sidebar_subs = Self::sidebar_subs(&sidebar, window, cx);
         let aside = crate::sidebar::State::new(&store);
-        let settings = cx.new(|cx| Settings::new(&store, window, cx));
+        let speech = cx.new(|cx| crate::speech::Speech::new(&store.dictation, store.home(), cx));
+        let settings = cx.new(|cx| Settings::new(&store, speech.clone(), window, cx));
         let settings_subs = [cx.subscribe_in(&settings, window, Self::on_settings_event), cx.observe(&settings, |_, _, cx| cx.notify())];
         let (fleet, fleet_subs) = Fleet::new(window, cx);
         let (chips, chips_subs) = Chips::new(window, cx);
         let chat = cx.new(|cx| ChatComposer::new(window, cx));
         let chat_subs = [cx.subscribe_in(&chat, window, Self::on_chat_event), cx.observe(&chat, |_, _, cx| cx.notify())];
-        let (chats, chats_subs) = ChatState::new(window, cx);
+        let (chats, chats_subs) = ChatState::new(speech, window, cx);
         let workspaces = cx.new(|_| Workspaces::default());
         let creates = cx.new(|_| Creates::default());
         let panels = cx.new(|cx| Panels::new(workspaces.clone(), creates.clone(), cx));
@@ -184,7 +185,8 @@ impl Desktop {
         let explorer_subs = cx.subscribe_in(&explorer, window, Self::on_explorer_event);
         let pr = cx.new(|cx| PrSide::new(window, cx));
         let pr_subs = [cx.subscribe_in(&pr, window, Self::on_pr_event), cx.observe(&pr, |_, _, cx| cx.notify())];
-        let toasts = cx.new(|cx| Toasts::new(pr.clone(), cx));
+        let (github, github_subs) = Github::new(window, cx);
+        let toasts = cx.new(|cx| Toasts::new([pr.clone(), github.triage.read(cx).pr.clone()], cx));
         let toasts_subs = [cx.subscribe_in(&toasts, window, Self::on_toasts_event), cx.observe(&toasts, |_, _, cx| cx.notify())];
         let new_form = cx.new(|cx| new_session::NewForm::new(window, cx));
         let new_subs = Self::watch_new_form(&new_form, window, cx);
@@ -221,13 +223,28 @@ impl Desktop {
             Some((consent, subs)) => (Some(consent), Some(subs)),
             None => (None, None),
         };
+        let updated = crate::updates::after_install(channel::version(), store.seen_version.as_deref(), channel::is_release());
+        #[cfg(target_os = "macos")]
+        // An older build may have opened its cover even if it failed to save its version.
+        if channel::is_release() && store.seen_version.as_deref() != Some(channel::version()) {
+            crate::updates::dismiss_legacy_overlay(window);
+        }
         let updates = Updates::new(&mut store, cx);
         let star = cx.new(|_| Star::new(&mut store, &updates.update, crate::star::unix_now()));
         let star_subs = cx.subscribe_in(&star, window, Self::on_star_event);
-        let agent_cli_subs = cx.subscribe_in(&sidebar.read(cx).agent_cli.clone(), window, Self::on_agent_cli_event);
+        let agent_cli = sidebar.read(cx).agent_cli.clone();
+        // The new-session page draws this machine's install, so it redraws with it.
+        let agent_cli_subs = [cx.subscribe_in(&agent_cli, window, Self::on_agent_cli_event), cx.observe(&agent_cli, |_, _, cx| cx.notify())];
         let (side_panel, side_panel_subs) = SidePanel::new(&store, window, cx);
         let creates_subs = cx.subscribe_in(&creates, window, Self::on_creates_event);
-        let terminals = cx.new(|_| Terminals::new(crate::terminals::sessions::config(&store.terminal)));
+        let terminals = cx.new(|cx| {
+            let mut terminals = Terminals::new(crate::terminals::sessions::config(&store.terminal));
+            if updated {
+                terminals.link.after_install(Instant::now());
+                terminals.watch_link(cx);
+            }
+            terminals
+        });
         let terminals_subs = [
             cx.subscribe(&terminals, |this, _, ev: &crate::terminals::TerminalsEvent, cx| this.on_terminals_event(ev, cx)),
             cx.observe(&terminals, |_, _, cx| cx.notify()),
@@ -263,7 +280,7 @@ impl Desktop {
         _subs.push(palette_subs);
         _subs.push(graph_subs);
         _subs.push(star_subs);
-        _subs.push(agent_cli_subs);
+        _subs.extend(agent_cli_subs);
         _subs.extend(side_panel_subs);
         _subs.push(creates_subs);
         _subs.extend(sidebar_subs);
@@ -288,6 +305,7 @@ impl Desktop {
         _subs.push(add_to_subs);
         _subs.extend(geometry_subs);
         _subs.extend(automations_subs);
+        _subs.extend(github_subs);
         _subs.push(board_start);
         _subs.push(shortcut_record);
         _subs.push(board_subs);
@@ -322,7 +340,7 @@ impl Desktop {
             chats,
             changes,
             prs: PullRequests::default(),
-            gh_accounts: GhAccounts::default(),
+            github,
             pr,
             graph,
             commit: Commits::default(),
@@ -418,7 +436,7 @@ impl Desktop {
         for s in self.diff.panes.values() {
             s.view.update(cx, |p, _| p.view.file = None);
         }
-        self.preview.update(cx, |p, _| p.state.panes.values_mut().for_each(|f| f.file = None));
+        self.preview.update(cx, |p, cx| p.clear_files(cx));
         self.explorer.update(cx, |e, cx| e.clear_tree(cx));
     }
 
@@ -521,7 +539,7 @@ impl Desktop {
         match doc {
             Doc::File(path) => {
                 let source = self.store.files.markdown_source;
-                self.preview.update(cx, |p, _| p.state.open(pane, path, source));
+                self.preview.update(cx, |p, cx| p.open(pane, path, source, cx));
                 self.load_file(pane, cx);
             }
             Doc::Diff(path) => {
@@ -564,7 +582,7 @@ impl Desktop {
         let panes = self.pane_ids(cx);
         self.diff.retain_panes(&panes);
         self.commit.retain_panes(&panes);
-        self.preview.update(cx, |p, _| p.retain_panes(&panes));
+        self.preview.update(cx, |p, cx| p.retain_panes(&panes, cx));
         self.browsers.retain_panes(&panes);
         for pane in panes {
             if let Some(Tab::Doc(doc)) = self.pane_tab(pane, cx)
@@ -581,6 +599,7 @@ impl Desktop {
             || self.row_menu.is_some()
             || self.changes.read(cx).menu_open()
             || self.pr.read(cx).menu_open()
+            || self.github.triage.read(cx).menu_open(cx)
             || self.sidebar.read(cx).menu_open(cx)
             || self.automations.read(cx).menu_open()
             || self.explorer.read(cx).menu_open()
@@ -600,6 +619,7 @@ impl Desktop {
         self.row_menu = None;
         self.changes.update(cx, |c, cx| c.shut_menus(cx));
         self.pr.update(cx, |p, cx| p.shut_menus(cx));
+        self.github.triage.update(cx, |t, cx| t.shut_menus(cx));
         self.sidebar.update(cx, |s, cx| s.shut_menus(cx));
         self.automations.update(cx, |a, cx| a.shut_menu(cx));
         self.board.update(cx, |b, _| b.close_menu());
@@ -685,7 +705,7 @@ impl Desktop {
         if matches!(self.terminals.read(cx).link.update(now), Some(Update::Back(_))) {
             window.request_animation_frame();
         }
-        let mut panes = false;
+        let (mut panes, mut new_session) = (false, false);
         let body = match self.session_tree(cx) {
             _ if self.shown_create(cx).is_some() => {
                 panes = true;
@@ -718,29 +738,17 @@ impl Desktop {
             }
             None if self.terminals.read(cx).link.is_down() || self.terminals.read(cx).link.update(now).is_some() => self.link_page(cx),
             None if self.new_form.read(cx).shown() && self.screen == Screen::Sessions => {
-                panes = true;
+                (panes, new_session) = (true, true);
                 theme::set_image_behind(self.store.appearance.background.is_some());
                 self.new_session_page(window, cx)
             }
             None => self.screen_view(window, cx).unwrap_or_else(|| self.blank_page(cx)),
         };
+        if !new_session {
+            self.new_form.update(cx, |f, cx| f.covered(cx));
+        }
         let page = if panes { div() } else { ui::page(div()) };
         (page.relative().flex_1().min_w_0().h_full().flex().flex_col().overflow_hidden().child(body).child(self.toasts_view(cx)), panes)
-    }
-
-    #[cfg(target_os = "macos")]
-    fn opening(&self, gate: crate::sign_in::Gate, cx: &App) -> crate::updates::transition::Opening {
-        let (now, link) = (Instant::now(), &self.terminals.read(cx).link);
-        crate::updates::transition::Opening {
-            held: gate == crate::sign_in::Gate::Hold,
-            said_hello: self.agents.said_hello(),
-            waiting: link.is_down() || link.update(now).is_some(),
-            stuck: link.hint(now).is_some(),
-            signing_in: gate == crate::sign_in::Gate::SignIn,
-            // A host can take long to answer, or never do.
-            laid_out: self.workspaces.read(cx).is_restored()
-                && (self.git_refresh.done > 0 || ::project::all_listed(&self.store.projects, &self.worktrees, |p| hosts::host_of(p).is_none())),
-        }
     }
 
     fn link_page(&self, cx: &mut Context<Self>) -> Div {
@@ -848,9 +856,16 @@ impl Render for Desktop {
         {
             window.request_animation_frame();
         }
-        let gate = self.sync_sign_in(window, cx);
-        #[cfg(target_os = "macos")]
-        self.updates.uncover(!self.capturing && self.opening(gate, cx).ready(), window);
+        let gate = self.sync_sign_in(cx);
+        let hold = gate == crate::sign_in::Gate::Hold;
+        if self.terminals.read(cx).link.hold_hand_back != hold {
+            self.terminals.update(cx, |t, cx| {
+                t.link.hold_hand_back = hold;
+                cx.notify();
+            });
+        }
+        let updating = self.terminals.read(cx).link.update(now).is_some();
+        self.sync_sign_in_texture(gate == crate::sign_in::Gate::SignIn && !updating, window, cx);
         self.sync_view(window, cx);
         self.sync_browser(window, cx);
         self.sync_preview_pages(window, cx);
@@ -859,8 +874,13 @@ impl Render for Desktop {
         let welcome = self.welcome_view(now, reduce_motion, window, cx);
         // The app isn't built while the welcome or the sign-in covers it, so what animates in it asks for no frames.
         let shown = gate == crate::sign_in::Gate::Open && !self.first_run.welcome.as_ref().is_some_and(|w| w.read(cx).covers());
-        let sign_in = self.sign_in_view(gate, cx);
+        // An account status can arrive while the old service is still updating.
         let gated = gate != crate::sign_in::Gate::Open;
+        let sign_in = if gated && updating {
+            Some(div().absolute().inset_0().flex().flex_col().child(self.terminals.clone()).into_any_element())
+        } else {
+            self.sign_in_view(gate, cx)
+        };
         // Each screen's top bar holds the caption buttons; the welcome and the sign-in have none, so the strip does.
         caption::set_strip(!shown);
         let settings = self.screen == Screen::Settings;
@@ -873,6 +893,9 @@ impl Render for Desktop {
         let lead = (shown && !settings).then(|| self.lead(window, cx));
         let nav_width = self.width(crate::desktop::chrome::Column::Projects, 272.);
         let column = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.nav(nav_width, cx)).into_any_element());
+        if !shown || settings {
+            self.new_form.update(cx, |f, cx| f.covered(cx));
+        }
         let mut panes = false;
         let page = shown.then(|| {
             let page = if settings {
@@ -959,6 +982,7 @@ impl Render for Desktop {
                     || this.session_panel_escape(window, cx)
                     || this.delegated_escape(window, cx)
                     || this.escape_unzooms(window, cx) && this.panels.update(cx, |p, cx| p.unzoom(cx))
+                    || this.overlay.is_none() && this.cancel_pr_review(window, cx)
                 {
                     cx.notify();
                 } else if this.overlay.as_ref().is_some_and(|o| *o != Overlay::Palette) {
@@ -975,7 +999,10 @@ impl Render for Desktop {
             // Bound shortcuts run before `capture_key_down`, so under the welcome the app's own have no handler.
             .when(shown, |root| {
                 root.on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                    if this.screen_key(&ev.keystroke, window, cx) || this.type_into_chat(&ev.keystroke, window, cx) {
+                    if this.screen_key(&ev.keystroke, window, cx)
+                        || this.type_into_chat(&ev.keystroke, window, cx)
+                        || this.paste_into_chat(&ev.keystroke, window, cx)
+                    {
                         cx.stop_propagation();
                     }
                 }))

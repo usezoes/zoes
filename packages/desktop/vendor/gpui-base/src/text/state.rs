@@ -14,13 +14,14 @@ use std::{
 use web_time::Instant;
 
 use gpui::{
-    App, AppContext as _, Bounds, Context, CursorStyle, EntityId, FocusHandle, IntoElement,
-    KeyBinding, ListState, ParentElement as _, Pixels, Point, Render, SharedString, Styled as _,
+    AnyElement, App, AppContext as _, Bounds, Context, CursorStyle, Element, ElementId, Entity,
+    EntityId, FocusHandle, GlobalElementId, InspectorElementId, IntoElement, KeyBinding, LayoutId,
+    ListOffset, ListState, ParentElement as _, Pixels, Point, Render, SharedString, Styled as _,
     Task, Window, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
-    AutoScroll, ElementExt, TextSelection,
+    AutoScroll, ElementExt, GlobalState, TextSelection,
     async_util::{Receiver, Sender, unbounded},
     input::{self, SelectAll, a11y_text::A11yTextRuns},
     text::{
@@ -200,6 +201,8 @@ pub struct TextViewState {
     rendered_index: Arc<OnceLock<RenderedIndex>>,
     range_highlights: Option<Arc<RangeHighlightFrame>>,
     pub(super) pending_reveal: Option<PendingReveal>,
+    /// Where to scroll, and the revision whose text it is for.
+    pending_scroll: Option<(ListOffset, usize)>,
     pub(super) selection_revision: usize,
     compatible_layout_update: bool,
     layout_text_style: Option<(gpui::TextStyle, Pixels)>,
@@ -309,6 +312,7 @@ impl TextViewState {
             rendered_index: Arc::default(),
             range_highlights: None,
             pending_reveal: None,
+            pending_scroll: None,
             selection_revision: 0,
             compatible_layout_update: false,
             layout_text_style: None,
@@ -1047,6 +1051,20 @@ impl TextViewState {
         self.bounds
     }
 
+    /// The top of what a scrollable view shows, or will once
+    /// [`Self::restore_scroll_top`] applies.
+    pub fn scroll_top(&self) -> ListOffset {
+        self.pending_scroll
+            .map_or_else(|| self.list_state.logical_scroll_top(), |(top, _)| top)
+    }
+
+    /// Scroll a scrollable view to `top` once its text is parsed, stopping at
+    /// the end if `top` is past it.
+    pub fn restore_scroll_top(&mut self, top: ListOffset, cx: &mut Context<Self>) {
+        self.pending_scroll = Some((top, self.revision));
+        cx.notify();
+    }
+
     #[doc(hidden)]
     pub fn list_state(&self) -> &ListState {
         &self.list_state
@@ -1222,10 +1240,6 @@ impl TextViewState {
             return None;
         }
         self.selection_adapter.painted_selection_points(cx)
-    }
-
-    pub(crate) fn has_selection(&self, cx: &App) -> bool {
-        self.has_view_selection() || self.selection_points(cx).is_some()
     }
 
     pub(super) fn on_action_select_all(
@@ -1562,7 +1576,91 @@ impl Render for TextViewState {
         if let Some(block_ix) = reveal_block {
             self.list_state.scroll_to_reveal_item(block_ix);
         }
-        content
+        if !self.is_parsing()
+            && let Some((top, _)) = self.pending_scroll.take_if(|(_, revision)| {
+                self.committed_revision >= *revision || self.parsed_error.is_some()
+            })
+        {
+            self.list_state.scroll_to(top);
+        }
+        TextViewContent {
+            state: cx.entity(),
+            content: content.into_any_element(),
+        }
+    }
+}
+
+/// What a [`TextViewState`] renders. GPUI Fast may redraw it without the
+/// [`super::TextView`] around it, as when the pointer moves over its text, so
+/// it tells the text which view it is in itself.
+struct TextViewContent {
+    state: Entity<TextViewState>,
+    content: AnyElement,
+}
+
+impl TextViewContent {
+    fn is_drawn_alone(&self, cx: &App) -> bool {
+        GlobalState::global(cx).text_view_state().as_ref() != Some(&self.state)
+    }
+}
+
+impl Element for TextViewContent {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.content.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if self.is_drawn_alone(cx)
+            && let Ok(mut line_spans) = self.state.read(cx).line_spans.lock()
+        {
+            line_spans.clear();
+        }
+        GlobalState::global(cx).push_text_view_state(self.state.clone());
+        self.content.prepaint(window, cx);
+        GlobalState::global(cx).pop_text_view_state();
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if self.is_drawn_alone(cx) {
+            self.state.read(cx).selection_adapter.restart_frame();
+        }
+        GlobalState::global(cx).push_text_view_state(self.state.clone());
+        self.content.paint(window, cx);
+        GlobalState::global(cx).pop_text_view_state();
     }
 }
 
@@ -3952,6 +4050,87 @@ mod tests {
             reveal(&state, "paragraph 3", cx);
             assert!(!is_pending(&state, cx));
             assert!(scroll_top(&state, cx).item_ix <= 3);
+        }
+
+        #[gpui::test]
+        fn a_restored_scroll_top_waits_for_the_background_parse(cx: &mut TestAppContext) {
+            let (state, cx) = window("", Container::Scrollable, cx);
+            let text = paragraphs(1000);
+            assert!(text.len() > MAX_SYNC_FULL_REPLACE_BYTES);
+            let top = ListOffset {
+                item_ix: 500,
+                offset_in_item: px(3.),
+            };
+            state.update(cx, |state, cx| {
+                state.set_text(&text, cx);
+                state.restore_scroll_top(top, cx);
+                assert!(state.is_parsing());
+            });
+            draw(cx);
+            state.read_with(cx, |state, _| assert_eq!(state.scroll_top(), top));
+
+            cx.run_until_parked();
+            draw(cx);
+            assert_eq!(scroll_top(&state, cx), top);
+        }
+
+        #[gpui::test]
+        fn a_restored_scroll_top_waits_for_appended_text(cx: &mut TestAppContext) {
+            let (state, cx) = window(&paragraphs(200), Container::Scrollable, cx);
+            let top = ListOffset {
+                item_ix: 500,
+                offset_in_item: px(3.),
+            };
+            state.update(cx, |state, cx| {
+                state.set_text(&paragraphs(1000), cx);
+                state.restore_scroll_top(top, cx);
+            });
+            draw(cx);
+            cx.run_until_parked();
+            draw(cx);
+            assert_eq!(scroll_top(&state, cx), top);
+        }
+
+        #[gpui::test]
+        fn a_restored_scroll_top_waits_for_a_newer_replacement(cx: &mut TestAppContext) {
+            let (state, cx) = window("", Container::Scrollable, cx);
+            let top = ListOffset {
+                item_ix: 150,
+                offset_in_item: px(3.),
+            };
+            state.update(cx, |state, cx| {
+                state.set_text(&paragraphs(200), cx);
+                state.restore_scroll_top(top, cx);
+                assert!(!state.is_parsing());
+                state.set_text(&format!("new\n\n{}", paragraphs(1000)), cx);
+                assert!(state.is_parsing());
+            });
+            draw(cx);
+            cx.run_until_parked();
+            draw(cx);
+            assert_eq!(scroll_top(&state, cx), top);
+        }
+
+        #[gpui::test]
+        fn a_restored_scroll_top_past_the_text_stops_at_its_end(cx: &mut TestAppContext) {
+            let (state, cx) = window(&paragraphs(200), Container::Scrollable, cx);
+            state.update(cx, |state, cx| {
+                state.set_text(&paragraphs(150), cx);
+                state.restore_scroll_top(
+                    ListOffset {
+                        item_ix: 180,
+                        offset_in_item: px(0.),
+                    },
+                    cx,
+                );
+            });
+            cx.run_until_parked();
+            draw(cx);
+            state.read_with(cx, |state, _| {
+                let last = state.list_state.bounds_for_item(149).unwrap();
+                let viewport = state.list_state.viewport_bounds();
+                assert_eq!(last.bottom(), viewport.bottom());
+            });
         }
 
         #[gpui::test]

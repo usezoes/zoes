@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"pocketd/internal/accounts"
 	"pocketd/internal/acp"
 	"pocketd/internal/agent"
 	"pocketd/internal/broker"
@@ -56,6 +57,8 @@ type Host struct {
 	StateDir string
 	// URL is the MCP endpoint, http://127.0.0.1:<port>/mcp.
 	URL string
+	// Route is Daemon.Route; nil leaves the agent where it is.
+	Route func(ctx context.Context, id, text string, start func()) (sent bool, err error)
 	// Planning says whether the agent in a terminal is in plan mode.
 	Planning func(terminal string) bool
 	// LoginEnv is the user's shell environment, for git.
@@ -158,6 +161,11 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 			if err := launch.ValidSwitch(p.Handoff.Provider, p.Handoff.Model, ""); err != nil {
 				return nil, err
 			}
+		}
+		if err := a.Wake(); err != nil {
+			return nil, err
+		}
+		if p.Handoff != nil {
 			driver, ok := a.Driver().(interface {
 				Handoff(context.Context, proto.ChatHandoff, string, func()) error
 			})
@@ -172,6 +180,23 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 			}
 			began(ctx, a, starts)
 			return map[string]any{"started": true}, nil
+		}
+		if h.Route != nil && !turnless(a, p.Text) {
+			start := func() { h.Checkpoints.Start(ctx, a) }
+			// Another agent's chat wouldn't show who sent a wake.
+			if p.Origin != "" && p.Origin != orch.OriginUser {
+				start = nil
+			}
+			starts := a.Starts()
+			sent, err := h.Route(ctx, a.ID(), p.Text, start)
+			if err != nil {
+				h.Checkpoints.Forget(a.ID())
+				return nil, err
+			}
+			if sent {
+				began(ctx, a, starts)
+				return map[string]any{"started": true}, nil
+			}
 		}
 		if !turnless(a, p.Text) {
 			h.Checkpoints.Start(ctx, a)
@@ -378,7 +403,13 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload) (map[string]any, erro
 	if !ok {
 		return nil, &orch.Failure{Code: orch.CodeInvalid, Message: "Zoes starts sessions in a project; this one is in none"}
 	}
-	spec := proto.LaunchSpec{Provider: p.Agent, Model: p.Model, Effort: p.Effort, Access: p.Access, Plan: h.planning(p.Parent), Prompt: p.Prompt, Project: project, Chat: p.Chat && providers.Get(p.Agent) != nil}
+	spec := proto.LaunchSpec{Provider: p.Agent, Model: p.Model, Effort: p.Effort, Access: p.Access, Plan: h.planning(p.Parent), Prompt: p.Prompt, Project: project, Chat: p.Chat && providers.Get(p.Agent) != nil, Account: p.Account}
+	// A queued task may launch long after its tool call checked the account.
+	if p.Account != "" {
+		if err := h.CheckAccount(p.Agent, p.Account, p.Model); err != nil {
+			return nil, err
+		}
+	}
 	spec.Prompt = firstPrompt(p.Context, p.Prompt)
 	if p.Fork != "" {
 		src, err := h.agent(p.Fork)
@@ -403,7 +434,7 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload) (map[string]any, erro
 		spec.Checkout = proto.Checkout{Worktree: cmp.Or(h.treeOf(p.Cwd), project)}
 	}
 	key := cmp.Or(p.TaskID, p.TransferID, fmt.Sprint(e.ID))
-	r := h.Launcher.Create(launch.Who{Owner: true, Key: "orch"}, key, spec, func(string, string) {}, func(launch.Creating) {})
+	r := h.Launcher.Create(launch.Who{Owner: true, Key: "orch", Parent: h.parentOf(p)}, key, spec, func(string, string) {}, func(launch.Creating) {})
 	if r.Err != nil {
 		return nil, &orch.Failure{Code: orch.CodeUnavailable, Message: cmp.Or(r.Err.Message, r.Err.Code)}
 	}
@@ -414,6 +445,15 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload) (map[string]any, erro
 		}
 	}
 	return map[string]any{"childId": r.AgentID, "targetId": r.AgentID}, nil
+}
+
+// parentOf is the session that starts p; nil for one on another machine, whose accounts aren't this one's.
+func (h *Host) parentOf(p orch.LaunchPayload) *proto.AgentSummary {
+	a, err := h.Registry.Get(cmp.Or(p.Caller, p.Parent))
+	if err != nil {
+		return nil
+	}
+	return new(a.Summary())
 }
 
 // firstPrompt is what a session started from a context block is first told: the block, then the prompt.
@@ -540,6 +580,41 @@ func (h *Host) Agents() []mcp.AgentKind {
 		out = append(out, mcp.AgentKind{ID: p.ID, Name: spec.Name, Installed: p.Available, Efforts: p.Efforts, Access: info.Access, NeverAsks: p.NeverAsks, Parent: Parent(p.ID)})
 	}
 	return out
+}
+
+// Accounts is mcp.Host.
+func (h *Host) Accounts(kind string) []mcp.Account {
+	var out []mcp.Account
+	for _, a := range h.Launcher.AccountsOf(kind) {
+		v := mcp.Account{ID: a.ID, Plan: a.Plan, SignedIn: a.SignedIn, Default: a.Default, Running: a.Running, AtLimit: h.Launcher.AtLimit(kind, a.ID)}
+		if !strings.EqualFold(a.Label, a.Email) {
+			v.Name = a.Label
+		}
+		if u := a.Usage; u != nil {
+			v.FiveHour, v.Week, v.ReadAt = usedOf(u.Session), usedOf(u.Week), time.UnixMilli(u.At).UTC().Format(time.RFC3339)
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+func usedOf(w *accounts.Window) *mcp.Used {
+	if w == nil {
+		return nil
+	}
+	u := &mcp.Used{Percent: w.Percent}
+	if w.ResetsAt > 0 {
+		u.ResetsAt = time.UnixMilli(w.ResetsAt).UTC().Format(time.RFC3339)
+	}
+	return u
+}
+
+// CheckAccount is mcp.Host.
+func (h *Host) CheckAccount(kind, id, model string) error {
+	if err := h.Launcher.CheckAccount(kind, id, model); err != nil {
+		return &orch.Failure{Code: orch.CodeInvalid, Message: fmt.Sprintf("Can't start %s on account %q: %s. orchestrator_capabilities lists the accounts", kind, id, err)}
+	}
+	return nil
 }
 
 // Models is mcp.Host: what an ACP agent's last session opened with, or what

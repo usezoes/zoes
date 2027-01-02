@@ -19,7 +19,9 @@ struct HomeProject {
     static func merge(_ sources: [HomeSource]) -> [Self] {
         var projects: [Self] = []
         for source in sources {
-            for section in source.built.sections {
+            // Paths that spell an accent two ways are equal strings, and a repeated key traps in `Dictionary`.
+            var seen = Set<String>()
+            for section in source.built.sections where seen.insert(section.id).inserted {
                 let checkout = Checkout(source: source, section: section)
                 let home = projects.firstIndex { project in
                     section.repo != nil && project.checkouts[0].section.repo == section.repo
@@ -28,8 +30,20 @@ struct HomeProject {
                 if let home { projects[home].checkouts.append(checkout) } else { projects.append(Self(checkouts: [checkout])) }
             }
         }
-        return projects
+        return sorted(projects, by: sources.first?.projectSort ?? .manual)
     }
+
+    /// Each machine sent its own in order; this orders them together.
+    private static func sorted(_ projects: [Self], by sort: HomeList.ProjectSort) -> [Self] {
+        switch sort {
+        case .manual: projects
+        case .name: HomeList.stable(projects) { $0.name.lowercased() < $1.name.lowercased() }
+        case .recent:
+            HomeList.stable(projects.map { (project: $0, at: $0.updatedAt) }) { $0.at > $1.at }.map(\.project)
+        }
+    }
+
+    private var updatedAt: Int { checkouts.map { $0.source.updatedAt(project: $0.section.id) }.max() ?? 0 }
 
     func holds(_ scope: Scope) -> Bool {
         guard case .project(let path, let machine) = scope else { return false }

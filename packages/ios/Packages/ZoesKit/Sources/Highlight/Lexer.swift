@@ -46,11 +46,23 @@ struct Lexer {
     var i: Int
     var end: Int
     var out: [RawSpan] = []
+    private var depth = 0
 
     init(_ bytes: UnsafeBufferPointer<UInt8>, start: Int = 0, end: Int? = nil) {
         b = bytes
         i = start
         self.end = end ?? bytes.count
+    }
+
+    /// Runs `lex` one level deeper, or leaves the rest plain: a thousand unclosed `$(` overflow the stack.
+    mutating func nested(_ lex: (inout Self) -> Void) {
+        guard depth < 64 else {
+            i = end
+            return
+        }
+        depth += 1
+        lex(&self)
+        depth -= 1
     }
 
     /// The byte at `k`, or 0 past the end.

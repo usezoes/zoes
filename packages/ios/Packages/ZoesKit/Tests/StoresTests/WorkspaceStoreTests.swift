@@ -26,6 +26,15 @@ struct WorkspaceStoreTests {
         #expect(!Sample.snapshot.contains { s.apply($0) })
     }
 
+    @Test("a new session's skills are kept by agent, account and project, and a second answer replaces the first")
+    func skills() {
+        let s = store()
+        let asked = ClientMessage.SkillsList(provider: "codex", project: "/w")
+        #expect(s.apply(.skillsList(.init(provider: "codex", project: "/w", commands: [.init(name: "kept")]))))
+        #expect(s.apply(.skillsList(.init(provider: "codex", project: "/w", commands: [.init(name: "found")]))))
+        #expect(s.skills == [asked: [.init(name: "found")]])
+    }
+
     @Test("a Scratch folder isn't a project to start a session in")
     func ownProjects() {
         let scratch = Project(path: "/Users/mingo/.zoes/sessions/smooth-ridgeback", name: "smooth-ridgeback", worktrees: [])

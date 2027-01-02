@@ -22,6 +22,7 @@ agents = { path = "crates/agents" }
 channel = { path = "crates/channel" }
 chat = { path = "crates/chat" }
 device = { path = "crates/device" }
+dictation = { path = "crates/dictation" }
 daemon = { path = "crates/daemon" }
 git = { path = "crates/git" }
 handoff = { path = "crates/handoff" }
@@ -50,6 +51,7 @@ wgpu = { version = "31.0.1", default-features = false }
 gpui-fast-wgpu = "0.1.24"
 # wgpu-hal's, for importing Chromium's DMA-BUF frames.
 ash = "=0.38.0"
+iana-time-zone = "0.1"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 futures = "0.3"
 # Default features would also build official GPUI (`gpui-pre`), which nothing here uses.
@@ -112,6 +114,9 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sys-locale = "0.3"
+# github.com/dkaraush/tinyasr at c2e03f2, vendored: the models in its repo make a git dependency a 2 GB clone, and the only
+# version on crates.io (0.1.0) is still GPL-3.0.
+tinyasr = { path = "vendor/tinyasr" }
 tree-sitter-dockerfile-updated = "0.2.0"
 tree-sitter-javascript = "0.23.1"
 # Zed's SCSS extension's grammar, at the commit it pins; not on crates.io.
@@ -184,6 +189,11 @@ gpui-fast-d3d11 = { path = "vendor/gpui-fast-d3d11" }
 # It also keeps the text-selection scope stacks in a `RefCell` inside their global, since writing the global in every draw marks each view that reads it changed; upstream has no equivalent.
 # It also lets gpui-fast retain Markdown text per layout node, so closing a split restores the original line breaks; drop once upstream does.
 # It also shows the text cursor over a whole line with inline code, whose padding and extra height flipped it to an arrow; drop once upstream does.
+# It also opens a link when the pointer slips up to 4px during the click, where any movement counted as a selection and dropped the click; drop once upstream does.
+# It also keeps a Markdown selection painted when gpui-fast redraws the text alone, as on a pointer move; drop once upstream does.
+# It also scrolls a `TextViewState` back to where its text was left once that text is parsed, where `list_state` clamps to the blocks parsed so far; upstream has no equivalent.
+# It also measures an auto-growing textarea by counting rows up to its cap, where each width the layout tried wrapped the whole text again; drop once upstream does.
+# It also adds `resume_undo_group`, so words dictated one hearing after another undo as one step; upstream has no equivalent.
 gpui-base = { path = "vendor/gpui-base" }
 # gpui-fast-wgpu 0.1.24 drawing a texture the app hands over (`Window::paint_texture`, a surface on Linux), inside rounded
 # clips too, and sharing its device, so the in-app browser's Chromium frames stay on the GPU; upstream has no equivalent.
@@ -199,6 +209,10 @@ split-debuginfo = "packed"
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# Its threaded kernels wrap an offset below zero and back, which panics with the checks on.
+[profile.dev.package.tinyasr]
+overflow-checks = false
 
 # chat's five-thousand-item refold test takes three minutes on CI unoptimized.
 [profile.dev.package.chat]

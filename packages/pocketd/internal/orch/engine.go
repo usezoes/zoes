@@ -82,6 +82,24 @@ func (e *Engine) lock(session string) func() {
 	return m.Unlock
 }
 
+// IfIdle keeps a send from racing the decision to put its chat to sleep.
+// A committed send may still be waiting for its turn in the outbox.
+func (e *Engine) IfIdle(session string, sleep func()) {
+	defer e.lock(session)()
+	var idle bool
+	err := e.store.db.QueryRow(`SELECT EXISTS (
+		SELECT 1 FROM sessions WHERE id = ?1 AND status = 'idle' AND closed_at = 0
+		AND NOT EXISTS (SELECT 1 FROM queue WHERE session_id = ?1 AND state IN ('pending', 'held', 'sending'))
+		AND NOT EXISTS (SELECT 1 FROM requests WHERE session_id = ?1 AND state = 'open')
+		AND NOT EXISTS (SELECT 1 FROM outbox WHERE session_id = ?1 AND state IN ('pending', 'running'))
+		AND NOT EXISTS (SELECT 1 FROM delegations WHERE (child_id = ?1 OR parent_id = ?1)
+			AND status NOT IN ('completed', 'failed', 'cancelled'))
+	)`, session).Scan(&idle)
+	if err == nil && idle {
+		sleep()
+	}
+}
+
 type Receipt struct {
 	Result  json.RawMessage
 	Effects []int64
@@ -137,6 +155,16 @@ func receiptOf(tx *Tx, id string) (hash string, r Receipt, err error) {
 	r = Receipt{Result: json.RawMessage(result), Replay: true}
 	r.Effects, err = effectsOf(tx, id)
 	return hash, r, err
+}
+
+// Ran is whether the command id was dispatched before, so that dispatching it again only returns its receipt.
+func (e *Engine) Ran(id string) bool {
+	var r Receipt
+	err := e.store.Tx(func(tx *Tx) (err error) {
+		_, r, err = receiptOf(tx, id)
+		return err
+	})
+	return err == nil && r.Replay
 }
 
 // Dispatch commits cmd once. The same ID again returns the first receipt; the
@@ -410,13 +438,13 @@ func (e *Engine) apply(tx *Tx, cmd Command, d Decision) ([]Effect, []Effect, err
 }
 
 func putDelegation(tx *Tx, t Delegation) error {
-	_, err := tx.Exec(`INSERT INTO delegations (task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch, additions, deletions, files, requires_os, stepped_down_by_machine)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err := tx.Exec(`INSERT INTO delegations (task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch, additions, deletions, files, requires_os, stepped_down_by_machine, account)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (task_id) DO UPDATE SET child_id = excluded.child_id, title = excluded.title, status = excluded.status, work_state = excluded.work_state, summary = excluded.summary,
 			error = excluded.error, completion_wake = excluded.completion_wake, delivery = excluded.delivery, pending_question = excluded.pending_question, settled_at = excluded.settled_at, pr_repo = excluded.pr_repo, pr_number = excluded.pr_number, access=excluded.access, stepped_down=excluded.stepped_down, stepped_down_by_machine=excluded.stepped_down_by_machine, environment_id=excluded.environment_id, machine_name=excluded.machine_name, placed_auto=excluded.placed_auto, result_branch=excluded.result_branch,
 			additions = excluded.additions, deletions = excluded.deletions, files = excluded.files`,
 		t.TaskID, t.ParentID, t.ParentTurn, t.ChildID, t.Title, t.Role, t.Agent, t.Model, t.Effort, t.Brief, t.Isolation, t.Mode, t.Status, t.WorkState, t.Summary, t.Error, t.Access, t.SteppedDown,
-		t.CompletionWake, t.Delivery, t.PendingQuestion, t.ClientRequestID, t.Environment, t.HostProject, t.CreatedAt, t.SettledAt, t.PR.Repo, t.PR.Number, t.MachineName, t.PlacedAuto, t.ResultBranch, t.Diff.Additions, t.Diff.Deletions, t.Diff.Files, t.RequiresOS, t.SteppedDownByMachine)
+		t.CompletionWake, t.Delivery, t.PendingQuestion, t.ClientRequestID, t.Environment, t.HostProject, t.CreatedAt, t.SettledAt, t.PR.Repo, t.PR.Number, t.MachineName, t.PlacedAuto, t.ResultBranch, t.Diff.Additions, t.Diff.Deletions, t.Diff.Files, t.RequiresOS, t.SteppedDownByMachine, t.Account)
 	return err
 }
 
@@ -667,7 +695,7 @@ func loadQueue(q querier, session string, liveOnly bool) ([]QueueEntry, error) {
 	return out, rows.Err()
 }
 
-const delegationCols = `task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch, additions, deletions, files, requires_os, stepped_down_by_machine`
+const delegationCols = `task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch, additions, deletions, files, requires_os, stepped_down_by_machine, account`
 
 func loadDelegations(q querier, where string, args ...any) ([]Delegation, error) {
 	rows, err := q.Query(`SELECT `+delegationCols+` FROM delegations WHERE `+where, args...)
@@ -679,7 +707,7 @@ func loadDelegations(q querier, where string, args ...any) ([]Delegation, error)
 	for rows.Next() {
 		var t Delegation
 		if err := rows.Scan(&t.TaskID, &t.ParentID, &t.ParentTurn, &t.ChildID, &t.Title, &t.Role, &t.Agent, &t.Model, &t.Effort, &t.Brief, &t.Isolation, &t.Mode, &t.Status, &t.WorkState, &t.Summary,
-			&t.Error, &t.Access, &t.SteppedDown, &t.CompletionWake, &t.Delivery, &t.PendingQuestion, &t.ClientRequestID, &t.Environment, &t.HostProject, &t.CreatedAt, &t.SettledAt, &t.PR.Repo, &t.PR.Number, &t.MachineName, &t.PlacedAuto, &t.ResultBranch, &t.Diff.Additions, &t.Diff.Deletions, &t.Diff.Files, &t.RequiresOS, &t.SteppedDownByMachine); err != nil {
+			&t.Error, &t.Access, &t.SteppedDown, &t.CompletionWake, &t.Delivery, &t.PendingQuestion, &t.ClientRequestID, &t.Environment, &t.HostProject, &t.CreatedAt, &t.SettledAt, &t.PR.Repo, &t.PR.Number, &t.MachineName, &t.PlacedAuto, &t.ResultBranch, &t.Diff.Additions, &t.Diff.Deletions, &t.Diff.Files, &t.RequiresOS, &t.SteppedDownByMachine, &t.Account); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

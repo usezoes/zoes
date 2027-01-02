@@ -29,6 +29,7 @@ import (
 	"pocketd/internal/awake"
 	"pocketd/internal/board"
 	"pocketd/internal/broker"
+	"pocketd/internal/catalog"
 	"pocketd/internal/cliskill"
 	"pocketd/internal/cloud"
 	"pocketd/internal/config"
@@ -51,6 +52,7 @@ import (
 	"pocketd/internal/lock"
 	"pocketd/internal/logfile"
 	"pocketd/internal/machinepolicy"
+	"pocketd/internal/mic"
 	sessionmove "pocketd/internal/move"
 	"pocketd/internal/names"
 	"pocketd/internal/ops"
@@ -74,7 +76,6 @@ import (
 	"pocketd/internal/state"
 	"pocketd/internal/statedb"
 	"pocketd/internal/terminal"
-	"pocketd/internal/voice"
 	"pocketd/internal/workspace"
 	"pocketd/internal/worktree"
 	"pocketd/internal/wsserver"
@@ -284,9 +285,6 @@ func serve(sock, handed string) error {
 	}
 	userHome, _ := os.UserHomeDir()
 	d.Accounts = &accounts.Store{Root: config.AccountsDir(), Home: userHome, ClaudeTokenFile: d.ClaudeTokenFile()}
-	if runtime.GOOS == "darwin" {
-		d.Accounts.Secret = accounts.Keychain
-	}
 	cloudStore := cloud.NewStore(db)
 	cloudName := func() string { return computerName(hostname) }
 	var live atomic.Pointer[reach.Listener]
@@ -320,13 +318,21 @@ func serve(sock, handed string) error {
 		return err
 	}
 	l := launch.New(d, reg, settings, evs)
+	d.Accounts.ReadClaudeUsage = func(ctx context.Context, id string) (json.RawMessage, error) {
+		env := d.Accounts.ClaudeUsageEnv(d.ShellLoginEnv(), id)
+		exe, ok := l.Find(providers.Claude.ID, env)
+		if !ok || !filepath.IsAbs(exe) {
+			return nil, accounts.ErrUnknown
+		}
+		return catalog.ClaudeUsage(ctx, exe, env)
+	}
 	d.Accounts.Agy = func() (string, []string, bool) {
 		env := d.LoginEnv()
 		exe, ok := l.Find(providers.Antigravity.ID, env)
 		return exe, env, ok && filepath.IsAbs(exe)
 	}
 	l.Names = worktreeNames
-	o.host.Broker, o.host.Launcher, o.host.LoginEnv, o.host.Projects, o.host.Planning = d.Broker, l, d.LoginEnv, reg, d.Planning
+	o.host.Broker, o.host.Launcher, o.host.LoginEnv, o.host.Projects, o.host.Planning, o.host.Route = d.Broker, l, d.LoginEnv, reg, d.Planning, d.Route
 	l.MCPFlags = o.host.ClaudeFlags
 	l.Checkpoint = o.checkpoints.Start
 	o.host.CloseTerminal = func(id string) {
@@ -411,7 +417,7 @@ func serve(sock, handed string) error {
 		o.saved(f)
 		o.settleAsked(db)
 	}
-	ws := &wsserver.Server{Browser: o.tools.Browser, Orch: o.engine, Checkpoints: o.checkpoints, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Models: o.host.AgentModels, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
+	ws := &wsserver.Server{Browser: o.tools.Browser, AppSettings: o.tools.AppSettings, Orch: o.engine, Checkpoints: o.checkpoints, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Models: o.host.AgentModels, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
 	policy := machinepolicy.New(db, d.Broker)
 	ws.MachinePolicy, o.host.Policy = policy, policy
 	policy.OnAlways = o.host.MachineGranted
@@ -644,6 +650,14 @@ func serve(sock, handed string) error {
 		}
 	}()
 	go writer.Run(ctx)
+	go d.SleepIdle(ctx, settings.ChatSleep, func(e state.Terminal, sleep func()) {
+		if _, fail := launch.Resume(e, settings.AgentArgs(e.Provider)); fail != nil {
+			return
+		}
+		if _, ok := l.Find(e.Provider, d.LoginEnv()); ok {
+			o.engine.IfIdle(e.AgentID, sleep)
+		}
+	}, writer.Checkpoint)
 	fmt.Println("pocketd listening on", sock)
 	if ownerLn != nil {
 		fmt.Println("owner: tcp://" + ownerLn.Addr().String())
@@ -680,32 +694,9 @@ func serve(sock, handed string) error {
 			Config: settings.Values(), Providers: l.Paths(),
 			HostID: hostID, OS: runtime.GOOS, Arch: runtime.GOARCH, UserHome: userHome, Shell: shellenv.LoginShell(), Name: ws.MacName, Caps: ops.HostCaps}
 	}
-	claudeVoice := voice.New(voice.Config{Dir: filepath.Join(home, "state", "voice"), Find: func() (string, []string, error) {
-		env := d.LoginEnv()
-		exe, ok := l.Find(providers.Claude.ID, env)
-		if !ok || !filepath.IsAbs(exe) {
-			return "", nil, voice.ErrNotInstalled
-		}
-		return exe, env, nil
-	}})
-	codexVoice := voice.NewCodex(voice.CodexConfig{Recorder: []string{exe, "record-mic"}, Find: func(to voice.To) (string, []string, error) {
-		env := d.LoginEnv()
-		codex, ok := l.Find(providers.Codex.ID, env)
-		if !ok || !filepath.IsAbs(codex) {
-			return "", nil, voice.ErrCodexNotInstalled
-		}
-		return codex, d.Accounts.SignIn(env, providers.Codex.ID, l.SessionAccount(providers.Codex.ID, to.Account, to.Project)), nil
-	}, Accounts: func() (ids []string) {
-		for _, a := range d.Accounts.List(func(string, string) int { return 0 }) {
-			if a.Provider == providers.Codex.ID && a.SignedIn {
-				ids = append(ids, a.ID)
-			}
-		}
-		return ids
-	}})
-	dictation := voice.NewDictation(claudeVoice, codexVoice)
+	recorder := mic.NewRecorder(exe, "record-mic")
 	srv := &ops.Server{
-		Voice: dictation,
+		Mic: recorder,
 		LinkTask: func(ctx context.Context, id string, data []byte) ([]byte, error) {
 			if len(data) > hostlink.MaxFrame {
 				return nil, errors.New("link request is too large")
@@ -790,7 +781,7 @@ func serve(sock, handed string) error {
 	if ctx.Err() != nil {
 		writer.Freeze()
 		defer o.close()
-		dictation.Close()
+		recorder.Cancel()
 		if d.Terminals.Holder == nil {
 			d.Terminals.CloseAll(terminal.CloseGrace)
 			return nil

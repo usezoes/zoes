@@ -3675,6 +3675,18 @@ impl TextSelection {
         }
     }
 
+    /// Ends the current drag and selects nothing, as a click where it began:
+    /// a shift-click still extends from there.
+    pub(crate) fn collapse(window: &mut Window, cx: &mut App) {
+        if let Some(state) = live_text_selection_state(window, cx) {
+            state.update(cx, |state, cx| {
+                state.cursor = state.anchor.clone();
+                state.end(cx);
+                state.publish_snapshots(cx);
+            });
+        }
+    }
+
     /// Calls `callback` whenever the touch selection changes: it appears, its
     /// handles move, its menu opens or closes, or it goes away. Whoever draws
     /// the handles and the menu re-renders from here.

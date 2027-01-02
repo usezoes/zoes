@@ -49,6 +49,7 @@ class HostModel(val credentials: Credentials, private val scope: CoroutineScope,
 
     val github = GitHubStore(connection, scope)
     val files = FilesStore(connection, scope)
+    val skills = SkillsStore(connection, scope)
 
     /** The images of the session being set up. */
     val picked = Attachments(connection, scope)
@@ -66,6 +67,7 @@ class HostModel(val credentials: Credentials, private val scope: CoroutineScope,
                 git.on(event)
                 github.on(event)
                 files.on(event)
+                skills.on(event)
             }
         }
         connection.start()

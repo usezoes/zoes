@@ -119,7 +119,49 @@ func Backup(provider string) []proto.AgentModel { return backup[provider] }
 // List runs argv, provider's Command, in the home folder and gives the models
 // it answers with. The CLI is killed, with what it started, once it has.
 func List(ctx context.Context, provider string, argv, env []string) (models []proto.AgentModel, err error) {
-	a := asks[provider]
+	return run(ctx, asks[provider], argv, env)
+}
+
+// ClaudeUsage asks the CLI for its limits without sending a user turn.
+func ClaudeUsage(ctx context.Context, exe string, env []string) (json.RawMessage, error) {
+	a := asks[providers.Claude.ID]
+	var usage json.RawMessage
+	a.read = func(line []byte) ([]proto.AgentModel, string, bool) {
+		var msg struct {
+			Type     string `json:"type"`
+			Response struct {
+				ID       string          `json:"request_id"`
+				Subtype  string          `json:"subtype"`
+				Response json.RawMessage `json:"response"`
+			} `json:"response"`
+		}
+		if json.Unmarshal(line, &msg) != nil || msg.Type != "control_response" {
+			return nil, "", false
+		}
+		r := msg.Response
+		switch r.ID {
+		case "models":
+			if r.Subtype == "success" {
+				return nil, `{"type":"control_request","request_id":"usage","request":{"subtype":"get_usage","skip_behaviors":true}}`, true
+			}
+		case "usage":
+			if r.Subtype == "success" {
+				usage = r.Response
+			}
+		default:
+			return nil, "", false
+		}
+		return nil, "", true
+	}
+	argv := append(Command(providers.Claude.ID, exe), "--strict-mcp-config", "--setting-sources", "")
+	_, err := run(ctx, a, argv, env)
+	if err == nil && usage == nil {
+		err = errors.New("Claude Code did not return usage")
+	}
+	return usage, err
+}
+
+func run(ctx context.Context, a ask, argv, env []string) (models []proto.AgentModel, err error) {
 	ctx, cancel := context.WithTimeout(ctx, Wait)
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, _ = os.UserHomeDir()

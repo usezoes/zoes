@@ -1293,6 +1293,13 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.undo_manager.begin_group(selections);
     }
 
+    /// Start an undo group that joins the one ended last, as long as no edit, undo or redo
+    /// came between. Otherwise this is [`begin_undo_group`](Self::begin_undo_group).
+    pub fn resume_undo_group(&mut self) {
+        let selections = self.selections.iter().copied().collect();
+        self.undo_manager.resume_group(selections);
+    }
+
     /// End the group started by the matching [`begin_undo_group`](Self::begin_undo_group).
     pub fn end_undo_group(&mut self) {
         let selections = self.selections.iter().copied().collect();
@@ -9932,6 +9939,50 @@ mod tests {
                 state.undo(&Undo, window, cx);
                 assert_eq!(state.value(), "");
                 assert!(!state.undo_manager.has_open_transaction());
+            });
+        });
+    }
+
+    #[gpui::test]
+    fn test_a_resumed_undo_group_joins_the_last_unless_an_edit_or_undo_came_between(
+        cx: &mut TestAppContext,
+    ) {
+        let input_view = InputView::build(cx, |state| state);
+        let mut cx = VisualTestContext::from_window(input_view.window_handle.into(), cx);
+        let input = input_view.input;
+
+        cx.update(|window, cx| {
+            input.update(cx, |state, cx| {
+                fn write(
+                    state: &mut crate::input::InputState,
+                    text: &str,
+                    window: &mut Window,
+                    cx: &mut Context<crate::input::InputState>,
+                ) {
+                    state.resume_undo_group();
+                    state.replace_text_in_range(None, text, window, cx);
+                    state.end_undo_group();
+                }
+
+                write(state, "a", window, cx);
+                state.set_selected_range(0..0, cx);
+                write(state, "b", window, cx);
+                assert_eq!(state.value(), "ba");
+                state.undo(&Undo, window, cx);
+                assert_eq!(state.value(), "");
+                state.redo(&Redo, window, cx);
+                assert_eq!(state.value(), "ba");
+
+                write(state, "c", window, cx);
+                state.replace_text_in_range(None, "d", window, cx);
+                write(state, "e", window, cx);
+                let all = state.value();
+                state.undo(&Undo, window, cx);
+                assert_eq!(state.value(), all.replace('e', ""));
+                state.undo(&Undo, window, cx);
+                assert_eq!(state.value(), all.replace(['d', 'e'], ""));
+                state.undo(&Undo, window, cx);
+                assert_eq!(state.value(), "ba");
             });
         });
     }

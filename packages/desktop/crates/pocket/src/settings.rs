@@ -7,6 +7,7 @@ pub(crate) mod catalog;
 mod cloud;
 mod cloud_machines;
 mod deferred;
+mod dictation;
 mod diff;
 pub(crate) mod dropdown;
 pub(crate) mod fields;
@@ -26,6 +27,7 @@ pub(crate) mod projects;
 pub(crate) mod provider;
 mod related;
 mod sandboxes;
+mod scripted;
 mod search;
 mod side;
 mod sidebar;
@@ -41,6 +43,7 @@ pub(crate) use side::Side;
 use crate::actions::OpenSettings;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Confirm, Overlay, Screen, drag_area};
+use crate::speech::Speech;
 use ::agents::providers;
 use catalog::{Control, Look, Setting};
 use fields::{Bounds, Commit, TextField};
@@ -66,6 +69,7 @@ pub enum Section {
     Appearance,
     Notifications,
     Keyboard,
+    Dictation,
     Privacy,
     Agents,
     Accounts,
@@ -86,11 +90,12 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 19] = [
+    pub const ALL: [Section; 20] = [
         Section::General,
         Section::Appearance,
         Section::Notifications,
         Section::Keyboard,
+        Section::Dictation,
         Section::Privacy,
         Section::Agents,
         Section::Accounts,
@@ -108,6 +113,11 @@ impl Section {
         Section::Diff,
     ];
 
+    /// `ALL` and the provider pages, which are reached from Agents.
+    pub(crate) fn every() -> impl Iterator<Item = Self> {
+        Self::ALL.into_iter().chain((0..providers::COUNT).map(Section::Provider))
+    }
+
     fn label(self) -> &'static str {
         match self {
             Section::Provider(i) => PROVIDER_NAMES[i],
@@ -121,6 +131,7 @@ impl Section {
             Section::Appearance => "Appearance",
             Section::Notifications => "Notifications & Sounds",
             Section::Keyboard => "Keyboard",
+            Section::Dictation => "Dictation",
             Section::Privacy => "Privacy",
             Section::Agents => "Agents",
             Section::Accounts => "Accounts",
@@ -147,6 +158,7 @@ impl Section {
             Section::Appearance => "appearance",
             Section::Notifications => "notifications",
             Section::Keyboard => "keyboard",
+            Section::Dictation => "dictation",
             Section::Privacy => "privacy",
             Section::Agents => "agents",
             Section::Accounts => "accounts",
@@ -168,7 +180,7 @@ impl Section {
 
     fn group(self) -> &'static str {
         match self {
-            Section::General | Section::Appearance | Section::Notifications | Section::Keyboard | Section::Privacy => "App",
+            Section::General | Section::Appearance | Section::Notifications | Section::Keyboard | Section::Dictation | Section::Privacy => "App",
             Section::Agents | Section::Accounts | Section::Automations | Section::Provider(_) => "Agents",
             Section::Cloud | Section::Hosts | Section::Sandboxes | Section::Phone => "Machines",
             Section::Projects | Section::Terminal | Section::Files | Section::Browser | Section::Sidebar => "Projects",
@@ -182,6 +194,7 @@ impl Section {
             Section::Appearance => "Theme, color and type for the app. The terminal has its own font and colors.",
             Section::Notifications => "How agents reach you, by urgency: Needs you, Failed, Done.",
             Section::Keyboard => "Every shortcut, grouped by what it does. Click one to change it.",
+            Section::Dictation => "Talk to any chat with the mic beside Send.",
             Section::Privacy => {
                 "Crash reports and usage statistics. You choose whether to send each one, and Zoes never sends what you type, your code, or anything from your terminals."
             }
@@ -209,6 +222,7 @@ impl Section {
             Section::Appearance => "appearance",
             Section::Notifications => "bell",
             Section::Keyboard => "keyboard",
+            Section::Dictation => "mic",
             Section::Privacy => "shield-keyhole",
             Section::Agents | Section::Provider(_) => "bot",
             Section::Accounts => "shield",
@@ -233,6 +247,7 @@ impl Section {
             Section::Appearance => appearance::ROWS,
             Section::Notifications => notifications::ROWS,
             Section::Keyboard => keybindings::ROWS,
+            Section::Dictation => dictation::ROWS,
             Section::Privacy => privacy::ROWS,
             Section::Agents => agents::ROWS,
             Section::Accounts => accounts::ROWS,
@@ -447,6 +462,7 @@ pub struct Settings {
     pub(crate) menu_scroll: UniformListScrollHandle,
     menu_wheel: ui::nested_scroll::Wheeled,
     launch: provider::LaunchFields,
+    pub(crate) speech: Entity<Speech>,
     /// What the Agents page remembers of itself.
     agents_view: agents::View,
     /// When Start service was clicked.
@@ -459,6 +475,9 @@ pub struct Settings {
     pub(crate) saves: Saves,
     /// The store changed since the fields last followed it.
     resync: bool,
+    /// The last read or write of pocketd's config.
+    in_turn: Task<()>,
+    turns: host::Turns,
     /// Each nav item's focus, per `Section::ALL`, so arrows can move it.
     nav_focus: Vec<FocusHandle>,
     /// Each row control's focus, by row id, so a search result can focus it.
@@ -469,7 +488,8 @@ pub struct Settings {
 impl EventEmitter<SettingsEvent> for Settings {}
 
 impl Settings {
-    pub fn new(store: &Store, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(store: &Store, speech: Entity<Speech>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let speech_sub = cx.observe(&speech, |_, _, cx| cx.notify());
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(t("Search")));
         let mut subs = vec![cx.subscribe_in(&search, window, |this, _, ev: &InputEvent, window, cx| match ev {
             InputEvent::PressEnter { .. } => this.open_first_result(window, cx),
@@ -477,8 +497,7 @@ impl Settings {
             _ => {}
         })];
         let (mut fields, mut numbers) = (HashMap::new(), HashMap::new());
-        // The provider pages are reached from Agents, so ALL leaves them out.
-        for setting in Section::ALL.into_iter().chain((0..providers::COUNT).map(Section::Provider)).flat_map(|s| s.rows()) {
+        for setting in Section::every().flat_map(|s| s.rows()) {
             let (value, placeholder) = match setting.control {
                 Control::Text { placeholder, get, .. } => (get(store), placeholder),
                 Control::Stepper { get, .. } => (get(store).to_string(), ""),
@@ -512,6 +531,7 @@ impl Settings {
         subs.push(glass_sub);
         let (every, every_sub) = automations::every_field(store, window, cx);
         subs.push(every_sub);
+        subs.push(speech_sub);
         appearance::load_fonts(cx);
         Self {
             placeholder_locale: i18n::current(),
@@ -543,6 +563,7 @@ impl Settings {
             menu_scroll: Default::default(),
             menu_wheel: Default::default(),
             launch,
+            speech,
             agents_view: Default::default(),
             starting: None,
             glass,
@@ -552,6 +573,8 @@ impl Settings {
             toasts: Toasts::default(),
             saves: Saves::default(),
             resync: false,
+            in_turn: Task::ready(()),
+            turns: host::Turns::default(),
             nav_focus: Section::ALL.iter().map(|_| cx.focus_handle().tab_stop(true)).collect(),
             focus: HashMap::new(),
             _subs: subs,
@@ -1430,6 +1453,7 @@ impl Settings {
         let column = if !searching {
             match section {
                 Section::Keyboard => self.keybinding_settings(cx),
+                Section::Dictation => self.dictation_settings(cx),
                 Section::Notifications => self.notification_settings(cx),
                 Section::Automations => self.automations_settings(cx),
                 Section::Accounts => self.accounts_settings(cx),
@@ -1609,13 +1633,13 @@ impl Desktop {
         self.fleet.sandboxes.state.just_ready = false;
         match section {
             // Agents counts every installed agent's models.
-            Section::Agents => self.load_models(cx),
+            Section::Agents | Section::Accounts => self.load_models(cx),
             Section::Git => self.load_models_of(&self.store.git.agent.clone(), cx),
             Section::Provider(i) => self.load_models_of(providers::IDS[i], cx),
             _ => {}
         }
         if section == Section::Accounts {
-            self.refresh_accounts(cx);
+            self.refresh_accounts(false, cx);
         }
         if matches!(section, Section::Cloud | Section::Phone | Section::Hosts) {
             self.refresh_cloud_on_open(cx);
@@ -1624,6 +1648,7 @@ impl Desktop {
 
     pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
         self.screen = self.settings.read(cx).back_to();
+        self.activity_changed(cx);
         cx.notify();
     }
 
@@ -1777,7 +1802,7 @@ impl Desktop {
 
     fn on_accounts_act(&mut self, act: &AccountsAct, window: &mut Window, cx: &mut Context<Self>) {
         match act {
-            AccountsAct::Reload => self.refresh_accounts(cx),
+            AccountsAct::Reload => self.refresh_accounts(true, cx),
             AccountsAct::SignIn(key) => self.sign_in_account(key.clone(), window, cx),
             AccountsAct::SetAuto { host, on } => self.set_auto_switch(host.clone(), *on, cx),
             AccountsAct::Menu(key) => {
@@ -1798,11 +1823,19 @@ impl Desktop {
     }
 
     pub(crate) fn changed(&mut self, setting: Option<&'static Setting>, cx: &mut Context<Self>) {
-        if let Some(effect) = setting.and_then(|s| s.effect) {
-            effect(self, cx);
+        if let Some(setting) = setting {
+            self.carry_out(setting, cx);
         }
         self.save_soon(cx);
         cx.notify();
+    }
+
+    fn carry_out(&mut self, setting: &'static Setting, cx: &mut Context<Self>) {
+        match (setting.mirrors, setting.effect) {
+            (Some(config), effect) => self.set_host(config, effect, cx),
+            (None, Some(effect)) => effect(self, cx),
+            (None, None) => {}
+        }
     }
 
     /// Puts the section back to its defaults, with a toast whose Undo restores each row still at its default.
@@ -1828,10 +1861,12 @@ impl Desktop {
     /// Reruns the effects of the rows a reset or its Undo moved, and saves.
     fn apply_moved(&mut self, section: Section, moved: &[&'static Setting], window: &mut Window, cx: &mut Context<Self>) {
         for setting in moved {
-            if let Some(apply) = setting.effect {
-                apply(self, cx);
-            }
+            self.carry_out(setting, cx);
         }
+        self.show_moved(section, window, cx);
+    }
+
+    fn show_moved(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_settings(cx);
         let store = &self.store;
         self.settings.update(cx, |s, cx| s.sync_fields(store, section, window, cx));
@@ -1848,6 +1883,7 @@ mod tests {
     const UNTRANSLATED: &[&str] = &[
         "English",
         "简体中文",
+        "한국어",
         "Zoes Cloud",
         "Antigravity",
         "Bing",
@@ -1900,14 +1936,14 @@ mod tests {
 
     #[test]
     fn sections_follow_the_spec_order() {
-        assert_eq!(Section::ALL.map(Section::label)[..6], ["General", "Appearance", "Notifications & Sounds", "Keyboard", "Privacy", "Agents"]);
-        assert_eq!(Section::ALL.len(), 19);
+        assert_eq!(Section::ALL.map(Section::label)[..7], ["General", "Appearance", "Notifications & Sounds", "Keyboard", "Dictation", "Privacy", "Agents"]);
+        assert_eq!(Section::ALL.len(), 20);
     }
 
     #[test]
     fn the_nav_groups_sections_by_what_they_set() {
         let groups: Vec<_> = nav_groups().into_iter().map(|(g, s)| (g, s.len())).collect();
-        assert_eq!(groups, [("App", 5), ("Agents", 3), ("Machines", 4), ("Projects", 5), ("Git", 2)]);
+        assert_eq!(groups, [("App", 6), ("Agents", 3), ("Machines", 4), ("Projects", 5), ("Git", 2)]);
         let workspace = nav_groups().into_iter().find(|(g, _)| *g == "Projects").map(|(_, s)| s.into_iter().map(Section::label).collect::<Vec<_>>());
         assert_eq!(workspace.unwrap(), ["Projects", "Terminal", "Files & Editor", "Browser", "Sidebar & Inbox"]);
     }

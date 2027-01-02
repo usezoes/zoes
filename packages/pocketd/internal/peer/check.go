@@ -63,6 +63,8 @@ var Needs = map[string]Scope{
 	"ws:agent.mcp":               Observe,
 	"ws:agent.mcp.act":           Drive,
 	"ws:config.set":              Own,
+	"ws:setting.request":         Own,
+	"ws:setting.result":          Own,
 	"ws:worktree.rename":         Own,
 	"ws:local.create":            Own,
 	"ws:local.rename":            Own,
@@ -241,11 +243,13 @@ var Needs = map[string]Scope{
 	"ops:accounts.remove":         Own,
 	"ops:accounts.switch":         Own,
 	"ops:accounts.autoswitch":     Own,
-	"ops:voice.check":             Own,
-	"ops:voice.start":             Own,
-	"ops:voice.heard":             Own,
-	"ops:voice.stop":              Own,
-	"ops:voice.cancel":            Own,
+	"ops:accounts.spread":         Own,
+	"ops:accounts.backups":        Own,
+	"ops:accounts.claudeusage":    Own,
+	"ops:mic.start":               Own,
+	"ops:mic.heard":               Own,
+	"ops:mic.stop":                Own,
+	"ops:mic.cancel":              Own,
 }
 
 var guarded = map[string]bool{

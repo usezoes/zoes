@@ -111,7 +111,13 @@ impl Desktop {
                 this.update(cx, |d, cx| {
                     // A finished refresh_git has listed them already.
                     if d.git_refresh.done == 0 {
-                        d.worktrees.entry(p).or_insert(trees);
+                        // `look_up_trees` began after this read, so what it listed is newer.
+                        let newer = d.tree_lookups.since(0).contains(&p);
+                        let known = d.worktrees.entry(p).or_default();
+                        if let Some(trees) = trees.ok().filter(|_| !newer) {
+                            *known = trees;
+                        }
+                        d.know_host_trees();
                         cx.notify();
                     }
                 })
@@ -130,13 +136,14 @@ impl Desktop {
         }
         let cwds: Vec<&str> = self.terminals.read(cx).sessions.items.iter().map(|s| s.info.cwd.as_str()).filter(|c| readable(c)).collect();
         for cwd in self.tree_lookups.ask(cwds, &self.store.projects, &self.worktrees) {
-            let task = cx.background_executor().spawn(async move { git::worktrees(&hosts::runner_for(&cwd), &cwd) });
+            let task = cx.background_executor().spawn(async move { git::worktrees(&hosts::runner_for(&cwd), &cwd).unwrap_or_default() });
             cx.spawn(async move |this, cx| {
                 let trees = task.await;
                 this.update(cx, |d, cx| {
                     let Some(main) = trees.iter().find(|w| w.main).map(|w| w.path.clone()).filter(|m| d.store.projects.contains(m)) else { return };
                     d.tree_lookups.listed(&main, d.git_refresh.run);
                     d.worktrees.insert(main, trees);
+                    d.know_host_trees();
                     cx.notify();
                 })
                 .ok();
@@ -168,6 +175,21 @@ impl Desktop {
         let mut trees = listed(self.agents.projects.get(p)?);
         trees.retain(|w| !self.store.forgotten.contains_key(&w.path));
         Some(trees)
+    }
+
+    /// Takes in the worktrees hosts' pocketds list, which are here before git over a link has read them.
+    pub(crate) fn know_host_trees(&mut self) {
+        let mut worktrees = std::mem::take(&mut self.worktrees);
+        self.add_host_trees(&mut worktrees);
+        self.worktrees = worktrees;
+    }
+
+    fn add_host_trees(&self, worktrees: &mut project::Worktrees) {
+        for p in self.store.projects.iter().filter(|p| on_host(p)) {
+            if let Some(trees) = self.listed_trees(p) {
+                project::know(worktrees, p, trees);
+            }
+        }
     }
 
     pub(crate) fn untracked_trees(&self, p: &str) -> Vec<git::Worktree> {
@@ -444,13 +466,13 @@ impl Desktop {
             let tree = util::list_dirs(dirs, &shown);
             let (projects, mut unread): (Vec<String>, Vec<String>) = projects.into_iter().partition(|p| readable(p));
             unread.extend(skipped);
-            let worktrees: HashMap<String, Vec<git::Worktree>> = projects
-                .into_iter()
-                .map(|p| {
-                    let w = git::worktrees(&hosts::runner_for(&p), &p);
-                    (p, w)
-                })
-                .collect();
+            let mut worktrees: HashMap<String, Vec<git::Worktree>> = HashMap::new();
+            for p in projects {
+                match git::worktrees(&hosts::runner_for(&p), &p) {
+                    Ok(w) => _ = worktrees.insert(p, w),
+                    Err(_) => unread.push(p),
+                }
+            }
             let files: Vec<_> = files.into_iter().map(|(p, f, changed, known)| (p, preview::load(&f, changed, known, &copies))).collect();
             let gone = project::vanished(known, &worktrees, |t| fs_for(t).exists(Path::new(t)));
             (repos, diffs, tree, worktrees, unread, files, gone)
@@ -473,8 +495,12 @@ impl Desktop {
                 }
                 let mut keep = unread;
                 keep.extend(d.tree_lookups.since(run));
-                let worktrees = project::refreshed(worktrees, &d.worktrees, &keep);
+                let mut worktrees = project::refreshed(worktrees, &d.worktrees, &keep);
+                d.add_host_trees(&mut worktrees);
                 d.renames.relisted(d.worktrees.values().flatten(), worktrees.values().flatten(), Instant::now());
+                for tree in project::switched(&d.worktrees, &worktrees) {
+                    d.prs.forget(&tree);
+                }
                 let (host_repos, repos): (Vec<_>, Vec<_>) = repos.into_iter().partition(|(c, _)| on_host(c));
                 let (host_tree, tree): (HashMap<_, _>, HashMap<_, _>) = tree.into_iter().partition(|(dir, _)| on_host(&dir.to_string_lossy()));
                 let root = d.explore_root(cx);

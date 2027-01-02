@@ -2,6 +2,7 @@
 #[macro_use]
 mod golden;
 
+pub mod app_settings;
 pub mod automations;
 pub mod browser;
 pub mod catalogs;
@@ -94,6 +95,8 @@ pub struct Agents {
     /// Capabilities from each pocketd's latest hello, by host id ("" for this Mac).
     /// An absent entry means we haven't heard from the machine yet.
     pub machine_caps: HashMap<String, HashSet<String>>,
+    /// Hosts whose pocketd dropped its channel and hasn't said hello since; the SSH link can still be up.
+    pub down: HashSet<String>,
     /// Worktree display names by path, from `worktree.names`.
     pub names: HashMap<String, String>,
     /// The Locals the user added, in the order they were made, from each pocketd's `local.list`; a host's carry its tagged ids.
@@ -164,7 +167,9 @@ impl Agents {
         self.apply_from(Some(source), Event::Agents(Vec::new()));
         self.clear_connection(Some(source));
         self.machine_caps.remove(source);
+        self.down.remove(source);
         self.apply_from(Some(source), Event::Projects(Vec::new()));
+        self.apply_from(Some(source), Event::Automations { automations: Vec::new(), runs: Vec::new() });
         self.host_providers.remove(source);
         self.timeline_prefixes.retain(|id, _| host_of_id(id) != Some(source));
         self.timelines.retain(|id, _| host_of_id(id) != Some(source));
@@ -259,7 +264,9 @@ impl Agents {
                 self.clear_connection(source);
                 self.queues.reconnected(source);
                 self.machine_caps.insert(source.unwrap_or_default().into(), caps.into_iter().collect());
-                if source.is_none() {
+                if let Some(host) = source {
+                    self.down.remove(host);
+                } else {
                     self.host_links = None;
                     self.host = None;
                     self.scopes = scopes;
@@ -293,11 +300,7 @@ impl Agents {
                 self.projects.retain(|path, _| !my_name(path));
                 self.projects.extend(projects.into_iter().map(|p| (p.path, p.worktrees)));
             }
-            Event::Automations { automations, runs } => {
-                let mut snapshot = Automations::default();
-                snapshot.apply(automations, runs);
-                self.automations = Arc::new(snapshot);
-            }
+            Event::Automations { automations, runs } => Arc::make_mut(&mut self.automations).apply(source, automations, runs),
             Event::Board { tickets, limit, labels } => self.board = Arc::new(Board { tickets, limit, labels }),
             Event::Delegations { agent, items } => self.delegations.replace(&agent, items),
             Event::Delegated { agent, delegation } => self.delegations.update(&agent, delegation),
@@ -331,10 +334,12 @@ impl Agents {
             | Event::McpActFailed { .. }
             | Event::PortStopped { .. }
             | Event::Browser(_)
+            | Event::Setting(_)
             | Event::SimOpened(_)
             | Event::Setup(_) => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}
-            Event::Workspace(_) | Event::Cloud(_) | Event::Reach(_) | Event::Sandbox(_) | Event::Down => {}
+            Event::Workspace(_) | Event::Cloud(_) | Event::Reach(_) | Event::Sandbox(_) => {}
+            Event::Down => self.down.extend(source.map(String::from)),
         }
         if lineage {
             self.adopt_children();
@@ -575,6 +580,11 @@ impl Agents {
         self.local_can(AUTOMATIONS_CAP)
     }
 
+    /// Whether the pocketd on `machine` ("" for this Mac) runs automations; none until it has said hello, and while a host's channel is down.
+    pub fn automations_on(&self, machine: &str) -> Option<bool> {
+        self.machine_caps.get(machine).filter(|_| !self.down.contains(machine)).map(|caps| caps.contains(AUTOMATIONS_CAP))
+    }
+
     /// pocketd starts a session as a copy of a provider session.
     pub fn fork_offered(&self) -> bool {
         self.local_can(FORK_CAP)
@@ -663,6 +673,20 @@ mod tests {
 
     fn hello(caps: &[&str]) -> Event {
         Event::Connected { scopes: vec!["owner".into()], caps: caps.iter().map(|c| c.to_string()).collect(), version: String::new() }
+    }
+
+    #[test]
+    fn a_host_runs_automations_only_while_its_pocketd_is_connected() {
+        let mut a = Agents::default();
+        a.apply(hello(&[AUTOMATIONS_CAP]));
+        assert_eq!(a.automations_on("vps"), None, "it hasn't said hello");
+        a.apply_from(Some("vps"), hello(&[AUTOMATIONS_CAP]));
+        a.apply_from(Some("old"), hello(&[]));
+        assert_eq!((a.automations_on("vps"), a.automations_on("old")), (Some(true), Some(false)));
+        a.apply_from(Some("vps"), Event::Down);
+        assert_eq!((a.automations_on("vps"), a.automations_on("old"), a.automations_on("")), (None, Some(false), Some(true)));
+        a.apply_from(Some("vps"), hello(&[AUTOMATIONS_CAP]));
+        assert_eq!(a.automations_on("vps"), Some(true));
     }
 
     #[test]

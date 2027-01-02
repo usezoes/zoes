@@ -1,0 +1,145 @@
+---
+import { icon, metaDiff, spinner } from "../lib/ui.js";
+
+const review = { need: "Review requested", tone: "text-3", act: "Approve" };
+const pulls = [
+	{ ...review, number: 131, title: "Haptics on the approval sheet", repo: "app-android", ago: "5h", author: "rina_s", added: 46, removed: 3, checks: 3, about: "Plays a light tap when the sheet opens and a firm one on Approve." },
+	{ need: "Ready to merge", tone: "success-text", act: "Squash and merge", number: 77, title: "Sessions reopen where they were scrolled to", repo: "app-ios", ago: "9h", author: "sam_s", added: 120, removed: 34, checks: 2, about: "Keeps each session’s scroll offset with its draft." },
+	{ ...review, number: 40, title: "Pricing page copy", repo: "marketing", ago: "2d", author: "lena_s", added: 18, removed: 12, checks: 4, about: "Shorter plan names, and a table that fits a phone." },
+];
+---
+<div class="pull-requests z-ui" role="group" aria-label="Try approving and merging pull requests">
+	<div class="z-window">
+		<div class="list">
+			<div class="tab">Needs you <span class="count">{pulls.length}</span></div>
+			{pulls.map(({ number, title, need, tone, repo, ago }, i) => (
+				<button type="button" class="pull" aria-pressed={i === 0}>
+					<Fragment set:html={icon("pull-request", 14, "success-text")} />
+					<span class="pair"><span class="z-grow z-truncate">{title}</span><small>{ago}</small></span>
+					<span class="pair"><small class="z-grow" style={`color:var(--z-${tone})`}>{need}</small><small>{repo} #{number}</small></span>
+				</button>
+			))}
+		</div>
+		<div class="side">
+			{pulls.map(({ number, title, need, tone, act, repo, author, added, removed, checks, about }, i) => (
+				<div class="detail" hidden={i > 0} data-done={act === "Approve" ? `Approved PR #${number}` : `Merged PR #${number} into main`}>
+					<div class="title">{title}</div>
+					<div class="line dim"><span class="z-truncate">{author} · acme/{repo} #{number}</span><span class="z-grow" /><Fragment set:html={metaDiff(added, removed, 12)} /></div>
+					<div class="line">
+						<span class="line" style={`color:var(--z-${tone})`}><Fragment set:html={icon("pull-request", 14, "success-text")} />{need}</span>
+						<span class="line dim"><Fragment set:html={icon("circle-check", 14, "success-text")} />{checks} passed</span>
+					</div>
+					<button type="button" class="act">
+						<span class="line">{act !== "Approve" && <Fragment set:html={icon("merge", 14)} />}{act}</span>
+						<Fragment set:html={spinner(14, "currentColor")} />
+					</button>
+					<p>{about}</p>
+				</div>
+			))}
+			<div class="detail empty" hidden>
+				<p>Nothing needs you right now</p>
+				<button type="button" class="again line"><Fragment set:html={icon("reload", 14)} />Start over</button>
+			</div>
+			<div class="toast" role="status"></div>
+		</div>
+	</div>
+</div>
+
+<script>
+	const demo = document.querySelector(".pull-requests")!;
+	const rows = [...demo.querySelectorAll<HTMLButtonElement>(".pull")];
+	const details = [...demo.querySelectorAll<HTMLElement>(".detail")];
+	const count = demo.querySelector(".count")!;
+	const toast = demo.querySelector(".toast")!;
+
+	const open = (index: number) => {
+		details.forEach((detail, i) => { detail.hidden = i !== index; });
+		rows.forEach((row, i) => row.setAttribute("aria-pressed", String(i === index)));
+	};
+	const left = () => rows.filter(row => !row.hidden).length;
+	const focusShown = () => demo.querySelector<HTMLElement>(".detail:not([hidden]) button")!.focus({ preventScroll: true });
+
+	rows.forEach((row, index) => {
+		row.addEventListener("click", () => {
+			toast.textContent = "";
+			open(index);
+		});
+		const act = details[index].querySelector<HTMLButtonElement>(".act")!;
+		act.addEventListener("click", () => {
+			if (act.ariaBusy === "true") return;
+			act.ariaBusy = "true";
+			setTimeout(() => {
+				act.ariaBusy = null;
+				row.hidden = true;
+				count.textContent = String(left());
+				toast.textContent = details[index].dataset.done!;
+				if (details[index].hidden) return;
+				const after = rows.findIndex((other, i) => i > index && !other.hidden);
+				const next = after < 0 ? rows.findIndex(other => !other.hidden) : after;
+				open(next < 0 ? rows.length : next);
+				focusShown();
+			}, 600);
+		});
+	});
+	demo.querySelector(".again")!.addEventListener("click", () => {
+		rows.forEach(row => { row.hidden = false; });
+		count.textContent = String(left());
+		toast.textContent = "";
+		open(0);
+		focusShown();
+	});
+</script>
+
+<style>
+	.pull-requests {
+		container-type: inline-size;
+		margin-top: 24px;
+		overflow: hidden;
+		padding: 36px 28px;
+	}
+	[hidden] { display: none !important; }
+	.z-window { height: 264px; max-width: 680px; margin-inline: auto; border-radius: 16px; background: #19171ff5; }
+	button { border: 0; font: inherit; text-align: left; cursor: pointer; }
+	button:focus-visible { outline: 2px solid var(--z-accent); outline-offset: 2px; }
+	.list { flex: none; width: 46%; padding: 12px 10px; border-right: 1px solid var(--z-separator); }
+	.tab { width: fit-content; margin-bottom: 10px; padding: 0 11px; border-radius: 14px; background: var(--z-fill-3); font-weight: 500; line-height: 28px; }
+	.count, .dim { color: var(--z-text-3); }
+	.count { margin-left: 3px; }
+	.pull {
+		display: grid;
+		grid-template-columns: 14px minmax(0, 1fr);
+		gap: 5px 8px;
+		width: 100%;
+		padding: 9px 8px;
+		border-radius: 9px;
+		background: none;
+		color: var(--z-text);
+		line-height: 18px;
+	}
+	.pull:hover { background: var(--z-fill-2); }
+	.pull[aria-pressed="true"] { background: var(--z-fill-4); }
+	.pair { grid-column: 2; display: flex; gap: 8px; min-width: 0; white-space: nowrap; }
+	small { color: var(--z-text-3); font-size: 12px; }
+	.side { position: relative; flex: 1; min-width: 0; padding: 18px; }
+	.title { font-size: 15px; line-height: 20px; font-weight: 600; }
+	.line { display: flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; }
+	.detail > .line { margin-top: 10px; gap: 14px; }
+	.act, .again { position: relative; margin-top: 16px; height: 34px; padding: 0 14px; border-radius: 9px; font-weight: 500; }
+	.act { background: var(--z-text); color: var(--z-on-text); }
+	.act :global(.z-spin) { position: absolute; inset: 0; margin: auto; visibility: hidden; }
+	.act[aria-busy="true"] .line { visibility: hidden; }
+	.act[aria-busy="true"] :global(.z-spin) { visibility: visible; }
+	.again { background: var(--z-fill-3); color: var(--z-text); }
+	p { margin: 16px 0 0; color: var(--z-text-2); font-size: 13.5px; line-height: 21px; letter-spacing: 0; }
+	.empty:not([hidden]) { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; }
+	.empty p { margin: 0; }
+	.toast { position: absolute; right: 14px; bottom: 14px; padding: 9px 13px; border-radius: 10px; background: #2d2936; box-shadow: 0 8px 20px #0006, inset 0 0 0 1px #ffffff1f; }
+	.toast:empty { display: none; }
+	@container (width < 560px) {
+		.z-window { flex-direction: column; height: 484px; }
+		.list { width: 100%; height: 236px; border-right: 0; border-bottom: 1px solid var(--z-separator); }
+	}
+	@media (max-width: 640px) {
+		.pull-requests { padding: 20px 16px; }
+	}
+</style>

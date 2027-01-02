@@ -19,8 +19,6 @@ struct ComposerView: View {
     let headerHeight: CGFloat
     /// Bumped by each tap on the transcript, which closes the suggest list.
     let outsideTaps: Int
-    /// Shows a call in the transcript.
-    let show: (String) -> Void
     @Binding var mapOpen: Bool
     @Binding var overlay: ChatOverlay?
     let openLink: (MarkdownLink) -> Void
@@ -40,9 +38,14 @@ struct ComposerView: View {
     @State private var opened: OpenRequest?
     #if os(iOS)
         @State private var selection: TextSelection?
+        @State private var voice = VoiceDictation()
+        @State private var insertion: DictationInsertion?
+        @State private var editedDraft: String?
+        @Environment(\.scenePhase) private var scenePhase
     #endif
     /// Where `PromptEditor` has the caret, in UTF-8 bytes.
     @State private var caret: Int?
+    @State private var selectedFrom: Int?
 
     private var caps: Capabilities { store.capabilities }
 
@@ -74,6 +77,11 @@ struct ComposerView: View {
                 switch store.mode {
                 case .prompt:
                     box
+                    #if os(iOS)
+                        if voice.error != nil || voice.showsProgress {
+                            VoiceStatus(voice: voice)
+                        }
+                    #endif
                 case .permission, .question:
                     if let request = store.requests.first { requestCard(request) }
                 case .viewOnly:
@@ -104,7 +112,33 @@ struct ComposerView: View {
         }
         .onChange(of: outsideTaps) { _, _ in closedOn = store.draft.text }
         .onReceive(HardwareKeyboard.changes) { keyboard = HardwareKeyboard.attached }
-        .onChange(of: store.mode) { _, _ in expanded = false }
+        #if os(iOS)
+            .onDisappear { leaveVoice() }
+            .onChange(of: store.agentId) { leaveVoice() }
+            .onChange(of: scenePhase) { if scenePhase == .background { voice.interrupt() } }
+            .onChange(of: voice.transcript) {
+                if let insertion, voice.active { place(insertion.inserting(voice.transcript)) }
+            }
+            .onChange(of: voice.active) {
+                if !voice.active {
+                    insertion = nil
+                    editedDraft = nil
+                }
+            }
+        #endif
+        .onChange(of: store.mode) { _, mode in
+            expanded = false
+            #if os(iOS)
+                switch mode {
+                case .permission, .question:
+                    if voice.download == .asking { voice.cancelDownload() }
+                    voice.interrupt()
+                case .closed, .viewOnly: cancelVoice?()
+                case .prompt: break
+                }
+            #endif
+        }
+        .disabled(store.awaitsWords)
         .onChange(of: store.armed) { _, armed in if armed { expanded = false } }
         // Its menus need the room above the box.
         .onChange(of: overlay) { _, overlay in if overlay != nil { expanded = false } }
@@ -169,20 +203,8 @@ struct ComposerView: View {
 
     @ViewBuilder
     private var trays: some View {
-        let tasks = store.background
-        let showsTasks = overlay == .background && !tasks.isEmpty
         let queue = QueueSlot(store: store, canSteer: store.busy && caps.sendWhileWorking && store.online)
-        if showsTasks || queue.shows {
-            VStack(spacing: Space.s) {
-                if queue.shows { queue }
-                if showsTasks {
-                    BackgroundTray(
-                        tasks: tasks, stops: Background.stops(chatOnly: store.summary?.chatOnly ?? false, interrupt: caps.interrupt, busy: store.busy, tasks),
-                        stop: { store.stopBackground() }, show: show, close: { overlay = nil })
-                }
-            }
-            .tray()
-        }
+        if queue.shows { queue.tray() }
     }
 
     private var closedNote: some View {
@@ -199,12 +221,16 @@ struct ComposerView: View {
 
     private var box: some View {
         ComposerBox(
-            plusLabel: "Attachments and settings", plusEnabled: !store.armed, text: store.draft.text,
+            plusLabel: cancelVoice == nil ? "Attachments and settings" : "Cancel dictation", plusEnabled: !store.armed, cancel: cancelVoice, dictating: dictating,
+            focused: focus.wrappedValue, text: editorText.wrappedValue,
             maxRows: Composer.rows(height: Double(height)), headroom: store.armed ? 0 : room - headerHeight, expanded: $expanded
         ) {
             plusMenu
         } attached: {
-            chips
+            #if os(iOS)
+                if voice.download == .asking { VoiceLanguage(voice: voice) }
+            #endif
+            agentsRow
             if !store.draft.references.isEmpty { references }
             if !store.draft.images.isEmpty {
                 AttachmentStrip(images: store.draft.images, locked: store.armed, detach: { store.detach($0) }, retry: { store.retryUpload($0) })
@@ -215,11 +241,14 @@ struct ComposerView: View {
                 .font(ChatFont.bubble)
                 .textFieldStyle(.plain)
                 .focused(focus)
-                .disabled(store.armed)
+                .disabled(store.armed || sendingVoice)
                 #if os(iOS)
                     .pastesImages(attach)
                 #endif
                 .onChange(of: store.draft.text) { _, _ in
+                    #if os(iOS)
+                        if voice.active, !voice.sending, store.draft.text != editedDraft { voice.cancel() }
+                    #endif
                     store.drafted(cursor: cursor)
                     store.suggest.selected = shownRows?.lead ?? 0
                 }
@@ -227,6 +256,7 @@ struct ComposerView: View {
                 .onChange(of: shownRows?.lead) { _, lead in store.suggest.selected = lead ?? 0 }
                 .onKeyPress(.return, phases: .down) { press in
                     guard !press.modifiers.contains(.shift), !expanded || press.modifiers.contains(.command) else { return .ignored }
+                    if cancelVoice != nil { return .handled }
                     if let rows = shownRows, rows.count > 0 {
                         pick(store.suggest.selected)
                     } else {
@@ -235,6 +265,10 @@ struct ComposerView: View {
                     return .handled
                 }
                 .onKeyPress(.escape) {
+                    if let cancelVoice {
+                        cancelVoice()
+                        return .handled
+                    }
                     guard store.draft.isEmpty, store.action == .stop else { return .ignored }
                     store.stop()
                     return .handled
@@ -308,62 +342,20 @@ struct ComposerView: View {
     }
 
     @ViewBuilder
-    private var chips: some View {
-        let goal = store.summary?.goal.flatMap { g in GoalPill.label(g.status).map { (g, $0) } }
-        let tasks = store.background.count
+    private var agentsRow: some View {
         let agents = store.agents
         let (live, agentsLabel) = AgentMap.chipLabel(agents)
         let showsAgents = !agents.isEmpty && (live || mapOpen)
-        if goal != nil || tasks > 0 || showsAgents {
-            ScrollView(.horizontal) { HStack(spacing: 6) {
-                if let (g, words) = goal {
-                    Button { toggle(.goal) } label: {
-                        HStack(spacing: 5) {
-                            Icon.target.image(size: 13).font(.system(size: 11, weight: .medium))
-                            Text(words).accentShimmer(g.status == "active")
-                        }
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Palette.accent.color)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .background(Palette.accentBackground.color, in: Capsule(style: .circular))
-                        .overlay { if overlay == .goal { Capsule(style: .circular).strokeBorder(Palette.accent.color, lineWidth: Border.width) } }
-                        .hitPad(9)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(words)
-                }
-                if tasks > 0 {
-                    let open = overlay == .background
-                    Button { toggle(.background) } label: {
-                        HStack(spacing: 5) {
-                            Icon.layers.image(size: 13).font(.system(size: 11, weight: .medium))
-                            Text("\(tasks) in background")
-                        }
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle((open ? Palette.textInverse : Palette.text).color)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .background((open ? Palette.text : Palette.fill).color, in: Capsule())
-                        .hitPad(9)
-                    }
-                    .buttonStyle(.plain)
-                }
-                if showsAgents { agentsChip(live ? "\(agentsLabel) running" : agentsLabel, live: live) }
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, 10)
-            }
-            .scrollIndicators(.never)
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        if showsAgents {
+            agentsChip(live ? "\(agentsLabel) running" : agentsLabel, live: live)
+                .padding(.horizontal, 10)
+                .padding(.top, 10)
         }
     }
 
     @ViewBuilder
     private var leadingMenu: some View {
         switch overlay {
-        case .goal?:
-            if let goal = store.summary?.goal { goalMenu(goal).menuTransition(.bottomLeading, reduce: reduceMotion) }
         case .model?:
             if let agent = store.summary { modelPicker(agent).menuTransition(.bottomLeading, reduce: reduceMotion) }
         case .effort?:
@@ -373,45 +365,14 @@ struct ComposerView: View {
         }
     }
 
-    private func goalMenu(_ goal: Goal) -> some View {
-        let active = goal.status == "active"
-        var items: [ChatMenuItem] = []
-        if store.adapter.pausesGoal {
-            items.append(ChatMenuItem(title: active ? "Pause" : "Resume", icon: active ? nil : .play) { sendGoal(active ? "pause" : "resume") })
-        }
-        items.append(ChatMenuItem(title: "Clear the goal", icon: .trash, destructive: true) { sendGoal("clear") })
-        return ChatMenu(items: items) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Goal").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text2.color)
-                Text(goal.objective).font(.system(size: 14)).foregroundStyle(Palette.text.color).fixedSize(horizontal: false, vertical: true)
-                if let spent = Self.spent(goal) {
-                    Text(spent).font(.system(size: 12, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text2.color)
-                }
-            }
-            .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
-        }
-        .overlay(alignment: .bottomTrailing) {
-            // The pause glyph SF Symbols draws heavier than the design's two bars.
-            if store.adapter.pausesGoal && active {
-                HStack(spacing: 3) { ForEach(0..<2, id: \.self) { _ in Capsule().fill(Palette.text2.color).frame(width: 1.5, height: 10) } }
-                    .padding(.trailing, 18).padding(.bottom, RowHeight.single + 17).allowsHitTesting(false)
-            }
-        }
-    }
-
-    private static func spent(_ goal: Goal) -> String? {
-        guard (goal.tokenBudget ?? 0) == 0 else { return GoalPill.spent(goal) }
-        return goal.tokensUsed.flatMap { $0 > 0 ? AgentMap.tokens($0) : nil }
-    }
-
-    private func sendGoal(_ action: String) {
-        overlay = nil
-        store.goal(action)
-    }
-
     @ViewBuilder
     private var plusMenu: some View {
         AttachButtons { attachSource = $0 }
+        #if os(iOS)
+            if voice.download == .idle || voice.download == .ready {
+                Button(action: voice.chooseLanguage) { Label { Text("Dictation · \(voice.languageName)") } icon: { Icon.mic.image(size: 17) } }
+            }
+        #endif
         if let agent = store.summary {
             let editable = store.hasCap(Caps.settings)
             let (model, set) = ModelPill.label(agent)
@@ -453,7 +414,7 @@ struct ComposerView: View {
                 }
                 if let (_, current) = account {
                     Button { accountOpen = true } label: {
-                        Text("Account · \(Int(AccountPanel.peak(current)))% used")
+                        Text("Account · \(Usage(pct: AccountPanel.peak(current)).percent)% used")
                         Icon.gauge.image(size: 17)
                     }
                 }
@@ -496,11 +457,6 @@ struct ComposerView: View {
         }
     }
 
-    private func toggle(_ o: ChatOverlay) {
-        Haptics.tap()
-        overlay = overlay == o ? nil : o
-    }
-
     private func attach(_ data: Data, _ name: String, _ thumbnail: Data?) {
         store.attach(data, name: name, thumbnail: thumbnail)
     }
@@ -516,18 +472,18 @@ struct ComposerView: View {
 
     @ViewBuilder
     private var input: some View {
-        let placeholder = Composer.placeholder(working: store.busy, stopping: store.stopping, canQueue: caps.sendWhileWorking)
+        let placeholder = cancelVoice != nil && !dictating ? "" : Composer.placeholder(working: store.busy, stopping: store.stopping, canQueue: caps.sendWhileWorking)
         if #available(iOS 26, macOS 26, *) {
-            PromptEditor(text: $store.draft.text, caret: $caret)
+            PromptEditor(text: editorText, caret: $caret, selectedFrom: $selectedFrom)
                 .padding(.vertical, -PromptEditor.inset)
                 .overlay(alignment: .topLeading) {
-                    if store.draft.text.isEmpty {
+                    if editorText.wrappedValue.isEmpty {
                         Text(placeholder).foregroundStyle(Palette.text3.color).padding(.leading, PromptEditor.lead).allowsHitTesting(false)
                     }
                 }
         } else {
             #if os(iOS)
-                TextField(placeholder, text: $store.draft.text, selection: $selection, axis: .vertical)
+                TextField(placeholder, text: editorText, selection: $selection, axis: .vertical)
             #else
                 TextField(placeholder, text: $store.draft.text, axis: .vertical)
             #endif
@@ -536,7 +492,7 @@ struct ComposerView: View {
 
     /// The suggest list's rows, unless it was closed on this draft or an expanded box leaves it no room.
     private var shownRows: SuggestRows? {
-        guard !expanded, closedOn != store.draft.text, let rows = store.suggestions(cursor: cursor) else { return nil }
+        guard cancelVoice == nil, !expanded, closedOn != store.draft.text, let rows = store.suggestions(cursor: cursor) else { return nil }
         if case .servers = rows { return rows }
         return rows.count > 0 ? rows : nil
     }
@@ -550,9 +506,127 @@ struct ComposerView: View {
         #endif
     }
 
+    private var sendingVoice: Bool {
+        #if os(iOS)
+            voice.sending
+        #else
+            false
+        #endif
+    }
+
+    private var dictating: Bool {
+        #if os(iOS)
+            voice.active
+        #else
+            false
+        #endif
+    }
+
+    private var cancelVoice: (() -> Void)? {
+        #if os(iOS)
+            if voice.download == .asking { return voice.cancelDownload }
+            if voice.active {
+                return {
+                    voice.cancel()
+                    if let insertion, editedDraft == nil { place(insertion.inserting("")) }
+                }
+            }
+        #endif
+        return nil
+    }
+
+    private var editorText: Binding<String> {
+        #if os(iOS)
+            if voice.active, let insertion {
+                return Binding {
+                    editedDraft ?? insertion.inserting(voice.transcript).text
+                } set: { edited in
+                    if voice.waitingForModel { editedDraft = edited }
+                    else { voice.cancel() }
+                    store.draft.text = edited
+                }
+            }
+        #endif
+        return $store.draft.text
+    }
+
+    #if os(iOS)
+        private func dictate() {
+            overlay = nil
+            let text = store.draft.text
+            var from: Int?
+            if focus.wrappedValue {
+                if #available(iOS 26, *) {
+                    from = selectedFrom
+                } else if case .selection(let range)? = selection?.indices, let start = range.lowerBound.samePosition(in: text.utf8) {
+                    from = text.utf8.distance(from: text.utf8.startIndex, to: start)
+                }
+            }
+            let edit = DictationInsertion(text, from: from, to: cursor)
+            editedDraft = nil
+            voice.mic(holdDraft: { store.awaitsWords = $0 }) { words, send in
+                guard store.draft.text == (editedDraft ?? text) else {
+                    // A retried or queued message can still land in the draft after Send.
+                    if send { store.draft.text = Queue.editing(store.draft.text, words) }
+                    return
+                }
+                let target = editedDraft.map { DictationInsertion($0, to: cursor) } ?? edit
+                let result = target.inserting(words)
+                store.draft.text = result.text
+                if send { store.send() } else { place(result) }
+            }
+            if voice.active { insertion = edit }
+        }
+
+        private func leaveVoice() {
+            guard voice.sending else { cancelVoice?(); return }
+            voice.finishUnseen()
+            voice = VoiceDictation()
+        }
+
+        private func place(_ edit: (text: String, caret: Int)) {
+            caret = edit.caret
+            if #unavailable(iOS 26) {
+                selection = TextSelection(insertionPoint: edit.text.utf8.index(edit.text.utf8.startIndex, offsetBy: edit.caret))
+            }
+        }
+    #endif
+
+    @ViewBuilder
     private var actions: some View {
+        #if os(iOS)
+            if voice.download == .asking {
+                VoiceButton(voice: voice, start: dictate)
+            } else if voice.active {
+                dictationActions
+            } else {
+                sendActions
+            }
+        #else
+            sendActions
+        #endif
+    }
+
+    #if os(iOS)
+        private var dictationActions: some View {
+            let action = ChatModel.action(working: store.busy, stopping: store.stopping, empty: false)
+            let sends = store.online && caps.allows(action) && voice.recording && voice.download == .ready
+            return HStack(spacing: Space.xxs) {
+                VoiceRecording(voice: voice)
+                SendButton(action: action, empty: false, allowed: true, enabled: sends, press: voice.send)
+                    .padding(.horizontal, 6)
+            }
+        }
+    #endif
+
+    private var sendActions: some View {
         HStack(spacing: 0) {
-            if Composer.stopBesideSteer(store.action, interrupt: caps.interrupt) { GhostStop(enabled: store.online) { store.stop() } }
+            if Composer.stopBesideSteer(store.action, interrupt: caps.interrupt) {
+                SideStop(enabled: store.online) { store.stop() }.padding(.trailing, 6)
+            }
+            #if os(iOS)
+                VoiceButton(voice: voice, start: dictate).disabled(store.armed)
+            #endif
             SendButton(
                 action: store.action, empty: store.draft.isEmpty, allowed: caps.allows(store.action), enabled: store.online, armed: store.armed,
                 queue: store.action == .steer && !store.draft.isEmpty ? { store.send(queue: true) } : nil

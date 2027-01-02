@@ -60,10 +60,10 @@ export const emptyMachine = (name) =>
  * machine_menu.rs: All machines, the machines (⌃⌘1…), then Manage machines…; the current one is checked, offline ones at 45%.
  * @example machineMenu({ current: "devbox", machines: [{ name: "This Mac" }, { name: "devbox", icon: "server", color: "host-1" }] })
  */
-export const machineMenu = ({ machines = [], current } = {}) =>
-	`<div class="z-ui z-pop z-menu z-machine-menu">${menuPick(icon("layout-grid", 14, "text-2"), "All machines", "⌃⌘0", current == null)}<div class="z-menu-divider"></div>${machines
+export const machineMenu = ({ machines = [], current, t = String } = {}) =>
+	`<div class="z-ui z-pop z-menu z-machine-menu">${menuPick(icon("layout-grid", 14, "text-2"), t("All machines"), "⌃⌘0", current == null)}<div class="z-menu-divider"></div>${machines
 		.map((m, i) => menuPick(machineGlyph(m), m.name, `⌃⌘${i + 1}`, current === m.name, m.offline))
-		.join("")}<div class="z-menu-divider"></div><div class="z-menu-row">${icon("settings", 14, "text-2")}<span class="z-grow">Manage machines…</span></div></div>`;
+		.join("")}<div class="z-menu-divider"></div><div class="z-menu-row">${icon("settings", 14, "text-2")}<span class="z-grow">${esc(t("Manage machines…"))}</span></div></div>`;
 
 const menuPick = (lead, label, keys, chosen, offline) =>
 	`<div class="${cls("z-menu-row", offline && "z-offline")}">${lead}<span class="z-grow z-truncate">${esc(label)}</span>${kbd(keys)}<span class="z-check">${chosen ? icon("check", 14) : ""}</span></div>`;

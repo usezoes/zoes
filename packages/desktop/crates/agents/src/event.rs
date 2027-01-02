@@ -97,6 +97,7 @@ pub(super) fn host_event(f: &Frame) -> Option<Event> {
 
 pub enum Event {
     Browser(crate::browser::Request),
+    Setting(crate::app_settings::Request),
     Workspace(crate::workspace::Reply),
     MachineTasks(Vec<crate::machine_policy::Tasks>),
     HostLinks(Vec<crate::host_links::Link>),
@@ -696,7 +697,7 @@ mod tests {
         assert_eq!((done[0].status, done[0].summary.as_str(), done[0].finished_at > done[0].started_at), (Succeeded, "echo: review the diff", true));
         let (two, both) = runs(include_str!("../testdata/real/waiting.json"));
         let mut a = automations::Automations::default();
-        a.apply(two, both);
+        a.apply(None, two, both);
         assert_eq!(a.waiting().count(), 1);
         let busy = automation_event(&frame(include_str!("../testdata/real/error_busy.json")));
         assert!(matches!(busy, Some(Event::AutomationError(message)) if message == "This automation is already working"));
@@ -718,6 +719,7 @@ mod tests {
         let Some(Event::Skills { provider, account, project, commands }) = names_event(&f) else { panic!("no skills") };
         assert_eq!((provider.as_str(), account.as_str(), project.as_str()), ("claude", "3f9a0c1b2d4e", "/Users/me/dev/pocket"));
         assert_eq!((commands[1].name.as_str(), commands[1].argument_hint.as_str()), ("skill-creator:skill-creator", "<skill>"));
+        assert_eq!((commands[0].scope.as_str(), commands[0].path.as_str()), ("project", ".agents/skills/fix-root-cause/SKILL.md"));
     }
 
     #[test]

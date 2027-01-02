@@ -46,46 +46,48 @@ const tile = (label, face) => `<span class="z-iscope"><span>${face}</span><span 
 // ProjectFace.sample and the hashed faces of the demo's four projects, in sprite order.
 const faces = { Ferry: 0, Atlas: 1, Quill: 2, Lumen: 3, Harbor: 4, "app-android": 5, "app-ios": 2, "app-hook": 5, marketing: 0 };
 const initial = (name) => esc(name.slice(0, 1).toUpperCase());
-const scopes = (projects) =>
-	`<div class="z-iscopes">${tile("All", icon("layers", 24))}${tile("Threads", icon("conversation", 24))}${projects.length ? "<i></i>" : ""}${projects.map((name) =>
+const scopes = (projects, t) =>
+	`<div class="z-iscopes">${tile(t("All"), icon("layers", 24))}${tile(t("Threads"), icon("conversation", 24))}${projects.length ? "<i></i>" : ""}${projects.map((name) =>
 		tile(name, Object.hasOwn(faces, name) ? `<i style="background-position-x:-${faces[name] * 32}px"></i>` : initial(name)),
 	).join("")}</div>`;
 
-const metaLine = ({ meta: [project, branch] = [], thread, pinned }) => {
+const metaLine = ({ meta: [project, branch] = [], thread, pinned }, t) => {
 	if (!thread && !project) return "";
-	const place = thread ? `${icon("conversation", 11, "zi-text-3")}Threads` : `<b>${initial(project)}</b>${esc(project)}`;
+	const place = thread ? `${icon("conversation", 11, "zi-text-3")}${esc(t("Threads"))}` : `<b>${initial(project)}</b>${esc(project)}`;
 	const tree = branch && !branch.startsWith("+") ? `<i>·</i>${icon("branch", 12, "zi-text-3")}<span class="z-truncate">${esc(branch)}</span>` : "";
 	return `<span class="z-imeta">${pinned ? icon("pin", 11, "zi-text-3") : ""}${place}${tree}</span>`;
 };
 
-const answers = (allow, middle = "") => `<span class="z-ibtn"><span>Deny</span></span>${middle}<span class="z-ibtn z-iprimary"><span>${allow}</span></span>`;
+const answers = (allow, middle = "", deny = "Deny") => `<span class="z-ibtn"><span>${esc(deny)}</span></span>${middle}<span class="z-ibtn z-iprimary"><span>${esc(allow)}</span></span>`;
 
-const sessionRow = (row) => {
+const sessionRow = (row, t) => {
 	const { id, title, provider = "claude", status, ago = "2m", ask } = row;
-	const trailing = status === "needs" ? '<span class="z-ineeds">Needs you</span>' : statusGlyph(status, 14) || `<span class="z-iago">${esc(ago)}</span>`;
-	const answer = ask ? `<div class="z-iask"${id ? ` data-sid="${esc(id)}"` : ""}><span class="z-truncate" title="${esc(ask)}">${esc(ask)}</span>${answers("Approve")}</div>` : "";
+	const trailing = status === "needs" ? `<span class="z-ineeds">${esc(t("Needs you"))}</span>` : statusGlyph(status, 14) || `<span class="z-iago">${esc(ago)}</span>`;
+	const answer = ask ? `<div class="z-iask"${id ? ` data-sid="${esc(id)}"` : ""}><span class="z-truncate" title="${esc(ask)}">${esc(ask)}</span>${answers(t("Approve"), "", t("Deny"))}</div>` : "";
 	return `<div class="z-irow"><span class="z-itile" data-agent="${esc(provider)}">${icon(BRANDS[provider]?.glyph ?? "sparkle", 18)}</span>
-		<span class="z-irow-text"><b class="${cls("z-truncate", status === "working" && "z-ishimmer")}">${esc(title || "New session")}</b>${metaLine(row)}</span>${trailing}</div>${answer}`;
+		<span class="z-irow-text"><b class="${cls("z-truncate", status === "working" && "z-ishimmer")}">${esc(title || t("New session"))}</b>${metaLine(row, t)}</span>${trailing}</div>${answer}`;
 };
 
-const group = (title, count, rows) =>
-	rows.length ? `<div class="z-isection"><span>${title}</span>${count ? `<em>${count}</em>` : ""}</div><div class="z-igroup">${rows.map(sessionRow).join("")}</div>` : "";
+const group = (title, count, rows, t) =>
+	rows.length ? `<div class="z-isection"><span>${esc(t(title))}</span>${count ? `<em>${esc(count)}</em>` : ""}</div><div class="z-igroup">${rows.map(row => sessionRow(row, t)).join("")}</div>` : "";
 
-const tabBar = (badge) =>
-	`<div class="z-itabs"><span class="z-itab z-on">${icon("conversation", 24)}<small>Sessions</small>${badge ? `<em>${badge}</em>` : ""}</span><span class="z-itab">${icon("settings", 24)}<small>Settings</small></span></div>`;
+const tabBar = (badge, t) =>
+	`<div class="z-itabs"><span class="z-itab z-on">${icon("conversation", 24)}<small>${esc(t("Sessions"))}</small>${badge ? `<em>${badge}</em>` : ""}</span><span class="z-itab">${icon("settings", 24)}<small>${esc(t("Settings"))}</small></span></div>`;
 
-export const phoneSessions = ({ mac = "MacBook Pro", upNext = [], working = [], recent = [], projects } = {}) => {
+export const phoneSessions = ({ mac = "MacBook Pro", upNext = [], working = [], recent = [], projects, t = String } = {}) => {
 	const rows = [...upNext, ...working, ...recent];
 	const asking = upNext.filter((s) => s.status === "needs").length;
+	const sessions = t(rows.length === 1 ? "{} session" : "{} sessions").replace("{}", rows.length);
+	const needs = asking ? t(asking === 1 ? "{} needs you" : "{} need you").replace("{}", asking) : "";
 	return `<div class="z-iscreen">
 		<div class="z-itop">${circle("more")}${circle("plus")}</div>
 		<div class="z-imac">${esc(mac)}${icon("chevron-down", 18, "zi-text-2")}</div>
-		<div class="z-ilink">${dot(6, "zi-green-bar")}Connected over Tailscale · ${rows.length} session${rows.length === 1 ? "" : "s"}</div>
-		<div class="z-isearch">${icon("search", 16)}Search sessions, branches</div>
-		${scopes(projects ?? [...new Set(rows.map((r) => r.meta?.[0]).filter(Boolean))])}
-		${group("Up next", asking ? `${asking} need${asking === 1 ? "s" : ""} you` : "", upNext)}
-		${group("Working", working.length, working)}${group("Recent", "", recent)}
-	</div>${tabBar(upNext.length)}`;
+		<div class="z-ilink">${dot(6, "zi-green-bar")}${esc(t("Connected over Tailscale"))} · ${esc(sessions)}</div>
+		<div class="z-isearch">${icon("search", 16)}${esc(t("Search sessions, branches"))}</div>
+		${scopes(projects ?? [...new Set(rows.map((r) => r.meta?.[0]).filter(Boolean))], t)}
+		${group("Up next", needs, upNext, t)}
+		${group("Working", working.length, working, t)}${group("Recent", "", recent, t)}
+	</div>${tabBar(upNext.length, t)}`;
 };
 
 export const phoneChat = ({ title, provider, branch, added, removed, prompt, reply, phase, steps, ask, replying }) =>

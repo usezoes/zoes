@@ -6,6 +6,16 @@
     <changefreq>weekly</changefreq>
   </url>
   <url>
+    <loc>https://zoes.dev/zh</loc>
+    <lastmod>2026-12-29</lastmod>
+    <changefreq>weekly</changefreq>
+  </url>
+  <url>
+    <loc>https://zoes.dev/ko</loc>
+    <lastmod>2026-12-29</lastmod>
+    <changefreq>weekly</changefreq>
+  </url>
+  <url>
     <loc>https://zoes.dev/features/parallel-agents</loc>
     <lastmod>2026-12-29</lastmod>
     <changefreq>monthly</changefreq>

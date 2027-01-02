@@ -157,11 +157,7 @@ func TestAHostTaskReadsAnUncommittedEditAndReturnsItsChangeAsABranch(t *testing.
 }
 
 func signedForTasks(h *Harness) {
-	dir := filepath.Join(h.UserHome(), ".claude")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		h.t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"test-task-token"}}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(h.UserHome(), ".claude.json"), []byte(`{"oauthAccount":{"emailAddress":"test@example.com"}}`), 0600); err != nil {
 		h.t.Fatal(err)
 	}
 }

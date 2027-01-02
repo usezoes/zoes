@@ -9,11 +9,13 @@ mod hero;
 mod images;
 mod merge_bar;
 mod notice;
+mod page;
 mod side;
 mod timeline;
 
 pub(crate) use card::{glyph_slot, review_icon, row, small};
 pub(crate) use images::Saved;
+pub(crate) use page::{INSET, READABLE, checks_badge};
 
 use crate::git_ui::pull_requests::PrItem;
 use crate::sidebar::fold::Closing;
@@ -30,9 +32,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use theme::{FAILED_TEXT, MERGED, MERGED_TEXT, SUCCESS_TEXT, TEXT_3, TEXT_4, Token, WAITING, WAITING_TEXT};
 
-use timeline::said;
+pub(crate) use timeline::said;
 
 const NOTICE: Duration = Duration::from_millis(4000);
+
+/// Compared to find the button at work: translate only where shown.
+pub(crate) const APPROVING: &str = "Approving…";
+pub(crate) const MERGING: &str = "Merging…";
+pub(crate) const READYING: &str = "Marking ready…";
 
 /// What the commit box offers once nothing is left to commit.
 #[derive(Debug, PartialEq)]
@@ -190,9 +197,9 @@ fn counted(parts: impl IntoIterator<Item = (usize, &'static str)>) -> Vec<String
     parts.into_iter().filter(|(n, _)| *n > 0).map(|(n, w)| format!("{n} {w}")).collect()
 }
 
-/// "5 passed · 1 skipped", leaving out what is none.
+/// "5 passed · 1 skipped" from each count and its phrase ("{} passed"), leaving out what is none.
 pub(crate) fn tally(parts: impl IntoIterator<Item = (usize, &'static str)>) -> String {
-    counted(parts).join(" · ")
+    parts.into_iter().filter(|(n, _)| *n > 0).map(|(n, phrase)| i18n::tf(phrase, &[&n.to_string()])).collect::<Vec<_>>().join(" · ")
 }
 
 /// "1 failed, 2 in progress, 12 passed", as the Checks row says it.
@@ -204,11 +211,11 @@ pub(crate) fn checks_summary(pr: &Pr) -> String {
 }
 
 /// The Status row: its glyph, what it says and its colour.
-pub(crate) fn status_label(pr: &Pr) -> (&'static str, &'static str, Token) {
-    match pr.state {
+pub(crate) fn status_label(state: PrState, draft: bool) -> (&'static str, &'static str, Token) {
+    match state {
         PrState::Merged => ("merge", "Merged", MERGED_TEXT),
         PrState::Closed => ("pull-request-closed", "Closed", FAILED_TEXT),
-        _ if pr.draft => ("pull-request-draft", "Draft", TEXT_3),
+        _ if draft => ("pull-request-draft", "Draft", TEXT_3),
         _ => ("pull-request", "Ready for review", SUCCESS_TEXT),
     }
 }
@@ -334,12 +341,12 @@ impl Sent {
     }
 }
 
-/// Which of the panel's two views is on screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum PrView {
     #[default]
     Main,
     Conversation,
+    Checks,
 }
 
 /// The panel's choices and what agents were sent, apart from the inputs so it tests without a window.
@@ -358,6 +365,7 @@ pub(crate) struct Track {
     pub(crate) expanded: HashSet<String>,
     /// Descriptions, reviews and comments folded to their heading.
     folded: HashSet<String>,
+    toggled_checks: HashSet<String>,
     closing: Closing<String>,
     /// Folds opened a moment ago, whose body mounts afresh and so must spring from shut.
     opening: Closing<String>,
@@ -397,6 +405,14 @@ impl Track {
         sent.threads.extend(threads.iter().map(|t| t.id.clone()));
         sent.checks.extend(checks.iter().map(|c| c.name.clone()));
         sent.conflict |= conflict;
+    }
+
+    /// Takes back `threads`, `checks` or the conflict, sent for `tree`'s PR but never got by its agent.
+    pub(crate) fn unsend(&mut self, tree: &str, threads: &[String], checks: &[String], conflict: bool) {
+        let Some(sent) = self.sent.get_mut(tree) else { return };
+        sent.threads.retain(|id| !threads.contains(id));
+        sent.checks.retain(|name| !checks.contains(name));
+        sent.conflict &= !conflict;
     }
 
     /// What the agent still works on: what it was sent since the head last moved, less what `pr` already shows done, as a fix that needed no push leaves the head where it was.
@@ -481,6 +497,11 @@ impl Track {
         said(pr) > self.seen.get(&pr.url).copied().unwrap_or_default()
     }
 
+    pub(crate) fn reset_checks(&mut self) {
+        self.checks_open = false;
+        self.toggled_checks.clear();
+    }
+
     pub(crate) fn toggle_checks(&mut self) {
         self.checks_open = !self.checks_open;
         self.flip("checks", Instant::now());
@@ -556,6 +577,8 @@ pub(crate) struct Undo {
     pub(crate) tree: String,
     pub(crate) thread: String,
     pub(crate) resolved: bool,
+    /// Who made it, on the Pull requests page; a worktree has its project's account.
+    pub(crate) account: Option<String>,
 }
 
 pub(crate) struct Notice {
@@ -577,6 +600,25 @@ pub(crate) struct Branch {
     pub(crate) ahead: usize,
 }
 
+/// What the Pull requests page knows about the PR it shows, which no worktree need hold.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Page {
+    /// `owner/name`.
+    pub(crate) repo: String,
+    /// The login it is seen as, and the machines `gh` is signed in to it on.
+    pub(crate) account: String,
+    pub(crate) machines: String,
+    pub(crate) asked: bool,
+    pub(crate) mine: bool,
+    /// Only what the list knew is there so far.
+    pub(crate) loading: bool,
+    /// Its page couldn't be read.
+    pub(crate) failed: bool,
+    /// Where it stands and that word's colour, when the checks don't say it already.
+    pub(crate) standing: Option<(String, Token)>,
+    pub(crate) session: Option<String>,
+}
+
 #[derive(Default)]
 pub(crate) struct PrFrame {
     pub(crate) tree: Option<String>,
@@ -592,6 +634,8 @@ pub(crate) struct PrFrame {
     pub(crate) writer: &'static str,
     /// Which minute it is, so what says how long ago is redrawn as time passes.
     pub(crate) minute: u64,
+    /// Set on the Pull requests page, which draws its own tabs around the PR.
+    pub(crate) page: Option<Page>,
 }
 
 impl PartialEq for PrFrame {
@@ -613,6 +657,7 @@ impl PartialEq for PrFrame {
             && self.draft == other.draft
             && self.writer == other.writer
             && self.minute == other.minute
+            && self.page == other.page
     }
 }
 
@@ -625,20 +670,70 @@ pub(crate) enum PrEvent {
     SetDraft(bool),
     Merge,
     Ready,
-    Fix { checks: Vec<String>, threads: Vec<String>, conflict: bool },
+    Fix {
+        checks: Vec<String>,
+        threads: Vec<String>,
+        conflict: bool,
+    },
     Conflict,
     Apply(String),
     Rerun(String),
     OpenSession,
-    Resolve { thread: String, resolved: bool },
-    Reply { thread: String, body: String },
-    Comment { tree: String, body: String },
+    Resolve {
+        thread: String,
+        resolved: bool,
+    },
+    Reply {
+        thread: String,
+        body: String,
+    },
+    Comment {
+        tree: String,
+        body: String,
+    },
     ViewThread(String),
     DeleteMerged(String),
     Undo,
+    Approve,
+    RequestChanges {
+        tree: String,
+        body: String,
+    },
+    /// The Pull requests page keeps the tabs, so it switches them.
+    ShowConversation,
 }
 
 impl EventEmitter<PrEvent> for PrSide {}
+
+/// A comment box put away before it was sent.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Draft {
+    text: String,
+    /// Why its post failed.
+    error: Option<String>,
+    /// It asks for changes rather than only commenting.
+    asking: bool,
+}
+
+impl Draft {
+    fn put_back(&mut self, body: &str, asking: bool, error: &str) {
+        self.text = put_back(body, &self.text);
+        self.asking |= asking;
+        self.error = Some(format!("Couldn't post the comment: {error}"));
+    }
+}
+
+/// `unsent`, then what was written since.
+pub(crate) fn put_back(unsent: &str, since: &str) -> String {
+    [unsent.trim(), since.trim()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n")
+}
+
+/// Puts `text` in a box to write on after it; `set_value` alone leaves the cursor before it.
+pub(crate) fn fill(s: &mut TextareaState, text: String, window: &mut Window, cx: &mut Context<TextareaState>) {
+    let end = text.len();
+    s.set_value(text, window, cx);
+    s.set_selected_range(end..end, cx);
+}
 
 pub(crate) struct PrSide {
     pub(crate) frame: PrFrame,
@@ -651,10 +746,13 @@ pub(crate) struct PrSide {
     pub(crate) commenting: Option<String>,
     pub(crate) comment_error: Option<String>,
     pub(crate) comment_preview: bool,
-    /// What each worktree's comment box held while another's was open, and why its post failed; back in the box when that worktree's opens.
-    pub(crate) drafts: HashMap<String, (String, Option<String>)>,
+    /// The comment box asks for changes rather than only commenting.
+    pub(crate) asking_changes: bool,
+    /// What each worktree's comment box held while another's was open; back in the box when that worktree's opens.
+    pub(crate) drafts: HashMap<String, Draft>,
     pub(crate) main_scroll: ScrollHandle,
     pub(crate) conversation_scroll: ScrollHandle,
+    checks: page::CheckList,
     /// The worktree whose PR the composer writes.
     pub(crate) composing: Option<String>,
     composer: composer::Composer,
@@ -669,6 +767,8 @@ pub(crate) struct PrSide {
     pub(crate) status_menu: bool,
     /// The thread the reply box is under.
     pub(crate) replying: Option<String>,
+    /// What was written under a thread and not posted, as it failed or another thread was answered; back in the box when it opens there.
+    unsent: HashMap<String, String>,
     pub(crate) notice: Option<Notice>,
     pub(crate) track: Track,
     pub(crate) avatars: avatars::Avatars,
@@ -722,8 +822,10 @@ impl PrSide {
             drafts: HashMap::new(),
             comment_error: None,
             comment_preview: false,
+            asking_changes: false,
             main_scroll: ScrollHandle::new(),
             conversation_scroll: ScrollHandle::new(),
+            checks: page::CheckList::default(),
             avatars: avatars::Avatars::default(),
             images: images::Images::default(),
             lightbox: None,
@@ -737,6 +839,7 @@ impl PrSide {
             reviewers_menu: false,
             status_menu: false,
             replying: None,
+            unsent: HashMap::new(),
             notice: None,
             track: Track::default(),
             _subs: subs,
@@ -745,7 +848,13 @@ impl PrSide {
 
     pub(crate) fn set(&mut self, frame: PrFrame, cx: &mut Context<Self>) {
         if self.frame != frame {
+            if self.frame.tree != frame.tree {
+                self.checks = page::CheckList::default();
+            }
             self.frame = frame;
+            if self.track.view == PrView::Checks {
+                self.layout_checks();
+            }
             crate::region::notify_after_draw(cx);
         }
     }
@@ -769,6 +878,9 @@ impl PrSide {
     pub(crate) fn show_view(&mut self, view: PrView, cx: &mut Context<Self>) {
         if self.track.view != view {
             self.track.view = view;
+            if view == PrView::Checks {
+                self.layout_checks();
+            }
             self.shut_menus(cx);
             cx.notify();
         }
@@ -953,14 +1065,38 @@ impl PrSide {
     }
 
     pub(crate) fn start_reply(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_reply(thread, window, cx);
+        self.reply.update(cx, |s, cx| s.focus(window, cx));
+    }
+
+    /// Opens the box under `thread` with what was left there, and leaves what it held to the thread it was under.
+    fn open_reply(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
+        let held = self.reply.read(cx).value();
+        if let Some(left) = self.replying.replace(thread.clone()) {
+            self.leave_reply(left, &held);
+        }
         let to = self.shown_pr().and_then(|(_, pr)| pr.threads.iter().find(|t| t.id == thread)?.comments.first().map(|c| c.author.clone()));
-        self.replying = Some(thread);
+        let text = self.unsent.remove(&thread).unwrap_or_default();
         self.reply.update(cx, |s, cx| {
-            s.set_value("", window, cx);
+            fill(s, text, window, cx);
             s.set_placeholder(format!("Reply to {}…", to.unwrap_or_default()), window, cx);
-            s.focus(window, cx);
         });
         cx.notify();
+    }
+
+    fn leave_reply(&mut self, thread: String, text: &str) {
+        let held = self.unsent.entry(thread).or_default();
+        *held = put_back(held, text);
+    }
+
+    /// Gives a reply that failed to post back to its thread, in the box at once when that thread shows and no other is being answered.
+    /// Leaves the keyboard where it is, as the user may be writing elsewhere by now.
+    pub(crate) fn reply_failed(&mut self, thread: String, body: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_reply(thread.clone(), body);
+        let shows = self.shown_pr().is_some_and(|(_, pr)| pr.threads.iter().any(|t| t.id == thread));
+        if shows && self.replying.as_ref().is_none_or(|t| *t == thread) {
+            self.open_reply(thread, window, cx);
+        }
     }
 
     pub(super) fn quote_thread(&mut self, thread: String, said: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -970,7 +1106,7 @@ impl PrSide {
         let held = self.reply.read(cx).value().trim_end().to_string();
         let text = if held.is_empty() { body::quote(said) } else { format!("{held}\n\n{}", body::quote(said)) };
         self.reply.update(cx, |s, cx| {
-            s.set_value(text, window, cx);
+            fill(s, text, window, cx);
             s.focus(window, cx);
         });
         cx.notify();
@@ -996,11 +1132,12 @@ impl PrSide {
         if self.commenting.as_ref() != Some(&tree) {
             let held = self.comment.read(cx).value().to_string();
             if let Some(left) = self.commenting.take().filter(|_| !held.trim().is_empty()) {
-                self.drafts.insert(left, (held, self.comment_error.take()));
+                self.drafts.insert(left, Draft { text: held, error: self.comment_error.take(), asking: self.asking_changes });
             }
-            let (text, error) = self.drafts.remove(&tree).unwrap_or_default();
+            let Draft { text, error, asking } = self.drafts.remove(&tree).unwrap_or_default();
             self.comment_error = error;
-            self.comment.update(cx, |s, cx| s.set_value(text, window, cx));
+            self.ask_for_changes(asking, window, cx);
+            self.comment.update(cx, |s, cx| fill(s, text, window, cx));
         }
         self.commenting = Some(tree);
         self.comment_preview = false;
@@ -1010,8 +1147,21 @@ impl PrSide {
         cx.notify();
     }
 
+    /// Opens the comment box to say what should change, which reviews the PR.
+    pub(crate) fn ask_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.emit(PrEvent::ShowConversation);
+        self.open_comment(window, cx);
+        self.ask_for_changes(true, window, cx);
+    }
+
+    fn ask_for_changes(&mut self, asking: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.asking_changes = asking;
+        self.comment.update(cx, |s, cx| s.set_placeholder(if asking { "Say what should change" } else { "Leave a comment" }, window, cx));
+    }
+
     pub(crate) fn cancel_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.commenting = None;
+        self.ask_for_changes(false, window, cx);
         self.comment_preview = false;
         self.comment_error = None;
         self.comment.update(cx, |s, cx| s.set_value("", window, cx));
@@ -1026,6 +1176,11 @@ impl PrSide {
         self.comment.update(cx, |s, cx| s.set_value(text, window, cx));
     }
 
+    pub(crate) fn copy_branch(&mut self, head: &str, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(head.to_string()));
+        self.notify_pr(format!("Copied {head}"), None, cx);
+    }
+
     pub(crate) fn copy_link(&mut self, url: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(url));
         self.notify_pr("Copied the link".into(), None, cx);
@@ -1035,22 +1190,28 @@ impl PrSide {
         let Some(tree) = self.commenting.clone() else { return };
         let body = self.comment.read(cx).value().trim().to_string();
         if !body.is_empty() {
-            cx.emit(PrEvent::Comment { tree, body });
+            cx.emit(if self.asking_changes { PrEvent::RequestChanges { tree, body } } else { PrEvent::Comment { tree, body } });
         }
     }
 
-    pub(crate) fn comment_failed(&mut self, tree: String, body: String, error: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.commenting.as_ref().is_some_and(|t| *t != tree) {
-            let draft = self.drafts.entry(tree).or_default();
-            draft.0 = if draft.0.trim().is_empty() { body } else { format!("{body}\n\n{}", draft.0) };
-            draft.1 = Some(format!("Couldn't post the comment: {error}"));
-            self.notify_pr("Couldn't post the comment; it's back in its worktree's comment box".into(), None, cx);
+    pub(crate) fn comment_failed(&mut self, tree: String, body: String, asking: bool, error: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let mut draft = if self.commenting.as_ref() == Some(&tree) {
+            Draft { text: self.comment.read(cx).value().to_string(), asking: self.asking_changes, error: None }
         } else {
-            let held = self.comment.read(cx).value().trim().to_string();
-            let text = if held.is_empty() { body } else { format!("{body}\n\n{held}") };
-            self.comment.update(cx, |s, cx| s.set_value(text, window, cx));
+            self.drafts.remove(&tree).unwrap_or_default()
+        };
+        draft.put_back(&body, asking, error);
+        if self.commenting.as_ref().is_some_and(|t| *t != tree) {
+            self.drafts.insert(tree, draft);
+            // The page tells of every failure itself.
+            if self.frame.page.is_none() {
+                self.notify_pr("Couldn't post the comment; it's back in its worktree's comment box".into(), None, cx);
+            }
+        } else {
             self.commenting = Some(tree);
-            self.comment_error = Some(format!("Couldn't post the comment: {error}"));
+            self.comment_error = draft.error;
+            self.ask_for_changes(draft.asking, window, cx);
+            self.comment.update(cx, |s, cx| fill(s, draft.text, window, cx));
         }
         cx.notify();
     }
@@ -1088,8 +1249,9 @@ impl PrSide {
 #[cfg(test)]
 mod tests {
     use super::{
-        CLIP, FixAction, Length, PrView, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_action, fix_prompt, fix_summary,
-        from_commits, gate_text, hunk_tail, left_to_fix, merge_head, pr_repo, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
+        CLIP, Draft, FixAction, Length, PrView, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_action, fix_prompt,
+        fix_summary, from_commits, gate_text, hunk_tail, left_to_fix, merge_head, pr_repo, put_back, record_height, review_lines, ship, status_label, tally,
+        to_fix, verdict,
     };
     use crate::git_ui::pull_requests::PrItem;
     use git::github::{Check, Checks, Comment, Gate, Mergeable, Outcome, Pr, PrState, Review, Thread};
@@ -1100,6 +1262,18 @@ mod tests {
     fn repo(files: usize, ahead: usize, unpushed: Option<usize>) -> Repo {
         let file = |i: usize| FileStat { path: format!("{i}.rs"), added: 1, removed: 0, staged: false, unstaged: true, status: 'M', old_path: None };
         Repo { branch: "fix".into(), base: Some("origin/main".into()), ahead, unpushed, files: (0..files).map(file).collect(), ..Repo::default() }
+    }
+
+    #[test]
+    fn a_comment_that_failed_goes_before_the_draft_written_since() {
+        let mut draft = Draft { text: "And a test. ".into(), error: None, asking: false };
+        draft.put_back("Split this.", true, "HTTP 502");
+        let error = Some("Couldn't post the comment: HTTP 502".into());
+        assert_eq!(draft, Draft { text: "Split this.\n\nAnd a test.".into(), error, asking: true });
+        let mut empty = Draft::default();
+        empty.put_back("Split this.", false, "HTTP 502");
+        assert_eq!((empty.text.as_str(), empty.asking), ("Split this.", false));
+        assert_eq!(put_back("", "And a test. "), "And a test.");
     }
 
     #[test]
@@ -1167,7 +1341,7 @@ mod tests {
 
     #[test]
     fn a_fix_lists_each_failed_check_with_its_log_then_each_thread_with_the_code_it_is_on() {
-        let check = Check { name: "test".into(), outcome: Outcome::Failed, url: "https://github.com/acme/app/actions/runs/1".into() };
+        let check = Check { name: "test".into(), outcome: Outcome::Failed, url: "https://github.com/acme/app/actions/runs/1".into(), job: None };
         let t = thread("T1");
         assert_eq!(
             fix_prompt(&pr(), &[&check], &[&t]),
@@ -1210,6 +1384,18 @@ mod tests {
         track.send("/a", "agent", &pushed, &[], &[], true);
         let sent = track.fixing("/a", &pushed).unwrap();
         assert!(sent.threads.is_empty() && sent.conflict);
+    }
+
+    #[test]
+    fn a_prompt_its_agent_never_got_takes_back_only_what_it_held() {
+        let mut track = Track::default();
+        track.send("/a", "agent", &pr(), &[&thread("T1")], &[&check("lint", Outcome::Failed)], false);
+        track.send("/a", "agent", &pr(), &[&thread("T2")], &[], true);
+        track.unsend("/a", &[], &[], false);
+        assert_eq!(track.fixing("/a", &pr()).map(|s| (s.items(), s.conflict)), Some((3, true)));
+        track.unsend("/a", &["T2".into()], &[], true);
+        assert_eq!(track.fixing("/a", &pr()).map(|s| (s.items(), s.conflict)), Some((2, false)));
+        assert!(track.thread_sent("/a", &pr(), "T1"));
     }
 
     #[test]
@@ -1265,7 +1451,7 @@ mod tests {
     }
 
     fn check(name: &str, outcome: Outcome) -> Check {
-        Check { name: name.into(), outcome, url: String::new() }
+        Check { name: name.into(), outcome, url: String::new(), job: None }
     }
 
     fn holding() -> Pr {
@@ -1360,7 +1546,7 @@ mod tests {
     #[test]
     fn counted_checks_leave_out_what_is_none() {
         assert_eq!(
-            [tally([(5, "passed"), (1, "skipped")]), tally([(3, "passed"), (0, "skipped")]), tally([(0, "passed"), (2, "skipped")])],
+            [tally([(5, "{} passed"), (1, "{} skipped")]), tally([(3, "{} passed"), (0, "{} skipped")]), tally([(0, "{} passed"), (2, "{} skipped")])],
             ["5 passed · 1 skipped", "3 passed", "2 skipped"]
         );
     }
@@ -1371,7 +1557,7 @@ mod tests {
 
     #[test]
     fn a_folded_card_says_what_holds_the_pr_back_in_its_colour() {
-        let failed = Checks { passed: 5, failed: 2, pending: 1 };
+        let failed = Checks { passed: 5, failed: 2, pending: 1, ..Checks::default() };
         assert_eq!(verdict(&open(failed, Review::ChangesRequested), None, None, "Claude"), (FAILED_TEXT, "2 checks failed · changes requested".into()));
         assert_eq!(
             verdict(&open(Checks { pending: 1, ..Checks::default() }, Review::None), None, None, "Claude"),
@@ -1483,10 +1669,10 @@ mod tests {
 
     #[test]
     fn the_status_row_says_merged_closed_draft_or_ready_for_review() {
-        assert_eq!(status_label(&Pr { state: PrState::Merged, draft: true, ..pr() }).1, "Merged");
-        assert_eq!(status_label(&Pr { state: PrState::Closed, ..pr() }).1, "Closed");
-        assert_eq!(status_label(&Pr { draft: true, ..pr() }), ("pull-request-draft", "Draft", TEXT_3));
-        assert_eq!(status_label(&pr()), ("pull-request", "Ready for review", SUCCESS_TEXT));
+        assert_eq!(status_label(PrState::Merged, true).1, "Merged");
+        assert_eq!(status_label(PrState::Closed, false).1, "Closed");
+        assert_eq!(status_label(PrState::Open, true), ("pull-request-draft", "Draft", TEXT_3));
+        assert_eq!(status_label(PrState::Open, false), ("pull-request", "Ready for review", SUCCESS_TEXT));
     }
 
     #[test]

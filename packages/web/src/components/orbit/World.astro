@@ -1,6 +1,9 @@
 ---
 import { sessions } from "./launch.js";
+import type { Translate } from "../../data/home";
 
+type Props = { t: Translate };
+const { t } = Astro.props;
 const crew = [
 	{ avatar: "research", reply: "Found the bug!" },
 	{ avatar: "plan", reply: "I’ll split the work." },
@@ -9,7 +12,7 @@ const crew = [
 	{ avatar: "write", reply: "Tests passed!" },
 ];
 ---
-<div class="bridge" role="group" aria-label="Meet the agents">
+<div class="bridge" role="group" aria-label={t("Meet the agents")}>
 	<picture>
 		<source media="(max-width: 480px) and (max-aspect-ratio: 4/5) and (max-resolution: 2x)" type="image/avif" srcset="/orbit/mission-mobile-828.avif" width="1254" height="1254">
 		<source media="(max-width: 480px) and (max-aspect-ratio: 4/5) and (max-resolution: 2x)" srcset="/orbit/mission-mobile-828.webp" width="1254" height="1254">
@@ -25,10 +28,11 @@ const crew = [
 	{crew.map(({ avatar, reply }) => {
 		const { label, color, title } = sessions.find(session => session.avatar === avatar)!;
 		return (
-			<button id={`agent-${avatar}`} class={avatar} aria-label={`${label} — ${title}`} aria-controls="features" aria-pressed="false" style={`--color:${color}`}>
+			<button id={`agent-${avatar}`} class={avatar} aria-label={`${t(label)} — ${t(title)}`} aria-controls="features" aria-pressed="false" style={`--color:${color}`}>
 				<span class="eyes"></span>
+				{avatar === "zoes" && <span class="glasses"><img src="/orbit/paper/sunglasses.webp" width="440" height="242" alt=""></span>}
 				<span class="signal"></span>
-				<span class="reply">{reply}</span>
+				<span class="reply">{t(reply)}</span>
 			</button>
 		);
 	})}
@@ -130,6 +134,24 @@ const crew = [
 		-webkit-tap-highlight-color: transparent;
 	}
 	button > span { position: absolute; pointer-events: none; }
+	.glasses {
+		inset: 0;
+		display: flex;
+		align-items: center;
+		/* The bottom edge follows the laptop lid. */
+		clip-path: polygon(0 0, 100% 0, 100% 71%, 0 74.5%);
+	}
+	.glasses::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		background: var(--paper) #482b39;
+		background-blend-mode: overlay;
+		mask-image: radial-gradient(ellipse 30% 24%, black 84%, transparent);
+	}
+	.glasses::before, .glasses img { transition: opacity 160ms ease; }
+	:global(.night) .glasses::before, :global(.night) .glasses img { opacity: 0; }
 	.signal {
 		left: calc((var(--r) + var(--ax) - var(--x)) * var(--unit));
 		top: calc((var(--r) + var(--ay) - var(--y)) * var(--unit));
@@ -151,7 +173,7 @@ const crew = [
 		color: var(--ink);
 		background: var(--paper) var(--color);
 		background-blend-mode: overlay;
-		font: 570 clamp(13px, 1.05vw, 17px)/1.25 Geist, sans-serif;
+		font: 570 clamp(13px, 1.05vw, 17px)/1.25 var(--site-font);
 		white-space: nowrap;
 		letter-spacing: -.02em;
 		box-shadow: 1px 2px 0 #ffeed4, 3px 6px 10px #60250747;
@@ -207,6 +229,9 @@ const crew = [
 			transform-origin: 50% 52%;
 			animation: blink var(--cycle, 12s) var(--move) var(--delay) infinite;
 		}
+		.glasses::before { transition: opacity 500ms var(--move); }
+		.glasses img { transition: transform 500ms var(--move); }
+		:global(.night) .glasses img { opacity: 1; transform: translateY(85%) rotate(-13deg) scale(.9); }
 		.reply {
 			transform-origin: bottom;
 			transform: translateY(15%) scale(.95);

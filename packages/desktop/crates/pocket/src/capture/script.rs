@@ -2,7 +2,7 @@
 //! spec, or a `--serve` socket. One per line; `#` starts a comment.
 //!
 //! - `<step>`: a named capture step.
-//! - `key <combo>`, `type <text>`.
+//! - `key <combo>`, `type|bench-type <text>`.
 //! - `click|right-click|hand-click|jiggle-click|move <at>`, where `<at>` is `<x> <y>` in window points or one or more
 //!   `#<id>` words: the center of the topmost element with the last id, inside elements with the ones before it in
 //!   order (`#row`, `#sidebar #row`). `*` in an id matches any text (`#aside-tree:*/fix-ota-resume`). A shot's layout
@@ -46,7 +46,10 @@ pub enum Pan {
 pub enum Action {
     Step(String),
     Key(String),
-    Type(String),
+    Type {
+        text: String,
+        bench: bool,
+    },
     Press(Press, Target),
     Move(Target),
     /// A Finder drag over `at`, dropped there when `drop` is set.
@@ -87,8 +90,8 @@ pub fn parse(line: &str, known: impl Fn(&str) -> bool) -> Result<Option<Action>,
         "fixture" | "env" => return Ok(None),
         "key" if !rest.is_empty() => Action::Key(rest.into()),
         "key" => return Err(fail("<combo>")),
-        "type" if !rest.is_empty() => Action::Type(rest.into()),
-        "type" => return Err(fail("<text>")),
+        "type" | "bench-type" if !rest.is_empty() => Action::Type { text: rest.into(), bench: word == "bench-type" },
+        "type" | "bench-type" => return Err(fail("<text>")),
         "click" | "right-click" | "hand-click" | "jiggle-click" | "move" => {
             let (at, extra) = target(rest).ok_or_else(|| fail("<x> <y> | #<id>"))?;
             if !extra.is_empty() {
@@ -207,7 +210,7 @@ mod tests {
             vec![
                 Action::Step("session".into()),
                 Action::Key("cmd-n".into()),
-                Action::Type("Fix the parser test".into()),
+                Action::Type { text: "Fix the parser test".into(), bench: false },
                 Action::Press(Press::Click, Target::At(792., 451.5)),
                 Action::Press(Press::Click, Target::Id(vec!["new-session".into()])),
                 Action::Shot("typed".into()),
@@ -222,6 +225,7 @@ mod tests {
         assert_eq!(one("click #aside-tree:/tmp/a/b"), Action::Press(Press::Click, Target::Id(vec!["aside-tree:/tmp/a/b".into()])));
         assert_eq!(one("pan 5 6 -30 0"), Action::Pan(Pan::Drag, Target::At(5., 6.), (-30., 0.)));
         assert_eq!(one("hand-hold #handle 0 40"), Action::Pan(Pan::Hold, Target::Id(vec!["handle".into()]), (0., 40.)));
+        assert_eq!(one("bench-type a b"), Action::Type { text: "a b".into(), bench: true });
         assert_eq!(one("bench-scroll 700 400 0 -12"), Action::Scroll { at: Target::At(700., 400.), by: (0., -12.), bench: true });
         assert_eq!(one("pinch 400 300 -0.25"), Action::Pinch(Target::At(400., 300.), -0.25));
         assert_eq!(one("right-click #row"), Action::Press(Press::Right, Target::Id(vec!["row".into()])));

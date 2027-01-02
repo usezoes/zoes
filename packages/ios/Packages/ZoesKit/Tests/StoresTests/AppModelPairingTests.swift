@@ -168,6 +168,22 @@ struct ReachabilityTests {
         #expect(host.reachability(at: clock.addingTimeInterval(31)) == .unreachable)
     }
 
+    @Test("a link that went long ago reads as a blip when the app comes back, and a glance away changes nothing")
+    func backInFront() {
+        var clock = Date(timeIntervalSince1970: 1000)
+        let host = HostModel(
+            credentials: Credentials(host: "127.0.0.1:9", deviceToken: "t", deviceId: "d1", macName: "Mac", clientId: "c"), now: { clock })
+        host.apply([.connected(Sample.hello), .closed(.retrying(seconds: 1))])
+        clock = clock.addingTimeInterval(600)
+        host.returned(after: .seconds(1))
+        #expect(host.reachability(at: clock) == .unreachable)
+        host.returned(after: .seconds(590))
+        #expect(host.reachability(at: clock) == .connecting)
+        #expect(host.staleAsOf(at: clock) == nil)
+        #expect(host.reachability(at: clock.addingTimeInterval(5)) == .reconnecting)
+        #expect(host.staleAsOf(at: clock.addingTimeInterval(5)) == 1_000_000, "what's shown is still from when it went")
+    }
+
     @Test("host.changed updates the Mac's Tailscale and keep-awake state")
     func hostChanged() {
         let host = HostModel(credentials: Credentials(host: "127.0.0.1:9", deviceToken: "t", deviceId: "d1", macName: "Mac", clientId: "c"))

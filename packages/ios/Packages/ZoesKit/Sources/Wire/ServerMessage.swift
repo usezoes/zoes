@@ -94,6 +94,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case cloudLogin(CloudPending)
     case cloudMachines(DaemonCloudMachines)
     case cloudDevices(CloudDevices)
+    case settingRequest(SettingRequest)
+    case settingResult(SettingResult)
     /// A message this build doesn't know, from a newer pocketd; ignored.
     case unknown(String)
 
@@ -192,6 +194,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "cloud.login": self = .cloudLogin(try CloudPending(from: decoder))
         case "cloud.machines": self = .cloudMachines(try DaemonCloudMachines(from: decoder))
         case "cloud.devices": self = .cloudDevices(try CloudDevices(from: decoder))
+        case "setting.request": self = .settingRequest(try SettingRequest(from: decoder))
+        case "setting.result": self = .settingResult(try SettingResult(from: decoder))
         case let type: self = .unknown(type)
         }
     }
@@ -292,6 +296,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .cloudLogin(let m): try m.encode(to: encoder)
         case .cloudMachines(let m): try m.encode(to: encoder)
         case .cloudDevices(let m): try m.encode(to: encoder)
+        case .settingRequest(let m): try m.encode(to: encoder)
+        case .settingResult(let m): try m.encode(to: encoder)
         case .unknown: break
         }
     }
@@ -391,6 +397,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .cloudLogin: "cloud.login"
         case .cloudMachines: "cloud.machines"
         case .cloudDevices: "cloud.devices"
+        case .settingRequest: "setting.request"
+        case .settingResult: "setting.result"
         case .unknown(let type): type
         }
     }

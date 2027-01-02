@@ -45,6 +45,10 @@
 	<string>Zoes scans the pairing code your Mac shows, and takes photos you attach in chat.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Zoes connects to your Mac to show and drive its agents.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Zoes uses the microphone to turn your speech into a draft on this device.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Zoes saves images you choose from files and web pages.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>

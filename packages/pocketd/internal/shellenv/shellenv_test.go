@@ -36,6 +36,12 @@ func TestParseRejectsAMissingEndSentinel(t *testing.T) {
 	}
 }
 
+func TestParseRejectsAnEmptyEnv(t *testing.T) {
+	if got, err := Parse([]byte("Bn1En1"), "n1"); err == nil {
+		t.Fatalf("an env that env -0 never printed parsed as %q", got)
+	}
+}
+
 func home(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -77,6 +83,20 @@ func TestZshLoginEnvIncludesRcPath(t *testing.T) {
 	r := capture(dir, "/bin/zsh", 5*time.Second)
 	if r.Mode != "interactive" || !strings.HasPrefix(get(r.Env, "PATH"), dir+"/rcbin:") || get(r.Env, "POCKET_MULTI") != "line1\nline2" {
 		t.Fatalf("%s %q", r, r.Env)
+	}
+}
+
+func TestAPrintfFunctionInTheProfileLeavesTheEnvIntact(t *testing.T) {
+	need(t, "/bin/bash")
+	dir := home(t, map[string]string{".bash_profile": "printf() { echo mine; builtin printf \"$@\"; echo; }\nexport -f printf\n"})
+	r := capture(dir, "/bin/bash", 5*time.Second)
+	if r.Mode != "interactive" || get(r.Env, "HOME") != dir {
+		t.Fatalf("%s %q", r, r.Env)
+	}
+	for _, kv := range r.Env {
+		if strings.HasPrefix(kv, "\n") {
+			t.Fatalf("the profile's printf wrote into %q", kv)
+		}
 	}
 }
 

@@ -146,7 +146,7 @@ pub(super) fn tag(label: &str, color: Hsla) -> Div {
         .text_color(TEXT_BODY)
         .whitespace_nowrap()
         .child(label_dot(color))
-        .child(label.to_string())
+        .child(div().min_w_0().truncate().child(label.to_string()))
 }
 
 /// A ticket's project: a folder and its name.
@@ -172,7 +172,7 @@ pub(super) fn agent_mark(provider: &str, name: String) -> Div {
         .text_size(px(11.5))
         .text_color(TEXT_3)
         .child(theme::provider_icon(provider, 12., theme::provider_color(provider)))
-        .child(name)
+        .child(div().min_w_0().truncate().child(name))
 }
 
 /// A needs-you note's mark, its word, and the word's colour; none for a quiet line.

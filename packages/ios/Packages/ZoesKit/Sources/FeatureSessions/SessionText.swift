@@ -188,6 +188,6 @@ enum SessionText {
     /// "Work · 42%": an account and the fuller of its two usage windows.
     static func account(_ a: Account) -> String {
         guard let peak = [a.fiveHour?.pct, a.week?.pct].compactMap(\.self).max() else { return a.name }
-        return "\(a.name) · \(Int(peak.rounded()))%"
+        return "\(a.name) · \(Usage(pct: peak.rounded()).percent)%"
     }
 }

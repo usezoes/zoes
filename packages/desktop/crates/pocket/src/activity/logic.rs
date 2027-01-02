@@ -1,6 +1,7 @@
 use crate::status::Status;
 use crate::util::first_line;
 use agents::{Recap, Summary};
+use i18n::t;
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -19,22 +20,22 @@ pub(crate) const COLS: [Col; 5] = [Col::NeedsYou, Col::Done, Col::Working, Col::
 impl Col {
     pub(crate) fn name(self) -> &'static str {
         match self {
-            Col::Idle => "Idle",
-            Col::Working => "Working",
-            Col::NeedsYou => "Needs you",
-            Col::Done => "Done",
-            Col::InReview => "In review",
+            Col::Idle => t("Idle"),
+            Col::Working => t("Working"),
+            Col::NeedsYou => t("Needs you"),
+            Col::Done => t("Done"),
+            Col::InReview => t("In review"),
         }
     }
 
     /// What puts a session in the group, beside its head.
     pub(crate) fn hint(self) -> &'static str {
         match self {
-            Col::NeedsYou => "Permission asks and failed turns",
-            Col::Done => "Ended turns you haven’t seen yet",
-            Col::Working => "In the middle of a turn",
-            Col::InReview => "Idle with an open or draft PR",
-            Col::Idle => "At the prompt, nothing unseen",
+            Col::NeedsYou => t("Permission asks and failed turns"),
+            Col::Done => t("Ended turns you haven’t seen yet"),
+            Col::Working => t("In the middle of a turn"),
+            Col::InReview => t("Idle with an open or draft PR"),
+            Col::Idle => t("At the prompt, nothing unseen"),
         }
     }
 }
@@ -75,8 +76,8 @@ impl Item {
     /// What its status reads as: its column, but a failed turn says so, and an agent that reports none says it isn't attached.
     pub(crate) fn label(&self) -> &'static str {
         match self.status {
-            None => "Not attached",
-            Some(_) if self.failed() => "Failed",
+            None => t("Not attached"),
+            Some(_) if self.failed() => t("Failed"),
             Some(_) => self.col().name(),
         }
     }
@@ -190,7 +191,9 @@ pub(crate) fn fold(folded: &mut HashSet<Col>, col: Col, count: usize) {
 pub(crate) fn summary(items: &[Item]) -> String {
     let need = items.iter().filter(|i| i.col() == Col::NeedsYou).count();
     let n = items.len();
-    format!("{n} session{} · {need} need{} you", if n == 1 { "" } else { "s" }, if need == 1 { "s" } else { "" })
+    let sessions = i18n::tf(if n == 1 { "{} session" } else { "{} sessions" }, &[&n.to_string()]);
+    let needing = i18n::tf(if need == 1 { "{} needs you" } else { "{} need you" }, &[&need.to_string()]);
+    format!("{sessions} · {needing}")
 }
 
 /// Where each shown session sits: its column and its place in it.
@@ -213,12 +216,11 @@ impl Default for Grouped {
 impl Grouped {
     /// Takes the sessions as they are now; false when nothing shown changed.
     pub(crate) fn take(&mut self, items: Vec<Item>, filters: &Filters) -> bool {
-        let columns = arrange(&items, filters);
-        if items == self.items && columns == self.columns {
+        let (columns, summary) = (arrange(&items, filters), summary(&items));
+        if items == self.items && columns == self.columns && summary == self.summary {
             return false;
         }
-        self.summary = summary(&items);
-        (self.items, self.columns) = (items, columns);
+        (self.items, self.columns, self.summary) = (items, columns, summary);
         true
     }
 
@@ -286,9 +288,17 @@ impl Menu {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Menu::Project => "Project",
-            Menu::Agent => "Agent",
-            Menu::Host => "Host",
+            Menu::Project => t("Project"),
+            Menu::Agent => t("Agent"),
+            Menu::Host => t("Host"),
+        }
+    }
+
+    pub(crate) fn empty(self) -> &'static str {
+        match self {
+            Menu::Project => t("No projects"),
+            Menu::Agent => t("No agents"),
+            Menu::Host => t("No hosts"),
         }
     }
 
@@ -378,10 +388,10 @@ pub(crate) fn note(a: &Summary, status: Option<Status>, ask: Option<String>) -> 
 /// `draft_pr` is whether its open PR is a draft, `None` without one.
 pub(crate) fn rest_note(status: Option<Status>, draft_pr: Option<bool>, changed: bool) -> &'static str {
     match (status, draft_pr) {
-        (None, _) => "Not attached",
-        (_, Some(true)) => "Draft PR open",
-        (_, Some(false)) => "PR open",
-        (_, None) if changed => "Turn ended · no PR yet",
+        (None, _) => t("Not attached"),
+        (_, Some(true)) => t("Draft PR open"),
+        (_, Some(false)) => t("PR open"),
+        (_, None) if changed => t("Turn ended · no PR yet"),
         _ => "",
     }
 }
@@ -700,6 +710,43 @@ mod tests {
         assert_eq!(summary(&items), "3 sessions · 2 need you");
         assert_eq!(summary(&items[..1]), "1 session · 1 needs you");
         assert_eq!(summary(&[]), "0 sessions · 0 need you");
+    }
+
+    #[test]
+    fn the_page_reads_in_the_language_picked() {
+        let asking = vec![item("a", Some(Status::NeedsYou), false, 0), item("b", Some(Status::Idle), false, 0)];
+        i18n::set(i18n::Locale::ChineseSimplified);
+        let heads = COLS.map(|c| (c.name(), c.hint()));
+        let menus = Menu::ALL.map(|m| (m.label(), m.empty()));
+        let (failed, detached) = (item("a", Some(Status::Failed), false, 0).label(), item("a", None, false, 0).label());
+        let rests = [rest_note(None, None, false), rest_note(Some(Status::Idle), Some(true), false), rest_note(Some(Status::Idle), None, true)];
+        let untitled = crate::status::title(&Summary::default());
+        let summaries = [summary(&[]), summary(&asking), summary(&asking[..1])];
+        i18n::set(i18n::Locale::English);
+        assert_eq!(
+            heads,
+            [
+                ("需要你", "权限请求和失败的轮次"),
+                ("完成", "已结束但你还没看过的轮次"),
+                ("运行中", "正在进行一轮"),
+                ("审核中", "空闲，且有已打开或草稿 PR"),
+                ("空闲", "等待输入，没有未读内容"),
+            ]
+        );
+        assert_eq!(menus, [("项目", "没有项目"), ("智能体", "没有智能体"), ("主机", "没有主机")]);
+        assert_eq!((failed, detached, untitled.as_str()), ("失败", "未连接", "新建会话"));
+        assert_eq!(rests, ["未连接", "草稿 PR 已打开", "本轮已结束 · 尚无 PR"]);
+        assert_eq!(summaries, ["0 个会话 · 0 需要你处理", "2 个会话 · 1 需要你处理", "1 个会话 · 1 需要你处理"]);
+    }
+
+    #[test]
+    fn a_new_language_rewrites_the_summary_of_the_same_sessions() {
+        let mut g = Grouped::default();
+        i18n::set(i18n::Locale::ChineseSimplified);
+        let changed = g.take(Vec::new(), &Filters::default());
+        i18n::set(i18n::Locale::English);
+        assert!(changed);
+        assert_eq!(g.summary, "0 个会话 · 0 需要你处理");
     }
 
     #[test]

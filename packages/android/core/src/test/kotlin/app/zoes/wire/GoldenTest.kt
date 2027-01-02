@@ -128,6 +128,7 @@ class GoldenTest {
     @Test
     fun `what the composer lists is asked for as pocketd reads it`() {
         assertEquals(client("agent_commands"), sent("p9", ClientMessage.ListCommands("a1")))
+        assertEquals(client("skills_list"), sent("s1", ClientMessage.ListSkills("claude", "/Users/me/dev/pocket")))
         assertEquals(client("agent_models"), sent("m1", ClientMessage.ListModels("claude")))
         assertEquals(client("fs_search"), sent("fs", ClientMessage.SearchFiles("/Users/me/dev/pocket", "mainrs", 50)))
         assertEquals(client("attach_put"), sent("ap", ClientMessage.PutAttachment("u1", "shot.png", 0, "iVBORw0KGgo=", last = true)))
@@ -138,6 +139,9 @@ class GoldenTest {
         val commands = (server("agent_commands").message as AgentCommands).commands
         assertEquals(listOf("goal", "review"), commands.map { it.name })
         assertEquals("<pr>", commands[1].argumentHint)
+        val skills = server("skills_list").message as SkillsList
+        assertEquals("claude" to "/Users/me/dev/pocket", skills.provider to skills.project)
+        assertEquals("project" to ".agents/skills/fix-root-cause/SKILL.md", skills.commands[0].scope to skills.commands[0].path)
         assertEquals(listOf("src/main.rs", "src/main_test.rs"), (server("fs_search").message as FilesFound).paths)
         assertEquals("/Users/me/.anywhere/attachments/u1.png", (server("attach_done").message as AttachDone).path)
     }

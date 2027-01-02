@@ -46,6 +46,8 @@ type Message struct {
 		Failed            bool   `json:"failed"`
 		ChatOnly          bool   `json:"chatOnly"`
 		Restore           string `json:"restore"`
+		Waking            bool   `json:"waking"`
+		Provider          string `json:"provider"`
 		Parent            string `json:"parent"`
 		Relationship      string `json:"relationship"`
 		Resets            int64  `json:"resets"`

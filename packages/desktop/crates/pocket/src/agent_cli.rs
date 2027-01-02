@@ -93,13 +93,13 @@ impl AgentCli {
         self.installed = providers::IDS.into_iter().filter(|id| providers.iter().any(|p| p.id == *id && p.available)).collect();
         for (id, j) in self.installs.iter_mut() {
             let id: &'static str = id;
-            if let Job::Finding(output) = j {
-                let command = providers::known(id).install.command;
-                *j = if self.installed.contains(&id) {
-                    Job::Done
-                } else {
-                    failed(command, &format!("{output}\nInstalled, but pocketd doesn't find {} on its PATH.", providers::known(id).command))
-                };
+            match j {
+                Job::Finding(_) | Job::Failed(_) if self.installed.contains(&id) => *j = Job::Done,
+                Job::Finding(output) => {
+                    let command = providers::install_command(id, cfg!(windows));
+                    *j = failed(command, &format!("{output}\nInstalled, but pocketd doesn't find {} on its PATH.", providers::known(id).command));
+                }
+                _ => {}
             }
         }
         let first = !self.providers_received;
@@ -120,7 +120,7 @@ impl AgentCli {
         FIRST.into_iter().chain(others.filter(|_| self.more)).collect()
     }
 
-    fn install_row(&self, id: &str) -> Row {
+    pub(crate) fn install_row(&self, id: &str) -> Row {
         match job(&self.installs, id) {
             Some(Job::Running | Job::Finding(_)) => Row::Busy,
             Some(Job::Failed(_)) => Row::Failed,
@@ -160,7 +160,7 @@ impl AgentCli {
         }
     }
 
-    fn error(&self, id: &str) -> Option<String> {
+    pub(crate) fn error(&self, id: &str) -> Option<String> {
         match job(&self.installs, id).into_iter().chain(job(&self.updates, id)).last() {
             Some(Job::Failed(e)) => Some(e.clone()),
             _ => None,
@@ -183,15 +183,16 @@ impl AgentCli {
         self.open = false;
     }
 
-    fn install(&mut self, id: &'static str, cx: &mut Context<Self>) {
+    pub(crate) fn install(&mut self, id: &'static str, cx: &mut Context<Self>) {
         if !matches!(self.install_row(id), Row::Missing | Row::Failed) {
             return;
         }
-        let command = providers::known(id).install.command;
+        let command = providers::install_command(id, cfg!(windows));
+        let Some(argv) = providers::install_argv(id, cfg!(windows), daemon::login_shell()) else { return };
         set(&mut self.installs, id, Job::Running);
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let ran = cx.background_executor().spawn(async move { run(&["/bin/bash", "-o", "pipefail", "-c", command]) }).await;
+            let ran = cx.background_executor().spawn(async move { run(&argv.iter().map(String::as_str).collect::<Vec<_>>()) }).await;
             this.update(cx, |a, cx| {
                 set(&mut a.installs, id, ran.map_or_else(|e| failed(command, &e), Job::Finding));
                 if matches!(job(&a.installs, id), Some(Job::Finding(_))) {
@@ -273,7 +274,10 @@ impl EventEmitter<AgentCliEvent> for AgentCli {}
 impl Desktop {
     pub(crate) fn on_agent_cli_event(&mut self, _: &Entity<AgentCli>, ev: &AgentCliEvent, _: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            AgentCliEvent::Find => self.outbox.local.providers_fresh(),
+            AgentCliEvent::Find => {
+                self.outbox.local.providers_fresh();
+                self.check_accounts(None, false, cx);
+            }
             AgentCliEvent::Skip(keys) => {
                 self.store.agent_skips.extend(keys.iter().cloned());
                 self.save_soon(cx);
@@ -284,15 +288,12 @@ impl Desktop {
 
     /// Hands the card whether a session exists and, on pocketd's `providers` reply, what it found.
     pub(crate) fn sync_agent_cli(&mut self, providers: bool, cx: &mut Context<Self>) {
-        // Every install and update command is a POSIX shell pipeline.
-        if cfg!(windows) {
-            return;
-        }
         let has_session = !self.agents.list.is_empty();
         let (found, capturing, prefs) = (self.agents.providers.clone(), self.capturing, self.store.agents.clone());
         self.sidebar.read(cx).agent_cli.clone().update(cx, |a, cx| {
             a.has_session = has_session;
-            if providers && a.found(&found) && !capturing {
+            // Every update command is a POSIX shell pipeline.
+            if providers && a.found(&found) && !capturing && !cfg!(windows) {
                 a.check(|id| prefs.command(id), cx);
             }
             cx.notify();
@@ -338,8 +339,19 @@ mod tests {
         assert_eq!(a.install_row("claude"), Row::Busy);
         sync(&mut a, &found(&["claude"]), false);
         assert_eq!((a.install_row("claude"), a.install_row("codex")), (Row::Ready, Row::Failed));
-        assert!(a.error("codex").unwrap().starts_with("$ curl -fsSL https://chatgpt.com/codex/install.sh | sh\nok\n"));
+        let command = ::agents::providers::install_command("codex", cfg!(windows));
+        assert!(a.error("codex").unwrap().starts_with(&format!("$ {command}\nok\n")));
         assert!(a.shows_install() && a.set_up(), "it stays to say the Mac is set");
+    }
+
+    #[test]
+    fn a_failed_install_is_ready_once_pocketd_finds_the_agent() {
+        let mut a = AgentCli::default();
+        set(&mut a.installs, "claude", Job::Failed("curl: (6)".into()));
+        sync(&mut a, &found(&[]), false);
+        assert_eq!(a.install_row("claude"), Row::Failed);
+        sync(&mut a, &found(&["claude"]), false);
+        assert_eq!((a.install_row("claude"), a.error("claude")), (Row::Ready, None), "installed by hand, then checked again");
     }
 
     #[test]

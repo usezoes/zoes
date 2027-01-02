@@ -11,13 +11,18 @@ import (
 
 var claude = Harness{SkillName: func(dir, _ string) string { return filepath.Base(dir) }, Roots: func(config, _, cwd string) []Root {
 	var roots []Root
-	if cwd != "" {
-		project := filepath.Join(cwd, ".claude")
-		roots = append(roots, Root{Dir: filepath.Join(project, "skills"), Skills: true}, Root{Dir: filepath.Join(project, "commands")})
+	add := func(dir, prefix, scope string) {
+		roots = append(roots, Root{Dir: filepath.Join(dir, "skills"), Skills: true, Prefix: prefix, Scope: scope}, Root{Dir: filepath.Join(dir, "commands"), Prefix: prefix, Scope: scope})
 	}
-	roots = append(roots, Root{Dir: filepath.Join(config, "skills"), Skills: true}, Root{Dir: filepath.Join(config, "commands")})
+	if cwd != "" {
+		add(filepath.Join(cwd, ".claude"), "", project)
+	}
+	if config == "" {
+		return roots
+	}
+	add(config, "", machine)
 	for _, p := range plugins(config, cwd) {
-		roots = append(roots, Root{Dir: filepath.Join(p.dir, "skills"), Skills: true, Prefix: p.name + ":"}, Root{Dir: filepath.Join(p.dir, "commands"), Prefix: p.name + ":"})
+		add(p.dir, p.name+":", plugged)
 	}
 	return roots
 }}

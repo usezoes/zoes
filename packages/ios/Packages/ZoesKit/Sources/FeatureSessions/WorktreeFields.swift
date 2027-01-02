@@ -18,7 +18,7 @@ struct WorktreeFields: View {
         VStack(alignment: .leading, spacing: 0) {
             if canChooseSource {
                 label("From")
-                Picker("From", selection: Binding(get: { kind }, set: pick)) {
+                Picker("From", selection: Binding(get: { kind }, set: { pick($0) })) {
                     Text("New Branch").tag("new")
                     Text("Branch").tag("branch")
                     Text("Pull Request").tag("pr")

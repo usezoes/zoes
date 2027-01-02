@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,7 +38,9 @@ type stream struct {
 	messages int // messages claude has streamed, to name each block it drafts
 	// Servers whose sign-in went to a browser with no callback to claude, as a claude.ai
 	// connector's does; claude learns it finished only on a reconnect.
-	signIns map[string]bool
+	signIns     map[string]bool
+	reportUsage func(accounts.Usage)
+	limit       accounts.Limit // what claude said it reached, until a turn goes through
 }
 
 func newStream() *stream {
@@ -305,6 +309,9 @@ type streamLine struct {
 	ThinkingDisplay string  `json:"thinking_display"`
 	ParentToolUseID *string `json:"parent_tool_use_id"`
 	RateLimitInfo   struct {
+		rateWindow
+		Status  string `json:"status"`
+		Type    string `json:"rateLimitType"`
 		Windows struct {
 			FiveHour *rateWindow `json:"five_hour"`
 			SevenDay *rateWindow `json:"seven_day"`
@@ -314,15 +321,32 @@ type streamLine struct {
 
 // rateWindow is a limit as claude reports it with a reply: the part used, of 1, and when it resets in unix seconds.
 type rateWindow struct {
-	Utilization float64 `json:"utilization"`
-	ResetsAt    int64   `json:"resetsAt"`
+	Utilization *float64 `json:"utilization"`
+	ResetsAt    int64    `json:"resetsAt"`
 }
 
 func (w *rateWindow) window() *accounts.Window {
-	if w == nil {
+	if w == nil || w.Utilization == nil || *w.Utilization < 0 {
 		return nil
 	}
-	return &accounts.Window{Percent: w.Utilization * 100, ResetsAt: w.ResetsAt * 1000}
+	return &accounts.Window{Percent: *w.Utilization * 100, ResetsAt: w.resetMS()}
+}
+
+func (w *rateWindow) resetMS() int64 {
+	if w.ResetsAt < 1e12 {
+		return w.ResetsAt * 1000
+	}
+	return w.ResetsAt
+}
+
+// limitedModel is the model family a limit of claude's is for; "" is the
+// account's own, as is one pocketd doesn't know.
+func limitedModel(limit string) string {
+	switch limit {
+	case "seven_day_opus", "seven_day_sonnet":
+		return strings.TrimPrefix(limit, "seven_day_")
+	}
+	return ""
 }
 
 type canUseTool struct {
@@ -348,6 +372,9 @@ func (d *Daemon) streamLine(pr *presence, text string) {
 	case l.Type == "control_cancel_request":
 		s.cancel(l.RequestID)
 	case l.Type == "system" && l.Subtype == "init":
+		if d.wrongWake(d.hintOf(pr), l.SessionID) {
+			return
+		}
 		s.stopped(true)
 		if l.PermissionMode != "" {
 			pr.setMode(l.PermissionMode)
@@ -362,13 +389,32 @@ func (d *Daemon) streamLine(pr *presence, text string) {
 			pr.a.Record(e)
 		}
 	case l.Type == "rate_limit_event":
-		if w := l.RateLimitInfo.Windows; d.Accounts != nil && (w.FiveHour != nil || w.SevenDay != nil) {
-			d.Accounts.Report(pr.provider, storeAccount(pr.a.Summary().Account), accounts.Usage{Session: w.FiveHour.window(), Week: w.SevenDay.window(), At: time.Now().UnixMilli()})
+		r := l.RateLimitInfo
+		u := accounts.Usage{Session: r.Windows.FiveHour.window(), Week: r.Windows.SevenDay.window(), At: time.Now().UnixMilli()}
+		switch r.Type {
+		case "five_hour":
+			u.Session = cmp.Or(u.Session, r.window())
+		case "seven_day":
+			u.Week = cmp.Or(u.Week, r.window())
+		}
+		if r.Status == "rejected" {
+			s.mu.Lock()
+			s.limit = accounts.Limit{Model: limitedModel(r.Type), ResetsAt: r.resetMS()}
+			s.mu.Unlock()
+		}
+		if pr.stream.reportUsage != nil && (u.Session != nil || u.Week != nil) {
+			pr.stream.reportUsage(u)
 		}
 	case l.Type == "result":
+		failed := l.IsError || l.Subtype != "success"
+		if !failed {
+			s.mu.Lock()
+			s.limit = accounts.Limit{}
+			s.mu.Unlock()
+		}
 		// A stop already ended the turn it ends.
 		if !s.stopped(false) {
-			d.turnEnded(pr, l.IsError || l.Subtype != "success")
+			d.turnEnded(pr, failed)
 		}
 	}
 }
@@ -377,11 +423,21 @@ func (d *Daemon) streamLine(pr *presence, text string) {
 // whose SessionStart hook didn't come, as in a folder the user hasn't trusted.
 func (d *Daemon) bindInit(pr *presence, session, cwd string) {
 	pr.mu.Lock()
-	hooked := pr.hooked
+	hooked, bound := pr.hooked, pr.transcript
 	pr.mu.Unlock()
-	if path := claude.Transcript(cwd, session, pr.env); !hooked && path != "" {
-		d.sessionStart(pr, hookInput{SessionID: session, TranscriptPath: path, Cwd: cwd})
+	path := claude.Transcript(cwd, session, pr.env)
+	if hooked || path == "" {
+		return
 	}
+	// Claude keeps the transcript in the folder it started in, and cwd is the one it is in now.
+	if written(path) == 0 {
+		if filepath.Base(bound) == session+".jsonl" && written(bound) > 0 {
+			path = bound
+		} else {
+			path = cmp.Or(claude.FindTranscript(session, pr.env), path)
+		}
+	}
+	d.sessionStart(pr, hookInput{SessionID: session, TranscriptPath: path, Cwd: cwd})
 }
 
 // canUseTool asks the phone about a tool claude wants to use, as a
@@ -424,6 +480,25 @@ func (d *Daemon) canUseTool(pr *presence, id string, raw json.RawMessage) {
 type claudeStream struct {
 	d  *Daemon
 	pr *presence
+}
+
+func (c claudeStream) canSleep(e state.Terminal) bool {
+	c.pr.mu.Lock()
+	hooked := c.pr.hooked
+	c.pr.mu.Unlock()
+	n := written(e.TranscriptPath)
+	if !hooked || n == 0 || c.pr.tailed.Load() != n {
+		return false
+	}
+	// Until the next prompt branches the transcript, a plain resume undoes the rewind.
+	c.d.mu.Lock()
+	r, rewound := c.d.rewound[e.AgentID]
+	c.d.mu.Unlock()
+	if rewound {
+		_, leaf := claude.LastReply(e.TranscriptPath)
+		return leaf != "" && leaf != r.leaf
+	}
+	return true
 }
 
 func (c claudeStream) driver(t termDriver) agent.Driver { return streamDriver{t, c.d} }

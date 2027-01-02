@@ -487,7 +487,7 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 				return t.append(proto.Item{Kind: "tasks", Tasks: tasks}, e.ParentToolUseID, ts), true
 			}
 		}
-		if e.Name == "TaskCreate" || e.Name == "TaskUpdate" && t.claudeTask(e.Input) >= 0 {
+		if e.Name == "TaskCreate" || e.Name == "TaskUpdate" && t.hasCreated(taskID(e.Input)) {
 			t.folded[e.ToolUseID] = true
 			t.taskCalls[e.ToolUseID] = e
 			return proto.Item{}, false
@@ -1010,6 +1010,38 @@ func EmbedsImage(items []proto.Item, path string) bool {
 	})
 }
 
+const imagesHeading = "# Attached images\n\n"
+
+// AttachesImage says whether a prompt of the session ends in a list of attached images holding path, as the apps write it.
+func (t *Timeline) AttachesImage(path string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return AttachesImage(t.items, path)
+}
+
+func AttachesImage(items []proto.Item, path string) bool {
+	return slices.ContainsFunc(items, func(it proto.Item) bool {
+		return it.Kind == "user" && it.ParentToolUseID == "" && slices.Contains(attachedImages(it.Text), path)
+	})
+}
+
+// attachedImages are the paths a prompt ends with under "# Attached images"; none when anything else follows the heading.
+func attachedImages(prompt string) []string {
+	at := strings.LastIndex("\n\n"+prompt, "\n\n"+imagesHeading)
+	if at < 0 {
+		return nil
+	}
+	var paths []string
+	for line := range strings.Lines(prompt[at+len(imagesHeading):]) {
+		path, listed := strings.CutPrefix(strings.TrimRight(line, "\r\n"), "- ")
+		if !listed {
+			return nil
+		}
+		paths = append(paths, path)
+	}
+	return paths
+}
+
 func clamp(out string) string {
 	if len(out) <= proto.ToolOutputLimit {
 		return out
@@ -1054,11 +1086,34 @@ func createdTaskID(out *string) string {
 	return id
 }
 
-// claudeTask is the index of the task a TaskUpdate names, or -1.
-func (t *Timeline) claudeTask(raw json.RawMessage) int {
+// taskID is the id of the task a TaskUpdate names.
+func taskID(raw json.RawMessage) string {
 	var in toolInput
 	_ = json.Unmarshal(raw, &in)
-	return slices.IndexFunc(t.claudeTasks, func(c proto.TaskItem) bool { return c.ID == in.get("taskId") })
+	return in.get("taskId")
+}
+
+// claudeTask is the index of the task a TaskUpdate names, or -1.
+func (t *Timeline) claudeTask(raw json.RawMessage) int {
+	id := taskID(raw)
+	return slices.IndexFunc(t.claudeTasks, func(c proto.TaskItem) bool { return c.ID == id })
+}
+
+// hasCreated reports whether Claude, which numbers tasks upwards, already made one with this id.
+func (t *Timeline) hasCreated(id string) bool {
+	if len(t.claudeTasks) == 0 {
+		return false
+	}
+	newest, _ := strconv.Atoi(t.claudeTasks[len(t.claudeTasks)-1].ID)
+	n, err := strconv.Atoi(id)
+	return err == nil && n <= newest
+}
+
+// startsNewList reports whether a task created as id opens a new list. Claude may drop its list without saying so;
+// an id it has used before is the only sign.
+func (t *Timeline) startsNewList(id string) bool {
+	open := func(c proto.TaskItem) bool { return c.Status != "completed" }
+	return !slices.ContainsFunc(t.claudeTasks, open) || t.hasCreated(id)
 }
 
 // applyTaskCall applies a TaskCreate or TaskUpdate that succeeded, reporting whether the list changed.
@@ -1069,6 +1124,9 @@ func (t *Timeline) applyTaskCall(call Event, out *string) bool {
 		id := createdTaskID(out)
 		if id == "" {
 			return false
+		}
+		if t.startsNewList(id) {
+			t.claudeTasks = nil
 		}
 		t.claudeTasks = append(t.claudeTasks, proto.TaskItem{ID: id, Text: in.get("subject"), Status: "pending"})
 		return true

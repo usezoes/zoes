@@ -10,10 +10,10 @@ export const PAGES = [
 ];
 
 /** sidebar/rail.rs: 48 wide, 36px buttons (radius 9, 18px icons) from HEADER+8 down, Settings at the foot. */
-export const rail = ({ active } = {}) =>
-	`<nav class="z-rail" aria-label="Pages">${PAGES.map(
-		([id, name, glyph]) => `<span class="${cls("z-rail-btn", active === id && "z-on")}" title="${name}">${icon(glyph, 18)}</span>`,
-	).join("")}<span class="z-rail-btn z-rail-foot" title="Settings">${icon("settings", 18)}</span></nav>`;
+export const rail = ({ active, t = String } = {}) =>
+	`<nav class="z-rail" aria-label="${esc(t("Pages"))}">${PAGES.map(
+		([id, name, glyph]) => `<span class="${cls("z-rail-btn", active === id && "z-on")}" title="${esc(t(name))}">${icon(glyph, 18)}</span>`,
+	).join("")}<span class="z-rail-btn z-rail-foot" title="${esc(t("Settings"))}">${icon("settings", 18)}</span></nav>`;
 
 /**
  * The window: traffic lights, the rail, the sidebar and the main card (`shell` in panels.rs: 8pt in, 1px SEPARATOR, radius 12).

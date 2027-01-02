@@ -18,6 +18,12 @@ public actor DaemonConnection {
         public var pingAfter: Duration
         /// How long a ping waits for anything to come back before the link counts as lost.
         public var pongTimeout: Duration
+        /// The same wait when the app came back to the front or the network changed, which is when sockets die.
+        public var revivalTimeout: Duration
+        /// How long a dial in flight when the link is revived may have taken by then, or it's taken as stuck and made again.
+        public var stuckDial: Duration
+        /// A socket quiet through a longer absence than this is redialed rather than pinged.
+        public var awayLimit: Duration
         public var direct: Direct?
         /// Dialed before `host` while this phone is on one of its subnets; each `hello.ok` replaces it.
         public var lan: LanRoute?
@@ -28,7 +34,8 @@ public actor DaemonConnection {
         public init(
             host: String, token: String?, clientId: String, caps: [String] = Caps.phone, helloTimeout: Duration = .seconds(10),
             requestTimeout: Duration = .seconds(20), backoff: Backoff = Backoff(), pingAfter: Duration = .seconds(25),
-            pongTimeout: Duration = .seconds(10), direct: Direct? = nil, lan: LanRoute? = nil, lanTimeout: Duration = .seconds(2),
+            pongTimeout: Duration = .seconds(10), revivalTimeout: Duration = .seconds(3), stuckDial: Duration = .seconds(3),
+            awayLimit: Duration = Revival.awayLimit, direct: Direct? = nil, lan: LanRoute? = nil, lanTimeout: Duration = .seconds(2),
             subnets: @escaping @Sendable () -> [Subnet] = Subnet.local
         ) {
             self.host = host
@@ -40,6 +47,9 @@ public actor DaemonConnection {
             self.backoff = backoff
             self.pingAfter = pingAfter
             self.pongTimeout = pongTimeout
+            self.revivalTimeout = revivalTimeout
+            self.stuckDial = stuckDial
+            self.awayLimit = awayLimit
             self.direct = direct
             self.lan = lan
             self.lanTimeout = lanTimeout
@@ -107,15 +117,22 @@ public actor DaemonConnection {
     /// When the socket last brought anything: a frame or a pong.
     private var heard = ContinuousClock.now
     private var watchdog: Task<Void, Never>?
-    /// A ping is waiting for the link to answer.
-    private var checking = false
+    /// The ping waiting for the link to answer, by when it went.
+    private var checking: ContinuousClock.Instant?
+    private var checkEnds = ContinuousClock.now
     /// Bytes received since the ping went: a reply still arriving holds the pong back, as pocketd writes it whole first.
     private var arriving: NWConnection.PendingDataTransferReport?
     private var path: NWPathMonitor?
+    /// Nil until the first path comes, right after the first dial.
     private var interfaces: Set<String>?
+    private var hasRoute = false
+    /// The interface the socket runs over, once it's ready.
+    private var carrier: String?
+    private var dialedAt = ContinuousClock.now
     private var route: DirectRoute?
     private var lan: LanRoute?
     private var dialedLan = false
+    private var dialedOn: [Subnet] = []
     private var wrongKeyGeneration: Int?
     private var dialedWith: AccessToken?
     private var refresher: Task<Void, Never>?
@@ -149,11 +166,19 @@ public actor DaemonConnection {
 
     /// Pings an online link and counts it lost if nothing comes back in time: a socket can die without a close.
     public func verify() {
-        guard isOnline, !checking, let connection else { return }
-        checking = true
+        guard checking == nil else { return }
+        ping(within: config.pongTimeout)
+    }
+
+    /// Takes the place of a ping already out that was answered, ends later, or whose wait ran out while the app was suspended.
+    private func ping(within limit: Duration) {
+        guard isOnline, let connection else { return }
+        let sent = ContinuousClock.now
+        if let checking, heard < checking, (sent...sent + limit).contains(checkEnds) { return }
+        checkEnds = sent + limit
+        checking = sent
         arriving = connection.startDataTransferReport()
         let generation = generation
-        let sent = ContinuousClock.now
         let metadata = NWProtocolWebSocket.Metadata(opcode: .ping)
         metadata.setPongHandler(queue) { [weak self] error in
             guard error == nil else { return }
@@ -161,7 +186,7 @@ public actor DaemonConnection {
         }
         let context = NWConnection.ContentContext(identifier: "ping", metadata: [metadata])
         connection.send(content: nil, contentContext: context, isComplete: true, completion: .idempotent)
-        Task { [weak self, limit = config.pongTimeout] in
+        Task { [weak self] in
             try? await Task.sleep(for: limit)
             await self?.checked(generation, sent: sent)
         }
@@ -173,21 +198,21 @@ public actor DaemonConnection {
     }
 
     private func checked(_ generation: Int, sent: ContinuousClock.Instant) {
-        guard generation == self.generation, let report = arriving else { return }
+        guard generation == self.generation, checking == sent, let report = arriving else { return }
         arriving = nil
         guard heard < sent else {
-            checking = false
+            checking = nil
             return
         }
         report.collect(queue: queue) { [weak self] report in
             let received = report.pathReports.contains { $0.receivedApplicationByteCount > 0 }
-            self?.assumeIsolated { $0.collected(generation, received: received) }
+            self?.assumeIsolated { $0.collected(generation, sent: sent, received: received) }
         }
     }
 
-    private func collected(_ generation: Int, received: Bool) {
-        guard generation == self.generation else { return }
-        checking = false
+    private func collected(_ generation: Int, sent: ContinuousClock.Instant, received: Bool) {
+        guard generation == self.generation, checking == sent else { return }
+        checking = nil
         if received { heard = .now } else { lost(closeCode: nil) }
     }
 
@@ -213,20 +238,25 @@ public actor DaemonConnection {
 
     /// A new network may have left an online socket half-open, or brought back a Mac that was out of reach.
     private func pathChanged(_ path: NWPath) {
+        let first = interfaces == nil
         let now = Set(path.availableInterfaces.map(\.name))
-        defer { interfaces = now }
-        revive(Revival.onPath(online: isOnline, satisfied: path.status == .satisfied, interfacesChanged: interfaces.map { $0 != now } ?? false))
+        interfaces = now
+        hasRoute = path.status == .satisfied
+        lan?.moved(to: config.subnets())
+        if first { return }
+        let carrierGone = carrier.map { !now.contains($0) } ?? false
+        revive(Revival.onPath(online: isOnline, satisfied: hasRoute, carrierGone: carrierGone))
     }
 
-    /// The app is back in front after `away`: a socket that sat through a long background is presumed dead.
+    /// The app is back in front after `away`: a socket that heard nothing through a long background is presumed dead.
     public func foregrounded(after away: Duration) {
-        revive(Revival.onForeground(online: isOnline, away: away))
+        revive(Revival.onForeground(online: isOnline, away: away, quiet: .now - heard, limit: config.awayLimit))
     }
 
     private func revive(_ revival: Revival) {
         switch revival {
         case .none: break
-        case .verify: verify()
+        case .verify: ping(within: config.revivalTimeout)
         case .reconnect: reconnectNow()
         case .redial: redialNow()
         }
@@ -241,11 +271,14 @@ public actor DaemonConnection {
         dial()
     }
 
-    /// Dials now instead of waiting out the backoff: the app came to the front or the network changed.
+    /// Dials now instead of waiting out the backoff, or a dial stuck on the network the phone left: the app came to the
+    /// front or the network changed.
     public func reconnectNow() {
         switch state {
         case .stopped, .online: return
-        case .connecting where retry == nil: return
+        case .connecting where retry == nil && .now - dialedAt < config.stuckDial:
+            // A LAN address has less time than that already.
+            if !dialedLan { timeHello(generation, limit: config.stuckDial - (.now - dialedAt)) }
         case .idle, .connecting:
             backoff.reset()
             dial()
@@ -334,9 +367,11 @@ public actor DaemonConnection {
 
     private func dial() {
         drop()
+        dialedAt = .now
         dialedLan = false
         if let direct = config.direct { return dialDirect(direct) }
-        if let lan, let address = lan.current(on: config.subnets()), let url = URL(string: "wss://\(address)") {
+        dialedOn = config.subnets()
+        if let lan, let address = lan.current(on: dialedOn), let url = URL(string: "wss://\(address)") {
             dialedLan = true
             let generation = begin(timeout: config.lanTimeout)
             return open(url, pinnedTLS(lan.pin, generation), headers: [], generation)
@@ -358,11 +393,17 @@ public actor DaemonConnection {
         refusal = nil
         wrongKeyGeneration = nil
         dialedWith = nil
-        helloTimer = Task { [weak self, limit = timeout ?? config.helloTimeout] in
+        timeHello(generation, limit: timeout ?? config.helloTimeout)
+        return generation
+    }
+
+    private func timeHello(_ generation: Int, limit: Duration) {
+        helloTimer?.cancel()
+        helloTimer = Task { [weak self] in
             try? await Task.sleep(for: limit)
+            guard !Task.isCancelled else { return }
             await self?.helloTimedOut(generation)
         }
-        return generation
     }
 
     private func open(_ url: URL, _ parameters: NWParameters, headers: [(name: String, value: String)], _ generation: Int) {
@@ -443,7 +484,7 @@ public actor DaemonConnection {
     private func keepFresh(_ token: AccessToken) {
         guard let direct = config.direct else { return }
         refresher = Task { [weak self] in
-            await Self.renew(token, now: { Date() }, sleep: { try await Task.sleep(for: .seconds($0)) }) { [weak self] in
+            await Self.renew(token, now: { Date() }, sleep: { try await Task.sleep(for: .seconds(min($0, 86_400))) }) { [weak self] in
                 let fresh = try await direct.token()
                 guard let self else { throw CancellationError() }
                 _ = try await self.request(.cloudToken(.init(token: fresh.value)))
@@ -474,6 +515,8 @@ public actor DaemonConnection {
         guard generation == self.generation else { return }
         switch state {
         case .ready:
+            // Not loopback, which the phone's paths never list.
+            carrier = connection?.currentPath?.availableInterfaces.first.map(\.name).flatMap { interfaces?.contains($0) == true ? $0 : nil }
             let caps = Self.helloCaps(config.caps, direct: config.direct != nil)
             let hello = ClientMessage.Hello(token: config.token, clientId: config.clientId, caps: caps)
             try? write(ClientFrame(id: helloId, .hello(hello)))
@@ -573,7 +616,7 @@ public actor DaemonConnection {
             heard = .now
             watch(generation)
             route?.connected()
-            lan = LanRoute(addresses: ok.lan, pin: ok.pin)
+            lan = LanRoute(addresses: ok.lan, pin: ok.pin)?.learning(from: lan, unanswered: dialedLan ? nil : config.subnets())
             if let dialedWith { keepFresh(dialedWith) }
             continuation.yield(.connected(ok))
         case .error(let error):
@@ -606,10 +649,10 @@ public actor DaemonConnection {
             self.route = route
         }
         if !isOnline, dialedLan {
-            lan?.failed()
+            lan?.failed(on: dialedOn)
             step = .next
         } else {
-            lan?.restart()
+            lan?.restart(afresh: !isOnline && hasRoute)
         }
         drop(graceful: false)
         failPending(.closed)
@@ -654,8 +697,9 @@ public actor DaemonConnection {
         watchdog = nil
         refresher?.cancel()
         refresher = nil
-        checking = false
+        checking = nil
         arriving = nil
+        carrier = nil
         generation += 1
         receiving = false
         guard let connection else { return }

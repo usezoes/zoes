@@ -1,4 +1,5 @@
 import AttachUI
+import ChatModel
 import DesignSystem
 import Domain
 import Stores
@@ -20,10 +21,23 @@ enum StartProject: Hashable {
     }
 }
 
+/// Draws the first prompt's `/` menu in the room given, as the chat does. Always equal: what draws it never changes.
+public struct SkillMenu: Equatable {
+    let list: @MainActor (SuggestRows, CGFloat, @escaping (Int) -> Void) -> AnyView
+
+    public init(list: @escaping @MainActor (SuggestRows, CGFloat, @escaping (Int) -> Void) -> AnyView) {
+        self.list = list
+    }
+
+    public static func == (a: Self, b: Self) -> Bool { true }
+}
+
 extension EnvironmentValues {
     /// The machines a new session can start on, which the app shell sets.
     @Entry public var launchHosts: [HostModel] = []
     @Entry package var sessionLaunch: SessionLaunch?
+    /// Set by the app shell.
+    @Entry public var skillMenu: SkillMenu?
 }
 
 /// Once sent, the same screen looks like the chat it is about to be, and the chat takes its place.
@@ -33,10 +47,10 @@ public struct NewSessionScreen: View {
     let host: HostModel
     let route: Route
     let picked: (HostModel) -> Void
-    let sent: (String, [String]) -> AnyView
+    let sent: (String, [ChatStore.Attachment]) -> AnyView
 
-    /// `picked` hears which machine it starts on after another is picked; `sent` draws a sent prompt and its images' paths as the chat does.
-    public init(host: HostModel, route: Route, picked: @escaping (HostModel) -> Void, sent: @escaping (String, [String]) -> AnyView) {
+    /// `picked` hears which machine it starts on after another is picked; `sent` draws a sent prompt and its images as the chat does.
+    public init(host: HostModel, route: Route, picked: @escaping (HostModel) -> Void, sent: @escaping (String, [ChatStore.Attachment]) -> AnyView) {
         self.host = host
         self.route = route
         self.picked = picked
@@ -64,6 +78,13 @@ public struct NewSessionScreen: View {
 
 @MainActor
 struct NewSessionView: View {
+    /// What it takes to be the iPhone's first screen.
+    struct Root {
+        let appHost: HostModel
+        let followsApp: Bool
+        let showDrawer: () -> Void
+    }
+
     @State var form: LaunchForm
     var host: HostModel { form.host }
     var images: LaunchImages { form.images }
@@ -75,8 +96,9 @@ struct NewSessionView: View {
     let preview: NewSessionPreview
     /// Where the last picks are kept; nil keeps none.
     let defaults: UserDefaults?
+    let root: Root?
     let picked: (HostModel) -> Void
-    let sent: (String, [String]) -> AnyView
+    let sent: (String, [ChatStore.Attachment]) -> AnyView
     @State var confirmingFull = false
     /// The machine's agents came since it was picked, and the draft was checked against them.
     @State private var checked = false
@@ -102,35 +124,45 @@ struct NewSessionView: View {
     @Environment(\.projectFace) var face
     @Environment(\.sessionLaunch) private var launch
     @Environment(\.launchHosts) private var launchHosts
+    @Environment(\.skillMenu) var skillMenu
     @Environment(\.colorScheme) var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         host: HostModel, project: StartProject, place: NewSessionDraft.Place?, prompt: String = "", images: LaunchImages? = nil,
-        preview: NewSessionPreview = NewSessionPreview(), defaults: UserDefaults? = nil, resume: (LaunchForm) -> LaunchForm = { $0 },
-        picked: @escaping (HostModel) -> Void = { _ in }, sent: @escaping (String, [String]) -> AnyView = { text, _ in AnyView(Text(text)) }
+        preview: NewSessionPreview = NewSessionPreview(), defaults: UserDefaults? = nil, root: Root? = nil,
+        resume: (LaunchForm) -> LaunchForm = { $0 }, picked: @escaping (HostModel) -> Void = { _ in }, sent: @escaping (String, [ChatStore.Attachment]) -> AnyView = { text, _ in AnyView(Text(text)) }
     ) {
         self.preview = preview
         self.defaults = defaults
+        self.root = root
         self.picked = picked
         self.sent = sent
-        let last = defaults.map(LastSetup.init(from:)) ?? LastSetup()
-        let lastProject = project == .first ? last.project(on: host.id, in: host.workspace.ownProjects) : nil
-        var draft = NewSessionDraft(project: lastProject ?? project.path(in: host.workspace), place: place ?? .newWorktree)
-        let accessPicked = last.fill(&draft, on: host.id, canMakeLocal: place == nil && host.workspace.canManage)
+        var (draft, accessPicked) = Self.draft(on: host, project: project, place: place, defaults: defaults)
         draft.seed = Int.random(in: 0..<1_000_000)
         draft.prompt = prompt
         if let provider = preview.provider { (draft.provider, draft.model, draft.effort) = (provider, preview.model, preview.effort) }
         let form = LaunchForm(host: host, draft: draft, images: images)
         form.accessPicked = accessPicked
+        form.awaitsProjects = project == .first && !host.workspace.loaded
         _form = State(initialValue: resume(form))
     }
 
+    /// An empty draft set up as the last one was, and whether its access was picked.
+    private static func draft(on host: HostModel, project: StartProject, place: NewSessionDraft.Place?, defaults: UserDefaults?) -> (NewSessionDraft, Bool) {
+        let last = defaults.map(LastSetup.init(from:)) ?? LastSetup()
+        let lastProject = project == .first ? last.project(on: host.id, in: host.workspace.ownProjects) : nil
+        var draft = NewSessionDraft(project: lastProject ?? project.path(in: host.workspace), place: place ?? .newWorktree)
+        let accessPicked = last.fill(&draft, on: host.id, canMakeLocal: place == nil && host.workspace.canManage)
+        return (draft, accessPicked)
+    }
+
     init(host: HostModel, starting requestId: String, preview: NewSessionPreview = NewSessionPreview(), defaults: UserDefaults? = nil,
-         resume: (LaunchForm) -> LaunchForm = { $0 }, picked: @escaping (HostModel) -> Void = { _ in }, sent: @escaping (String, [String]) -> AnyView) {
+         resume: (LaunchForm) -> LaunchForm = { $0 }, picked: @escaping (HostModel) -> Void = { _ in }, sent: @escaping (String, [ChatStore.Attachment]) -> AnyView) {
         let creation = preview.creation ?? host.workspace.creations[requestId]
         self.preview = preview
         self.defaults = defaults
+        root = nil
         self.picked = picked
         self.sent = sent
         let draft = creation?.draft ?? NewSessionDraft(project: creation?.project ?? "", place: .newWorktree)
@@ -160,7 +192,65 @@ struct NewSessionView: View {
         (workspace.accounts[draft.provider.rawValue] ?? []).filter(\.signedIn)
     }
 
+    // Views of their own: with their modifiers among `page`'s, the compiler can't type-check them in time.
     var body: some View {
+        placed
+        .onChange(of: workspace.ownProjects.map(\.path)) { _, paths in
+            guard let wantedProject = form.wantedProject, !paths.isEmpty else { return }
+            draft.move(from: wantedProject, to: workspace.ownProjects, listed: workspace.models[draft.provider.rawValue] ?? [])
+            form.wantedProject = nil
+        }
+        .onChange(of: places) { _, _ in settlePlace() }
+        .onChange(of: online) { _, online in
+            if online && !checked {
+                Task { await load() }
+            } else if online && workspace.branchErrors[mainTree] != nil {
+                Task { await loadBranches() }
+            }
+        }
+        .onChange(of: draft.provider) { _, provider in Task { [workspace] in try? await workspace.loadAccounts(provider: provider.rawValue) } }
+        .onChange(of: draft.project) { _, _ in Task { await loadBranches() } }
+        .task(id: skillsTask) {
+            if let skillsAsked { await workspace.loadSkills(skillsAsked) }
+        }
+    }
+
+    /// At first too, as the first screen's draft can be older than its view.
+    private var placed: some View {
+        page
+        .onChange(of: workspace.loaded, initial: true) { _, _ in fillOnceLoaded() }
+        .onChange(of: followedId, initial: true) { _, id in follow(id) }
+        .onChange(of: hosts.map(ObjectIdentifier.init), initial: true) { _, _ in replaceLostHost() }
+        .onChange(of: root == nil ? nil : launch?.pendingPick, initial: true) { _, route in
+            guard case .newSession(let mac, let project?, _, _) = route else { return }
+            launch?.pendingPick = nil
+            if let host = hosts.first(where: { $0.mac == mac }) { pick(project: project, on: host) }
+        }
+    }
+
+    private var followedId: String? {
+        guard let root, root.followsApp else { return nil }
+        return root.appHost.id
+    }
+
+    private func follow(_ id: String?) {
+        guard form.follows(id) else { return }
+        // Moving would upload its images to a machine nobody picked for them.
+        if !starting, images.list.isEmpty, let root { pick(host: root.appHost) }
+    }
+
+    /// Trying again or pairing again replaces a machine's link, and the first screen outlives a machine removed.
+    private func replaceLostHost() {
+        guard !starting, !hosts.contains(where: { $0 === host }) else { return }
+        let again = hosts.first { $0.credentials.host == host.credentials.host }
+        if let new = again ?? (images.list.isEmpty ? root?.appHost : nil) { pick(host: new) }
+    }
+
+    private var skillsTask: [String?] {
+        [host.id, online ? "online" : nil, skillsAsked?.provider, skillsAsked?.account, skillsAsked?.project]
+    }
+
+    private var page: some View {
         screen
         .navigationTitle("New session")
         #if os(iOS)
@@ -186,37 +276,17 @@ struct NewSessionView: View {
             form.stopWatching(unlessKeptBy: launch)
             chat?.disappear()
         }
-        .onChange(of: workspace.ownProjects.map(\.path)) { _, paths in
-            guard let wantedProject = form.wantedProject, !paths.isEmpty else { return }
-            draft.move(from: wantedProject, to: workspace.ownProjects, listed: workspace.models[draft.provider.rawValue] ?? [])
-            form.wantedProject = nil
-        }
-        .onChange(of: places) { _, _ in settlePlace() }
-        .onChange(of: hosts.map(ObjectIdentifier.init)) { _, _ in
-            // Trying again or pairing again replaces a machine's link.
-            guard !starting, !hosts.contains(where: { $0 === host }),
-                  let again = hosts.first(where: { $0.credentials.host == host.credentials.host }) else { return }
-            pick(host: again)
-        }
-        .onChange(of: online) { _, online in
-            if online && !checked {
-                Task { await load() }
-            } else if online && workspace.branchErrors[mainTree] != nil {
-                Task { await loadBranches() }
-            }
-        }
-        .onChange(of: draft.provider) { _, provider in Task { [workspace] in try? await workspace.loadAccounts(provider: provider.rawValue) } }
-        .onChange(of: draft.project) { _, _ in Task { await loadBranches() } }
     }
 
     nonisolated static let screenSpace = "screen"
 
-    private var hasDraft: Bool {
-        !starting && (!draft.prompt.isEmpty || !images.list.isEmpty)
-    }
+    private var hasDraft: Bool { root == nil && !starting && form.hasDraft }
 
     @ToolbarContentBuilder
     private var navigation: some ToolbarContent {
+        if let root {
+            ToolbarItem(placement: Self.leading) { DrawerButton(show: root.showDrawer) }
+        }
         if hasDraft {
             ToolbarItem(placement: .navigation) {
                 Button("Back", systemImage: "chevron.backward") { confirmingDiscard = true }
@@ -237,6 +307,15 @@ struct NewSessionView: View {
                 .lineLimit(1)
             }
         }
+    }
+
+    /// `.navigation` can come back from a pushed screen on the trailing side.
+    private static var leading: ToolbarItemPlacement {
+        #if os(iOS)
+            .topBarLeading
+        #else
+            .navigation
+        #endif
     }
 
     private var worktreeEditor: some View {
@@ -312,8 +391,15 @@ struct NewSessionView: View {
     }
 
     private var sentPrompt: AnyView? {
-        let paths = images.list.paths
-        return draft.prompt.isEmpty && paths.isEmpty ? nil : sent(draft.prompt, paths)
+        let landed = images.list.compactMap { image in
+            image.path.map { path in
+                var image = image
+                // Whole, as a tap opens it full screen.
+                image.thumbnail = host.files.uploaded(path) ?? image.thumbnail
+                return image
+            }
+        }
+        return draft.prompt.isEmpty && landed.isEmpty ? nil : sent(draft.prompt, landed)
     }
 
     private func editSetup() {
@@ -349,7 +435,21 @@ struct NewSessionView: View {
     /// A change made by hand, which the next new session starts with.
     func pick(_ change: (inout NewSessionDraft) -> Void) {
         change(&draft)
+        form.pickedByHand = true
         keepSetup()
+    }
+
+    /// The setup the draft would have had, had its machine listed its projects by then; what was typed or picked stays.
+    func fillOnceLoaded() {
+        guard form.awaitsProjects, workspace.loaded, !starting else { return }
+        form.awaitsProjects = false
+        var (fresh, accessPicked) = Self.draft(on: host, project: .first, place: nil, defaults: defaults)
+        guard !form.pickedByHand else { return draft.project = fresh.project }
+        (fresh.prompt, fresh.seed, fresh.plan) = (draft.prompt, draft.seed, draft.plan)
+        if fresh.provider == draft.provider, let account = draft.account { fresh.account = account }
+        draft = fresh
+        form.accessPicked = accessPicked
+        if let providers { check(providers) }
     }
 
     private func keepSetup() {
@@ -357,6 +457,12 @@ struct NewSessionView: View {
         var last = LastSetup(from: defaults)
         last.keep(draft, on: host.id, accessPicked: form.accessPicked, canMakeLocal: workspace.canManage)
         last.save(to: defaults)
+    }
+
+    func pick(project: String, on host: HostModel) {
+        pick(host: host)
+        form.wantedProject = nil
+        pick { $0.pick(project: project) }
     }
 
     func pick(host new: HostModel) {
@@ -373,6 +479,7 @@ struct NewSessionView: View {
         }
         form.images = images.moved(to: new.files, macName: new.name)
         form.host = new
+        form.awaitsProjects = false
         providersError = nil
         draft.move(from: name, to: new.workspace.ownProjects, listed: new.workspace.models[draft.provider.rawValue] ?? [])
         form.wantedProject = draft.project.isEmpty ? name ?? "" : nil
@@ -415,8 +522,10 @@ struct NewSessionView: View {
 
     @ViewBuilder
     private var note: some View {
-        // On a card, as Home's banners are: bare text over the dither is unreadable in dark.
-        if let wait = Self.waiting(online: online, providers: providers != nil, failed: providersError != nil, mac: host.name) {
+        // On a card: bare text over the dither is unreadable in dark.
+        if root != nil, !online, host.retrying || host.reachability(at: .now) != .connecting {
+            ConnectionBanner(host: host)
+        } else if let wait = Self.waiting(online: online, providers: providers != nil, failed: providersError != nil, mac: host.name) {
             Banner(wait, leading: .working)
         } else if let providersError {
             Banner(providersError, leading: .icon(.offline), actionTitle: "Try Again") { Task { await load() } }

@@ -3164,3 +3164,53 @@ func TestHandoffRejectingAccessNeverSendsTheQueuedPrompt(t *testing.T) {
 		t.Fatal("accepted a prompt despite the rejected access mode")
 	}
 }
+
+func TestSleepNeverPromptsAMissingSessionOrOneThatRejectedEffort(t *testing.T) {
+	for _, test := range []struct{ load, effort string }{
+		{`!{"code":-32002,"message":"Session not found"}`, ""},
+		{`{"sessionId":"s1","configOptions":[{"id":"effort","currentValue":"low"}]}`, "high"},
+	} {
+		a := &agent{t: t, in: make(chan []byte, 64), out: make(chan []byte, 64), closed: make(chan struct{}), replies: map[string]string{},
+			answer: func(_ *agent, method string, _ json.RawMessage) string {
+				switch method {
+				case "session/load":
+					return test.load
+				case "session/resume":
+					return "null"
+				case "session/set_config_option":
+					return `!{"code":-32602,"message":"effort rejected"}`
+				}
+				return `{}`
+			}}
+		go a.serve()
+		s := NewSession("a1", "hermes", &sink{}, nil)
+		t.Cleanup(s.Close)
+		s.Shown, s.Handoff = true, true
+		if _, err := s.Open(a, "/work", "s1", state.Launch{Effort: test.effort}, Ended); err == nil || s.Prompt("follow up") == nil {
+			t.Errorf("accepted a prompt after %s", test.load)
+		}
+	}
+}
+
+func TestSleepRequiresAnACPSessionToAcceptItsLaunchSettings(t *testing.T) {
+	for _, reject := range []string{"", "session/set_mode", "session/set_model", "effort"} {
+		l := state.Launch{Access: "ask", Model: "moa:default"}
+		if reject == "effort" {
+			l.Effort = "high"
+		}
+		s, _, _, _ := start(t, opts{provider: "hermes", launch: l, answer: func(_ *agent, method string, _ json.RawMessage) string {
+			switch method {
+			case "initialize":
+				return `{"agentCapabilities":{"loadSession":true}}`
+			case "session/new":
+				return hermesNew
+			case reject:
+				return `!{"code":-32602,"message":"rejected"}`
+			}
+			return `{}`
+		}})
+		if s.CanSleep() != (reject == "") {
+			t.Errorf("rejected %q, can sleep %v", reject, s.CanSleep())
+		}
+	}
+}

@@ -28,7 +28,7 @@ use crate::status::Status;
 use crate::util::now_ms;
 use agents::{Decision, Summary};
 use chat::{Action, Ask, Command, Kind, Local, Session};
-use gpui_kit::component::input::{InputEditsEvent, InputEvent, InputState, RopeExt as _, TextareaState};
+use gpui_kit::component::input::{InputEditsEvent, InputEvent, InputState, Paste, RopeExt as _, TextareaState};
 use gpui_kit::*;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -125,6 +125,11 @@ pub(crate) fn typed_text(key: &Keystroke) -> Option<String> {
     key.key_char.clone().filter(|c| !c.is_empty() && !c.chars().any(char::is_control))
 }
 
+/// Whether `key` pastes in a text input.
+fn pastes(key: &Keystroke, keymap: &Keymap) -> bool {
+    keymap.bindings_for_action(&Paste).any(|b| b.match_keystrokes(std::slice::from_ref(key)) == Some(false))
+}
+
 /// Whether a `TextView` holds focus, as after a click on a reply's markdown.
 fn text_view_focused(contexts: &[KeyContext]) -> bool {
     contexts.last().is_some_and(|c| c.contains("TextView"))
@@ -176,6 +181,7 @@ pub(crate) struct ComposerState {
     /// Whether the box's button is held down.
     pressing_send: bool,
     pub(crate) voice: voice::Voice<voice::Target>,
+    pub(crate) mic: voice::Mic,
 }
 
 pub(crate) enum ChatBoxEvent {
@@ -266,7 +272,9 @@ impl ComposerState {
     }
 
     pub(crate) fn close_draft(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.cancel_dictation(&voice::Target::Chat(agent.to_string()), window, cx);
+        let target = voice::Target::Chat(agent.to_string());
+        self.cancel_dictation(&target, window, cx);
+        self.drop_kept(&target, cx);
         self.transfers.remove(agent);
         if self.drafts.close(agent) {
             self.draft.clear();
@@ -319,7 +327,12 @@ impl ComposerState {
         f(&mut self.drafts.parked_mut(agent).1)
     }
 
-    pub(crate) fn new(input: &Entity<TextareaState>, window: &mut Window, cx: &mut Context<Desktop>) -> (Entity<Self>, Vec<Subscription>) {
+    pub(crate) fn new(
+        input: &Entity<TextareaState>,
+        speech: Entity<crate::speech::Speech>,
+        window: &mut Window,
+        cx: &mut Context<Desktop>,
+    ) -> (Entity<Self>, Vec<Subscription>) {
         let answer = cx.new(|cx| TextareaState::new(window, cx).placeholder(super::question::PLACEHOLDER).auto_grow(1, MAX_ROWS).submit_on_enter(true));
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search models"));
         let mut subs = vec![
@@ -331,6 +344,7 @@ impl ComposerState {
                     crate::composer::quotes::retoken(&this.chats.input, &held, cx);
                     this.pill_typed_command(Prompt::Chat, window, cx);
                     this.draft_changed(Prompt::Chat, cx);
+                    this.chats.composer.update(cx, |c, cx| c.input_changed(cx));
                     this.chat_guess(cx);
                 }
                 _ => {}
@@ -363,9 +377,11 @@ impl ComposerState {
             clicked_send: None,
             pressing_send: false,
             voice: Default::default(),
+            mic: voice::Mic::new(speech, cx),
         };
-        subs.push(voice::watch(window, cx));
-        (cx.new(|_| state), subs)
+        let state = cx.new(|_| state);
+        subs.extend(voice::watch(&state, window, cx));
+        (state, subs)
     }
 }
 
@@ -522,6 +538,7 @@ impl ComposerState {
             && empty
             && !moving.as_ref().is_some_and(|m| m.waiting())
             && self.draft.menu.is_none()
+            && self.voice.quiet(&voice::Target::Chat(agent.id.clone()))
             && self.holds(&agent.id))
         .then(|| settled.as_deref().and_then(|turn| self.guesses.ready(&agent.id, turn)))
         .flatten()
@@ -559,6 +576,7 @@ impl ComposerState {
             matches!(mode, Mode::Prompt | Mode::ViewOnly).then(|| transcript.as_ref().and_then(|t| self.background_tray(&agent.id, t, stop, cx))).flatten();
         let btw = matches!(mode, Mode::Prompt).then(|| self.btw_card(&agent.id, cx)).flatten();
         let context = (mode == Mode::Prompt).then(|| self.context_card(&agent.id, cx)).flatten();
+        let dictated = (mode == Mode::Prompt).then(|| voice::card(&cx.entity(), self, &voice::Target::Chat(agent.id.clone()), cx)).flatten();
         let asking = matches!(mode, Mode::Permission { .. } | Mode::Question { .. });
         let machine_note = offline.as_ref().map(|n| self.offline_machine(hosts::split(&agent.cwd).0.unwrap_or_default(), n, cx));
         let heading = moving.as_ref().filter(|m| m.waiting() || m.moving()).map(|m| m.machine_name.clone());
@@ -602,8 +620,7 @@ impl ComposerState {
                 branch.is_some().then(crate::composer::well::chevron),
                 branch.map(|b| b.px(px(6.)).into_any_element()),
             ];
-            let dot = (host.is_some() && account.is_some()).then(|| div().text_color(TEXT_4).child("·").into_any_element());
-            let right = [host.map(IntoElement::into_any_element), dot, account.map(IntoElement::into_any_element)];
+            let right = [host.map(IntoElement::into_any_element), account.map(IntoElement::into_any_element)];
             let context = crate::composer::well::context_row(left.into_iter().flatten(), right.into_iter().flatten());
             let footer = (hint.is_some() || said.is_some()).then(|| footer(None, None, None, hint, said, asking));
             (crate::composer::well::well(context, body).into_any_element(), footer)
@@ -623,7 +640,8 @@ impl ComposerState {
             .children(tray.map(&mut round_top))
             .children(context.map(&mut round_top))
             .children(move_tray.map(&mut round_top))
-            .children(sandbox_tray.map(round_top))
+            .children(sandbox_tray.map(&mut round_top))
+            .children(dictated.map(|row| fade_in(id(format!("chat-dictated:{terminal}")), round_top(queue::surface().child(row)))))
             .child(body)
             .children(footer)
             .children(machine_note)
@@ -908,14 +926,38 @@ impl Desktop {
     /// Text typed while nothing holds the keys goes to the focused pane's chat, as in Discord. Returns whether it did.
     pub(crate) fn type_into_chat(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(text) = typed_text(key) else { return false };
-        if !self.keys_free(window, cx) || !self.panes_on_screen(cx) {
-            return false;
-        }
-        let Some(t) = self.focused_chat().filter(|t| self.chat_mode(t, cx) == Mode::Prompt) else { return false };
-        let Some(agent) = self.summary(&t).map(|a| a.id.clone()) else { return false };
+        let Some(agent) = self.chat_for_free_keys(window, cx) else { return false };
         self.chat_focus_input(&agent, window, cx);
         self.chats.input.update(cx, |s, cx| s.replace_text_in_range(None, &text, window, cx));
         true
+    }
+
+    /// A paste goes where typing does. Returns whether it did.
+    pub(crate) fn paste_into_chat(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !pastes(key, &cx.key_bindings().borrow()) {
+            return false;
+        }
+        let Some(agent) = self.chat_for_free_keys(window, cx) else { return false };
+        let Some(item) = cx.read_from_clipboard() else { return false };
+        self.chat_focus_input(&agent, window, cx);
+        let (composer, input, dir) = (self.chats.composer.downgrade(), self.chats.input.clone(), self.store.home().join("attachments"));
+        // Copied files reach the input's drop handler, which updates `Desktop`, as this handler is already doing.
+        window.defer(cx, move |window, cx| {
+            let taken = crate::composer::paste_in(&composer, &input, &dir, &item, window, cx);
+            if let Some(text) = item.text().filter(|_| !taken) {
+                input.update(cx, |s, cx| s.replace(text, window, cx));
+            }
+        });
+        true
+    }
+
+    /// The agent whose chat takes keys nothing else holds.
+    fn chat_for_free_keys(&self, window: &Window, cx: &App) -> Option<String> {
+        if !self.keys_free(window, cx) || !self.panes_on_screen(cx) {
+            return None;
+        }
+        let t = self.focused_chat().filter(|t| self.chat_mode(t, cx) == Mode::Prompt)?;
+        self.summary(&t).map(|a| a.id.clone())
     }
 
     /// Whether nothing that takes typing holds the keys.
@@ -1015,7 +1057,10 @@ impl Desktop {
         }
         // From what was typed: the prompt adds the attached images, which no command's argument holds.
         let words = crate::composer::quotes::stripped(&typed);
-        let slash = chat::slash(&words).map(|(name, arg)| (caps.runs(chat::for_provider(&provider).command(name, arg)), name, arg.to_string()));
+        let slash = chat::slash(&words).map(|(name, arg)| {
+            let kind = chat::kind(chat::for_provider(&provider), self.chats.composer.read(cx).suggest.commands(&agent), name, arg);
+            (caps.runs(kind), name, arg.to_string())
+        });
         if let Some((Kind::Unsupported, name, _)) = slash {
             return self.show_notice(Notice::InChat { agent, icon: "terminal", text: terminal_only_said(&format!("/{name}"), &provider, chat_only) }, cx);
         }
@@ -1316,14 +1361,15 @@ fn added(draft: &str, text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Mode, added, busy, composer_mode, guards_stop, hint, menu_shown, placeholder, pointer_left, remote_control_on, remote_control_said, said_in_chat,
-        shows_button, terminal_only_said, text_view_focused, typed_text, working,
+        Mode, added, busy, composer_mode, guards_stop, hint, menu_shown, pastes, placeholder, pointer_left, remote_control_on, remote_control_said,
+        said_in_chat, shows_button, terminal_only_said, text_view_focused, typed_text, working,
     };
     use crate::composer::Menu;
     use crate::explorer::toast::Notice;
     use agents::Summary;
     use chat::{Action, Ask, Block, End, Message, Question, Session, SubAgent, ToolCall, ToolKind, ToolStatus, Transcript, Turn};
-    use gpui_kit::{KeyContext, Keystroke, Modifiers};
+    use gpui_kit::component::input::{Copy, Paste};
+    use gpui_kit::{KeyBinding, KeyContext, Keymap, Keystroke, Modifiers};
 
     #[test]
     fn added_text_follows_the_draft_after_a_space() {
@@ -1505,6 +1551,19 @@ mod tests {
         assert_eq!(key("enter", Some("\n"), Modifiers::default()), None);
         assert_eq!(key("tab", Some("\t"), Modifiers::default()), None);
         assert_eq!(key("escape", None, Modifiers::default()), None);
+    }
+
+    #[test]
+    fn every_key_that_pastes_in_an_input_pastes_and_no_other_does() {
+        let mut keymap = Keymap::default();
+        keymap.add_bindings([
+            KeyBinding::new("ctrl-v", Paste, Some("Input")),
+            KeyBinding::new("shift-insert", Paste, Some("Input")),
+            KeyBinding::new("ctrl-c", Copy, Some("Input")),
+        ]);
+        let key = |keys: &str| pastes(&Keystroke::parse_with_os(keys, keys::OS).unwrap(), &keymap);
+        assert!(["ctrl-v", "shift-insert"].into_iter().all(key));
+        assert!(!["v", "insert", "ctrl-shift-v", "ctrl-c"].into_iter().any(key));
     }
 
     #[test]

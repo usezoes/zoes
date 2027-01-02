@@ -21,7 +21,7 @@ home="$HOME/%[1]s"
 mkdir -p "$home" || exit 1
 put() { printf '%%b' "$2" > "$1.new" && mv "$1.new" "$1" || exit 1; }
 if [ -n "$claude" ]; then
-  put "$home/claude.token" "$claude"
+  printf '%%s' "$claude" | cmp -s - "$home/claude.token" || put "$home/claude.token" "$claude"
   [ -e "$HOME/.claude.json" ] || echo '{"hasCompletedOnboarding":true}' > "$HOME/.claude.json"
 else
   rm -f "$home/claude.token"

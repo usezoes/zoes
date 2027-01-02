@@ -24,7 +24,8 @@ enum DataImages {
     static func image(_ source: String) -> PlatformImage? {
         guard source.hasPrefix("data:") else { return nil }
         if let hit = cache.object(forKey: source as NSString) { return hit }
-        guard let data = dataURLBytes(source), let image = PlatformImage(data: data) else { return nil }
+        guard let data = dataURLBytes(source), let decoded = ZoomableImage.decode(data, maxPixels: ZoomableImage.maxPixels) else { return nil }
+        let image = PlatformImage(cgImage: decoded)
         cache.setObject(image, forKey: source as NSString)
         return image
     }
@@ -59,31 +60,52 @@ struct MarkdownImage: View {
     @Environment(\.repoImages) private var repo
     @Environment(\.imageViewing) private var viewing
     @State private var fetched: PlatformImage?
+    @State private var failed = false
+    @State private var attempt = 0
+    @State private var place = UUID().uuidString
+    private static let radius: CGFloat = 6
+
+    private struct Ask: Equatable {
+        let source: String
+        let scope: String
+        let online: Bool
+        let attempt: Int
+    }
 
     var body: some View {
         content
             .accessibilityLabel(image.alt.isEmpty ? "Image" : image.alt)
-            .viewedFrom(image.source, viewing)
+            .viewedFrom(place, viewing)
+            // Blocks are told apart by place, so another image can take this one's.
+            .onChange(of: [image.source, webURL == nil ? repo?.scope : nil]) {
+                fetched = nil
+                failed = false
+            }
             .onTapGesture {
+                if failed { attempt += 1 }
                 if let link, let url = LinkURL.url(for: link) {
                     openURL(url)
                 } else if let viewing, let shown = shown?.cgImage {
-                    viewing.show(ViewedImage(id: image.source, image: shown, name: image.alt.isEmpty ? image.source : image.alt))
+                    viewing.show(ViewedImage(id: place, image: shown, name: image.alt.isEmpty ? image.source : image.alt, radius: Self.radius))
                 }
             }
     }
 
-    /// The image as drawn, once it is: a web image has none, as `AsyncImage` keeps it.
+    /// The image as drawn, once it is.
     private var shown: PlatformImage? {
         DataImages.image(image.source) ?? fetched ?? repo.flatMap { RepoImageCache.image($0, image.source) }
+    }
+
+    private var webURL: URL? {
+        URL(string: image.source).flatMap { $0.scheme == "http" || $0.scheme == "https" ? $0 : nil }
     }
 
     @ViewBuilder
     private var content: some View {
         if let platform = DataImages.image(image.source) {
             sized(Image(platformImage: platform).resizable(), aspect: platform.size.width / max(platform.size.height, 1))
-        } else if let url = URL(string: image.source), url.scheme == "http" || url.scheme == "https" {
-            AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
+        } else if let url = webURL {
+            WebImage(url: url, attempt: attempt, loaded: landed) { phase in
                 switch phase {
                 case .success(let loaded): sized(loaded.resizable(), aspect: nil)
                 case .failure: placeholder("photo.badge.exclamationmark")
@@ -97,11 +119,20 @@ struct MarkdownImage: View {
             if let platform = fetched ?? RepoImageCache.image(repo, image.source) {
                 sized(Image(platformImage: platform).resizable(), aspect: platform.size.width / max(platform.size.height, 1))
             } else {
-                placeholder("photo").task(id: image.source) { fetched = await RepoImageCache.load(repo, image.source) }
+                placeholder(failed ? "photo.badge.exclamationmark" : "photo")
+                    .task(id: Ask(source: image.source, scope: repo.scope, online: repo.online, attempt: attempt)) {
+                        let loaded = await RepoImageCache.load(repo, image.source)
+                        if !Task.isCancelled { landed(loaded) }
+                    }
             }
         } else {
             placeholder("photo")
         }
+    }
+
+    private func landed(_ image: PlatformImage?) {
+        fetched = image
+        failed = image == nil
     }
 
     /// How the `<img>` width and height bound an image: both are a most, and it keeps its shape, its own (`natural`,
@@ -122,7 +153,7 @@ struct MarkdownImage: View {
                 view.aspectRatio(aspect, contentMode: .fit).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
     }
 
     private func placeholder(_ symbol: String) -> some View {
@@ -147,46 +178,15 @@ struct MarkdownImage: View {
         init(platformImage: NSImage) { self.init(nsImage: platformImage) }
     }
     extension NSImage {
+        convenience init(cgImage: CGImage) { self.init(cgImage: cgImage, size: .zero) }
+
         var cgImage: CGImage? { cgImage(forProposedRect: nil, context: nil, hints: nil) }
     }
 #endif
 
-/// Views left to right, wrapping when the row is full.
-struct FlowLayout: Layout {
-    var spacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = arrange(proposal.width ?? .infinity, subviews)
-        return CGSize(width: rows.map(\.width).max() ?? 0, height: rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1)))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in arrange(bounds.width, subviews) {
-            var x = bounds.minX
-            for i in row.items {
-                let size = subviews[i].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
-                subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-                x += size.width + spacing
-            }
-            y += row.height + spacing
-        }
-    }
-
-    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> [(items: [Int], width: CGFloat, height: CGFloat)] {
-        var rows: [(items: [Int], width: CGFloat, height: CGFloat)] = []
-        var current: (items: [Int], width: CGFloat, height: CGFloat) = ([], 0, 0)
-        for (i, view) in subviews.enumerated() {
-            let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
-            if !current.items.isEmpty, current.width + spacing + size.width > width {
-                rows.append(current)
-                current = ([], 0, 0)
-            }
-            current.width += (current.items.isEmpty ? 0 : spacing) + size.width
-            current.height = max(current.height, size.height)
-            current.items.append(i)
-        }
-        if !current.items.isEmpty { rows.append(current) }
-        return rows
+extension PlatformImage {
+    /// `data` as an image, decoded off the main actor to `ZoomableImage.maxPixels` at most.
+    @MainActor static func decoded(_ data: Data) async -> PlatformImage? {
+        await Task.detached { ZoomableImage.decode(data, maxPixels: ZoomableImage.maxPixels) }.value.map { PlatformImage(cgImage: $0) }
     }
 }

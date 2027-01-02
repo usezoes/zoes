@@ -25,9 +25,12 @@ public enum JSONValue: Codable, Hashable, Sendable {
     case array([JSONValue])
     case object([String: JSONValue])
 
+    /// Deeper values read as null: a few hundred levels overflow the stack of a connection's queue.
+    private static let maxDepth = 64
+
     public init(from decoder: any Decoder) throws {
         let c = try decoder.singleValueContainer()
-        if c.decodeNil() {
+        if decoder.codingPath.count > Self.maxDepth || c.decodeNil() {
             self = .null
         } else if let b = try? c.decode(Bool.self) {
             self = .bool(b)

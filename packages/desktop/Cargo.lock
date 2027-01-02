@@ -1774,6 +1774,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dictation"
+version = "0.0.0"
+dependencies = [
+ "flate2",
+ "ring",
+ "tempfile",
+ "tinyasr",
+ "unicode-segmentation",
+ "ureq",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6294,6 +6306,7 @@ dependencies = [
  "chrono",
  "daemon",
  "device",
+ "dictation",
  "futures",
  "git",
  "gpui-fast-wgpu",
@@ -6302,6 +6315,7 @@ dependencies = [
  "hosts",
  "html5ever 0.27.0",
  "i18n",
+ "iana-time-zone",
  "ignore",
  "image",
  "keys",
@@ -8396,6 +8410,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "tinyasr"
+version = "0.1.0"
+
+[[package]]
 name = "tinystr"
 version = "0.8.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9121,17 +9139,6 @@ name = "untrusted"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
-
-[[package]]
-name = "update-scene"
-version = "0.0.0"
-dependencies = [
- "bytemuck",
- "fastrand",
- "image",
- "pollster 0.4.0",
- "wgpu",
-]
 
 [[package]]
 name = "updater"

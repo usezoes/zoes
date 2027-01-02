@@ -165,6 +165,20 @@ extension Suggest {
     }
 }
 
+/// The list for a new session's prompt with the cursor at `cursor`: only the commands sent as prompts, as nothing runs yet.
+public func launchRows(_ text: String, _ cursor: Int, adapter: Adapter, listed: [Command]) -> SuggestRows? {
+    guard let (at, query) = word(text, cursor, "/") else { return nil }
+    let rows = menu(adapter, listed, query).filter { $0.kind == .send }
+    return rows.isEmpty ? nil : .commands(at: at, query: query, rows: rows)
+}
+
+/// A new session's prompt with row `ix` of `rows` picked, and where the cursor goes.
+public func launchPick(_ rows: SuggestRows, _ ix: Int, _ text: String, _ cursor: Int) -> (text: String, cursor: Int)? {
+    guard case .commands(let at, _, let list) = rows, list.indices.contains(ix) else { return nil }
+    let name = list[ix].name
+    return startsDraft(text, at) ? named(name, slash(text)?.arg ?? "") : replaced(text, at, cursor, "/\(name)")
+}
+
 /// Whether the `/` at `at` starts the draft as `slash` takes it, after whitespace at most.
 public func startsDraft(_ text: String, _ at: Int) -> Bool {
     text.utf8.prefix(at).allSatisfy { $0 == 0x20 || $0 == 0x0A || $0 == 0x09 || $0 == 0x0D }

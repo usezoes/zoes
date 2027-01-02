@@ -1,6 +1,7 @@
 package launch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -12,13 +13,16 @@ import (
 	"time"
 
 	"pocketd/internal/accounts"
+	"pocketd/internal/daemon"
 	"pocketd/internal/ops"
+	"pocketd/internal/proto"
 	"pocketd/internal/providers"
 	"pocketd/internal/shellenv"
+	"pocketd/internal/worktree"
 )
 
 // Accounts answers an accounts.* op; Key is the provider and ID the account.
-// A switch names its agent in Text; autoswitch is "on" or "off" there.
+// A switch names its agent in Text; autoswitch and spread are "on" or "off" there.
 func (l *Launcher) Accounts(ctx context.Context, m ops.Msg) ops.Msg {
 	s := l.d.Accounts
 	if s == nil {
@@ -27,7 +31,19 @@ func (l *Launcher) Accounts(ctx context.Context, m ops.Msg) ops.Msg {
 	var err error
 	switch m.Op {
 	case "accounts.usage":
-		s.Refresh(ctx, m.ID)
+		if m.Key == providers.Claude.ID {
+			s.RefreshClaude(ctx, m.ID, true)
+		} else if m.Text == "auto" || m.Text == "manual" {
+			done := make(chan struct{})
+			go func() {
+				s.RefreshClaude(ctx, "", m.Text == "manual")
+				close(done)
+			}()
+			s.Refresh(ctx, m.ID)
+			<-done
+		} else {
+			s.Refresh(ctx, m.ID)
+		}
 	case "accounts.signin":
 		return l.signIn(m.Key, m.ID)
 	case "accounts.rename":
@@ -36,8 +52,19 @@ func (l *Launcher) Accounts(ctx context.Context, m ops.Msg) ops.Msg {
 		err = s.SetDefault(m.Key, m.ID)
 	case "accounts.switch":
 		err = l.d.Switch(m.Text, m.ID)
+	case "accounts.claudeusage":
+		err = s.SetClaudeUsage(m.Text == "on")
+		if err == nil && m.Text == "on" {
+			s.RefreshClaude(ctx, m.ID, true)
+		}
 	case "accounts.autoswitch":
 		err = s.SetAutoSwitch(m.Text == "on")
+	case "accounts.spread":
+		err = s.SetSpread(m.Text == "on")
+	case "accounts.backups":
+		if err = validBackups(m.Key, m.Backups[m.Key]); err == nil {
+			err = s.SetBackups(m.Key, m.Backups[m.Key])
+		}
 	case "accounts.signout":
 		var id string
 		if id, err = s.Resolve(m.Key, m.ID); err == nil {
@@ -51,8 +78,27 @@ func (l *Launcher) Accounts(ctx context.Context, m ops.Msg) ops.Msg {
 	if err != nil {
 		return ops.Msg{Ev: "error", Error: err.Error()}
 	}
-	auto := s.AutoSwitch()
-	return ops.Msg{Ev: "accounts", Accounts: s.List(l.d.Running), AutoSwitch: &auto}
+	auto, claude, spread := s.AutoSwitch(), s.ClaudeUsage(), s.Spread()
+	return ops.Msg{Ev: "accounts", Accounts: s.List(l.d.Running), AutoSwitch: &auto, ClaudeUsage: &claude, Spread: &spread, Backups: s.Backups()}
+}
+
+// validBackups refuses a list no session of provider could fall back on.
+func validBackups(provider string, list []accounts.Backup) error {
+	if providers.Get(provider) == nil {
+		return errors.New("Unknown agent")
+	}
+	for i, b := range list {
+		if providers.Get(b.Provider) == nil || b.Model == "" {
+			return errors.New("A backup needs an agent and a model")
+		}
+		if err := ValidSwitch(b.Provider, b.Model, b.Effort); err != nil {
+			return err
+		}
+		if slices.ContainsFunc(list[:i], func(o accounts.Backup) bool { return o.Provider == b.Provider && o.Model == b.Model }) {
+			return errors.New("That model is already a backup")
+		}
+	}
+	return nil
 }
 
 // Projectless says project stands for a session with no project yet, whose new
@@ -71,6 +117,39 @@ func (l *Launcher) ConfigDir(provider, account, project string) (string, error) 
 	if !slices.Contains(f.Projects, project) && !l.Projectless(project) {
 		return "", errors.New("This project isn't on your " + machine.Word + " anymore")
 	}
+	return l.configDir(provider, account, project)
+}
+
+// SessionConfigDir is ConfigDir for a session already running on account in cwd, which stays on it past its limit.
+func (l *Launcher) SessionConfigDir(provider, account, cwd string) string {
+	if account != "" {
+		if dir, err := l.accountDir(provider, account); err == nil {
+			return dir
+		}
+	}
+	project, _ := worktree.Project(l.reg.Load(), cwd)
+	dir, _ := l.configDir(provider, "", project)
+	return dir
+}
+
+// SkillConfigs is each provider's config dir for a session in cwd: config for its own provider, and for the others that
+// of the accounts the project gives them.
+func (l *Launcher) SkillConfigs(provider, config, cwd string) map[string]string {
+	project, _ := worktree.Project(l.reg.Load(), cwd)
+	dirs := map[string]string{provider: config}
+	for _, p := range []string{providers.Claude.ID, providers.Codex.ID} {
+		if p != provider {
+			dirs[p], _ = l.configDir(p, "", project)
+		}
+	}
+	return dirs
+}
+
+func (l *Launcher) configDir(provider, account, project string) (string, error) {
+	return l.accountDir(provider, l.pick(provider, account, l.reg.Load().Repos[project].Accounts[provider]))
+}
+
+func (l *Launcher) accountDir(provider, account string) (string, error) {
 	if !accounts.Managed(provider) || provider == providers.Antigravity.ID {
 		return "", nil
 	}
@@ -78,7 +157,7 @@ func (l *Launcher) ConfigDir(provider, account, project string) (string, error) 
 		home, _ := os.UserHomeDir()
 		return filepath.Join(home, "."+provider), nil
 	}
-	id, err := l.d.Accounts.Resolve(provider, l.pick(provider, account, f.Repos[project].Accounts[provider]))
+	id, err := l.d.Accounts.Resolve(provider, account)
 	if err != nil {
 		return "", err
 	}
@@ -94,6 +173,59 @@ func (l *Launcher) SessionAccount(provider, account, project string) string {
 		}
 	}
 	return l.pick(provider, "", l.reg.Load().Repos[project].Accounts[provider])
+}
+
+// childAccount is the account a session parent starts goes to when neither it nor its project names one: the one with
+// the most left while the machine spreads them, else parent's own; "" when there is neither.
+func (l *Launcher) childAccount(parent proto.AgentSummary, provider, model string) string {
+	s := l.d.Accounts
+	if s == nil || !accounts.Managed(provider) {
+		return ""
+	}
+	if s.Spread() {
+		l.readAccounts(provider)
+		if id, ok := s.MostLeft(provider, model); ok {
+			return id
+		}
+	}
+	if parent.Provider != provider {
+		return ""
+	}
+	return cmp.Or(parent.Switching, parent.Account, accounts.BuiltIn)
+}
+
+// startable is whether a session could start on account id, at its limit or not.
+func (l *Launcher) startable(provider, id string) bool {
+	err := l.CheckAccount(provider, id, "")
+	return err == nil || errors.Is(err, accounts.ErrAtLimit)
+}
+
+func (l *Launcher) readAccounts(provider string) {
+	ctx, cancel := context.WithTimeout(context.Background(), daemon.LimitRefresh)
+	defer cancel()
+	l.d.Accounts.ReadAll(ctx, provider, "")
+}
+
+// AccountsOf is provider's accounts with their usage, read again where it is old.
+func (l *Launcher) AccountsOf(provider string) []accounts.Account {
+	if l.d.Accounts == nil || !accounts.Managed(provider) {
+		return nil
+	}
+	l.readAccounts(provider)
+	return slices.DeleteFunc(l.d.Accounts.List(l.d.Running), func(a accounts.Account) bool { return a.Provider != provider || a.Pending })
+}
+
+func (l *Launcher) AtLimit(provider, id string) bool {
+	whole, _ := l.d.Accounts.AtLimit(provider, id, "")
+	return whole
+}
+
+// CheckAccount is why a session of provider and model can't run on account id.
+func (l *Launcher) CheckAccount(provider, id, model string) error {
+	if l.d.Accounts == nil {
+		return accounts.ErrUnknown
+	}
+	return l.d.Accounts.Check(provider, id, model)
 }
 
 // signIn opens a Terminal running provider's login for account id, or for a
@@ -118,7 +250,7 @@ func (l *Launcher) signIn(provider, id string) ops.Msg {
 	if added {
 		id, err = s.Add(provider)
 	} else {
-		_, err = s.Resolve(provider, id)
+		err = s.Renew(provider, id, l.d.Running(provider, id))
 	}
 	if err != nil {
 		return ops.Msg{Ev: "error", Error: err.Error()}
