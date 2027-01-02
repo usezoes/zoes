@@ -222,7 +222,7 @@ struct ComposerView: View {
     private var box: some View {
         ComposerBox(
             plusLabel: cancelVoice == nil ? "Attachments and settings" : "Cancel dictation", plusEnabled: !store.armed, cancel: cancelVoice, dictating: dictating,
-            text: editorText.wrappedValue,
+            focused: focus.wrappedValue, text: editorText.wrappedValue,
             maxRows: Composer.rows(height: Double(height)), headroom: store.armed ? 0 : room - headerHeight, expanded: $expanded
         ) {
             plusMenu
@@ -621,7 +621,9 @@ struct ComposerView: View {
 
     private var sendActions: some View {
         HStack(spacing: 0) {
-            if Composer.stopBesideSteer(store.action, interrupt: caps.interrupt) { GhostStop(enabled: store.online) { store.stop() } }
+            if Composer.stopBesideSteer(store.action, interrupt: caps.interrupt) {
+                SideStop(enabled: store.online) { store.stop() }.padding(.trailing, 6)
+            }
             #if os(iOS)
                 VoiceButton(voice: voice, start: dictate).disabled(store.armed)
             #endif

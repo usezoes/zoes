@@ -48,8 +48,9 @@
                     .padding(.trailing, (HitTarget.minimum - Self.downloadHeight) / 2)
                 } else {
                     Button(action: start) {
-                        (checked ? Icon.check : .mic).image(size: 20)
-                            .font(.system(size: 19)).foregroundStyle(Palette.text2.color)
+                        (checked ? Icon.check : .mic).image(size: 17)
+                            .font(.system(size: 15)).foregroundStyle(Palette.text.color)
+                            .composerCircle()
                             .frame(width: 36, height: 36)
                             .background {
                                 if voice.showsProgress {
@@ -85,8 +86,7 @@
                 if voice.recording {
                     Button(action: voice.stop) {
                         RoundedRectangle(cornerRadius: 3).fill(Palette.text.color).frame(width: 11, height: 11)
-                            .frame(width: 32, height: 32)
-                            .background(Palette.fill.color, in: Circle())
+                            .composerCircle()
                             .hitPad()
                     }
                     .buttonStyle(.pressable)
