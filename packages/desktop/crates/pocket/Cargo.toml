@@ -30,10 +30,10 @@ handoff.workspace = true
 hosts.workspace = true
 i18n.workspace = true
 ignore.workspace = true
-html5ever = "0.27"
+html5ever = "0.40"
 image = { workspace = true, features = ["tiff", "ico"] }
 keys.workspace = true
-markup5ever_rcdom = "0.3"
+markup5ever_rcdom = "0.40"
 percent-encoding.workspace = true
 petname.workspace = true
 project.workspace = true
