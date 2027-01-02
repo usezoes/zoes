@@ -1,0 +1,10 @@
+# A row below the column's fold keeps its place while the pointer stays put: t3 lands above t2, not below it.
+fixture sessions
+env CAPTURE_WINDOW=1500x259
+board
+hand-hold 690 133 6 0
+move 430 234
+move 431 234
+move 430 234
+hand-release
+shot board-fold-landed

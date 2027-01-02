@@ -32,7 +32,15 @@ impl Render for Board {
             }
         }
         if let Some(drag) = &mut self.drag {
-            drag.drawn = drag.lands_at(&self.tickets.tickets, &self.columns, self.order);
+            let lands = drag.lands_at(&self.tickets.tickets, &self.columns, self.order);
+            if lands != drag.drawn {
+                // A list reuses the last height of a row below its fold, which the placeholder has just left or joined.
+                for (col, row) in [drag.drawn, lands].into_iter().flatten() {
+                    let len = self.columns[col as usize].len();
+                    self.lists[col as usize].remeasure_items(row.min(len.saturating_sub(1))..len.min(row + 1));
+                }
+                drag.drawn = lands;
+            }
         }
         if crate::util::language_changed(&mut self.placeholder_locale) {
             for (input, english) in [(&self.search, "Search tickets"), (&self.filter_search, "Add filter…")] {
