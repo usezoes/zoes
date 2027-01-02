@@ -1,5 +1,6 @@
 use super::surface::Metrics;
 use gpui_kit::*;
+use std::ops::Range;
 use std::sync::Arc;
 
 /// A line of text painted on the terminal's cells, however wide its font draws each glyph.
@@ -21,8 +22,22 @@ impl Line {
     pub fn paint(self, runs: &[TextRun], origin: Point<Pixels>, cell: f32, m: &Metrics, window: &mut Window, cx: &mut App) {
         let mut shaped = window.text_system().shape_line(self.text.clone().into(), px(m.size), runs, None);
         *shaped = Arc::new(self.snap(&shaped, cell));
-        shaped.paint_background(origin, px(m.line), TextAlign::Left, None, window, cx).ok();
+        for (columns, color) in self.backgrounds(runs) {
+            let left = point(origin.x + px(columns.start as f32 * cell), origin.y);
+            window.paint_quad(fill(Bounds::new(left, size(px(columns.len() as f32 * cell), px(m.line))), color));
+        }
         shaped.paint(origin, px(m.line), TextAlign::Left, None, window, cx).ok();
+    }
+
+    /// The columns to fill behind the text. gpui fills behind glyphs, so a selection edge inside a ligature would fill nothing.
+    fn backgrounds(&self, runs: &[TextRun]) -> Vec<(Range<u16>, Hsla)> {
+        let (mut fills, mut byte) = (Vec::new(), 0);
+        for alike in runs.chunk_by(|a, b| a.background_color == b.background_color) {
+            let end = byte + alike.iter().map(|r| r.len).sum::<usize>();
+            fills.extend(alike[0].background_color.map(|color| (self.start(byte)..self.start(end), color)));
+            byte = end;
+        }
+        fills
     }
 
     fn start(&self, byte: usize) -> u16 {
@@ -66,7 +81,7 @@ impl Line {
 #[cfg(test)]
 mod tests {
     use super::Line;
-    use gpui_kit::{FontId, GlyphId, LineLayout, ShapedGlyph, ShapedGlyphs, ShapedRun, point, px};
+    use gpui_kit::{FontId, GlyphId, Hsla, LineLayout, ShapedGlyph, ShapedGlyphs, ShapedRun, TextRun, black, point, px, white};
 
     /// Glyphs are (byte, x) on 7px cells.
     fn snapped(chars: &[(char, u16)], glyphs: &[(usize, f32)]) -> (Vec<f32>, f32) {
@@ -109,6 +124,15 @@ mod tests {
     fn a_line_shaped_from_its_right_end_keeps_its_direction() {
         let chars = [('ש', 1), ('ל', 1), (' ', 1), ('a', 1), ('b', 1)];
         assert_eq!(snapped(&chars, &[(0, 30.), (2, 24.), (4, 16.), (5, 0.), (6, 8.)]), (vec![28., 21., 14., 0., 7.], 35.));
+    }
+
+    #[test]
+    fn a_background_fills_the_columns_of_its_characters() {
+        let mut line = Line::default();
+        [('한', 2), ('f', 1), ('i', 1), ('글', 2)].into_iter().for_each(|(ch, columns)| line.push(ch, columns));
+        let run = |len, color: Hsla, background_color| TextRun { len, color, background_color, ..Default::default() };
+        let runs = [run(4, black(), None), run(1, black(), Some(white())), run(3, white(), Some(white()))];
+        assert_eq!(line.backgrounds(&runs), [(3..6, white())]);
     }
 
     #[test]
