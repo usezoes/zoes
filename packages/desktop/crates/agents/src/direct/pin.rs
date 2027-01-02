@@ -18,8 +18,13 @@ impl Pinned {
     }
 }
 
+#[expect(deprecated, reason = "rustls deprecates ring only for lacking post-quantum key exchange; aws-lc-rs would add a C build on every target")]
+pub(crate) fn provider() -> Arc<CryptoProvider> {
+    Arc::new(ring::default_provider())
+}
+
 pub(crate) fn config(spki: &[u8]) -> Result<(Arc<ClientConfig>, Arc<Pinned>), Error> {
-    let provider = Arc::new(ring::default_provider());
+    let provider = provider();
     let pinned = Arc::new(Pinned { spki: spki.to_vec(), algorithms: provider.signature_verification_algorithms, mismatch: AtomicBool::new(false) });
     let config = ClientConfig::builder_with_provider(Arc::<CryptoProvider>::clone(&provider))
         .with_protocol_versions(&[&rustls::version::TLS13])?
@@ -83,7 +88,7 @@ mod tests {
     }
 
     fn handshake(pinned: &KeyPair, shown: &KeyPair, signer: &KeyPair) -> (Result<(), Error>, bool) {
-        let provider = Arc::new(ring::default_provider());
+        let provider = provider();
         let signing = provider.key_provider.load_private_key(PrivateKeyDer::Pkcs8(signer.serialize_der().into())).unwrap();
         let server = ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&rustls::version::TLS13])

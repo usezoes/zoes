@@ -347,7 +347,7 @@ mod tests {
     #[expect(clippy::result_large_err, reason = "tungstenite fixes the upgrade callback's error type")]
     fn machine_port(key: &KeyPair, then: impl Fn(&mut Served) + Send + 'static) -> (SocketAddr, Receiver<Option<String>>) {
         let cert = CertificateParams::new(Vec::<String>::new()).unwrap().self_signed(key).unwrap();
-        let config = ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        let config = ServerConfig::builder_with_provider(pin::provider())
             .with_protocol_versions(&[&rustls::version::TLS13])
             .unwrap()
             .with_no_client_auth()

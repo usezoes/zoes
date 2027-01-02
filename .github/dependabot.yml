@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule: { interval: weekly }
     labels: [dependencies, "type: internal"]
+    ignore:
+      # v4 rewrites the Schema API packages/protocol is written in; migrate by hand.
+      - dependency-name: effect
+        versions: [">=4"]
     groups:
       javascript:
         patterns: ["*"]
@@ -12,6 +16,15 @@ updates:
     directory: /packages/desktop
     schedule: { interval: weekly }
     labels: [dependencies, "type: internal"]
+    ignore:
+      # Forked in packages/desktop/vendor: another version drops the forks. Move them together by hand.
+      - dependency-name: "gpui-*"
+      # webview2-com's and wry's types come from 0.62.
+      - dependency-name: windows
+        versions: [">=0.63"]
+      # From 3.6 `rustls` turns on aws-lc-rs beside ring, adding a C build to every target.
+      - dependency-name: ureq
+        versions: [">=3.6"]
     groups:
       rust:
         patterns: ["*"]

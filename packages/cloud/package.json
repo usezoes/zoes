@@ -10,20 +10,20 @@
     "prove": "scripts/prove.sh"
   },
   "dependencies": {
-    "@hono/zod-validator": "^0.9.1",
+    "@hono/zod-validator": "^0.9.3",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.23",
+    "hono": "^5.0.7",
     "pg": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.6.1",
-    "@types/node": "^24.0.0",
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11",
-    "jose": "^6.2.19",
-    "typescript": "^5.9.3",
+    "jose": "^6.3.1",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.166.0"
+    "wrangler": "^4.177.0"
   }
 }

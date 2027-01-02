@@ -7,7 +7,7 @@ coroutines = "1.11.0"
 serialization = "1.13.0"
 okhttp = "5.5.1"
 commonmark = "0.33.0"
-zxing = "3.5.4"
+zxing = "3.6.0"
 camerax = "1.7.0"
 junit = "4.13.2"
 
