@@ -41,8 +41,6 @@ const OVERDRAW: f32 = 400.;
 pub(crate) enum Menu {
     Accounts,
     Filter(Option<Kind>),
-    /// The filter at this place among the list's.
-    Chip(usize),
 }
 
 /// What a prompt hands over, to show it as being fixed.

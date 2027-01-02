@@ -30,6 +30,23 @@ fn prop(id: impl Into<ElementId>, glyph: &str, label: &'static str) -> Stateful<
         )
 }
 
+fn inline_prop(id: &'static str, glyph: &str, label: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(26.))
+        .max_w(px(280.))
+        .px(px(5.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .rounded(px(6.))
+        .whitespace_nowrap()
+        .text_size(px(12.5))
+        .text_color(TEXT_BODY)
+        .child(icon(glyph, 13., TEXT_3))
+        .child(div().flex_none().text_color(TEXT_3).child(i18n::t(label)))
+}
+
 fn pressable(d: Stateful<Div>) -> Stateful<Div> {
     d.cursor_pointer().hover(|s| s.bg(FILL_1)).active(|s| s.bg(FILL_3))
 }
@@ -156,7 +173,7 @@ impl PrSide {
     }
 
     fn props(&self, tree: &str, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
-        let (glyph, label, tone) = status_label(pr);
+        let (glyph, label, tone) = status_label(pr.state, pr.draft);
         let draft = pr.state == PrState::Open && pr.draft;
         let state = match pr.state {
             PrState::Merged => {
@@ -225,7 +242,7 @@ impl PrSide {
     }
 
     /// `rows` with the rest of the PR's facts under them.
-    pub(super) fn facts(&self, rows: Div, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
+    fn facts(&self, rows: Div, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
         let head = repo.name.clone();
         let branch = pressable(prop("pr-branch", "pr-branch", "Branch"))
             .child(
@@ -235,36 +252,53 @@ impl PrSide {
                     .child(div().min_w_0().truncate().child(head.clone()))
                     .child(icon("chevron-right", 12., TEXT_4))
                     .child(div().flex_none().child(base_branch(&pr.base).to_string()))
-                    .when(self.frame.page.is_none(), |d| {
-                        d.child(
-                            div()
-                                .ml(px(4.))
-                                .flex()
-                                .flex_none()
-                                .gap(px(7.))
-                                .child(div().text_color(SUCCESS_TEXT).child(format!("+{}", pr.additions)))
-                                .child(div().text_color(FAILED_TEXT).child(format!("−{}", pr.deletions))),
-                        )
-                    }),
+                    .child(
+                        div()
+                            .ml(px(4.))
+                            .flex()
+                            .flex_none()
+                            .gap(px(7.))
+                            .child(div().text_color(SUCCESS_TEXT).child(format!("+{}", pr.additions)))
+                            .child(div().text_color(FAILED_TEXT).child(format!("−{}", pr.deletions))),
+                    ),
             )
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.copy_branch(&head, cx);
             }));
+        let labels = (!pr.labels.is_empty()).then(|| {
+            let pills = pr.labels.iter().map(|l| pill(l.name.clone()));
+            let row = div().id("pr-labels-scroll").min_w_0().flex().gap(px(7.)).overflow_x_scroll();
+            prop("pr-labels", "tag", "Labels").child(value().child(row.children(pills)))
+        });
+        rows.child(branch).children(self.reviewer_field(pr, cx)).children(labels)
+    }
+
+    fn reviewer_field(&self, pr: &Pr, cx: &mut Context<Self>) -> Option<Div> {
         let people = reviewers(pr);
-        let reviewers = (!people.is_empty()).then(|| {
-            let shown = people.iter().take(2).enumerate().map(|(i, (who, _))| {
+        if people.is_empty() {
+            return None;
+        }
+        let page = self.frame.page.is_some();
+        let reviewers = {
+            let limit = if page { 1 } else { 2 };
+            let shown = people.iter().take(limit).enumerate().map(|(i, (who, _))| {
                 div()
                     .min_w_0()
                     .flex()
                     .items_center()
                     .gap(px(5.))
-                    .when(i == 0, |d| d.flex_none())
-                    .child(self.face(who, 20.))
+                    .when(i == 0 && !page, |d| d.flex_none())
+                    .child(self.face(who, if page { 17. } else { 20. }))
                     .child(div().mr(px(5.)).min_w_0().truncate().child(who.clone()))
             });
-            let more = (people.len() > 2).then(|| div().flex_none().text_color(TEXT_2).child(format!("+{}", people.len() - 2)));
+            let more = (people.len() > limit).then(|| div().flex_none().text_color(TEXT_2).child(format!("+{}", people.len() - limit)));
+            let row = if page {
+                inline_prop("pr-reviewers", "people", "Reviewers").child(div().min_w_0().flex().items_center().children(shown).children(more))
+            } else {
+                prop("pr-reviewers", "people", "Reviewers").child(value().gap(px(5.)).children(shown).children(more))
+            };
             ui::popover_trigger(
-                pressable(prop("pr-reviewers", "people", "Reviewers")).child(value().gap(px(5.)).children(shown).children(more)),
+                pressable(row),
                 self.reviewers_menu,
                 cx.listener(|this, _: &MouseDownEvent, _, cx| {
                     this.shut_menus(cx);
@@ -272,8 +306,8 @@ impl PrSide {
                     cx.notify();
                 }),
             )
-        });
-        let reviewers_menu = (self.reviewers_menu && !people.is_empty()).then(|| {
+        };
+        let reviewers_menu = self.reviewers_menu.then(|| {
             let rows = people
                 .iter()
                 .enumerate()
@@ -298,26 +332,23 @@ impl PrSide {
                 .collect();
             self.menu_under("pr-reviewers-menu", rows, cx)
         });
-        let page = self.frame.page.as_ref();
-        let labels = (page.is_none() && !pr.labels.is_empty()).then(|| {
-            let pills = pr.labels.iter().map(|l| pill(l.name.clone()));
-            let row = div().id("pr-labels-scroll").min_w_0().flex().gap(px(7.)).overflow_x_scroll();
-            prop("pr-labels", "tag", "Labels").child(value().child(row.children(pills)))
-        });
-        let account = page.map(|p| {
-            prop("pr-account", "github", "Account")
-                .child(value().child(div().flex_none().child(p.account.clone())).child(div().min_w_0().truncate().text_color(TEXT_3).child(p.machines.clone())))
-        });
-        let session = page.and_then(|p| p.session.clone()).map(|title| {
-            pressable(prop("pr-session", "session", "Session"))
-                .child(value().child(div().min_w_0().truncate().child(title)))
+        Some(div().relative().min_w_0().child(reviewers).children(reviewers_menu))
+    }
+
+    pub(crate) fn page_facts(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let page = self.frame.page.as_ref()?;
+        let (_, pr) = self.shown_pr()?;
+        let account = inline_prop("pr-account", "github", "Account")
+            .child(div().min_w_0().truncate().child(page.account.clone()))
+            .child(div().min_w_0().truncate().text_color(TEXT_3).child(page.machines.clone()));
+        let session = page.session.clone().map(|title| {
+            pressable(inline_prop("pr-session", "session", "Session"))
+                .child(div().min_w_0().truncate().child(title))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_session(cx)))
         });
-        rows.when(page.is_none(), |d| d.child(branch))
-            .children(reviewers.map(|r| div().relative().child(r).children(reviewers_menu)))
-            .children(labels)
-            .children(account)
-            .children(session)
+        Some(
+            div().mt(px(6.)).mx(px(-5.)).flex().flex_wrap().items_center().gap_x(px(6.)).children(self.reviewer_field(pr, cx)).child(account).children(session),
+        )
     }
 
     fn delete_worktree(&self, tree: &str, cx: &mut Context<Self>) -> Stateful<Div> {

@@ -27,6 +27,7 @@ impl Listing {
     }
 
     pub(super) fn set_repos(&mut self, repos: HashSet<String>, now: u64) {
+        self.terms.retain(|t| !matches!(&t.filter, Filter::Repo(r) if !repos.contains(&r.to_ascii_lowercase())));
         self.repos = repos;
         self.narrow(now);
     }
@@ -200,6 +201,18 @@ mod tests {
 
     fn open(l: &Listing) -> Option<u32> {
         l.open.as_ref().map(|i| i.number)
+    }
+
+    #[test]
+    fn switching_machines_drops_only_project_filters_that_left_the_sidebar() {
+        let other = Item { repo: "acme/web".into(), ..ready(2) };
+        let mut l = listing(vec![ready(1), other]);
+        l.terms = vec![Filter::Repo("Acme/App".into()).into(), Filter::State(PrState::Open).into()];
+        l.set_repos(["acme/app".into(), "acme/web".into()].into(), 0);
+        assert_eq!(l.rows.len(), 1);
+        l.set_repos(["acme/web".into()].into(), 0);
+        assert_eq!(open(&l), Some(2));
+        assert_eq!(l.terms, [Filter::State(PrState::Open).into()]);
     }
 
     #[test]

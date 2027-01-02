@@ -144,7 +144,7 @@ mod tests {
         i18n::set(i18n::Locale::ChineseSimplified);
         let views = View::ALL.map(|v| (i18n::t(v.name()), none_in(v)));
         let rows = [said(&failing).0, said(&conflicting).0];
-        let open = || super::super::detail::state(&provisional(&failing)).1;
+        let open = || super::super::detail::state(failing.state, failing.draft).1;
         let chinese = open();
         i18n::set(i18n::Locale::Korean);
         let korean = open();

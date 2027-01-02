@@ -1,8 +1,9 @@
-use super::hero::{by_outcome, check_glyph, outcome_text};
-use super::{APPROVING, Branch, MERGING, Page, PrEvent, PrSide, READYING, card_busy, fix_action, merge_head, tally};
+use super::hero::{check_glyph, outcome_text};
+use super::{APPROVING, MERGING, Page, PrEvent, PrSide, READYING, card_busy, fix_action, merge_head, tally};
 use crate::chat::format_elapsed;
 use crate::util::now_ms;
 use git::github::{Check, Checks, Gate, Outcome, Pr, PrState};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -62,8 +63,43 @@ fn row_button(id: &'static str, label: &'static str, bg: Token, fg: Token) -> St
         .child(label)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum CheckLine {
+    Title(usize),
+    Group(Outcome, usize, bool),
+    Run(usize),
+}
+
+pub(super) struct CheckList {
+    rows: Vec<CheckLine>,
+    list: ListState,
+}
+
+impl Default for CheckList {
+    fn default() -> Self {
+        Self { rows: Vec::new(), list: ListState::new(0, ListAlignment::Top, px(120.)) }
+    }
+}
+
+fn check_lines(checks: &[Check], toggled: &std::collections::HashSet<String>) -> Vec<CheckLine> {
+    let mut rows = vec![CheckLine::Title(checks.len())];
+    for outcome in [Outcome::Failed, Outcome::Pending, Outcome::Passed, Outcome::Skipped] {
+        let group = checks.iter().enumerate().filter(|(_, c)| c.outcome == outcome);
+        let count = group.clone().count();
+        if count == 0 {
+            continue;
+        }
+        let open = toggled.contains(outcome_text(outcome)) == (outcome == Outcome::Skipped);
+        rows.push(CheckLine::Group(outcome, count, open));
+        if open {
+            rows.extend(group.map(|(i, _)| CheckLine::Run(i)));
+        }
+    }
+    rows
+}
+
 impl PrSide {
-    pub(super) fn pr_page(&self, page: &Page, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
+    pub(super) fn pr_page(&self, page: &Page, pr: &Pr, cx: &mut Context<Self>) -> Div {
         let body = if page.loading {
             let line = |width: f32| div().w(relative(width)).h(px(10.)).rounded(px(5.)).bg(FILL_3);
             div().mt(px(20.)).flex().flex_col().gap(px(12.)).children([0.92, 1., 0.84, 0.46].map(line))
@@ -75,66 +111,76 @@ impl PrSide {
         } else {
             self.description_text(pr, cx)
         };
-        let props = div().mt(px(18.)).mx(px(-8.)).pt(px(8.)).border_t_1().border_color(SEPARATOR).flex().flex_col();
-        div().w_full().max_w(px(READABLE)).mx_auto().flex().flex_col().child(body).children((!page.loading).then(|| self.facts(props, pr, repo, cx)))
+        div().w_full().max_w(px(READABLE)).mx_auto().flex().flex_col().child(body)
     }
 
-    pub(super) fn page_checks(&self, pr: &Pr, cx: &mut Context<Self>) -> Stateful<Div> {
-        let runs = by_outcome(pr);
-        let count = runs.len();
-        let title = match count {
-            0 => i18n::t("No checks").to_string(),
-            _ => i18n::tf(if count == 1 { "{} check" } else { "{} checks" }, &[&count.to_string()]),
-        };
-        let mut groups = div()
-            .w_full()
-            .max_w(px(READABLE))
-            .mx_auto()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .text_size(px(13.))
-            .child(div().mb(px(4.)).text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title));
-        for checks in runs.chunk_by(|a, b| a.outcome == b.outcome) {
-            let outcome = checks[0].outcome;
-            let name = outcome_text(outcome);
-            let tone = match outcome {
-                Outcome::Failed => FAILED_TEXT,
-                Outcome::Pending => WAITING_TEXT,
-                Outcome::Passed => SUCCESS_TEXT,
-                Outcome::Skipped => TEXT_3,
-            };
-            let open = self.track.toggled_checks.contains(name) == (outcome == Outcome::Skipped);
-            let head = div()
-                .id(name)
-                .h(px(38.))
-                .px(px(16.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .bg(FILL_1)
-                .cursor_pointer()
-                .hover(|d| d.bg(FILL_2))
-                .active(|d| d.bg(FILL_3))
-                .child(icon(if open { "chevron-down" } else { "chevron-right" }, 12., TEXT_3))
-                .child(div().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(i18n::t(name)))
-                .child(div().text_size(px(12.)).text_color(tone).child(checks.len().to_string()))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    super::flip(&mut this.track.toggled_checks, name);
-                    cx.notify();
-                }));
-            let group = div()
-                .id(("pr-check-group", outcome as usize))
-                .flex_none()
-                .rounded(px(12.))
-                .border_1()
-                .border_color(SEPARATOR_STRONG)
-                .overflow_hidden()
-                .child(head)
-                .when(open, |d| d.children(checks.iter().enumerate().map(|(ix, check)| self.check_row(ix, check, cx))));
-            groups = groups.child(group);
+    pub(super) fn layout_checks(&mut self) {
+        let Some(pr) = &self.frame.pr else { return };
+        let rows = check_lines(&pr.runs, &self.track.toggled_checks);
+        if self.checks.rows != rows {
+            let offset = self.checks.list.logical_scroll_top();
+            self.checks.list.reset(rows.len());
+            self.checks.list.scroll_to(offset);
+            self.checks.rows = rows;
         }
-        page_pad(div().id("pr-checks-list").flex_1().min_h_0().overflow_y_scroll()).child(groups)
+    }
+
+    pub(super) fn page_checks(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let rows = list(self.checks.list.clone(), cx.processor(|this, ix, _, cx| this.check_line(ix, cx))).size_full().pb(px(24.));
+        div().id("pr-checks-list").relative().flex_1().min_h_0().child(rows).vertical_scrollbar(&self.checks.list)
+    }
+
+    fn check_line(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let row = div().w_full().max_w(px(READABLE + 2. * INSET)).px(px(INSET)).mx_auto().text_size(px(13.));
+        let card = div().border_x_1().border_color(SEPARATOR_STRONG).overflow_hidden();
+        let Some(line) = self.checks.rows.get(ix).copied() else { return div().into_any_element() };
+        match line {
+            CheckLine::Title(n) => {
+                let title = match n {
+                    0 => i18n::t("No checks").to_string(),
+                    _ => i18n::tf(if n == 1 { "{} check" } else { "{} checks" }, &[&n.to_string()]),
+                };
+                row.pt(px(18.)).pb(px(4.)).text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title)
+            }
+            CheckLine::Run(i) => {
+                let Some(check) = self.frame.pr.as_ref().and_then(|pr| pr.runs.get(i)) else { return div().into_any_element() };
+                let last = !matches!(self.checks.rows.get(ix + 1), Some(CheckLine::Run(_)));
+                row.child(card.when(last, |d| d.border_b_1().rounded_b(px(12.))).child(self.check_row(i, check, cx)))
+            }
+            CheckLine::Group(outcome, count, open) => {
+                let name = outcome_text(outcome);
+                let tone = match outcome {
+                    Outcome::Failed => FAILED_TEXT,
+                    Outcome::Pending => WAITING_TEXT,
+                    Outcome::Passed => SUCCESS_TEXT,
+                    Outcome::Skipped => TEXT_3,
+                };
+
+                let head = div()
+                    .id(name)
+                    .h(px(38.))
+                    .px(px(16.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .bg(FILL_1)
+                    .cursor_pointer()
+                    .hover(|d| d.bg(FILL_2))
+                    .active(|d| d.bg(FILL_3))
+                    .child(icon(if open { "chevron-down" } else { "chevron-right" }, 12., TEXT_3))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(i18n::t(name)))
+                    .child(div().text_size(px(12.)).text_color(tone).child(count.to_string()))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        super::flip(&mut this.track.toggled_checks, name);
+                        this.layout_checks();
+                        cx.notify();
+                    }));
+
+                let group = card.id(("pr-check-group", outcome as usize)).border_t_1().rounded_t(px(12.)).when(!open, |d| d.border_b_1().rounded_b(px(12.)));
+                row.pt(px(14.)).child(group.child(head))
+            }
+        }
+        .into_any_element()
     }
 
     fn check_row(&self, ix: usize, check: &Check, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -222,6 +268,21 @@ mod tests {
     use super::{checks_told, has_acts};
     use crate::git_ui::pull_request::Page;
     use git::github::{Checks, Mergeable, Outcome, Pr, PrState, Review};
+
+    #[test]
+    fn folding_a_check_group_keeps_the_other_jobs_in_their_original_order() {
+        use super::CheckLine::*;
+        use Outcome::*;
+        let checks = [Passed, Skipped, Failed, Passed].map(|outcome| git::github::Check { name: String::new(), outcome, url: String::new(), job: None });
+        assert_eq!(
+            super::check_lines(&checks, &Default::default()),
+            [Title(4), Group(Failed, 1, true), Run(2), Group(Passed, 2, true), Run(0), Run(3), Group(Skipped, 1, false)]
+        );
+        assert_eq!(
+            super::check_lines(&checks, &["Failed".into(), "Skipped".into()].into()),
+            [Title(4), Group(Failed, 1, false), Group(Passed, 2, true), Run(0), Run(3), Group(Skipped, 1, true), Run(1)]
+        );
+    }
 
     #[test]
     fn checks_are_told_by_the_worst_outcome_and_those_skipped_arent_told_as_passed() {

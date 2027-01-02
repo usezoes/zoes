@@ -20,10 +20,10 @@ impl Render for Triage {
         match self.list_width() {
             Some(width) => page
                 .child(self.list_pane(width, false, window, cx).flex_none().w(px(width)).border_r_1().border_color(SEPARATOR))
-                .child(self.detail_pane(true, cx).flex_1())
+                .child(self.detail_pane(true, window, cx).flex_1())
                 .child(layout::list_seam("triage-list-seam", width, set, cx))
                 .on_drag_move(layout::on_list_seam("triage-list-seam", set, cx)),
-            None if self.reading => page.child(self.detail_pane(false, cx).flex_1()),
+            None if self.reading => page.child(self.detail_pane(false, window, cx).flex_1()),
             None => page.child(self.list_pane(self.side.page, true, window, cx).flex_1()),
         }
     }
@@ -43,7 +43,6 @@ impl Triage {
             .child(if alone { with_caption(bar) } else { bar })
             .child(self.search_bar(window, cx))
             .child(self.views(cx))
-            .children(self.conditions(cx))
             .child(body)
     }
 

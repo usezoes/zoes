@@ -108,7 +108,7 @@ impl PrSide {
         let tint = move |a: f32| if filled { Hsla::from(ON_TEXT).opacity(a) } else { Hsla::from(TEXT).opacity(a * 0.5) };
         let (fill, ink) = if filled { (TEXT, ON_TEXT) } else { (FILL_2, TEXT_2) };
         let glyph = |name: &str, group: &'static str| icon(name, 14., ink).when(!filled, |i| i.group_hover(group, |s| s.text_color(TEXT)));
-        let cell = |id: &'static str| div().id(id).group(id).h_full().flex().items_center().justify_center().when(!filled, |d| d.hover(|s| s.text_color(TEXT)));
+        let cell = |id: &'static str| div().id(id).group(id).h_full().flex().items_center().justify_center();
         let lead = match busy {
             Some(_) => spinner("pr-merging", 14., ink).into_any_element(),
             None => glyph("merge", "pr-merge").into_any_element(),
@@ -120,6 +120,7 @@ impl PrSide {
             .rounded_l(px(9.))
             .child(lead)
             .child(busy.unwrap_or(method.label()))
+            .when(!ready && !filled, |d| d.hover(|s| s.text_color(TEXT)))
             .when_some(held, |d, held| d.tooltip(move |window, cx| Tooltip::new(held.clone()).build(window, cx)));
         let main = main.when(ready, |d| {
             d.cursor_pointer()

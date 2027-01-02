@@ -1,5 +1,5 @@
 use super::detail::{label, state};
-use super::{Triage, logic, now};
+use super::{Triage, now};
 use crate::models::capitalised;
 use crate::status::Status;
 use crate::util::ago_long;
@@ -14,10 +14,12 @@ impl Triage {
     pub(super) fn row(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(item) = self.list.rows.get(ix) else { return div().into_any_element() };
         let on = self.open_url() == Some(&item.url);
-        let (glyph, status, tone) = state(&logic::provisional(item));
+        let (glyph, status, tone) = state(item.state, item.draft);
         let session = self.side.sessions.get(&item.url).and_then(|s| {
             let (mark, said) = match s.status {
-                Status::Working => (spinner(("triage-working", ix), 12., TEXT_3).into_any_element(), i18n::t("Working")),
+                Status::Working => {
+                    (ui::own_view(("triage-working", ix), || spinner("triage-working", 12., TEXT_3).into_any_element()).into_any_element(), i18n::t("Working"))
+                }
                 Status::NeedsYou => (ui::dot(6., WAITING).into_any_element(), i18n::t("Needs you")),
                 Status::Done => (ui::dot(6., SUCCESS).into_any_element(), i18n::t("Answered")),
                 _ => return None,
@@ -71,13 +73,15 @@ impl Triage {
             .children(item.labels.iter().take(2).map(|l| label(&l.name, l.color)));
         let row = div()
             .id(("triage-row", ix))
-            .p(px(12.))
+            .px(px(12.))
+            .py(px(8.))
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(px(6.))
             .rounded(px(12.))
             .cursor_pointer()
             .when(on, |d| d.bg(FILL_3))
+            .when(!on, |d| d.hover(|s| s.bg(FILL_2)))
             .active(|s| s.bg(FILL_3))
             .child(identity)
             .child(title)
@@ -100,7 +104,7 @@ impl Triage {
         });
         div()
             .px(px(10.))
-            .pb(px(8.))
+            .pb(px(4.))
             .when_some(section, |d, title| {
                 d.child(div().px(px(10.)).pt(px(if ix == 0 { 4. } else { 14. })).pb(px(6.)).text_size(px(12.)).text_color(TEXT_3).child(title))
             })

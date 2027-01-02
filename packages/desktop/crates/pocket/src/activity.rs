@@ -395,7 +395,7 @@ impl Desktop {
                 let ask = (item.col() == logic::Col::NeedsYou && !item.failed()).then(|| self.agents.pending.iter().find(|p| p.agent_id == item.id).cloned());
                 let extra = Extra {
                     mark: self.project_mark(&item.project, ui::mark_letter(&item.project_name)),
-                    pr: tree.map(|pr| PrTag { glyph: pr_glyph(pr), word: pr_word(pr), number: pr.number }),
+                    pr: tree.map(|pr| PrTag { glyph: pr_glyph(pr), word: pr_word(pr.state, pr.draft), number: pr.number }),
                     diff: repo.map(|r| r.totals),
                     ask: ask.flatten(),
                     retry: item.failed() && self.activity_last_prompt(&item.id).is_some(),

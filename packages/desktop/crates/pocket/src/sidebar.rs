@@ -555,8 +555,8 @@ impl Desktop {
         let show_counts = !self.store.sections.active_only;
         AsideFrame {
             width: self.aside_width(),
-            // The session pane already leaves an 8px gutter beside the docked sidebar.
-            right_pad: if self.screen == Screen::Sessions && self.layout == Layout::Sidebars { 0. } else { 8. },
+            // The page frame already leaves a gutter beside the docked sidebar.
+            right_pad: if self.layout == Layout::Sidebars { 0. } else { 8. },
             seam: self.overlay.is_none(),
             reduce_motion,
             scratch: self.scratch_frame(&query, cx),

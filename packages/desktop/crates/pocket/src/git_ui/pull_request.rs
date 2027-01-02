@@ -211,11 +211,11 @@ pub(crate) fn checks_summary(pr: &Pr) -> String {
 }
 
 /// The Status row: its glyph, what it says and its colour.
-pub(crate) fn status_label(pr: &Pr) -> (&'static str, &'static str, Token) {
-    match pr.state {
+pub(crate) fn status_label(state: PrState, draft: bool) -> (&'static str, &'static str, Token) {
+    match state {
         PrState::Merged => ("merge", "Merged", MERGED_TEXT),
         PrState::Closed => ("pull-request-closed", "Closed", FAILED_TEXT),
-        _ if pr.draft => ("pull-request-draft", "Draft", TEXT_3),
+        _ if draft => ("pull-request-draft", "Draft", TEXT_3),
         _ => ("pull-request", "Ready for review", SUCCESS_TEXT),
     }
 }
@@ -752,6 +752,7 @@ pub(crate) struct PrSide {
     pub(crate) drafts: HashMap<String, Draft>,
     pub(crate) main_scroll: ScrollHandle,
     pub(crate) conversation_scroll: ScrollHandle,
+    checks: page::CheckList,
     /// The worktree whose PR the composer writes.
     pub(crate) composing: Option<String>,
     composer: composer::Composer,
@@ -824,6 +825,7 @@ impl PrSide {
             asking_changes: false,
             main_scroll: ScrollHandle::new(),
             conversation_scroll: ScrollHandle::new(),
+            checks: page::CheckList::default(),
             avatars: avatars::Avatars::default(),
             images: images::Images::default(),
             lightbox: None,
@@ -846,7 +848,13 @@ impl PrSide {
 
     pub(crate) fn set(&mut self, frame: PrFrame, cx: &mut Context<Self>) {
         if self.frame != frame {
+            if self.frame.tree != frame.tree {
+                self.checks = page::CheckList::default();
+            }
             self.frame = frame;
+            if self.track.view == PrView::Checks {
+                self.layout_checks();
+            }
             crate::region::notify_after_draw(cx);
         }
     }
@@ -870,6 +878,9 @@ impl PrSide {
     pub(crate) fn show_view(&mut self, view: PrView, cx: &mut Context<Self>) {
         if self.track.view != view {
             self.track.view = view;
+            if view == PrView::Checks {
+                self.layout_checks();
+            }
             self.shut_menus(cx);
             cx.notify();
         }
@@ -1658,10 +1669,10 @@ mod tests {
 
     #[test]
     fn the_status_row_says_merged_closed_draft_or_ready_for_review() {
-        assert_eq!(status_label(&Pr { state: PrState::Merged, draft: true, ..pr() }).1, "Merged");
-        assert_eq!(status_label(&Pr { state: PrState::Closed, ..pr() }).1, "Closed");
-        assert_eq!(status_label(&Pr { draft: true, ..pr() }), ("pull-request-draft", "Draft", TEXT_3));
-        assert_eq!(status_label(&pr()), ("pull-request", "Ready for review", SUCCESS_TEXT));
+        assert_eq!(status_label(PrState::Merged, true).1, "Merged");
+        assert_eq!(status_label(PrState::Closed, false).1, "Closed");
+        assert_eq!(status_label(PrState::Open, true), ("pull-request-draft", "Draft", TEXT_3));
+        assert_eq!(status_label(PrState::Open, false), ("pull-request", "Ready for review", SUCCESS_TEXT));
     }
 
     #[test]

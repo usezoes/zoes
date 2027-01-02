@@ -18,7 +18,7 @@ impl Kind {
     pub(super) fn of(filter: &Filter) -> Option<Self> {
         match filter {
             Filter::Repo(_) => Some(Self::Repo),
-            Filter::Author(_) => Some(Self::Person),
+            Filter::Author(Who::Login(_)) => Some(Self::Person),
             Filter::State(_) | Filter::Draft => Some(Self::State),
             Filter::Label(_) => Some(Self::Label),
             _ => None,

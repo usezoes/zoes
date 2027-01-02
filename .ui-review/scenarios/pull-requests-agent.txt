@@ -5,8 +5,10 @@ click #aside-pull-requests
 wait 4000
 click #Checks
 pan #triage-list-seam -200 0
+move 1050 805
 shot pr-minimum
 pan #triage-list-seam 340 0
+move 1050 805
 shot pr-maximum
 pan #triage-list-seam -160 0
 hand-click #triage-filter

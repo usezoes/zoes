@@ -7,6 +7,8 @@ wait 300
 key enter
 wait 3500
 shot pull-requests
+move 490 265
+shot pull-requests-hover
 click #Checks
 wait 400
 shot pull-requests-checks
@@ -25,7 +27,9 @@ wait 300
 click #triage-filter-done
 wait 300
 shot pull-requests-filtered
-click #triage-reset
+hand-click #triage-filter
+click #triage-filter-clear
+click #triage-filter-done
 wait 300
 click #triage-row-2
 wait 1200

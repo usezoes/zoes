@@ -4,7 +4,7 @@ use crate::desktop::chrome::{drag_area, with_caption};
 use crate::git_ui::pull_request::{INSET, PrEvent, READABLE, checks_badge, said, status_label};
 use crate::terminal_view::context::thousands;
 use crate::util::{ago_long, now_ms};
-use git::github::{Pr, base_branch};
+use git::github::{Pr, PrState, base_branch};
 use git::triage::Item;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -19,9 +19,9 @@ pub(super) enum Tab {
     Checks,
 }
 
-pub(super) fn state(pr: &Pr) -> (&'static str, &'static str, Token) {
-    let (glyph, _, tone) = status_label(pr);
-    (glyph, crate::git_ui::pull_requests::word(pr), tone)
+pub(super) fn state(state: PrState, draft: bool) -> (&'static str, &'static str, Token) {
+    let (glyph, _, tone) = status_label(state, draft);
+    (glyph, crate::git_ui::pull_requests::word(state, draft), tone)
 }
 
 pub(super) fn label(name: &str, color: u32) -> Div {
@@ -56,7 +56,7 @@ fn count(n: usize) -> AnyElement {
 }
 
 impl Triage {
-    pub(super) fn detail_pane(&mut self, beside: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn detail_pane(&mut self, beside: bool, window: &Window, cx: &mut Context<Self>) -> Div {
         let pane = div().h_full().min_w_0().flex().flex_col();
         let Some((item, detail)) = self.list.open.as_ref().and_then(|i| Some((i, self.details.get(&i.url)?))) else {
             return pane.child(with_caption(drag_area(div()).h(px(44.)).flex().justify_end()));
@@ -74,9 +74,9 @@ impl Triage {
         let tabs = tabs.map(|(t, label, tail)| self.detail_tab(t, label, tail, tab == t, cx));
         let width = self.side.page - self.list_width().unwrap_or_default();
         let compact = width < 710. || !beside;
-        let actions = self.pr.update(cx, |p, cx| p.page_acts(cx));
+        let (facts, actions) = self.pr.update(cx, |p, cx| (p.page_facts(cx), p.page_acts(cx)));
         let nav = div()
-            .mt(px(14.))
+            .mt(px(8.))
             .flex()
             .flex_wrap_reverse()
             .items_center()
@@ -92,7 +92,7 @@ impl Triage {
                 .gap(px(6.))
                 .children(pr.labels.iter().map(|l| label(&l.name, l.color).flex_none().h(px(22.)).px(px(8.)).gap(px(6.)).text_size(px(12.))))
         });
-        let heading = self.heading(pr, beside, compact, cx);
+        let heading = self.heading(pr, beside, compact, width, window, cx);
         let header = div()
             .w_full()
             .max_w(px(READABLE + 2. * INSET))
@@ -103,6 +103,7 @@ impl Triage {
             .child(heading)
             .child(self.byline(item, pr, cx))
             .children(labels)
+            .children(facts)
             .child(nav);
         let body = match tab {
             Tab::Files => self.files_view(cx),
@@ -116,12 +117,15 @@ impl Triage {
             Tab::Conversation | Tab::Checks if !detail.read => {
                 middle(div().flex().items_center().gap(px(8.)).child(spinner("triage-talk-loading", 14., TEXT_3)).child(i18n::t("Loading…")))
             }
-            Tab::Overview | Tab::Conversation | Tab::Checks => div().flex_1().min_h_0().min_w_0().flex().flex_col().child(self.pr.clone()),
+            Tab::Overview | Tab::Conversation | Tab::Checks => {
+                let body = crate::region::cached(&self.pr, StyleRefinement::default().flex_1().min_h_0());
+                div().flex_1().min_h_0().min_w_0().flex().flex_col().child(body)
+            }
         };
         pane.child(div().flex_none().border_b_1().border_color(SEPARATOR).child(header)).child(body)
     }
 
-    fn heading(&self, pr: &Pr, beside: bool, compact: bool, cx: &mut Context<Self>) -> Div {
+    fn heading(&self, pr: &Pr, beside: bool, compact: bool, width: f32, window: &Window, cx: &mut Context<Self>) -> Div {
         let back = (!beside).then(|| {
             ui::icon_button("triage-back", "back").tooltip(|window, cx| Tooltip::new(i18n::t("Back to pull requests")).build(window, cx)).on_click(cx.listener(
                 |this, _: &ClickEvent, _, cx| {
@@ -130,11 +134,23 @@ impl Triage {
                 },
             ))
         });
+        let mut room = (width - 2. * INSET).min(READABLE);
+        let tools_gap = 16.;
+        let button_gap = 4.;
         let send = (!self.side.observe_only && self.side.project.is_some()).then(|| {
-            ui::button("triage-send", ui::Variant::Primary, Some("agent"), i18n::t("Send to agent"))
+            let label = i18n::t("Send to agent");
+            let mut run = window.text_style().to_run(label.len());
+            run.font.weight = FontWeight::SEMIBOLD;
+            let padding = 14.;
+            let icon_and_gap = 14. + 7.;
+            let send_width = padding * 2. + icon_and_gap + f32::from(window.text_system().shape_line(label.into(), px(13.), &[run], None).width().ceil());
+            if !compact {
+                room -= send_width + 6. + button_gap;
+            }
+            ui::button("triage-send", ui::Variant::Primary, Some("agent"), label)
                 .h(px(34.))
                 .shadow(Vec::new())
-                .px(px(14.))
+                .px(px(padding))
                 .rounded(px(9.))
                 .mr(px(6.))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(TriageEvent::NewSession)))
@@ -153,14 +169,16 @@ impl Triage {
                 }
             },
         ));
-        let tools = div().ml_auto().flex().flex_none().items_center().gap(px(4.)).children(send).child(external).child(copy);
-        let (glyph, name, tone) = state(pr);
+        if !compact {
+            room -= tools_gap + 2. * 28. + button_gap;
+        }
+        let tools = div().ml_auto().flex().flex_none().items_center().gap(px(button_gap)).children(send).child(external).child(copy);
+        let (glyph, name, tone) = state(pr.state, pr.draft);
         let tip = self.pr.read(cx).frame.page.as_ref().and_then(|p| p.standing.as_ref()).map(|(s, _)| s.clone());
         let badge = div()
             .id("triage-state")
             .h(px(24.))
             .px(px(9.))
-            .mb(px(2.))
             .flex()
             .flex_none()
             .items_center()
@@ -174,26 +192,45 @@ impl Triage {
             .child(name)
             .when_some(tip, |d, tip| d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)));
         let full = format!("{} #{}", pr.title, pr.number);
-        let title = div()
-            .min_w_0()
+        let tail = div()
             .flex()
-            .items_end()
+            .flex_none()
+            .items_center()
             .gap(px(7.))
-            .text_size(px(if compact { 20. } else { 24. }))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(TEXT_2)
+            .child(format!("#{}", pr.number))
+            .child(badge);
+        let size = px(if compact { 20. } else { 24. });
+        let mut run = window.text_style().to_run(pr.title.len());
+        run.font.weight = FontWeight::SEMIBOLD;
+        let lines = window.text_system().shape_text(pr.title.clone().into(), size, &[run], Some(px(room.floor() - 2.)), None).unwrap_or_default();
+        let last = lines.first().and_then(|line| {
+            let wrap = line.wrap_boundaries().iter().take(2).next_back()?;
+            Some(line.unwrapped_layout.runs[wrap.run_ix].glyphs[wrap.glyph_ix].index)
+        });
+        let (head, end) = pr.title.split_at(last.unwrap_or_default());
+        let title = div()
+            .id("triage-title")
+            .min_w_0()
+            .when(!compact, |d| d.flex_1())
+            .flex()
+            .flex_col()
+            .text_size(size)
             .line_height(px(if compact { 25. } else { 30. }))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(TEXT)
+            .when(!head.is_empty(), |d| d.child(div().child(head.trim_end().to_string())))
             .child(
                 div()
-                    .id("triage-title")
-                    .min_w_0()
-                    .line_clamp(3)
-                    .text_ellipsis()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(TEXT)
-                    .child(pr.title.clone())
-                    .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx)),
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .when(lines.first().is_some_and(|l| l.wrap_boundaries().len() < 2), |d| d.flex_wrap())
+                    .child(div().min_w_0().truncate().child(end.trim_start().to_string()))
+                    .child(tail),
             )
-            .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(format!("#{}", pr.number)))
-            .child(badge);
+            .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx));
         let top = drag_area(div())
             .flex()
             .gap(px(8.))
@@ -203,7 +240,7 @@ impl Triage {
         if compact {
             div().child(with_caption(top.h(px(50.)).items_center().child(tools))).child(title)
         } else {
-            with_caption(top.pt(px(22.)).items_start().gap(px(16.)).child(title).child(tools))
+            with_caption(top.pt(px(22.)).items_start().gap(px(tools_gap)).child(title).child(tools))
         }
     }
 
