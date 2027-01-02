@@ -141,10 +141,11 @@ func (d *Daemon) Room(id string, refused bool) (time.Time, error) {
 	}
 	best, ok := d.Accounts.Best(pr.provider, own, s.Model)
 	if !ok {
-		if d.takeStranded(id) && refused {
-			return until, nil
+		failed := d.takeStranded(id)
+		if !refused {
+			failed = nil
 		}
-		return d.elsewhere(pr, until), nil
+		return d.elsewhere(pr, until, failed), nil
 	}
 	if err := d.Switch(id, best); err != nil {
 		return time.Time{}, err

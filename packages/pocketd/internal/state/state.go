@@ -50,7 +50,7 @@ type Left struct {
 
 // Untold is what an agent that takes over is still to be told: the conversation since After, in at most Limit bytes.
 type Untold struct {
-	// Note is the move as the chat says it.
+	// Note is the move as the chat is still to say it.
 	Note         string `json:"note"`
 	FromProvider string `json:"fromProvider"`
 	From         string `json:"from"`

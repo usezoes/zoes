@@ -483,7 +483,8 @@ func TestWithSwitchingAtALimitOffTheAgentStays(t *testing.T) {
 func TestRoomIsNowWhenABackupHasItAndNotAgainOnceNoneTookTheAgent(t *testing.T) {
 	s := onBuiltIn(t)
 	s.d.Waits = func(string) bool { return true }
-	s.d.Accounts.SetBackups("claude", []accounts.Backup{{Provider: "claude", Model: "fake-sonnet"}})
+	sonnet := accounts.Backup{Provider: "claude", Model: "fake-sonnet"}
+	s.d.Accounts.SetBackups("claude", []accounts.Backup{sonnet})
 	s.pr.a.SetModel("fake-opus")
 	resets := time.Now().Add(time.Hour).Truncate(time.Second)
 	for _, id := range []string{accounts.BuiltIn, "work"} {
@@ -500,15 +501,26 @@ func TestRoomIsNowWhenABackupHasItAndNotAgainOnceNoneTookTheAgent(t *testing.T) 
 	if at := room(false); !at.IsZero() {
 		t.Fatalf("has to wait until %v", at)
 	}
-	s.d.strand("a-1")
+	s.d.strand("a-1", []accounts.Backup{sonnet})
 	s.d.Accounts.Hit("claude", accounts.BuiltIn, accounts.Limit{Model: "opus", ResetsAt: resets.UnixMilli()})
 	if at := room(false); !at.IsZero() {
 		t.Fatalf("a wait that is over doesn't try the backup again, but waits until %v", at)
 	}
-	s.d.strand("a-1")
+	s.d.strand("a-1", []accounts.Backup{sonnet})
 	s.pr.stream = &stream{limit: accounts.Limit{Model: "opus", ResetsAt: resets.UnixMilli()}}
 	if at := room(true); !at.Equal(resets) {
 		t.Fatalf("waits until %v", at)
+	}
+
+	// Another one, which is full, has room before the agent's own model does.
+	s.d.Accounts.SetBackups("claude", []accounts.Backup{sonnet, {Provider: "claude", Model: "fake-haiku"}})
+	sooner := resets.Add(-30 * time.Minute)
+	for _, id := range []string{accounts.BuiltIn, "work"} {
+		s.d.Accounts.Hit("claude", id, accounts.Limit{Model: "haiku", ResetsAt: sooner.UnixMilli()})
+	}
+	s.d.strand("a-1", []accounts.Backup{sonnet})
+	if at := room(true); !at.Equal(sooner) {
+		t.Fatalf("with another backup full: waits until %v", at)
 	}
 }
 

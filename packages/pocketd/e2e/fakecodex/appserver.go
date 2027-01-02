@@ -223,6 +223,12 @@ func (a *appServer) handle(id json.RawMessage, method string, p map[string]any) 
 			a.reply(id, map[string]any{"turn": map[string]any{"id": t.id, "status": "inProgress"}})
 			return
 		}
+		home := os.Getenv("HOME")
+		os.Rename(filepath.Join(home, "refuses"), filepath.Join(home, "refused"))
+		if _, err := os.Stat(filepath.Join(home, "refused")); err == nil {
+			a.refuse(id, "overloaded")
+			return
+		}
 		t = &liveTurn{id: "turn-" + uuid(), steers: make(chan string, 16), stop: make(chan struct{})}
 		a.mu.Lock()
 		a.turn = t

@@ -16,6 +16,8 @@ import (
 	"pocketd/internal/codex/codextest"
 	"pocketd/internal/hub"
 	"pocketd/internal/proto"
+	"pocketd/internal/state"
+	"pocketd/internal/timeline"
 )
 
 func TestSlashCommandSplitsANameFromItsArgButNotAPath(t *testing.T) {
@@ -217,5 +219,51 @@ func TestACodexPromptMakesItsChatWorkBeforeCodexSaysSo(t *testing.T) {
 				t.Fatalf("turn %q, starts %d, failed %t, err %v; want %q, %d", got, a.Starts(), a.Summary().Failed, err, want, starts+1)
 			}
 		})
+	}
+}
+
+func TestABackupThatRefusesItsFirstPromptIsToldTheConversationWithTheNext(t *testing.T) {
+	dir, err := os.MkdirTemp("", "cx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	refuses := true
+	var got []string
+	srv := codextest.Start(t, filepath.Join(dir, "s.sock"), func(method string, params json.RawMessage) (any, string) {
+		if method != "turn/start" {
+			return map[string]any{}, ""
+		}
+		got = append(got, string(params))
+		if refuses {
+			return nil, "overloaded"
+		}
+		return map[string]any{}, ""
+	})
+	c, err := codex.Dial(context.Background(), srv.Sock, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	a := agent.NewRegistry(hub.New()).Add("a", "/project", "codex", nil)
+	a.Record(timeline.Event{Kind: "user", Text: "remember the heron"})
+	pr := &presence{ctx: context.Background(), a: a, left: &state.Left{Untold: &state.Untold{FromProvider: "claude", From: "claude", Limit: 1 << 16}}}
+	x := &codexChat{d: &Daemon{}, c: c, pr: pr}
+	first := timeline.ContextPrompt("remember the heron", "go on")
+	a.ExpectContext(first, "go on", proto.ContextChange{})
+
+	if err := x.prompt(first); err == nil || pr.owed() == nil {
+		t.Fatalf("refused with %v, still owed %v", err, pr.owed())
+	}
+	refuses = false
+	for _, text := range []string{"again", "and again"} {
+		if err := x.prompt(text); err != nil || pr.owed() != nil {
+			t.Fatalf("%s: %v, still owed %v", text, err, pr.owed())
+		}
+	}
+	for i, want := range []int{1, 1, 0} {
+		if n := strings.Count(got[i], "Previous chat history follows"); n != want || want == 1 && !strings.Contains(got[i], "heron") {
+			t.Fatalf("prompt %d has the conversation %d times: %s", i, n, got[i])
+		}
 	}
 }

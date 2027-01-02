@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"time"
 
 	"pocketd/internal/accounts"
@@ -78,7 +79,8 @@ func (d *Daemon) toBackup(ctx context.Context, pr *presence, text string, start 
 	account := storeAccount(s.Account)
 	whole, own := d.Accounts.AtLimit(pr.provider, account, s.Model)
 	left := d.leaving(pr, own && !whole)
-	at, failed := d.Accounts.Standing(pr.provider, "", s.Model).FreeAt, false
+	at := d.Accounts.Standing(pr.provider, "", s.Model).FreeAt
+	var failed []accounts.Backup
 	for _, b := range d.Accounts.Backups()[left.Provider] {
 		note := "Left " + modelName(pr.provider, s.Model) + " at its limit" + resets(at) + ". Continuing on " + modelName(b.Provider, b.Model) + "."
 		if b.Provider == pr.provider {
@@ -96,13 +98,13 @@ func (d *Daemon) toBackup(ctx context.Context, pr *presence, text string, start 
 			return true, sent, err
 		}
 		log.Printf("backup %s: %s %s: %v", s.ID, b.Provider, b.Model, err)
-		failed = true
+		failed = append(failed, b)
 		if pr = d.presenceOf(s.ID); pr == nil {
 			return false, false, err
 		}
 	}
-	if failed {
-		d.strand(s.ID)
+	if len(failed) > 0 {
+		d.strand(s.ID, failed)
 	}
 	return false, false, nil
 }
@@ -148,17 +150,17 @@ func (d *Daemon) backupsOf(pr *presence) []accounts.Backup {
 	return d.Accounts.Backups()[cmp.Or(d.Left(pr.a.ID()), pr.provider)]
 }
 
-// strand notes that no backup could start for agent id, so that Room offers it none the next time.
-func (d *Daemon) strand(id string) {
+// strand notes that failed couldn't start for agent id, so that Room doesn't offer it those the next time.
+func (d *Daemon) strand(id string, failed []accounts.Backup) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.stranded == nil {
-		d.stranded = map[string]bool{}
+		d.stranded = map[string][]accounts.Backup{}
 	}
-	d.stranded[id] = true
+	d.stranded[id] = failed
 }
 
-func (d *Daemon) takeStranded(id string) bool {
+func (d *Daemon) takeStranded(id string) []accounts.Backup {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	was := d.stranded[id]
@@ -166,9 +168,9 @@ func (d *Daemon) takeStranded(id string) bool {
 	return was
 }
 
-// elsewhere is when pr, whose own accounts have no room until then, can go on with a backup: zero for now, and no later
-// than then.
-func (d *Daemon) elsewhere(pr *presence, then time.Time) time.Time {
+// elsewhere is when pr, whose own accounts have no room until then, can go on with a backup that isn't in failed: zero
+// for now, and no later than then.
+func (d *Daemon) elsewhere(pr *presence, then time.Time, failed []accounts.Backup) time.Time {
 	s, list := pr.a.Summary(), d.backupsOf(pr)
 	pr.mu.Lock()
 	if left := pr.left; left != nil && !left.Back {
@@ -189,7 +191,7 @@ func (d *Daemon) elsewhere(pr *presence, then time.Time) time.Time {
 	}
 	for _, b := range list {
 		account := storeAccount(s.Account)
-		if b.Provider == pr.provider && b.Model == s.Model {
+		if b.Provider == pr.provider && b.Model == s.Model || slices.Contains(failed, b) {
 			continue
 		}
 		if b.Provider != pr.provider {
@@ -261,7 +263,7 @@ func (d *Daemon) Picked(id, provider string, model, effort *string) {
 // moves says in pr's chat which model it goes on with.
 func (d *Daemon) moves(pr *presence, note string) {
 	if live := d.presenceOf(pr.a.ID()); live != nil {
-		live.told()
+		live.owe(func(u *state.Untold) { u.Note = "" })
 	}
 	pr.a.Record(timeline.Event{Kind: "notice", Text: note})
 	if d.Moved != nil {
@@ -373,17 +375,25 @@ func (d *Daemon) unstick(pr *presence) {
 	}
 }
 
-// untold is text with the conversation ahead of it, when pocketd stopped before the agent that took over was sent it.
-// told, called once it is sent, says the move.
+// untold is text with the conversation ahead of it, when the agent that took over still has to be sent it and text isn't
+// what it was handed over with. told, called once it is sent, says the move unless the chat has it.
 func (d *Daemon) untold(pr *presence, text string) (sent string, told func()) {
 	u, now := pr.owed(), pr.a.Summary()
 	if u == nil {
 		return text, func() {}
 	}
+	if pr.a.ExpectsContext(text) {
+		return text, pr.told
+	}
 	p, _ := pr.a.Timeline.Context(u.After, u.Limit)
 	sent = timeline.ContextPrompt(p.Context, text)
 	pr.a.ExpectContext(sent, text, proto.ContextChange{FromProvider: u.FromProvider, ToProvider: now.Provider, From: u.From, To: cmp.Or(now.Model, now.Provider), Resume: u.After > 0, Bytes: len(p.Context)})
-	return sent, func() { d.moves(pr, u.Note) }
+	return sent, func() {
+		pr.told()
+		if u.Note != "" {
+			d.moves(pr, u.Note)
+		}
+	}
 }
 
 func (pr *presence) owed() *state.Untold {
@@ -393,6 +403,18 @@ func (pr *presence) owed() *state.Untold {
 		return nil
 	}
 	return pr.left.Untold
+}
+
+// owe changes what the agent is still to be told, if anything.
+func (pr *presence) owe(change func(*state.Untold)) {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+	if pr.left != nil && pr.left.Untold != nil {
+		left, u := *pr.left, *pr.left.Untold
+		change(&u)
+		left.Untold = &u
+		pr.left = &left
+	}
 }
 
 func (pr *presence) told() {

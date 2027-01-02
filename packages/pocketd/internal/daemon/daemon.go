@@ -104,11 +104,12 @@ type Daemon struct {
 	sandboxLogin [sha256.Size]byte
 
 	restoring map[string]*hint   // by terminal id; under mu
-	stranded  map[string]bool    // agents no backup took; under mu
 	rewound   map[string]resumed // claude chats a rewind restarted, by agent id; under mu
 	polled    bool               // the poller has looked once, so a resume's wait runs; under mu
 	capturing chan struct{}      // closed once the capture under way is read; under mu
 	held      []*presence        // the presences whose tails Carry holds until Release
+
+	stranded map[string][]accounts.Backup // the backups that couldn't start, by agent; under mu
 }
 
 // Spawn starts m in a terminal. Without m.Env it gets the login-shell

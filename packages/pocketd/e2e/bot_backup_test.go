@@ -367,6 +367,77 @@ func TestABotWhoseBackupCantStartWaitsForTheReset(t *testing.T) {
 	h.eventually("the bot to go on", func() bool { return said(o.chat(""), bots.GoesOn) == 1 })
 }
 
+// codexRefuses has Codex refuse every turn it is to start, until takes is called; refused waits for the first.
+func (h *Harness) codexRefuses() (refused, takes func()) {
+	asks, did := filepath.Join(h.Home, "refuses"), filepath.Join(h.Home, "refused")
+	os.WriteFile(asks, nil, 0o600)
+	return func() {
+			h.t.Helper()
+			h.waits(40*time.Second, "Codex to refuse", func() bool {
+				_, err := os.Stat(did)
+				return err == nil
+			})
+		}, func() {
+			h.t.Helper()
+			if err := os.Remove(did); err != nil {
+				h.t.Fatal(err)
+			}
+		}
+}
+
+func TestABackupThatRefusesItsFirstTurnStillGetsTheConversation(t *testing.T) {
+	h := Start(t, atItsLimit(t), withCodex)
+	o := h.Owner(proto.CapBots)
+	chat := startBot(o, map[string]any{"project": h.Repo})
+	botSays(o, chat, "remember the heron")
+	h.backups(onCodex)
+	h.full("", "five_hour", time.Hour)
+	refused, takes := h.codexRefuses()
+	o.bot("send", map[string]any{"messageId": "w0", "text": "fix the login"})
+	refused()
+	takes()
+
+	botSays(o, chat, "are you there")
+	prompts := codexPrompts(t, h)
+	// The fake keeps what it is asked and its echo.
+	if n := strings.Count(prompts, "Previous chat history follows"); n != 2 || !strings.Contains(prompts, "echo: remember the heron") {
+		t.Fatalf("it was told %d times what was said before: %s", n/2, prompts)
+	}
+	if got := moves(o.chat("")); len(got) != 1 {
+		t.Fatalf("its chat says %q", got)
+	}
+}
+
+func TestABackupThatKeptNothingOfAnEarlierTurnIsToldTheWholeConversation(t *testing.T) {
+	h := Start(t, atItsLimit(t), withCodex)
+	o := h.Owner(proto.CapBots)
+	chat := startBot(o, map[string]any{"project": h.Repo})
+	botSays(o, chat, "remember the heron")
+	h.backups(onCodex)
+	reset := h.full("", "five_hour", 20*time.Second)
+	o.bot("send", map[string]any{"messageId": "w0", "text": "fix the login"})
+	h.wentOn(o, chat, "", "codex")
+	time.Sleep(time.Until(reset.Add(50 * time.Millisecond)))
+	h.hasRoom("")
+	botSays(o, chat, "back home")
+
+	h.full("", "five_hour", time.Hour)
+	refused, takes := h.codexRefuses()
+	o.bot("send", map[string]any{"messageId": "w1", "text": "fix the logout"})
+	refused()
+	threads, _ := filepath.Glob(filepath.Join(h.Home, ".codex-fake", "*.json"))
+	for _, f := range threads {
+		os.Remove(f)
+	}
+	h.Restart()
+	takes()
+	o = h.Owner(proto.CapBots)
+	botSays(o, chat, "are you there")
+	if prompts := codexPrompts(t, h); !strings.Contains(prompts, `history\nUser: remember the heron`) || strings.Contains(prompts, `history\nUser: back home`) {
+		t.Fatalf("it was told only %s", prompts)
+	}
+}
+
 func TestACodexBotAtItsLimitGoesOnWithClaude(t *testing.T) {
 	h := Start(t, atItsLimit(t), withCodex)
 	o := h.Owner(proto.CapBots)

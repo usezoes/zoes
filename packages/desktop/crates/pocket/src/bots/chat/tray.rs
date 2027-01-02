@@ -147,7 +147,10 @@ impl Desktop {
     }
 
     fn show_account_settings(&mut self, host: &Host, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings.update(cx, |s, _| s.accounts_view.scope = Scope::of(host));
+        self.settings.update(cx, |s, cx| {
+            s.clear_search(window, cx);
+            s.accounts_view.scope = Scope::of(host);
+        });
         self.show_section(Section::Accounts, cx);
         self.open_settings(&OpenSettings, window, cx);
     }

@@ -241,6 +241,7 @@ func (d *Daemon) chatCodex(x *codexChat, saved string, handedDown bool) {
 		params["cwd"] = pr.t.Info().Cwd
 		res, err = c.Call(ctx, "thread/start", params)
 		x.s.Shown, saved = false, ""
+		pr.owe(func(u *state.Untold) { u.After = 0 })
 	}
 	if err != nil {
 		c.Close()
