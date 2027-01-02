@@ -151,7 +151,8 @@ extension NewSessionView {
         if own.count > 1 || (project == nil && !own.isEmpty) {
             Menu {
                 ForEach(own, id: \.path) { other in
-                    MenuChoice(other.name, icon: MenuTile.project(face(other.name), scheme), picked: other.path == draft.project) {
+                    let shared = own.contains { $0.name == other.name && $0.path != other.path }
+                    MenuChoice(other.name, detail: shared ? FileText.home(other.path) : nil, icon: MenuTile.project(face(other.name), scheme), picked: other.path == draft.project) {
                         pick { $0.pick(project: other.path) }
                     }
                 }

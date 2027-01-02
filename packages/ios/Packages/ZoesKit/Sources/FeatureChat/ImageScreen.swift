@@ -53,7 +53,8 @@ private struct ImageScreen: View {
     var body: some View {
         GeometryReader { screen in
             let safe = screen.safeAreaInsets
-            let insets = EdgeInsets(top: safe.top + 64, leading: Space.l, bottom: max(safe.bottom, Space.l) + Space.l, trailing: Space.l)
+            let insets = EdgeInsets(
+                top: safe.top + 64, leading: safe.leading + Space.l, bottom: max(safe.bottom, Space.l) + Space.l, trailing: safe.trailing + Space.l)
             let size = CGSize(width: screen.size.width + safe.leading + safe.trailing, height: screen.size.height + safe.top + safe.bottom)
             ZStack {
                 Rectangle().fill(.ultraThinMaterial).overlay(Palette.bg.color.opacity(0.35))

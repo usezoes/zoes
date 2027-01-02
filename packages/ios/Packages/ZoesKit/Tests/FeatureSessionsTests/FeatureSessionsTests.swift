@@ -785,6 +785,9 @@ struct NewSessionProjectTests {
         #expect(!launch.takeOnRoot(.chat(mac: host.mac, agentId: "a")))
         view.form.requestId = "r"
         #expect(launch.takeOnRoot(.starting(mac: host.mac, requestId: "r")) && launch.rootStarting)
+        view.form.followUp = "Then test it"
+        #expect(!launch.takeOnRoot(route) && launch.rootStarting && launch.rootId == id)
+        view.form.followUp = ""
         #expect(launch.takeOnRoot(route) && !launch.rootStarting && launch.rootId != id)
     }
 

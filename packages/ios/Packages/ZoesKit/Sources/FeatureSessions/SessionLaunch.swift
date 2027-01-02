@@ -47,7 +47,11 @@ package final class SessionLaunch {
     /// Hands `route` to the first screen; false when it's one to push.
     package func takeOnRoot(_ route: Route) -> Bool {
         guard case .newSession(_, .some, nil, nil) = route else { return rootStarts(route) }
-        if rootStarting { renewRoot() }
+        if rootStarting {
+            // What's typed for the session starting would go with the form.
+            guard root?.followUp.isEmpty == true else { return false }
+            renewRoot()
+        }
         pendingPick = route
         return true
     }
