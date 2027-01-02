@@ -227,18 +227,17 @@ impl Draft {
         }
     }
 
-    fn accepts_review(&self, project: &str, url: &str, empty: bool) -> bool {
+    fn review_checkout<'a>(&'a self, project: &'a str, checkouts: &[String], url: &str, empty: bool) -> Option<&'a str> {
         if empty {
-            return true;
+            return Some(project);
         }
-        let Source::Pr { typed, .. } = &self.source else { return false };
-        if self.repo.as_deref() != Some(project) {
-            return false;
+        let Source::Pr { typed, .. } = &self.source else { return None };
+        let repo = self.repo.as_ref()?;
+        if repo != project && !checkouts.contains(repo) {
+            return None;
         }
-        if typed.contains('/') {
-            return typed == url;
-        }
-        self.linked_pr().is_some_and(|n| parse_pr(url) == Some(n))
+        let same = if typed.contains('/') { typed == url } else { self.linked_pr().is_some_and(|n| parse_pr(url) == Some(n)) };
+        same.then_some(repo)
     }
 
     /// The number of the linked pull request.
@@ -1307,30 +1306,28 @@ impl Desktop {
 
     /// The New session page on the PR at `url`, with `prompt` written for the user to send.
     pub(crate) fn new_session_on_pr(&mut self, project: String, url: &str, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_start_pr_session(&project, url, cx) {
-            return;
-        }
+        let Some(project) = self.pr_session_project(&project, url, cx) else { return };
         self.new_session(Some(prompt), true, window, cx);
         self.pick_repo(project, window, cx);
         self.new_form.update(cx, |f, _| f.draft.link_pr(url));
     }
 
-    fn can_start_pr_session(&mut self, project: &str, url: &str, cx: &mut Context<Self>) -> bool {
+    fn pr_session_project(&mut self, project: &str, url: &str, cx: &mut Context<Self>) -> Option<String> {
         if !may_start(&self.agents) {
-            return false;
+            return None;
         }
         let form = self.new_form.read(cx);
-        if !form.tickets.is_empty() || !form.draft.accepts_review(project, url, form.empty(cx)) {
-            self.fail(i18n::t("Finish or clear your other New session draft before moving this draft there."), cx);
-            return false;
+        if form.tickets.is_empty()
+            && let Some(repo) = form.draft.review_checkout(project, self.aside.merges.checkouts(project), url, form.empty(cx))
+        {
+            return Some(repo.to_string());
         }
-        true
+        self.fail(i18n::t("Finish or clear your other New session draft before moving this draft there."), cx);
+        None
     }
 
     pub(crate) fn new_session_for_review(&mut self, project: String, url: &str, title: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_start_pr_session(&project, url, cx) {
-            return;
-        }
+        let Some(project) = self.pr_session_project(&project, url, cx) else { return };
         self.new_session(None, true, window, cx);
         self.pick_repo_in(project, true, window, cx);
         self.new_form.update(cx, |f, cx| {
@@ -1737,19 +1734,31 @@ mod tests {
     fn a_review_resumes_only_its_own_draft() {
         let mut draft = Draft { repo: Some("/app".into()), ..Draft::default() };
         let url = "https://github.com/acme/app/pull/7";
-        assert!(draft.accepts_review("/app", url, true));
-        assert!(!draft.accepts_review("/app", url, false));
+        assert_eq!(draft.review_checkout("/app", &[], url, true), Some("/app"));
+        assert_eq!(draft.review_checkout("/app", &[], url, false), None);
         draft.link_pr("https://github.com/other/app/pull/7");
-        assert!(!draft.accepts_review("/app", url, false));
+        assert_eq!(draft.review_checkout("/app", &[], url, false), None);
         for typed in [url, "#7", "7"] {
             draft.link_pr(typed);
-            assert!(draft.accepts_review("/app", url, false));
-            assert!(!draft.accepts_review("/other", url, false));
+            assert_eq!(draft.review_checkout("/app", &[], url, false), Some("/app"));
+            assert_eq!(draft.review_checkout("/other", &[], url, false), None);
         }
         draft.source = Source::Pr { typed: url.into(), review_title: Some("Fix CI".into()) };
-        assert!(draft.accepts_review("/app", url, false));
-        assert!(!draft.accepts_review("/other", url, false));
-        assert!(!draft.accepts_review("/app", "https://github.com/acme/app/pull/8", false));
+        assert_eq!(draft.review_checkout("/app", &[], url, false), Some("/app"));
+        assert_eq!(draft.review_checkout("/other", &[], url, false), None);
+        assert_eq!(draft.review_checkout("/app", &[], "https://github.com/acme/app/pull/8", false), None);
+    }
+
+    #[test]
+    fn a_review_keeps_the_machine_that_holds_its_fix_draft() {
+        let checkouts = ["/me/app".into(), "//devbox/app".into()];
+        let mut draft = Draft { repo: Some("//devbox/app".into()), ..Draft::default() };
+        let url = "https://github.com/acme/app/pull/7";
+        draft.link_pr(url);
+        assert_eq!(draft.review_checkout("/me/app", &checkouts, url, false), Some("//devbox/app"));
+        assert_eq!(draft.review_checkout("/me/app", &checkouts, url, true), Some("/me/app"));
+        assert_eq!(draft.review_checkout("/me/app", &checkouts[..1], url, false), None);
+        assert_eq!(draft.review_checkout("/me/app", &checkouts, "https://github.com/other/app/pull/7", false), None);
     }
 
     #[test]
