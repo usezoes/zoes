@@ -173,12 +173,17 @@ func (d *Daemon) takeStranded(id string) []accounts.Backup {
 func (d *Daemon) elsewhere(pr *presence, then time.Time, failed []accounts.Backup) time.Time {
 	s, list := pr.a.Summary(), d.backupsOf(pr)
 	pr.mu.Lock()
-	if left := pr.left; left != nil && !left.Back {
-		if at := time.UnixMilli(returnAt(*left)); at.Before(then) {
+	left := pr.left
+	pr.mu.Unlock()
+	if left != nil && !left.Back {
+		now, at := time.Now(), time.UnixMilli(returnAt(*left))
+		if !at.After(now) {
+			at = time.UnixMilli(d.Accounts.Standing(left.Provider, left.Account, left.Model).FreeAt)
+		}
+		if at.After(now) && at.Before(then) {
 			then = at
 		}
 	}
-	pr.mu.Unlock()
 	if len(list) == 0 {
 		return then
 	}
@@ -235,7 +240,8 @@ func (d *Daemon) Left(id string) string {
 }
 
 // Picked has agent id, while it is on a backup, return to what the user picked since: provider's model and effort, nil
-// leaving one as it was. Another provider than the one it left ends the return.
+// leaving one as it was. Another provider than the one it left ends the return, but not what the agent is still to be
+// told: that one is then its own, as after a return.
 func (d *Daemon) Picked(id, provider string, model, effort *string) {
 	pr := d.presenceOf(id)
 	if pr == nil {
@@ -246,11 +252,14 @@ func (d *Daemon) Picked(id, provider string, model, effort *string) {
 	if pr.left == nil {
 		return
 	}
-	if pr.left.Provider != provider {
-		pr.left = nil
-		return
-	}
 	left := *pr.left
+	if left.Provider != provider {
+		if left.Untold == nil || provider != pr.provider {
+			pr.left = nil
+			return
+		}
+		left = state.Left{Provider: provider, Model: pr.launch.Model, Effort: pr.launch.Effort, Options: pr.launch.Options, At: time.Now().UnixMilli(), Back: true, Untold: left.Untold}
+	}
 	if model != nil {
 		left.Model = *model
 	}

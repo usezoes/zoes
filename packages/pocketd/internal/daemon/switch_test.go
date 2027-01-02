@@ -547,6 +547,26 @@ func TestRoomIsWhenTheFirstOfTheBackupsHasItWithNoneFree(t *testing.T) {
 	}
 }
 
+func TestRoomIsNoReturnTimeThatIsOver(t *testing.T) {
+	s := onBuiltIn(t)
+	if err := s.d.Accounts.SetClaudeUsage(true); err != nil {
+		t.Fatal(err)
+	}
+	s.d.Waits = func(string) bool { return true }
+	s.pr.a.SetModel("fake-sonnet")
+	now := time.Now()
+	home, backup := now.Add(time.Hour).Truncate(time.Second), now.Add(3*time.Hour).Truncate(time.Second)
+	for _, id := range []string{accounts.BuiltIn, "work"} {
+		s.d.Accounts.Reporter("claude", id)(accounts.Usage{At: now.UnixMilli(), Session: &accounts.Window{Percent: 100, ResetsAt: home.UnixMilli()}})
+		s.d.Accounts.Hit("claude", id, accounts.Limit{Model: "sonnet", ResetsAt: backup.UnixMilli()})
+	}
+	s.d.Accounts.SetBackups("claude", []accounts.Backup{{Provider: "claude", Model: "fake-sonnet"}})
+	s.pr.leave(&state.Left{Provider: "claude", Model: "fake-opus", At: now.Add(-time.Hour).UnixMilli(), Until: now.Add(-time.Minute).UnixMilli()})
+	if at, err := s.d.Room("a-1", false); err != nil || !at.Equal(home) {
+		t.Fatalf("waits until %v, %v; its own model has room at %v", at, err, home)
+	}
+}
+
 func TestAnAgentThatWaitsForItsLimitIsMovedOnlyByRoomAndSentNothing(t *testing.T) {
 	s := onBuiltIn(t)
 	s.reportUsage(t, 50, 30)

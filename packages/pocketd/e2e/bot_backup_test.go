@@ -386,25 +386,33 @@ func (h *Harness) codexRefuses() (refused, takes func()) {
 }
 
 func TestABackupThatRefusesItsFirstTurnStillGetsTheConversation(t *testing.T) {
-	h := Start(t, atItsLimit(t), withCodex)
-	o := h.Owner(proto.CapBots)
-	chat := startBot(o, map[string]any{"project": h.Repo})
-	botSays(o, chat, "remember the heron")
-	h.backups(onCodex)
-	h.full("", "five_hour", time.Hour)
-	refused, takes := h.codexRefuses()
-	o.bot("send", map[string]any{"messageId": "w0", "text": "fix the login"})
-	refused()
-	takes()
+	for name, meanwhile := range map[string]func(o *Phone){
+		"left alone":                func(*Phone) {},
+		"picked as the bot's agent": func(o *Phone) { o.bot("update", map[string]any{"provider": "codex"}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := Start(t, atItsLimit(t), withCodex)
+			o := h.Owner(proto.CapBots)
+			chat := startBot(o, map[string]any{"project": h.Repo})
+			botSays(o, chat, "remember the heron")
+			h.backups(onCodex)
+			h.full("", "five_hour", time.Hour)
+			refused, takes := h.codexRefuses()
+			o.bot("send", map[string]any{"messageId": "w0", "text": "fix the login"})
+			refused()
+			meanwhile(o)
+			takes()
 
-	botSays(o, chat, "are you there")
-	prompts := codexPrompts(t, h)
-	// The fake keeps what it is asked and its echo.
-	if n := strings.Count(prompts, "Previous chat history follows"); n != 2 || !strings.Contains(prompts, "echo: remember the heron") {
-		t.Fatalf("it was told %d times what was said before: %s", n/2, prompts)
-	}
-	if got := moves(o.chat("")); len(got) != 1 {
-		t.Fatalf("its chat says %q", got)
+			botSays(o, chat, "are you there")
+			prompts := codexPrompts(t, h)
+			// The fake keeps what it is asked and its echo.
+			if n := strings.Count(prompts, "Previous chat history follows"); n != 2 || !strings.Contains(prompts, "echo: remember the heron") {
+				t.Fatalf("it was told %d times what was said before: %s", n/2, prompts)
+			}
+			if got := moves(o.chat("")); len(got) != 1 {
+				t.Fatalf("its chat says %q", got)
+			}
+		})
 	}
 }
 

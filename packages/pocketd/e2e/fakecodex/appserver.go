@@ -224,8 +224,8 @@ func (a *appServer) handle(id json.RawMessage, method string, p map[string]any) 
 			return
 		}
 		home := os.Getenv("HOME")
-		os.Rename(filepath.Join(home, "refuses"), filepath.Join(home, "refused"))
-		if _, err := os.Stat(filepath.Join(home, "refused")); err == nil {
+		_, refused := os.Stat(filepath.Join(home, "refused"))
+		if os.Rename(filepath.Join(home, "refuses"), filepath.Join(home, "refused")) == nil || refused == nil {
 			a.refuse(id, "overloaded")
 			return
 		}
