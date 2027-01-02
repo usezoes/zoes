@@ -167,7 +167,7 @@ struct Draft {
     /// The new Scratch folder is being made, so a second send would make another.
     making_scratch: bool,
     /// The attachments are being copied to the project's host, so a second send would copy them again.
-    copying: bool,
+    copying: Option<Task<()>>,
     /// The project whose host holds copies of the attachments, and each file's copy; kept for a resend of this draft only.
     copied: Option<(String, Vec<(PathBuf, String)>)>,
     branches: Vec<(String, Option<i64>)>,
@@ -196,7 +196,7 @@ impl Default for Draft {
             repo: None,
             scratch: false,
             making_scratch: false,
-            copying: false,
+            copying: None,
             copied: None,
             branches: Vec::new(),
             remote_branches: Vec::new(),
@@ -316,7 +316,7 @@ impl Draft {
 
     fn ready(&self, name: &str) -> bool {
         if self.scratch {
-            return !self.making_scratch && !self.copying;
+            return !self.making_scratch && self.copying.is_none();
         }
         let place = match (self.in_worktree(), &self.source) {
             (false, _) => self.repo.is_some(),
@@ -324,12 +324,12 @@ impl Draft {
             (true, Source::Branch(_)) => self.repo.is_some() && !name.is_empty(),
             (true, Source::Pr { .. }) => self.repo.is_some() && parse_pr(name).is_some(),
         };
-        place && !self.copying
+        place && self.copying.is_none()
     }
 
     /// Starting in a worktree that exists needs no branch or name.
     fn ready_here(&self) -> bool {
-        self.repo.is_some() && !self.copying
+        self.repo.is_some() && self.copying.is_none()
     }
 
     /// The copies made on `project`'s host, which its prompt names instead of the files here.
@@ -564,6 +564,9 @@ impl NewForm {
     pub(crate) fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         // A hidden window draws no frame, so `covered` may not run for long.
         if !shown {
+            if self.draft.source.review().is_some() {
+                self.draft.copying = None;
+            }
             self.review_hover = false;
             self.field.free(cx);
         }
@@ -1097,13 +1100,12 @@ impl Desktop {
                 return true;
             }
         };
-        self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.copying = true));
         let (project, host) = (project.to_string(), self.host_name(hosts::split(project).0.unwrap_or_default()));
         let copied = cx.background_executor().spawn(async move { copies.make().map(|()| copies.files) });
-        cx.spawn_in(window, async move |this, cx| {
+        let send = cx.spawn_in(window, async move |this, cx| {
             let copied = copied.await;
             this.update_in(cx, |d, window, cx| {
-                d.new_form.update(cx, |f, cx| f.edit(cx, |d| d.copying = false));
+                d.new_form.update(cx, |f, cx| f.edit(cx, |d| d.copying = None));
                 match copied {
                     Ok(files) => {
                         let f = d.new_form.read(cx);
@@ -1124,8 +1126,8 @@ impl Desktop {
                 cx.notify();
             })
             .ok();
-        })
-        .detach();
+        });
+        self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.copying = Some(send)));
         true
     }
 
@@ -1318,7 +1320,7 @@ impl Desktop {
             return false;
         }
         let form = self.new_form.read(cx);
-        if !form.draft.accepts_review(project, url, form.empty(cx)) {
+        if !form.tickets.is_empty() || !form.draft.accepts_review(project, url, form.empty(cx)) {
             self.fail(i18n::t("Finish or clear your other New session draft before moving this draft there."), cx);
             return false;
         }
@@ -1531,14 +1533,14 @@ mod tests {
         let scratch = Draft { repo: Some("/s".into()), scratch: true, ..Draft::default() };
         assert!(scratch.ready("") && !scratch.no_project());
         assert!(!Draft { making_scratch: true, scratch: true, ..Draft::default() }.ready(""));
-        assert!(!Draft { copying: true, repo: Some("//devbox/s".into()), scratch: true, ..Draft::default() }.ready(""));
+        assert!(!Draft { copying: Some(gpui_kit::Task::ready(())), repo: Some("//devbox/s".into()), scratch: true, ..Draft::default() }.ready(""));
     }
 
     #[test]
     fn a_page_for_an_existing_worktree_starts_before_its_branches_are_read() {
         let draft = Draft { repo: Some("/r".into()), picked_checkout: Target::Worktree, ..Draft::default() };
         assert!(!draft.ready(&draft.name()) && draft.ready_here());
-        assert!(!Draft { copying: true, ..draft }.ready_here());
+        assert!(!Draft { copying: Some(gpui_kit::Task::ready(())), ..draft }.ready_here());
         assert!(!Draft::default().ready_here());
     }
 

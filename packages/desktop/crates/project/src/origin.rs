@@ -7,6 +7,7 @@ pub fn https_url(origin: &str) -> String {
     match origin
         .strip_prefix("git@github.com:")
         .or_else(|| origin.strip_prefix("ssh://git@github.com/"))
+        .or_else(|| origin.strip_prefix("ssh://git@github.com:22/"))
         .or_else(|| origin.strip_prefix("ssh://git@ssh.github.com:443/"))
     {
         Some(path) => format!("https://github.com/{}.git", path.trim_end_matches('/').trim_end_matches(".git")),
@@ -23,7 +24,11 @@ pub fn same_origin(a: &str, b: &str) -> bool {
 
 pub fn github_repo(origin: &str) -> Option<String> {
     let url = https_url(&origin.to_ascii_lowercase());
-    let path = if let Some(path) = url.strip_prefix("https://github.com/") {
+    let path = if let Some(remote) = url.strip_prefix("https://") {
+        let (authority, path) = remote.split_once('/')?;
+        if !matches!(authority.rsplit('@').next()?, "github.com" | "github.com:443") {
+            return None;
+        }
         path
     } else {
         let (account, path) = url.strip_prefix("git@github.com-")?.split_once(':')?;
@@ -74,12 +79,18 @@ mod tests {
             "git@github.com-me:acme/App.git",
             "ssh://git@github.com/acme/App.git/",
             "ssh://git@ssh.github.com:443/acme/app.git",
+            "ssh://git@github.com:22/acme/app.git",
+            "https://me@github.com/acme/app.git",
+            "https://github.com:443/Acme/App.git",
             "https://github.com/acme/app",
         ] {
             assert_eq!(github_repo(origin).as_deref(), Some("acme/app"));
         }
         for origin in [
             "https://gitlab.com/acme/app",
+            "https://github.com@elsewhere.example/acme/app",
+            "https://github.com.example/acme/app",
+            "ssh://git@github.com:2222/acme/app.git",
             "git@other.github.com:acme/app",
             "git@github.com-bad.example:acme/app",
             "/repos/acme/app",
