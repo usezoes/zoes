@@ -142,8 +142,8 @@ const pulls = [
 	.back { width: fit-content; height: 32px; margin-top: 8px; padding: 0 10px; border-radius: 8px; background: none; color: var(--z-text-2); }
 	.back:hover { background: var(--z-fill-2); }
 	.chat { display: flex; flex-direction: column; width: 100%; padding: 24px; }
-	.bubble { align-self: flex-end; max-width: 80%; margin-bottom: 20px; padding: 10px 14px; border-radius: 14px; background: var(--z-fill-3); font-size: 14px; line-height: 21px; overflow-wrap: anywhere; }
-	.again { margin-top: auto; background: var(--z-fill-3); }
+	.bubble { align-self: flex-end; overflow-y: auto; max-width: 80%; margin-bottom: 20px; padding: 10px 14px; border-radius: 14px; background: var(--z-fill-3); font-size: 14px; line-height: 21px; overflow-wrap: anywhere; }
+	.again { flex: none; margin-top: auto; background: var(--z-fill-3); }
 	@container (width < 560px) {
 		.z-window { height: 516px; }
 		.page { flex-direction: column; }
