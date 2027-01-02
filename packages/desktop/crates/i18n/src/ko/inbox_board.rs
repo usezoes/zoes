@@ -87,6 +87,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Drop to queue", "놓으면 대기열에 추가됩니다"),
     ("Drop to set up its session — nothing runs until you send", "놓으면 세션을 설정합니다. 전송하기 전에는 실행되지 않습니다"),
     ("Each ticket’s base", "각 티켓의 기준 브랜치"),
+    ("Each ticket’s model", "각 티켓의 모델"),
     ("Edit", "편집"),
     ("Enter a pull request number or URL", "풀 리퀘스트 번호 또는 URL을 입력하세요"),
     ("Existing worktree", "기존 워크트리"),

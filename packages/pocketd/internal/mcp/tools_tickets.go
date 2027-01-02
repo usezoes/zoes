@@ -38,7 +38,7 @@ func ticketTools() []Tool {
 			Schema:      `{"type":"object","required":["number"],"properties":{"number":{"type":"integer"},"fileId":{"type":"integer","minimum":1}}}`,
 			Run:         ticketRead},
 		{Name: "zoes_ticket_save", Group: "tickets", Keywords: ticketKeywords,
-			Description: "Create a Board ticket with a prompt, or edit only the fields given for number. With numbers, change priority, labels or agent together within the selected project. Started tickets take only priority and labels. Set start only when asked to run the agent. Only then give model, effort or plan.",
+			Description: "Create a Board ticket with a prompt, or edit only the fields given for number. With numbers, change priority, labels, agent, model or effort together within the selected project. Started tickets take only priority and labels. Set start only when asked to run the agent. Give plan only when starting.",
 			Schema: `{"type":"object","properties":{"number":{"type":"integer","minimum":1},"numbers":{"type":"array","minItems":1,"items":{"type":"integer","minimum":1}},"title":{"type":"string","description":"At most 200 characters. Defaults to the prompt's first line."},"prompt":{"type":"string"},` +
 				`"project":{"type":"string","description":"Target project for one ticket, filter for a batch. Defaults to the chat's project on create or batch."},"allProjects":{"type":"boolean","description":"For a batch only, when explicitly asked."},"agent":{"type":"string"},"base":{"type":"string","description":"Branch name, or empty for the project's default."},` +
 				`"priority":{"type":"integer","minimum":0,"maximum":4,"description":"1 is urgent, 4 low, 0 none."},"labels":{"type":"array","items":{"type":"string"},"description":"Replaces labels. Reuses existing names and creates missing ones."},"start":{"type":"boolean"},"model":{"type":"string"},"effort":{"type":"string"},"plan":{"type":"boolean"}}}`,
@@ -146,7 +146,8 @@ type ticketView struct {
 }
 
 func viewTicket(f registry.File, t proto.Ticket) ticketView {
-	v := ticketView{Number: t.Number, Title: t.Title, Column: t.Column(), Why: t.Why, Project: filepath.Base(t.Folder), Agent: t.Provider, Base: t.Base, Priority: t.Priority, Labels: t.Labels}
+	model, effort := t.EffectiveModelEffort()
+	v := ticketView{Number: t.Number, Title: t.Title, Column: t.Column(), Why: t.Why, Project: filepath.Base(t.Folder), Agent: t.Provider, Model: model, Effort: effort, Base: t.Base, Priority: t.Priority, Labels: t.Labels}
 	if p, ok := worktree.Resolve(f, t.Folder); ok {
 		v.Project = f.Name(p)
 	}
@@ -154,7 +155,7 @@ func viewTicket(f registry.File, t proto.Ticket) ticketView {
 		v.Order = &t.Order
 	}
 	if t.Run != nil {
-		v.Model, v.Effort, v.Plan = t.Run.Model, t.Run.Effort, t.Run.Plan
+		v.Plan = t.Run.Plan
 	}
 	if t.State == proto.TicketLive {
 		v.Status = t.Status

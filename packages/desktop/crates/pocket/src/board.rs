@@ -46,8 +46,8 @@ use logic::{
     busy, closed_note, column, drawn_rows, escape, hidden_by, opens, page_ids, rows, tab_count, ticket_key,
 };
 use selection::{Selection, walk};
-use side::{Extra, Pr, Project, Side};
-use std::collections::HashSet;
+use side::{Extra, ModelChoice, ModelMenu, PickModels, Pr, Project, Side};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use toast::Toast;
 
@@ -88,6 +88,22 @@ impl Menu {
             Menu::Bulk { action, .. } => logic::action_field(*action) == Some(Field::Labels),
             Menu::Pick(_, field) => *field == Field::Labels,
             _ => false,
+        }
+    }
+
+    fn picks_models(&self) -> bool {
+        match self {
+            Menu::Card { sub, .. } => *sub == Some(Field::Model),
+            Menu::Pick(_, field) => *field == Field::Model,
+            _ => false,
+        }
+    }
+
+    fn model_provider<'a>(&self, board: &'a Board) -> Option<&'a str> {
+        match self {
+            Menu::Pick(surface, Field::Model | Field::Effort) => Some(board.picks(*surface).values.provider.as_str()),
+            Menu::Card { id, .. } => board.ticket(id).map(|t| t.provider.as_str()),
+            _ => None,
         }
     }
 }
@@ -600,6 +616,8 @@ impl Desktop {
         self.show_board_activity(window, cx);
         self.board_changed(cx);
         window.focus(&self.root, cx);
+        let provider = self.board.read(cx).composer.picks.values.provider.clone();
+        self.load_models_of(&provider, cx);
         self.board.update(cx, |b, cx| {
             if b.received && b.tickets.tickets.is_empty() {
                 b.focus_composer(window, cx);
@@ -824,7 +842,7 @@ impl Desktop {
                 self.open_pr_composer(window, cx);
             }
             Action::Select | Action::Deselect => self.board.update(cx, |b, _| b.toggle_picked(id)),
-            Action::Priority | Action::Labels | Action::Agent | Action::Project | Action::SetStatus | Action::Separator => {}
+            Action::Priority | Action::Labels | Action::Agent | Action::Model | Action::Effort | Action::Project | Action::SetStatus | Action::Separator => {}
         }
         cx.notify();
     }
@@ -852,24 +870,43 @@ impl Desktop {
             }
             BoardEvent::OpenMenu(menu) => {
                 self.close_menus(cx);
-                self.board.update(cx, |b, cx| {
+                let load = self.board.update(cx, |b, cx| {
                     if matches!(menu, Menu::Status { .. }) {
                         b.focus_menu_search(i18n::t("Change status…"), window, cx);
                     } else if menu.picks_labels() {
                         b.focus_menu_search(i18n::t("Change labels…"), window, cx);
+                    } else if menu.picks_models() {
+                        b.focus_menu_search(i18n::t("Search models"), window, cx);
                     }
+                    let load = menu.model_provider(b).map(|p| (p.to_string(), menu.picks_models()));
                     b.show(menu.clone(), cx);
+                    load
                 });
+                if let Some((provider, retry)) = load {
+                    if retry {
+                        self.models.retry();
+                    }
+                    self.load_models_of(&provider, cx);
+                }
             }
             BoardEvent::ToggleMenu(menu) => {
                 let was = self.board.read(cx).menu().cloned();
                 self.close_menus(cx);
-                self.board.update(cx, |b, cx| {
+                let load = self.board.update(cx, |b, cx| {
                     b.toggle_menu(menu.clone(), was);
                     if b.menu().is_some_and(Menu::picks_labels) {
                         b.focus_menu_search(i18n::t("Change labels…"), window, cx);
+                    } else if b.menu().is_some_and(Menu::picks_models) {
+                        b.focus_menu_search(i18n::t("Search models"), window, cx);
                     }
+                    b.menu().and_then(|open| open.model_provider(b).map(|p| (p.to_string(), open.picks_models())))
                 });
+                if let Some((provider, retry)) = load {
+                    if retry {
+                        self.models.retry();
+                    }
+                    self.load_models_of(&provider, cx);
+                }
             }
             BoardEvent::Send(Message::Label(name)) => self.add_board_label(name, cx),
             BoardEvent::CloseMenus => _ = self.close_menus(cx),
@@ -953,6 +990,30 @@ impl Desktop {
             })
             .collect();
         let views = &self.store.board_views;
+        let pick_models = |provider: &str, model: &str| {
+            let model_name = if model.is_empty() { String::new() } else { crate::composer::model_menu::listed_name(model, self.offered_models(provider)) };
+            PickModels { model_name, efforts: self.launch_efforts(provider, model) }
+        };
+        let composer_models = pick_models(&b.composer.picks.values.provider, &b.composer.picks.values.model);
+        let page_models = pick_models(&b.form.picks.values.provider, &b.form.picks.values.model);
+        let mut model_names = HashMap::new();
+        for t in wanted.iter().filter_map(|&i| b.tickets.tickets.get(i)).filter(|t| !t.model.is_empty()) {
+            model_names
+                .entry((t.provider.clone(), t.model.clone()))
+                .or_insert_with(|| crate::composer::model_menu::listed_name(&t.model, self.offered_models(&t.provider)));
+        }
+        let model_menu = match &b.menu {
+            Some(Menu::Pick(surface, Field::Model)) => {
+                let v = &b.picks(*surface).values;
+                Some(self.board_model_menu(&v.provider, &v.model))
+            }
+            Some(Menu::Card { id, sub: Some(Field::Model), .. }) => b.ticket(id).map(|t| self.board_model_menu(&t.provider, &t.model)),
+            _ => None,
+        };
+        let menu_efforts = match &b.menu {
+            Some(Menu::Card { id, .. }) => b.ticket(id).map(|t| self.launch_efforts(&t.provider, &t.model)).unwrap_or_default(),
+            _ => Vec::new(),
+        };
         Side {
             extras,
             pickable,
@@ -965,8 +1026,32 @@ impl Desktop {
             can_save_view: views::can_save_view(views, &b.filters),
             composer_repo: self.folder_is_repo(&b.composer.picks.values.folder),
             pick_offered: self.agents.board_pick_offered(),
+            model_offered: self.agents.board_model_offered(),
+            composer_models,
+            page_models,
+            model_names,
+            model_menu,
+            menu_efforts,
             beside: self.lead_width(cx),
             detail: self.board_detail(b.detail_ticket_id()),
+        }
+    }
+
+    fn board_model_menu(&self, provider: &str, current: &str) -> ModelMenu {
+        let models = crate::models::model_options(self.offered_models(provider), current)
+            .map(|(value, name, upstream)| ModelChoice {
+                value: value.to_string(),
+                name: name.to_string(),
+                upstream: upstream.to_string(),
+                efforts: self.launch_efforts(provider, value),
+            })
+            .collect();
+        ModelMenu {
+            provider: provider.to_string(),
+            models,
+            default_efforts: self.launch_efforts(provider, ""),
+            loading: self.models.loading(provider),
+            failure: self.models.failure(provider).map(str::to_string),
         }
     }
 

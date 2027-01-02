@@ -81,12 +81,7 @@ impl NewForm {
             .map(|(i, t)| {
                 let remove = ui::icon_button_sized(("form-ticket-remove", i), "x", 22., TEXT_3)
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        if i < this.tickets.len() {
-                            this.tickets.remove(i);
-                        }
-                        cx.notify();
-                    }));
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::RemoveTicket(i))));
                 let head = div()
                     .flex()
                     .items_center()
@@ -98,17 +93,21 @@ impl NewForm {
                     .child(icon("branch", 11., TEXT_3))
                     .child(div().flex_1().min_w_0().truncate().child(t.branch.clone()))
                     .child(remove);
-                let meta = div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_size(px(12.))
-                    .text_color(TEXT_3)
-                    .child(div().flex().items_center().gap(px(5.)).child(icon("folder", 12., TEXT_3)).child(t.project.clone()))
-                    .children(
-                        t.draft.labels.iter().map(|label| div().px(px(7.)).py(px(1.)).rounded(px(6.)).bg(FILL_3).text_color(TEXT_2).child(label.clone())),
-                    );
+                let meta =
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(8.))
+                        .text_size(px(12.))
+                        .text_color(TEXT_3)
+                        .child(div().flex().items_center().gap(px(5.)).child(icon("folder", 12., TEXT_3)).child(t.project.clone()))
+                        .children((!self.ticket_model_changed && !t.model.is_empty()).then(|| {
+                            div().flex().items_center().gap(px(5.)).child(theme::provider_icon(&t.draft.provider, 12., TEXT_3)).child(t.model.clone())
+                        }))
+                        .children(
+                            t.draft.labels.iter().map(|label| div().px(px(7.)).py(px(1.)).rounded(px(6.)).bg(FILL_3).text_color(TEXT_2).child(label.clone())),
+                        );
                 div()
                     .mb(px(8.))
                     .px(px(12.))

@@ -409,6 +409,7 @@ pub(crate) struct Launch {
     pub(crate) project: Option<String>,
     pub(crate) model: String,
     pub(crate) detail: Option<String>,
+    pub(crate) mixed: bool,
     pub(crate) panel: Option<PanelData>,
 }
 
@@ -499,8 +500,18 @@ impl Composer {
     pub(crate) fn model_pill(&mut self, launch: &Launch, cx: &mut Context<Self>) -> Div {
         let open = self.draft.menu == Some(Menu::Model);
         let (provider, project) = (launch.pick.provider.clone(), launch.project.clone());
+        let pill = if launch.mixed {
+            super::pill()
+                .max_w(px(248.))
+                .min_w_0()
+                .flex_shrink(1.)
+                .child(icon("cpu", 15., TEXT_2))
+                .child(div().truncate().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(launch.model.clone()))
+        } else {
+            model_effort_pill(&launch.pick.provider, launch.model.clone(), launch.detail.clone())
+        };
         let chip = ui::popover_trigger(
-            super::picker(model_effort_pill(&launch.pick.provider, launch.model.clone(), launch.detail.clone()), "composer-model", open),
+            super::picker(pill, "composer-model", open),
             open,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| this.toggle_model(&provider, project.as_deref(), window, cx)),
         );
@@ -540,7 +551,10 @@ impl Composer {
         let hidden = effort.is_none().then(|| effort_slider::hand_back(&view.slider, search.read(cx).focus_handle(cx))).flatten();
         let settings = data.settings.iter().enumerate().map(|(i, s)| {
             let (current, project, id) = (pick.clone(), project.clone(), s.id.clone());
-            let choose: launch::Pick<Self> = Rc::new(move |this, value, cx| this.adjusted(project.clone(), current.with_option(&id, value), cx));
+            let choose: launch::Pick<Self> = Rc::new(move |this, value, cx| {
+                this.adjusted(project.clone(), current.with_option(&id, value), cx);
+                cx.emit(ComposerEvent::SettingChanged);
+            });
             let on = pick.options.get(&s.id).unwrap_or(&s.default);
             choice_menu(("composer-setting", i), s.name.clone().into(), (&s.choices, Some(on)), &view.effort, |c, _, f| f(&mut c.draft.effort), choose, cx)
         });
@@ -615,7 +629,7 @@ impl Desktop {
         let detail: Vec<String> = effort.into_iter().chain(settings_shown(pick, self.launch_settings(&pick.provider, &pick.model))).collect();
         let open = c.read(cx).draft.menu == Some(Menu::Model);
         let panel = open.then(|| self.launch_panel(c, pick, project.as_deref(), cx));
-        Launch { pick: pick.clone(), project, model, detail: (!detail.is_empty()).then(|| detail.join(" \u{b7} ")), panel }
+        Launch { pick: pick.clone(), project, model, detail: (!detail.is_empty()).then(|| detail.join(" \u{b7} ")), mixed: false, panel }
     }
 
     pub(crate) fn rail_tabs(&self, project: Option<&str>, current: &str) -> Vec<RailTab> {
@@ -655,7 +669,7 @@ impl Desktop {
                     })
                 });
             }
-            ComposerEvent::Unsaved(..) => {}
+            ComposerEvent::SettingChanged | ComposerEvent::AccessChanged | ComposerEvent::Unsaved(..) => {}
         }
     }
 

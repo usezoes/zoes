@@ -43,20 +43,29 @@ func (p ticketLaunch) startRun(c *Call, t proto.Ticket) (*proto.TicketRun, error
 	if kind == nil {
 		return nil, fail(orch.CodeInvalid, "Unknown agent "+t.Provider)
 	}
-	run := proto.TicketRun{}
+	var run proto.TicketRun
 	if t.Run != nil {
 		run = *t.Run
 	}
+	curModel, _ := t.EffectiveModelEffort()
 	if p.Model != nil {
-		run.Model = *p.Model
+		nextModel := strings.TrimSpace(*p.Model)
+		if nextModel != curModel && p.Effort == nil {
+			run.Effort, run.EffortOverride = "", true
+		}
+		run.Model, run.ModelOverride = nextModel, true
+		if nextModel != curModel {
+			run.Options = nil
+		}
 	}
 	if p.Effort != nil {
-		run.Effort = *p.Effort
+		run.Effort, run.EffortOverride = strings.TrimSpace(*p.Effort), true
 	}
 	if p.Plan != nil {
 		run.Plan = *p.Plan
 	}
-	if err := launch.ValidSwitch(t.Provider, run.Model, run.Effort); err != nil {
+	effModel, effEffort := (proto.Ticket{Provider: t.Provider, Model: t.Model, Effort: t.Effort, Run: &run}).EffectiveModelEffort()
+	if err := launch.ValidSwitch(t.Provider, effModel, effEffort); err != nil {
 		return nil, fail(orch.CodeInvalid, err.Error())
 	}
 	if run.Plan && !kind.Plan {
@@ -102,16 +111,16 @@ func ticketSave(ctx context.Context, c *Call) (any, error) {
 	if err := c.args(&p); err != nil {
 		return nil, err
 	}
-	if !p.Start && p.ticketLaunch != (ticketLaunch{}) {
-		return nil, fail(orch.CodeInvalid, "Give model, effort or plan only when starting a ticket")
+	if !p.Start && p.Plan != nil {
+		return nil, fail(orch.CodeInvalid, "Give plan only when starting a ticket")
 	}
 	b, err := tickets(c)
 	if err != nil {
 		return nil, err
 	}
 	if p.Numbers != nil {
-		if p.Number != nil || p.Title != nil || p.Prompt != nil || p.Base != nil || p.Start || p.Priority == nil && p.Agent == nil && p.Labels == nil {
-			return nil, fail(orch.CodeInvalid, "With numbers give only priority, agent or labels and the project scope")
+		if p.Number != nil || p.Title != nil || p.Prompt != nil || p.Base != nil || p.Start || p.Priority == nil && p.Agent == nil && p.Model == nil && p.Effort == nil && p.Labels == nil {
+			return nil, fail(orch.CodeInvalid, "With numbers give only priority, agent, model, effort or labels and the project scope")
 		}
 		return p.batch(c, b, "save", func(edit board.Editor, t proto.Ticket, _ map[int64]proto.Ticket) error {
 			_, err := p.save(c, edit, t, t.Folder)
@@ -176,6 +185,19 @@ func (p ticketEdits) save(c *Call, edit board.Editor, was proto.Ticket, folder s
 	set(&t.Prompt, p.Prompt)
 	set(&t.Provider, p.Agent)
 	set(&t.Base, p.Base)
+	if p.Agent != nil && t.Provider != was.Provider {
+		if p.Model == nil {
+			t.Model = ""
+		}
+		if p.Effort == nil {
+			t.Effort = ""
+		}
+	}
+	set(&t.Model, p.Model)
+	if p.Model != nil && t.Model != was.Model && p.Effort == nil {
+		t.Effort = ""
+	}
+	set(&t.Effort, p.Effort)
 	if p.Priority != nil {
 		t.Priority = *p.Priority
 	}
@@ -191,8 +213,14 @@ func (p ticketEdits) save(c *Call, edit board.Editor, was proto.Ticket, folder s
 		}
 		t.Provider = cmp.Or(t.Provider, c.Caller.Provider)
 	}
-	if t.Folder != was.Folder || t.Provider != was.Provider || t.Base != was.Base {
+	if err := launch.ValidSwitch(t.Provider, t.Model, t.Effort); err != nil {
+		return t, fail(orch.CodeInvalid, err.Error())
+	}
+	switch {
+	case t.Folder != was.Folder || t.Provider != was.Provider || t.Base != was.Base:
 		t.Run = nil
+	case t.Model != was.Model || t.Effort != was.Effort:
+		t.Run = t.Run.AfterSettingsChange(was, t)
 	}
 	if p.Start {
 		run, err := p.startRun(c, t)

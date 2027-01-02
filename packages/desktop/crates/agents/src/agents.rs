@@ -507,6 +507,10 @@ impl Agents {
         self.local_can(crate::caps::BOARD_RUN_CAP)
     }
 
+    pub fn board_model_offered(&self) -> bool {
+        self.local_can(crate::caps::BOARD_MODEL_CAP)
+    }
+
     pub fn board_comments_offered(&self) -> bool {
         self.local_can(crate::caps::BOARD_COMMENTS_CAP)
     }

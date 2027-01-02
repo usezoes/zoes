@@ -87,6 +87,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Drop to queue", "放下以加入队列"),
     ("Drop to set up its session — nothing runs until you send", "放下以设置其会话——发送前不会运行任何内容"),
     ("Each ticket’s base", "各工单的基准"),
+    ("Each ticket’s model", "各工单的模型"),
     ("Edit", "编辑"),
     ("Enter a pull request number or URL", "输入拉取请求编号或 URL"),
     ("Existing worktree", "现有工作树"),

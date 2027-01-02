@@ -201,3 +201,33 @@ func TestAChatReadsBackAnAttachmentOnTheOwnersBoard(t *testing.T) {
 	}
 	ticketTurn(p, id, fmt.Sprintf(`read {"number":1,"fileId":%d}`, file.ID), `"name":"log.txt"`, `"data":"bG9n"`)
 }
+
+func TestATicketCarriesItsModelAndEffortThroughBoardSave(t *testing.T) {
+	h := Start(t, launchReady(""))
+	old := h.Owner(proto.CapBoard)
+	draft := ticketDraft(h, "refactor auth")
+	draft["model"] = "opus"
+	draft["effort"] = "high"
+	if e := old.Board("save", "s0", map[string]any{"ticket": draft}); e.Type != "error" || e.Code != proto.CodeInvalidTicket {
+		t.Fatalf("without CapBoardModel got %s", e.Raw)
+	}
+	o := h.Owner(proto.CapBoard, proto.CapBoardModel)
+	if a := o.Board("save", "s1", map[string]any{"ticket": draft}); a.Type != "ack" {
+		t.Fatalf("got %s", a.Raw)
+	}
+	saved := o.WaitTicket("ticket with model and effort", func(x proto.Ticket) bool { return x.Title == "refactor auth" })
+	if saved.Model != "opus" || saved.Effort != "high" {
+		t.Fatalf("got %+v", saved)
+	}
+	// An older client without CapBoardModel editing title/priority keeps the saved model and effort.
+	legacy := ticketDraft(h, "refactor auth v2")
+	legacy["id"] = saved.ID
+	legacy["priority"] = 2
+	if a := old.Board("save", "s2", map[string]any{"ticket": legacy}); a.Type != "ack" {
+		t.Fatalf("legacy edit got %s", a.Raw)
+	}
+	kept := o.WaitTicket("legacy edit keeps model", func(x proto.Ticket) bool { return x.ID == saved.ID && x.Title == "refactor auth v2" })
+	if kept.Priority != 2 || kept.Model != "opus" || kept.Effort != "high" {
+		t.Fatalf("legacy edit lost model/effort: %+v", kept)
+	}
+}

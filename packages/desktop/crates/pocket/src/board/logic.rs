@@ -173,6 +173,8 @@ pub(crate) enum Surface {
 pub(crate) enum Field {
     Project,
     Agent,
+    Model,
+    Effort,
     Priority,
     Labels,
     Base,
@@ -389,7 +391,7 @@ impl Filters {
                 && self.base.keeps(|b| *b == t.base)
                 && (words.is_empty() || {
                     let key = ticket_key(&crate::util::basename(&t.folder), t.number).unwrap_or_default();
-                    crate::palette::matches(&words, &[&key, &t.title, &t.prompt, &t.base, &crate::util::basename(&t.worktree)])
+                    crate::palette::matches(&words, &[&key, &t.title, &t.prompt, &t.model, &t.effort, &t.base, &crate::util::basename(&t.worktree)])
                 })
         }
     }
@@ -744,6 +746,8 @@ pub(crate) enum Action {
     Priority,
     Labels,
     Agent,
+    Model,
+    Effort,
     Project,
     Select,
     Deselect,
@@ -821,7 +825,7 @@ pub(crate) fn change_reaches(col: Col, action: Action) -> bool {
         Action::Start => col == Col::Todo,
         Action::Close => matches!(col, Col::Todo | Col::Queued | Col::NeedsYou | Col::Done | Col::InReview),
         Action::Priority | Action::Labels => !col.finished(),
-        Action::Agent | Action::Project | Action::SetStatus => col.lifts(),
+        Action::Agent | Action::Model | Action::Effort | Action::Project | Action::SetStatus => col.lifts(),
         Action::Queue => col == Col::Todo,
         Action::MoveBack => col == Col::Queued,
         _ => false,
@@ -834,6 +838,8 @@ pub(crate) fn action_field(action: Action) -> Option<Field> {
         Action::Priority => Some(Field::Priority),
         Action::Labels => Some(Field::Labels),
         Action::Agent => Some(Field::Agent),
+        Action::Model => Some(Field::Model),
+        Action::Effort => Some(Field::Effort),
         Action::Project => Some(Field::Project),
         _ => None,
     }
@@ -957,6 +963,8 @@ mod tests {
             title: id.into(),
             prompt: "do".into(),
             provider: "claude".into(),
+            model: String::new(),
+            effort: String::new(),
             folder: "/repo".into(),
             base: String::new(),
             state,

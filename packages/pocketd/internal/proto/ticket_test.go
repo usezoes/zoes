@@ -47,6 +47,10 @@ func TestATicketNeedsATitleAPromptAKnownAgentAndAFolder(t *testing.T) {
 		"spaced label":   func(x *Ticket) { x.Labels = []string{" Bug "} },
 		"repeated label": func(x *Ticket) { x.Labels = []string{"Bug", "Bug"} },
 		"base flag":      func(x *Ticket) { x.Base = "--force" },
+		"model flag":     func(x *Ticket) { x.Model = "--bad" },
+		"spaced model":   func(x *Ticket) { x.Model = " opus " },
+		"effort flag":    func(x *Ticket) { x.Effort = "--high" },
+		"spaced effort":  func(x *Ticket) { x.Effort = " high " },
 	} {
 		bad := ok
 		change(&bad)
@@ -69,8 +73,15 @@ func TestOnlyTicketsWithWorkInHandHoldASlot(t *testing.T) {
 
 func TestDecodeTicketRefusesFieldsAClientMayNotSet(t *testing.T) {
 	var dst *Ticket
-	if !decodeTicket(json.RawMessage(`{"title":"T","prompt":"P","provider":"claude","folder":"/app"}`), &dst) || dst.Title != "T" {
+	if !decodeTicket(json.RawMessage(`{"title":"T","prompt":"P","provider":"claude","model":"opus","effort":"high","folder":"/app"}`), &dst) || dst.Title != "T" || dst.Model != "opus" || dst.Effort != "high" {
 		t.Fatal("refused a good draft")
+	}
+	var explicit *Ticket
+	if !decodeTicket(json.RawMessage(`{"title":"T","prompt":"P","provider":"claude","model":"opus","effort":"high","folder":"/app","run":{"model":"","effort":""}}`), &explicit) || explicit.Run == nil || !explicit.Run.ModelOverride || !explicit.Run.EffortOverride {
+		t.Fatalf("explicit empty run override not tracked: %+v", explicit)
+	}
+	if m, e := explicit.EffectiveModelEffort(); m != "" || e != "" {
+		t.Fatalf("got %q %q", m, e)
 	}
 	for _, raw := range []string{
 		`{"title":"T","prompt":"P","provider":"claude","folder":"/app","state":"live"}`,

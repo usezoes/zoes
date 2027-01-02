@@ -1,5 +1,5 @@
 use super::logic::{Action, Col, Row, Slot, action_field, activity, change_reaches, col_note, column, stuck_head};
-use super::parts::{agent_mark, col_heading, note_kind, project_mark};
+use super::parts::{col_heading, note_kind, project_mark};
 use super::{Board, BoardEvent};
 use crate::util::{ago, now_ms};
 use agents::tickets::Ticket;
@@ -123,8 +123,7 @@ impl Board {
         let (picked, at_cursor) = (self.selection.picked.contains(&t.id), self.selection.cursor.as_ref() == Some(&t.id));
         let quick = quick.map(|q| if at_cursor { q } else { q.opacity(0.).group_hover("ticket-row", |s| s.opacity(1.)) });
         let project = props.project.then(|| self.row_prop(t, Action::Project, cell().child(project_mark(self.repo_name(&t.folder))), cx));
-        let agent =
-            props.agent.then(|| self.row_prop(t, Action::Agent, cell().min_w(px(72.)).child(agent_mark(&t.provider, self.agent_name(&t.provider))), cx));
+        let agent = props.agent.then(|| self.row_prop(t, Action::Agent, cell().min_w(px(72.)).max_w(px(190.)).child(self.ticket_agent_mark(t)), cx));
         let row = div()
             .id(SharedString::from(format!("ticket-row-{}", t.id)))
             .group("ticket-row")

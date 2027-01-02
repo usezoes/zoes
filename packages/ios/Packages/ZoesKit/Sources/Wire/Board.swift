@@ -4,6 +4,9 @@ public struct Ticket: Codable, Hashable, Sendable, Identifiable {
     public var title: String
     public var prompt: String
     public var provider: ProviderId
+    /// Model and effort starting the ticket's session; absent leaves them to the agent.
+    public var model: String?
+    public var effort: String?
     public var folder: String
     /// The branch its worktree starts from; absent is the project's default.
     public var base: String?
@@ -27,7 +30,8 @@ public struct Ticket: Codable, Hashable, Sendable, Identifiable {
     public var labels: [String]?
 
     public init(
-        id: String, title: String, prompt: String, provider: ProviderId, folder: String, base: String? = nil, state: String, order: Int,
+        id: String, title: String, prompt: String, provider: ProviderId, model: String? = nil, effort: String? = nil, folder: String,
+        base: String? = nil, state: String, order: Int,
         status: String? = nil, why: String? = nil, agentId: String? = nil, terminalId: String? = nil, worktree: String? = nil,
         createdAt: Int, changedAt: Int, closedAt: Int? = nil, closedWhy: String? = nil, relaunch: Bool? = nil, number: Int? = nil,
         priority: Int? = nil, labels: [String]? = nil
@@ -36,6 +40,8 @@ public struct Ticket: Codable, Hashable, Sendable, Identifiable {
         self.title = title
         self.prompt = prompt
         self.provider = provider
+        self.model = model
+        self.effort = effort
         self.folder = folder
         self.base = base
         self.state = state
@@ -74,18 +80,22 @@ extension ClientMessage {
         public var title: String
         public var prompt: String
         public var provider: ProviderId
+        public var model: String?
+        public var effort: String?
         public var folder: String
         public var base: String?
         public var priority: Int?
         public var labels: [String]?
         public init(
-            id: String? = nil, title: String, prompt: String, provider: ProviderId, folder: String, base: String? = nil, priority: Int? = nil,
-            labels: [String]? = nil
+            id: String? = nil, title: String, prompt: String, provider: ProviderId, model: String? = nil, effort: String? = nil, folder: String,
+            base: String? = nil, priority: Int? = nil, labels: [String]? = nil
         ) {
             self.id = id
             self.title = title
             self.prompt = prompt
             self.provider = provider
+            self.model = model
+            self.effort = effort
             self.folder = folder
             self.base = base
             self.priority = priority

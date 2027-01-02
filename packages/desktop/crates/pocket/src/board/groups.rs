@@ -211,7 +211,7 @@ impl Board {
                     draft.set_folder(project.clone());
                     cx.emit(BoardEvent::LoadBranches { surface: Surface::Composer, folder: project.clone() });
                 }
-                GroupKey::Agent(agent) => draft.provider = agent.clone(),
+                GroupKey::Agent(agent) => draft.set_provider(agent.clone()),
                 GroupKey::Priority(priority) => draft.priority = *priority,
                 GroupKey::All => {}
             }

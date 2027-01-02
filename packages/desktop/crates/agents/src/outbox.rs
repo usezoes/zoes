@@ -773,6 +773,8 @@ mod tests {
                 title: "T".into(),
                 prompt: "P".into(),
                 provider: "claude".into(),
+                model: String::new(),
+                effort: String::new(),
                 folder: "/app".into(),
                 base: String::new(),
                 priority: 0,

@@ -162,17 +162,18 @@ pub(super) fn project_mark(name: String) -> Div {
         .child(div().min_w_0().truncate().child(name))
 }
 
-/// A ticket's agent: its brand mark and name.
-pub(super) fn agent_mark(provider: &str, name: String) -> Div {
+/// A ticket's agent: its brand mark, name (or chosen model), and optional effort.
+pub(super) fn agent_mark(provider: &str, name: String, detail: Option<String>) -> Div {
     div()
+        .min_w_0()
         .flex()
-        .flex_none()
         .items_center()
         .gap(px(5.))
         .text_size(px(11.5))
         .text_color(TEXT_3)
         .child(theme::provider_icon(provider, 12., theme::provider_color(provider)))
         .child(div().min_w_0().truncate().child(name))
+        .children(detail.map(|effort| div().flex_none().whitespace_nowrap().text_color(TEXT_4).child(format!("· {effort}"))))
 }
 
 /// A needs-you note's mark, its word, and the word's colour; none for a quiet line.

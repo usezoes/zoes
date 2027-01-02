@@ -10,6 +10,7 @@ pub(super) const BOARD_COMMENT_FILES_CAP: &str = "board-comment-files.v1";
 pub(super) const BOARD_COMMENT_STORAGE_CAP: &str = "board-comment-files.v2";
 pub(super) const BOARD_PICK_CAP: &str = "board-pick.v1";
 pub(super) const BOARD_LABELS_CAP: &str = "board-labels.v1";
+pub(super) const BOARD_MODEL_CAP: &str = "board-model.v1";
 pub(super) const LOCALS_CAP: &str = "locals.v1";
 pub(super) const FORK_CAP: &str = "fork.v1";
 pub(super) const ACCOUNTS_CAP: &str = "accounts.v1";
@@ -28,7 +29,7 @@ pub(super) const SANDBOX_CAP: &str = "sandbox.v1";
 pub(super) const SUGGEST_CAP: &str = "suggest.v1";
 
 /// What this client understands beyond protocol 3.
-pub(super) const CAPS: [&str; 44] = [
+pub(super) const CAPS: [&str; 45] = [
     PAIR_CAP,
     "session-move.v1",
     "scopes.v1",
@@ -45,6 +46,7 @@ pub(super) const CAPS: [&str; 44] = [
     BOARD_COMMENT_STORAGE_CAP,
     BOARD_PICK_CAP,
     BOARD_LABELS_CAP,
+    BOARD_MODEL_CAP,
     LOCALS_CAP,
     FORK_CAP,
     ACCOUNTS_CAP,
@@ -96,6 +98,7 @@ fn shared_desktop_capabilities_match_the_wire_contract() {
             "board-comment-files.v2",
             "board-pick.v1",
             "board-labels.v1",
+            "board-model.v1",
             "locals.v1",
             "fork.v1",
             "accounts.v1",

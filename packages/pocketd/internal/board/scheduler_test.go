@@ -75,6 +75,38 @@ func TestAStartAgainReusesTheWorktree(t *testing.T) {
 	}
 }
 
+func TestSpecUsesTicketModelAndEffortUnlessRunOverridesThem(t *testing.T) {
+	x := draft("a")
+	x.Model, x.Effort = "opus", "high"
+	if spec := Spec(x, "0123456789"); spec.Model != "opus" || spec.Effort != "high" {
+		t.Fatalf("from ticket: %+v", spec)
+	}
+	x.Run = &proto.TicketRun{Access: "ask"}
+	if spec := Spec(x, "0123456789"); spec.Model != "opus" || spec.Effort != "high" || spec.Access != "ask" {
+		t.Fatalf("with access-only run: %+v", spec)
+	}
+	x.Run = &proto.TicketRun{Model: "haiku"}
+	if spec := Spec(x, "0123456789"); spec.Model != "haiku" || spec.Effort != "" {
+		t.Fatalf("model override should drop old effort: %+v", spec)
+	}
+	x.Run = &proto.TicketRun{Model: "sonnet", Effort: "medium"}
+	if spec := Spec(x, "0123456789"); spec.Model != "sonnet" || spec.Effort != "medium" {
+		t.Fatalf("run override: %+v", spec)
+	}
+	x.Run = &proto.TicketRun{EffortOverride: true}
+	if spec := Spec(x, "0123456789"); spec.Model != "opus" || spec.Effort != "" {
+		t.Fatalf("explicit empty effort override: %+v", spec)
+	}
+	x.Run = &proto.TicketRun{ModelOverride: true, EffortOverride: true}
+	if spec := Spec(x, "0123456789"); spec.Model != "" || spec.Effort != "" {
+		t.Fatalf("explicit empty model and effort override: %+v", spec)
+	}
+	x.Run = &proto.TicketRun{ModelOverride: true}
+	if spec := Spec(x, "0123456789"); spec.Model != "" || spec.Effort != "" {
+		t.Fatalf("explicit empty model override should drop saved effort: %+v", spec)
+	}
+}
+
 type world struct {
 	mu     sync.Mutex
 	result launch.Result

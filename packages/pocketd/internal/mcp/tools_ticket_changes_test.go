@@ -211,17 +211,67 @@ func TestChatTicketLaunchChoicesReachTheScheduler(t *testing.T) {
 	f.ok(t, "zoes_ticket_save", `{"prompt":"one","start":true,"model":"opus","effort":"high","plan":true}`)
 	n := f.add(t, "api", "two")
 	f.ok(t, "zoes_ticket_set", fmt.Sprintf(`{"numbers":[%d],"action":"start","model":"opus","effort":"high","plan":true}`, n))
+	saved := f.ok(t, "zoes_ticket_save", `{"prompt":"three","model":"sonnet","effort":"medium"}`)
+	if saved["model"] != "sonnet" || saved["effort"] != "medium" {
+		t.Fatalf("saved draft: %v", saved)
+	}
+	three := int64(saved["number"].(float64))
+	switched := f.ok(t, "zoes_ticket_save", fmt.Sprintf(`{"number":%d,"model":"haiku"}`, three))
+	if switched["model"] != "haiku" || switched["effort"] != nil {
+		t.Fatalf("model switch should clear effort: %v", switched)
+	}
+	f.ok(t, "zoes_ticket_save", fmt.Sprintf(`{"number":%d,"model":"sonnet","effort":"medium"}`, three))
+	f.ok(t, "zoes_ticket_set", fmt.Sprintf(`{"numbers":[%d],"action":"start"}`, three))
 	claimed := b.Claim(time.Now())
-	if len(claimed) != 2 {
+	if len(claimed) != 3 {
 		t.Fatal(claimed)
 	}
-	for _, x := range claimed {
+	for _, x := range claimed[:2] {
 		spec := board.Spec(x, "request")
 		if !spec.Plan || spec.Effort != "high" || spec.Model != "opus" || spec.Access != "ask" {
 			t.Errorf("launch: %+v", spec)
 		}
 	}
-	for _, args := range []string{`{"prompt":"test","model":"opus"}`, `{"prompt":"test","start":true,"agent":"codex","plan":true}`, `{"prompt":"test","start":true,"effort":"invalid"}`, `{"prompt":"test","start":true,"model":"--bad"}`} {
+	if spec := board.Spec(claimed[2], "request"); spec.Model != "sonnet" || spec.Effort != "medium" || spec.Access != "ask" {
+		t.Errorf("saved ticket launch: %+v", spec)
+	}
+	// Explicit empty overrides in zoes_ticket_set clear saved model/effort in both Spec and viewTicket.
+	four := f.ok(t, "zoes_ticket_save", `{"prompt":"four","model":"opus","effort":"high"}`)
+	fourNum := int64(four["number"].(float64))
+	f.ok(t, "zoes_ticket_set", fmt.Sprintf(`{"numbers":[%d],"action":"start","effort":""}`, fourNum))
+	fourRead := f.ok(t, "zoes_ticket_read", fmt.Sprintf(`{"number":%d}`, fourNum))["ticket"].(map[string]any)
+	if fourRead["model"] != "opus" || fourRead["effort"] != nil {
+		t.Fatalf("viewTicket after explicit empty effort: %v", fourRead)
+	}
+	if spec := board.Spec(ticketOf(t, b, fourNum), "request"); spec.Model != "opus" || spec.Effort != "" {
+		t.Fatalf("spec after explicit empty effort: %+v", spec)
+	}
+	five := f.ok(t, "zoes_ticket_save", `{"prompt":"five","model":"opus","effort":"high"}`)
+	fiveNum := int64(five["number"].(float64))
+	f.ok(t, "zoes_ticket_set", fmt.Sprintf(`{"numbers":[%d],"action":"start","model":"","effort":""}`, fiveNum))
+	fiveRead := f.ok(t, "zoes_ticket_read", fmt.Sprintf(`{"number":%d}`, fiveNum))["ticket"].(map[string]any)
+	if fiveRead["model"] != nil || fiveRead["effort"] != nil {
+		t.Fatalf("viewTicket after explicit empty model+effort: %v", fiveRead)
+	}
+	if spec := board.Spec(ticketOf(t, b, fiveNum), "request"); spec.Model != "" || spec.Effort != "" {
+		t.Fatalf("spec after explicit empty model+effort: %+v", spec)
+	}
+	// Editing effort on a queued ticket with a reviewed Run preserves PR, plan, and access.
+	f.host.parent.Access = "full"
+	six, err := b.Save(proto.Ticket{
+		Title: "Six", Prompt: "six", Provider: "claude", Model: "opus", Effort: "low", Folder: f.host.parent.Tree,
+		Run: &proto.TicketRun{Model: "opus", Effort: "low", PR: "12", Plan: true, Access: "ask"},
+	}, true, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ok(t, "zoes_ticket_save", fmt.Sprintf(`{"number":%d,"effort":"high"}`, six.Number))
+	sixSpec := board.Spec(ticketOf(t, b, six.Number), "request")
+	if sixSpec.Model != "opus" || sixSpec.Effort != "high" || !sixSpec.Plan || sixSpec.Access != "ask" || sixSpec.Checkout.New == nil || sixSpec.Checkout.New.PR != "12" {
+		t.Fatalf("effort edit lost reviewed run settings: %+v", sixSpec)
+	}
+	f.host.parent.Access = "ask"
+	for _, args := range []string{`{"prompt":"test","plan":true}`, `{"prompt":"test","effort":"invalid"}`, `{"prompt":"test","model":"--bad"}`, `{"prompt":"test","start":true,"agent":"codex","plan":true}`, `{"prompt":"test","start":true,"effort":"invalid"}`, `{"prompt":"test","start":true,"model":"--bad"}`} {
 		if sc, failed := f.call(t, "zoes_ticket_save", args); !failed {
 			t.Errorf("accepted %s: %v", args, sc)
 		}

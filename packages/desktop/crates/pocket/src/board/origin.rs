@@ -35,6 +35,8 @@ mod tests {
             title: "Fix flaky login test".into(),
             prompt: String::new(),
             provider: "claude".into(),
+            model: String::new(),
+            effort: String::new(),
             folder: "/repo".into(),
             base: String::new(),
             state: State::Live,

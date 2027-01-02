@@ -3,7 +3,9 @@ use super::logic::{Action, Col, Field, Surface, column, opens, priority_name};
 use super::parts::{priority_glyph, status_glyph};
 use super::preview::DetailEvent;
 use super::{Board, BoardEvent, Menu};
+use crate::models::effort_label;
 use crate::util::{ago_long, now_ms};
+use agents::providers;
 use agents::tickets::Ticket;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -179,6 +181,8 @@ impl Board {
         let element = match property {
             Property::Status => "detail-status",
             Property::Field(Field::Priority) => "detail-priority",
+            Property::Field(Field::Model) => "detail-model",
+            Property::Field(Field::Effort) => "detail-effort",
             _ => "detail-labels",
         };
         let marker = matches!(property, Property::Status).then(|| {
@@ -234,6 +238,53 @@ impl Board {
         } else {
             self.clickable_property(ticket, Property::Field(Field::Labels), labels, cx).into_any_element()
         };
+        let run = detail.and_then(|d| d.run.as_ref());
+        let has_live_model = !col.lifts() && run.and_then(|r| r.model.as_ref()).is_some();
+        let model_row = if !self.side.model_offered || has_live_model {
+            None
+        } else if editing {
+            Some(property_row("Model", field(self, Field::Model, cx)))
+        } else {
+            let value = property_value().child(icon("cpu", 12., TEXT_2)).child(self.model_display_name(&ticket.provider, &ticket.model));
+            let value = if col.lifts() {
+                self.clickable_property(ticket, Property::Field(Field::Model), value, cx).into_any_element()
+            } else {
+                value.into_any_element()
+            };
+            Some(property_row("Model", value))
+        };
+        let effort_provider = if editing { self.form.picks.values.provider.as_str() } else { ticket.provider.as_str() };
+        let effort_word = providers::known(effort_provider).effort_word;
+        let shown_effort = run.and_then(|r| r.effort.as_deref()).filter(|_| !col.lifts()).unwrap_or(&ticket.effort);
+        let effort_row = if !self.side.model_offered || has_live_model {
+            None
+        } else if editing {
+            self.has_efforts(Surface::Page).then(|| property_row(effort_word, field(self, Field::Effort, cx)))
+        } else if detail.is_some_and(|d| !d.efforts.is_empty()) || !shown_effort.is_empty() {
+            let label = if shown_effort.is_empty() { i18n::t("Agent default").to_string() } else { i18n::t(&effort_label(shown_effort)).to_string() };
+            let value = property_value().child(icon("bulb", 12., TEXT_2)).child(label);
+            let value = if col.lifts() {
+                self.clickable_property(ticket, Property::Field(Field::Effort), value, cx).into_any_element()
+            } else {
+                value.into_any_element()
+            };
+            Some(property_row(effort_word, value))
+        } else {
+            None
+        };
+        let live_model = has_live_model.then(|| {
+            let run = run?;
+            let model = run.model.as_ref()?;
+            let effort = run.effort.as_deref().map(|e| i18n::t(&effort_label(e)).to_string());
+            let options = [effort.as_deref(), run.access.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+            Some(property_row(
+                "Model",
+                property_value()
+                    .child(theme::provider_icon(&ticket.provider, 13., TEXT_2))
+                    .child(agents::model_name(model))
+                    .children((!options.is_empty()).then(|| div().text_color(TEXT_3).child(format!("· {options}")))),
+            ))
+        });
         div()
             .flex()
             .flex_col()
@@ -241,6 +292,8 @@ impl Board {
             .child(property_row("Priority", priority))
             .child(property_row("Labels", labels))
             .child(property_row("Agent", if editing { field(self, Field::Agent, cx) } else { live_agent }))
+            .children(model_row)
+            .children(effort_row)
             .child(property_row("Project", if editing { field(self, Field::Project, cx) } else { live_project }))
             .child(property_row("Base", if editing { field(self, Field::Base, cx) } else { live_base }))
             .child(property_row("Branch", branch))
@@ -249,17 +302,7 @@ impl Board {
                     .filter(|_| extra.branch.is_some())
                     .map(|d| property_row("Machine", property_value().font_family(MONO).text_size(px(12.)).child(d.machine.clone()))),
             )
-            .children(detail.and_then(|d| d.run.as_ref()).and_then(|run| {
-                let model = run.model.as_ref()?;
-                let options = [run.effort.as_deref(), run.access.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-                Some(property_row(
-                    "Model",
-                    property_value()
-                        .child(theme::provider_icon(&ticket.provider, 13., TEXT_2))
-                        .child(agents::model_name(model))
-                        .children((!options.is_empty()).then(|| div().text_color(TEXT_3).child(format!("· {options}")))),
-                ))
-            }))
+            .children(live_model.flatten())
             .children((ticket.changed_at > 0).then(|| property_row("Updated", property_value().child(ago_long(ticket.changed_at, now_ms())))))
             .children(detail_date(ticket.created_at).map(|date| property_row("Created", property_value().child(date))))
     }

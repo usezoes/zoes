@@ -30,10 +30,10 @@ func zoesUsage() string {
        zoes session prompt <id> <text|->
        zoes session close <id>
        zoes session wait [--timeout 30m] <id>
-       zoes ticket create [--project <name|path>] [--provider <agent>] [--base <branch>] [--title <text>] [--start] <prompt|->
+       zoes ticket create [--project <name|path>] [--provider <agent>] [--model <model>] [--effort <level>] [--base <branch>] [--title <text>] [--start] <prompt|->
        zoes ticket list [--json]
        zoes ticket read [--json] <id>
-       zoes ticket update [--title <text>] [--provider <agent>] [--base <branch>] [--prompt <text|->] <id>
+       zoes ticket update [--title <text>] [--provider <agent>] [--model <model>] [--effort <level>] [--base <branch>] [--prompt <text|->] <id>
        zoes ticket delete <id>
        zoes host add [--name <text>] [--json] <ssh-alias>
        zoes setting list [--json] [<word>...]
@@ -595,14 +595,16 @@ func (c *client) settle(id string) {
 }
 
 type newTicket struct {
-	project, provider, base, title, prompt string
-	start                                  bool
+	project, provider, model, effort, base, title, prompt string
+	start                                                 bool
 }
 
 func parseTicket(flags *flag.FlagSet, args []string) (newTicket, error) {
 	var n newTicket
 	flags.StringVar(&n.project, "project", "", "")
 	flags.StringVar(&n.provider, "provider", "claude", "")
+	flags.StringVar(&n.model, "model", "", "")
+	flags.StringVar(&n.effort, "effort", "", "")
 	flags.StringVar(&n.base, "base", "", "")
 	flags.StringVar(&n.title, "title", "", "")
 	flags.BoolVar(&n.start, "start", false, "")
@@ -629,7 +631,7 @@ func ticketFor(list []proto.Project, cwd string, n newTicket) (proto.Ticket, err
 		return proto.Ticket{}, err
 	}
 	prompt := strings.TrimSpace(n.prompt)
-	t := proto.Ticket{Title: cmp.Or(n.title, firstLine(prompt)), Prompt: prompt, Provider: n.provider, Folder: p.Path, Base: n.base}
+	t := proto.Ticket{Title: cmp.Or(n.title, firstLine(prompt)), Prompt: prompt, Provider: n.provider, Model: n.model, Effort: n.effort, Folder: p.Path, Base: n.base}
 	if !t.Valid() {
 		return t, errBadTicket
 	}
@@ -661,9 +663,25 @@ func ticketCreateCmd(flags *flag.FlagSet, args []string, w io.Writer) error {
 	return err
 }
 
-func (c *client) saveTicket(t proto.Ticket, start bool) (string, error) {
+func ticketSaveDraft(t proto.Ticket) map[string]any {
 	draft := map[string]any{"id": t.ID, "title": t.Title, "prompt": t.Prompt, "provider": t.Provider, "folder": t.Folder, "base": t.Base}
-	raw, err := c.call("ack", map[string]any{"type": "board.save", "ticket": draft, "start": start})
+	if t.Model != "" {
+		draft["model"] = t.Model
+	}
+	if t.Effort != "" {
+		draft["effort"] = t.Effort
+	}
+	if t.Priority != 0 {
+		draft["priority"] = t.Priority
+	}
+	if len(t.Labels) > 0 {
+		draft["labels"] = t.Labels
+	}
+	return draft
+}
+
+func (c *client) saveTicket(t proto.Ticket, start bool) (string, error) {
+	raw, err := c.call("ack", map[string]any{"type": "board.save", "ticket": ticketSaveDraft(t), "start": start})
 	if err != nil {
 		return "", err
 	}
@@ -755,7 +773,7 @@ func ticketReadCmd(flags *flag.FlagSet, args []string, w io.Writer) error {
 // parseTicketEdit returns the ticket's id and only the fields the command set,
 // so an empty --base clears the base and a flag left out keeps its value.
 func parseTicketEdit(flags *flag.FlagSet, args []string) (string, map[string]string, error) {
-	for _, field := range []string{"title", "provider", "base", "prompt"} {
+	for _, field := range []string{"title", "provider", "model", "effort", "base", "prompt"} {
 		flags.String(field, "", "")
 	}
 	pos, err := positional(flags, args)
@@ -768,10 +786,23 @@ func parseTicketEdit(flags *flag.FlagSet, args []string) (string, map[string]str
 }
 
 func editTicket(t proto.Ticket, changes map[string]string) (proto.Ticket, error) {
+	wasProvider, wasModel := t.Provider, t.Model
 	for field, value := range map[string]*string{"title": &t.Title, "provider": &t.Provider, "base": &t.Base, "prompt": &t.Prompt} {
 		if to, set := changes[field]; set {
 			*value = to
 		}
+	}
+	if t.Provider != wasProvider {
+		t.Model, t.Effort = "", ""
+	}
+	if to, set := changes["model"]; set {
+		t.Model = to
+		if _, hasEffort := changes["effort"]; !hasEffort && t.Model != wasModel {
+			t.Effort = ""
+		}
+	}
+	if to, set := changes["effort"]; set {
+		t.Effort = to
 	}
 	if !t.Valid() {
 		return t, errBadTicket

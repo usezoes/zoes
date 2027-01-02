@@ -1,9 +1,11 @@
+use super::form_chips::{PickEffort, PickModel};
 use super::logic::{Action, Col, Field, PRIORITIES, action_field, change_reaches, column, menu_items, priority_name, status_actions};
 use super::parts::{priority_glyph, status_glyph};
 use super::values::Values;
 use super::{Board, BoardEvent, Menu};
 use crate::desktop::Desktop;
 use crate::models::listed_agents;
+use agents::providers;
 use agents::tickets::{Status, Ticket};
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -54,6 +56,8 @@ fn action_row(a: Action) -> Option<(&'static str, &'static str, bool)> {
         Action::Priority => ("priority-medium", "Priority", false),
         Action::Labels => ("filter", "Labels", false),
         Action::Agent => ("bot", "Agent", false),
+        Action::Model => ("cpu", "Model", false),
+        Action::Effort => ("bulb", "Effort", false),
         Action::Project => ("folder", "Project", false),
         Action::Select => ("check", "Select", false),
         Action::Deselect => ("x", "Deselect", false),
@@ -68,6 +72,8 @@ pub(crate) enum PropChange {
     Priority(u8),
     Label { label: String, on: bool },
     Agent(String),
+    Model { model: String, efforts: Vec<String> },
+    Effort(String),
     Project(String),
 }
 
@@ -76,7 +82,9 @@ impl PropChange {
         match self {
             PropChange::Priority(p) => v.priority = *p,
             PropChange::Label { label, on } => v.set_label(label, *on),
-            PropChange::Agent(provider) => v.provider = provider.clone(),
+            PropChange::Agent(provider) => v.set_provider(provider.clone()),
+            PropChange::Model { model, efforts } => v.set_model(model.clone(), efforts),
+            PropChange::Effort(effort) => v.effort = effort.clone(),
             PropChange::Project(folder) => v.set_folder(folder.clone()),
         }
     }
@@ -84,16 +92,35 @@ impl PropChange {
 
 impl Desktop {
     /// Saves a change to each ticket, a started one taking only its priority and labels.
-    pub(super) fn set_tickets_props(&mut self, ids: &[String], change: &PropChange, cx: &mut App) {
+    pub(super) fn set_tickets_props(&mut self, ids: &[String], change: &PropChange, cx: &mut Context<Self>) {
+        if let PropChange::Agent(provider) = change {
+            self.load_models_of(provider, cx);
+        }
+        let mut reload_page_branches = None;
         for id in ids {
             let Some(t) = self.agents.board.get(id) else { continue };
+            let editable = column(t).lifts();
             let mut v = Values::of(t);
             change.apply(&mut v);
             let draft = v.draft(&t.title, &t.prompt);
             self.edit_board_ticket(t, draft, cx);
             // The menu can stay open, so the next toggle must build on this one before the daemon echoes it.
             let Some(t) = Arc::make_mut(&mut self.agents.board).tickets.iter_mut().find(|t| t.id == *id) else { continue };
-            (t.priority, t.labels, t.provider, t.folder, t.base) = (v.priority, v.labels, v.provider, v.folder, v.base);
+            if editable {
+                (t.priority, t.labels, t.provider, t.model, t.effort, t.folder, t.base) =
+                    (v.priority, v.labels, v.provider, v.model, v.effort, v.folder, v.base);
+            } else {
+                (t.priority, t.labels) = (v.priority, v.labels);
+            }
+            if editable && self.board.read(cx).page_ticket() == Some(id.as_str()) {
+                self.board.update(cx, |b, _| change.apply(&mut b.form.picks.values));
+                if let PropChange::Project(folder) = change {
+                    reload_page_branches = Some(folder.clone());
+                }
+            }
+        }
+        if let Some(folder) = reload_page_branches {
+            self.load_ticket_branches(super::logic::Surface::Page, folder, cx);
         }
         self.board_changed(cx);
     }
@@ -168,16 +195,42 @@ impl Board {
                     .into_any_element()
                 })
                 .collect(),
+            Field::Model => {
+                let Some(first) = tickets.first() else { return Vec::new() };
+                let current = if all(&|t| t.model == first.model) { first.model.as_str() } else { "" };
+                let ids = ids.clone();
+                let pick: PickModel = Rc::new(move |_, model, efforts, cx| {
+                    cx.emit(BoardEvent::SetProps { ids: ids.to_vec(), change: PropChange::Model { model, efforts } });
+                    cx.emit(BoardEvent::CloseMenus);
+                    cx.notify();
+                });
+                self.model_rows(&first.provider, current, pick, cx)
+            }
+            Field::Effort => {
+                let Some(first) = tickets.first() else { return Vec::new() };
+                let current = if all(&|t| t.effort == first.effort) { first.effort.as_str() } else { "" };
+                let ids = ids.clone();
+                let pick: PickEffort = Rc::new(move |_, effort, cx| {
+                    cx.emit(BoardEvent::SetProps { ids: ids.to_vec(), change: PropChange::Effort(effort) });
+                    cx.emit(BoardEvent::CloseMenus);
+                    cx.notify();
+                });
+                self.effort_rows(&self.side.menu_efforts, current, pick, cx)
+            }
             Field::Base => Vec::new(),
         }
     }
 
-    fn action_rows(&self, items: Vec<Action>, id: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn action_rows(&self, items: Vec<Action>, t: &Ticket, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let id = &t.id;
         items
             .into_iter()
             .enumerate()
             .map(|(i, a)| {
-                let Some((name, label, danger)) = action_row(a) else { return ui::menu_divider().into_any_element() };
+                let Some((name, mut label, danger)) = action_row(a) else { return ui::menu_divider().into_any_element() };
+                if a == Action::Effort {
+                    label = providers::known(&t.provider).effort_word;
+                }
                 let id = id.to_string();
                 let row = if danger { ui::danger_row(("board-action", i), name, label) } else { ui::menu_row(("board-action", i), name, label, None) };
                 row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.act(a, &id, cx))).into_any_element()
@@ -237,12 +290,25 @@ impl Board {
 
     pub(super) fn card_menu(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let status = matches!(self.menu, Some(Menu::Status { .. }));
+        let models = matches!(self.menu, Some(Menu::Card { sub: Some(Field::Model), .. }));
         let (at, rows) = match self.menu.as_ref()? {
             Menu::Card { id, at, sub } => {
                 let t = self.ticket(id)?;
                 let rows = match sub {
                     Some(field) => self.prop_rows(*field, vec![id.clone()], cx),
-                    None => self.action_rows(menu_items(t, self.extra(t).reach, self.selection.picked.contains(id)), id, cx),
+                    None => {
+                        let mut items = menu_items(t, self.extra(t).reach, self.selection.picked.contains(id));
+                        if self.side.model_offered
+                            && let Some(at) = items.iter().position(|a| *a == Action::Agent)
+                        {
+                            let mut extra = vec![Action::Model];
+                            if !self.side.menu_efforts.is_empty() || !t.effort.is_empty() {
+                                extra.push(Action::Effort);
+                            }
+                            items.splice(at + 1..at + 1, extra);
+                        }
+                        self.action_rows(items, t, cx)
+                    }
                 };
                 (at, rows)
             }
@@ -251,12 +317,19 @@ impl Board {
             Menu::Bulk { action, at } => (at, self.prop_rows(action_field(*action)?, self.bulk_ids(*action), cx)),
             _ => return None,
         };
+        let width = if models {
+            280.
+        } else if status {
+            224.
+        } else {
+            210.
+        };
         (!rows.is_empty()).then(|| {
             deferred(
                 anchored()
                     .position(*at)
                     .snap_to_window_with_margin(px(8.))
-                    .child(ui::menu_in("board-menu-in", self.popup("board-menu", if status { 224. } else { 210. }, cx).children(rows))),
+                    .child(ui::menu_in("board-menu-in", self.popup("board-menu", width, cx).max_h(px(360.)).overflow_y_scroll().children(rows))),
             )
             .with_priority(2)
         })

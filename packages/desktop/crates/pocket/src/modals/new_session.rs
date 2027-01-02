@@ -55,6 +55,9 @@ pub struct NewForm {
     detached_plan: Option<bool>,
     /// Board tickets the send starts, shown as cards in the composer.
     pub(crate) tickets: Vec<LaunchTicket>,
+    /// Set once the user explicitly changes the Review model/effort/settings or access picker.
+    pub(crate) ticket_model_changed: bool,
+    pub(crate) ticket_access_changed: bool,
     /// The worktree the page starts its session in, as a top tab of its own, instead of a new checkout.
     pub(crate) here: Option<String>,
     _subs: Vec<Subscription>,
@@ -65,6 +68,7 @@ pub(crate) struct LaunchTicket {
     pub key: Option<String>,
     pub branch: String,
     pub project: String,
+    pub model: String,
     /// Made for this launch rather than picked from the Board.
     pub fresh: bool,
 }
@@ -89,6 +93,7 @@ pub(crate) struct DetachedBoardLaunch {
 pub(crate) enum NewFormEvent {
     Start,
     BackToPullRequests,
+    RemoveTicket(usize),
     Typed,
     Suggest(usize),
     Project(String),
@@ -710,7 +715,19 @@ impl NewForm {
         self.draft.copied = None;
         self.detached_plan = None;
         self.tickets.clear();
+        self.ticket_model_changed = false;
+        self.ticket_access_changed = false;
         self.prompt.update(cx, |s, cx| s.set_value("", window, cx));
+    }
+
+    pub(crate) fn tickets_mixed_models(&self) -> bool {
+        !self.ticket_model_changed
+            && self.tickets.first().is_some_and(|first| {
+                self.tickets.iter().any(|t| {
+                    (t.draft.provider.as_str(), t.draft.model.as_str(), t.draft.effort.as_str())
+                        != (first.draft.provider.as_str(), first.draft.model.as_str(), first.draft.effort.as_str())
+                })
+            })
     }
 
     pub(crate) fn draft_repo(&self) -> Option<&str> {
@@ -759,6 +776,8 @@ impl NewForm {
         self.draft.seed = crate::util::now_ms() as usize;
         self.detached_plan = None;
         self.tickets.clear();
+        self.ticket_model_changed = false;
+        self.ticket_access_changed = false;
         self.field.hide();
         let held = self.composer.read(cx).draft.quotes.clone();
         self.prompt.update(cx, |s, cx| {
@@ -804,6 +823,14 @@ impl NewForm {
                     this.draft.error = Some((title.to_string(), error.clone()));
                     cx.notify();
                 }
+                ComposerEvent::Picked { .. } | ComposerEvent::SettingChanged => {
+                    this.ticket_model_changed = true;
+                    cx.notify();
+                }
+                ComposerEvent::AccessChanged => {
+                    this.ticket_access_changed = true;
+                    cx.notify();
+                }
                 _ => {}
             }),
             cx.observe(&composer, |_, _, cx| cx.notify()),
@@ -845,6 +872,8 @@ impl NewForm {
             side: None,
             detached_plan: None,
             tickets: Vec::new(),
+            ticket_model_changed: false,
+            ticket_access_changed: false,
             here: None,
             _subs,
         }
@@ -899,6 +928,7 @@ impl Desktop {
                 }
             }
             NewFormEvent::BackToPullRequests => self.back_to_pull_requests(window, cx),
+            NewFormEvent::RemoveTicket(i) => self.remove_review_ticket(*i, cx),
             NewFormEvent::Typed => {
                 let (prompt, held) = self.new_form.read_with(cx, |f, cx| (f.prompt.clone(), f.composer.read(cx).draft.quotes.clone()));
                 crate::composer::quotes::retoken(&prompt, &held, cx);
@@ -1542,6 +1572,19 @@ impl Desktop {
         let on_machine = !sandbox.as_ref().is_some_and(|s| s.on);
         let installs = self.sidebar.read(cx).agent_cli.read(cx);
         let runs_here = host.is_none() && !agents::providers::install_command(&pick.provider, cfg!(windows)).is_empty();
+        let mut chips = self.composer_chips(&f.composer, &pick, repo.clone(), cx);
+        if f.tickets_mixed_models() {
+            chips.launch.model = i18n::t("Each ticket’s model").to_string();
+            chips.launch.detail = None;
+            chips.launch.mixed = f.tickets.first().is_some_and(|first| f.tickets.iter().any(|t| t.draft.provider != first.draft.provider));
+            if !f.ticket_access_changed {
+                chips.launch.pick.access.clear();
+            }
+            if f.tickets.iter().any(|t| !self.agents.provider_info(&t.draft.provider).never_asks()) {
+                let app = self.store.agents.access();
+                chips.access = crate::composer::AccessChip::Choices { app: app.into(), choices: crate::composer::launch::access_choices(app) };
+            }
+        }
         Side {
             install: runs_here.then(|| installs.install_row(&pick.provider)),
             install_error: installs.error(&pick.provider).filter(|_| runs_here),
@@ -1560,7 +1603,7 @@ impl Desktop {
             opens: self.agents.opens(),
             idle: self.idle_page(cx),
             background: self.store.appearance.background.clone(),
-            chips: self.composer_chips(&f.composer, &pick, repo, cx),
+            chips,
             attachments: self.store.home().join("attachments"),
             suggest_key: self.suggest_target(Prompt::Launch, cx).map(|t| t.key),
             composer: self.chats.composer.clone(),

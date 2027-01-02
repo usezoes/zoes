@@ -26,6 +26,29 @@ pub(crate) struct Project {
     pub(crate) mark: ui::Mark,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ModelChoice {
+    pub(crate) value: String,
+    pub(crate) name: String,
+    pub(crate) upstream: String,
+    pub(crate) efforts: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct PickModels {
+    pub(crate) model_name: String,
+    pub(crate) efforts: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ModelMenu {
+    pub(crate) provider: String,
+    pub(crate) models: Vec<ModelChoice>,
+    pub(crate) default_efforts: Vec<String>,
+    pub(crate) loading: bool,
+    pub(crate) failure: Option<String>,
+}
+
 #[derive(Default)]
 pub(crate) struct Side {
     pub(crate) extras: HashMap<String, Extra>,
@@ -41,6 +64,16 @@ pub(crate) struct Side {
     pub(crate) composer_repo: bool,
     /// pocketd takes a status picked by hand, which starts nothing.
     pub(crate) pick_offered: bool,
+    /// pocketd keeps per-ticket model and effort choices.
+    pub(crate) model_offered: bool,
+    pub(crate) composer_models: PickModels,
+    pub(crate) page_models: PickModels,
+    /// Display names of models carried by visible tickets, keyed by `(provider, model)`.
+    pub(crate) model_names: HashMap<(String, String), String>,
+    /// Populated only while a Model picker menu is open.
+    pub(crate) model_menu: Option<ModelMenu>,
+    /// Populated only while a card menu is open.
+    pub(crate) menu_efforts: Vec<String>,
     /// Width taken by the sidebar beside the Board.
     pub(crate) beside: f32,
 }
@@ -52,6 +85,7 @@ pub(crate) struct Detail {
     pub(crate) machine: String,
     pub(crate) run: Option<Run>,
     pub(crate) pr: Option<(u32, i64)>,
+    pub(crate) efforts: Vec<String>,
 }
 
 pub(crate) struct Run {

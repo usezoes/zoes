@@ -281,6 +281,7 @@ impl Board {
                     )
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.launch.choices.pick.access = value.clone();
+                        this.launch.choices.override_access = true;
                         this.finish_launch_picker(window, cx);
                     }));
                     rows.push(row.into_any_element());

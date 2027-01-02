@@ -84,6 +84,7 @@ impl Board {
         }
         self.composer.open = !self.composer_is_inline();
         self.composer.title.update(cx, |s, cx| s.focus(window, cx));
+        cx.emit(BoardEvent::LaunchModels(self.composer.picks.values.provider.clone()));
         cx.notify();
     }
 
@@ -277,7 +278,18 @@ impl Board {
                 .child(div().flex_1())
                 .child(close)
         };
-        let fields = hero.then_some(Field::Project).into_iter().chain([Field::Agent, Field::Priority, Field::Labels, Field::Base]);
+        let mut fields = Vec::with_capacity(7);
+        if hero {
+            fields.push(Field::Project);
+        }
+        fields.push(Field::Agent);
+        if self.side.model_offered {
+            fields.push(Field::Model);
+            if self.has_efforts(Surface::Composer) {
+                fields.push(Field::Effort);
+            }
+        }
+        fields.extend([Field::Priority, Field::Labels, Field::Base]);
         let chips = div()
             .px(px(18.))
             .pt(px(6.))
@@ -285,7 +297,16 @@ impl Board {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(div().flex_1().min_w_0().flex().flex_wrap().items_center().gap(px(6.)).children(fields.map(|f| self.field_chip(Surface::Composer, f, cx))))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.))
+                    .children(fields.into_iter().map(|f| self.field_chip(Surface::Composer, f, cx))),
+            )
             .child(slot_meter(self.busy, self.tickets.limit));
         let add = ui::button("board-add", Variant::Secondary, None, i18n::t("Add to To do"))
             .child(compose_keys(if description { "⌥ ↵" } else { "↵" }))
@@ -390,12 +411,16 @@ impl Desktop {
 
     pub(super) fn create_ticket(&mut self, submit: Submit, window: &mut Window, cx: &mut Context<Self>) {
         let is_repo = self.folder_is_repo(self.board.read(cx).composer_folder());
-        let Some(draft) = self.board.read(cx).composer_draft(is_repo, cx) else {
+        let Some(mut draft) = self.board.read(cx).composer_draft(is_repo, cx) else {
             return self.board.update(cx, |b, cx| {
                 b.composer.missing_title = true;
                 b.focus_composer(window, cx);
             });
         };
+        if !self.agents.board_model_offered() {
+            draft.model.clear();
+            draft.effort.clear();
+        }
         if matches!(submit, Submit::Review) {
             return self.review_ticket(draft, window, cx);
         }

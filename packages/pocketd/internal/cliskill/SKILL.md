@@ -17,10 +17,10 @@ zoes session prompt <id> <text|->
 zoes session wait [--timeout 30m] <id>
 zoes session read [--limit 200] [--json] <id>
 zoes session close <id>
-zoes ticket create [--project <name|path>] [--provider <agent>] [--base <branch>] [--title <text>] [--start] <prompt|->
+zoes ticket create [--project <name|path>] [--provider <agent>] [--model <model>] [--effort <level>] [--base <branch>] [--title <text>] [--start] <prompt|->
 zoes ticket list [--json]
 zoes ticket read [--json] <id>
-zoes ticket update [--title <text>] [--provider <agent>] [--base <branch>] [--prompt <text|->] <id>
+zoes ticket update [--title <text>] [--provider <agent>] [--model <model>] [--effort <level>] [--base <branch>] [--prompt <text|->] <id>
 zoes ticket delete <id>
 zoes setting list [--json] [<word>...]
 zoes setting get [--json] <key>

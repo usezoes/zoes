@@ -237,7 +237,11 @@ impl Desktop {
         self.board.update(cx, |b, _| b.track_undo(request, Some(i18n::tf("Moved {} to {}", &[&key, name])), undo));
     }
 
-    pub(super) fn edit_board_ticket(&self, ticket: &Ticket, draft: TicketDraft, cx: &mut App) {
+    pub(super) fn edit_board_ticket(&self, ticket: &Ticket, mut draft: TicketDraft, cx: &mut App) {
+        if !self.agents.board_model_offered() {
+            draft.model.clear();
+            draft.effort.clear();
+        }
         let before = ticket_draft(ticket);
         if before == draft {
             return;

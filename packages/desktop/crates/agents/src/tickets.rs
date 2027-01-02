@@ -73,6 +73,10 @@ pub struct Ticket {
     pub title: String,
     pub prompt: String,
     pub provider: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub effort: String,
     pub folder: String,
     #[serde(default)]
     pub base: String,
@@ -134,6 +138,10 @@ pub struct TicketDraft {
     pub title: String,
     pub prompt: String,
     pub provider: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub model: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub effort: String,
     pub folder: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub base: String,

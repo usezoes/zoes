@@ -1,0 +1,1 @@
+{"type":"board.save","id":"b3","ticket":{"title":"Refactor auth flow","prompt":"Split token refresh into its own helper.","provider":"claude","model":"opus","effort":"high","folder":"/Users/me/dev/pocket"},"start":false}

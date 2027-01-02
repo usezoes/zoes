@@ -41,6 +41,8 @@ pub(crate) enum ComposerEvent {
     ModelsOpened { provider: String, project: Option<String> },
     Viewed(&'static str),
     Picked { entry: model_menu::Entry, selection: model_menu::Selection, from: LaunchPick, project: Option<String> },
+    SettingChanged,
+    AccessChanged,
     Starred(model_menu::Entry),
     Attach,
     Unsaved(&'static str, String),
@@ -84,7 +86,10 @@ impl Composer {
         let trigger = launch::access_chip("composer-access", open, &pick.access, app, |this: &mut Self, cx| _ = this.toggle(Menu::Access, cx), cx);
         let menu = open.then(|| {
             let current = pick.clone();
-            let choose: Pick<Self> = Rc::new(move |this, access, cx| this.choose(project.clone(), LaunchPick { access, ..current.clone() }, cx));
+            let choose: Pick<Self> = Rc::new(move |this, access, cx| {
+                this.choose(project.clone(), LaunchPick { access, ..current.clone() }, cx);
+                cx.emit(ComposerEvent::AccessChanged);
+            });
             menu("composer-access-menu", "Access", 300., launch::access_rows("composer-access-row", choices.clone(), &pick.access, choose, cx), cx)
         });
         div().relative().child(trigger).children(menu)

@@ -2,6 +2,7 @@ use super::logic::{Action, Col, Field, Landing, Quick, Slot, Tone, action_field,
 use super::parts::{agent_mark, note_kind, priority_glyph, project_mark, status_glyph};
 use super::{Board, BoardEvent, Menu, Message};
 use crate::desktop::alerts::answer_row;
+use crate::models::effort_label;
 use crate::util::{ago, now_ms};
 use agents::tickets::{ClosedWhy, Ticket};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -61,12 +62,17 @@ impl Board {
     }
 
     pub(super) fn act(&mut self, action: Action, id: &str, cx: &mut Context<Self>) {
-        if let (Some(field), Some(Menu::Card { sub, .. })) = (action_field(action), self.menu.as_mut()) {
-            *sub = Some(field);
-            cx.notify();
+        if let (Some(field), Some(Menu::Card { id, at, .. })) = (action_field(action), self.menu.clone()) {
+            cx.emit(BoardEvent::OpenMenu(Menu::Card { id, at, sub: Some(field) }));
             return;
         }
         cx.emit(BoardEvent::Action { action, id: id.to_string() });
+    }
+
+    pub(super) fn ticket_agent_mark(&self, t: &Ticket) -> Div {
+        let name = if t.model.is_empty() { self.agent_name(&t.provider) } else { self.model_display_name(&t.provider, &t.model) };
+        let effort = (!t.effort.is_empty()).then(|| i18n::t(&effort_label(&t.effort)).to_string());
+        agent_mark(&t.provider, name, effort)
     }
 
     pub(super) fn drop_ticket(&mut self, id: &str, from: Col, to: Col, before: Option<&str>, cx: &mut Context<Self>) {
@@ -194,7 +200,7 @@ impl Board {
             .text_ellipsis()
             .line_clamp(2)
             .child(self.mark_search(&t.title));
-        let agent = props.agent.then(|| agent_mark(&t.provider, self.agent_name(&t.provider)).flex_initial().min_w_0().text_color(meta_ink));
+        let agent = props.agent.then(|| self.ticket_agent_mark(t).flex_initial().min_w_0().max_w(px(165.)).text_color(meta_ink));
         let key = self
             .extra(t)
             .key

@@ -9,6 +9,8 @@ pub(super) struct Values {
     pub(super) state: Option<State>,
     pub(super) folder: String,
     pub(super) provider: String,
+    pub(super) model: String,
+    pub(super) effort: String,
     pub(super) base: String,
     pub(super) priority: u8,
     pub(super) labels: Vec<String>,
@@ -16,7 +18,17 @@ pub(super) struct Values {
 
 impl Values {
     pub(super) fn new_in(folder: String) -> Self {
-        Self { id: None, state: None, folder, provider: providers::IDS[0].to_string(), base: String::new(), priority: 0, labels: Vec::new() }
+        Self {
+            id: None,
+            state: None,
+            folder,
+            provider: providers::IDS[0].to_string(),
+            model: String::new(),
+            effort: String::new(),
+            base: String::new(),
+            priority: 0,
+            labels: Vec::new(),
+        }
     }
 
     pub(super) fn of(t: &Ticket) -> Self {
@@ -25,9 +37,30 @@ impl Values {
             state: Some(t.state),
             folder: t.folder.clone(),
             provider: t.provider.clone(),
+            model: t.model.clone(),
+            effort: t.effort.clone(),
             base: t.base.clone(),
             priority: t.priority,
             labels: t.labels.clone(),
+        }
+    }
+
+    /// Switching agents clears the previous agent's model and effort.
+    pub(super) fn set_provider(&mut self, provider: String) {
+        if self.provider != provider {
+            self.provider = provider;
+            self.model.clear();
+            self.effort.clear();
+        }
+    }
+
+    /// Switching models keeps the effort only while the new model offers it.
+    pub(super) fn set_model(&mut self, model: String, efforts: &[String]) {
+        if self.model != model {
+            self.model = model;
+            if !self.effort.is_empty() && !efforts.iter().any(|e| e == &self.effort) {
+                self.effort.clear();
+            }
         }
     }
 
@@ -69,6 +102,8 @@ impl Values {
             title: title.trim().to_string(),
             prompt: prompt.trim().to_string(),
             provider: self.provider.clone(),
+            model: self.model.clone(),
+            effort: self.effort.clone(),
             folder: self.folder.clone(),
             base: self.base.clone(),
             priority: self.priority,
@@ -197,6 +232,8 @@ mod tests {
             title: "T".into(),
             prompt: "P".into(),
             provider: "claude".into(),
+            model: String::new(),
+            effort: String::new(),
             folder: "/app".into(),
             base: String::new(),
             state,
@@ -287,5 +324,41 @@ mod tests {
     fn the_draft_trims_the_texts_and_keeps_the_choices() {
         let d = values().draft(" T ", "\nP\n");
         assert_eq!((d.title.as_str(), d.prompt.as_str(), d.folder.as_str(), d.provider.as_str()), ("T", "P", "/app", "claude"));
+    }
+
+    #[test]
+    fn switching_agent_clears_model_and_effort_while_keeping_the_same_agent_leaves_them() {
+        let mut v = values();
+        v.model = "opus".into();
+        v.effort = "high".into();
+        v.set_provider("claude".into());
+        assert_eq!((v.model.as_str(), v.effort.as_str()), ("opus", "high"));
+        v.set_provider("codex".into());
+        assert_eq!((v.provider.as_str(), v.model.as_str(), v.effort.as_str()), ("codex", "", ""));
+    }
+
+    #[test]
+    fn switching_model_keeps_a_supported_effort_and_drops_an_unsupported_one() {
+        let mut v = values();
+        v.model = "opus".into();
+        v.effort = "max".into();
+        let all = ["low".into(), "medium".into(), "high".into(), "max".into()];
+        let fewer = ["low".into(), "medium".into(), "high".into()];
+        v.set_model("sonnet".into(), &all);
+        assert_eq!((v.model.as_str(), v.effort.as_str()), ("sonnet", "max"));
+        v.set_model("haiku".into(), &fewer);
+        assert_eq!((v.model.as_str(), v.effort.as_str()), ("haiku", ""));
+    }
+
+    #[test]
+    fn model_and_effort_carry_from_ticket_to_draft_and_page_save() {
+        let t = Ticket { model: "opus".into(), effort: "high".into(), ..saved(State::Todo) };
+        let mut v = Values::of(&t);
+        let d = v.draft(&t.title, &t.prompt);
+        assert_eq!((d.model.as_str(), d.effort.as_str()), ("opus", "high"));
+        assert_eq!(page_save(&v, "T", "P", &t), None);
+        v.effort = "max".into();
+        let save = page_save(&v, "T", "P", &t).unwrap();
+        assert_eq!((save.model.as_str(), save.effort.as_str()), ("opus", "max"));
     }
 }

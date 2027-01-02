@@ -125,10 +125,17 @@ func (c *conn) boardDo(m proto.ClientMessage, ack *proto.Ack) error {
 		if m.Ticket.Run != nil && !slices.Contains(c.caps, proto.CapBoardRun) {
 			return board.ErrInvalid
 		}
+		if (m.Ticket.Model != "" || m.Ticket.Effort != "") && !slices.Contains(c.caps, proto.CapBoardModel) {
+			return board.ErrInvalid
+		}
 		if err := c.usableFolder(m.Ticket.Folder); err != nil {
 			return err
 		}
-		t, err := store.Edit(c.actor(), nil, now).Save(*m.Ticket, m.StartNow, m.ExpectedChangedAt)
+		edit := store.Edit(c.actor(), nil, now)
+		if !slices.Contains(c.caps, proto.CapBoardModel) {
+			edit = edit.KeepModel()
+		}
+		t, err := edit.Save(*m.Ticket, m.StartNow, m.ExpectedChangedAt)
 		ack.TicketID = t.ID
 		return err
 	case "board.delete":

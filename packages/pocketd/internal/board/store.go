@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"pocketd/internal/automation"
+	"pocketd/internal/launch"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/terminal"
@@ -80,7 +81,7 @@ func load(db *sql.DB) (File, int64, error) {
 			return f, 0, fmt.Errorf("board.last_number: %w", err)
 		}
 	}
-	rows, err := db.Query(`SELECT t.id, COALESCE(t.tree, p.path), t.title, t.prompt, t.provider, t.base, t.state, t.sort_order, t.status, t.why, t.agent_id,
+	rows, err := db.Query(`SELECT t.id, COALESCE(t.tree, p.path), t.title, t.prompt, t.provider, t.model, t.effort, t.base, t.state, t.sort_order, t.status, t.why, t.agent_id,
 		t.terminal_id, t.worktree, t.created_at, t.changed_at, t.closed_at, t.closed_why, t.relaunch, t.number, t.priority, t.labels, t.run, t.close_from, t.position, t.picked
 		FROM tickets t JOIN projects p ON p.id = t.project_id ORDER BY t.position`)
 	if err != nil {
@@ -92,7 +93,7 @@ func load(db *sql.DB) (File, int64, error) {
 		var t proto.Ticket
 		var labels, run string
 		var pos int64
-		if err := rows.Scan(&t.ID, &t.Folder, &t.Title, &t.Prompt, &t.Provider, &t.Base, &t.State, &t.Order, &t.Status, &t.Why, &t.AgentID,
+		if err := rows.Scan(&t.ID, &t.Folder, &t.Title, &t.Prompt, &t.Provider, &t.Model, &t.Effort, &t.Base, &t.State, &t.Order, &t.Status, &t.Why, &t.AgentID,
 			&t.TerminalID, &t.Worktree, &t.CreatedAt, &t.ChangedAt, &t.ClosedAt, &t.ClosedWhy, &t.Relaunch, &t.Number, &t.Priority, &labels, &run, &t.CloseFrom, &pos, &t.Picked); err != nil {
 			return f, 0, err
 		}
@@ -188,15 +189,23 @@ func (f *File) matches(id string, ticket proto.Ticket) bool {
 
 // ChangedAt alone can miss same-millisecond transitions and metadata-only edits.
 type Editor struct {
-	store  *Store
-	actor  string
-	before *proto.Ticket
-	now    time.Time
-	moved  string
+	store     *Store
+	actor     string
+	before    *proto.Ticket
+	now       time.Time
+	moved     string
+	keepModel bool
 }
 
 func (s *Store) Edit(actor string, before *proto.Ticket, now time.Time) Editor {
 	return Editor{store: s, actor: actor, before: before, now: now}
+}
+
+// KeepModel preserves an existing ticket's model and effort when a client
+// without board-model.v1 edits it without switching its provider.
+func (e Editor) KeepModel() Editor {
+	e.keepModel = true
+	return e
 }
 
 // commit applies change to a copy and saves it; the store changes only if the
@@ -291,10 +300,10 @@ func insert(tx *sql.Tx, files registry.File, t proto.Ticket, pos int64) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`INSERT INTO tickets (id, project_id, tree, title, prompt, provider, base, state, sort_order, status, why, agent_id, terminal_id,
+	_, err = tx.Exec(`INSERT INTO tickets (id, project_id, tree, title, prompt, provider, model, effort, base, state, sort_order, status, why, agent_id, terminal_id,
 		worktree, created_at, changed_at, closed_at, closed_why, relaunch, number, priority, labels, run, close_from, position, picked)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, id, tree, t.Title, t.Prompt, t.Provider, t.Base, t.State, t.Order, t.Status, t.Why, t.AgentID, t.TerminalID,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, id, tree, t.Title, t.Prompt, t.Provider, t.Model, t.Effort, t.Base, t.State, t.Order, t.Status, t.Why, t.AgentID, t.TerminalID,
 		t.Worktree, t.CreatedAt, t.ChangedAt, t.ClosedAt, t.ClosedWhy, t.Relaunch, t.Number, t.Priority, labelsJSON(t.Labels), runJSON(t.Run), t.CloseFrom, pos, t.Picked)
 	return err
 }
@@ -310,9 +319,9 @@ func update(tx *sql.Tx, files registry.File, t proto.Ticket, was string) error {
 			return err
 		}
 	}
-	_, err := tx.Exec(`UPDATE tickets SET title = ?, prompt = ?, provider = ?, base = ?, state = ?, sort_order = ?, status = ?, why = ?, agent_id = ?, terminal_id = ?,
+	_, err := tx.Exec(`UPDATE tickets SET title = ?, prompt = ?, provider = ?, model = ?, effort = ?, base = ?, state = ?, sort_order = ?, status = ?, why = ?, agent_id = ?, terminal_id = ?,
 		worktree = ?, created_at = ?, changed_at = ?, closed_at = ?, closed_why = ?, relaunch = ?, number = ?, priority = ?, labels = ?, run = ?, close_from = ?, picked = ? WHERE id = ?`,
-		t.Title, t.Prompt, t.Provider, t.Base, t.State, t.Order, t.Status, t.Why, t.AgentID, t.TerminalID,
+		t.Title, t.Prompt, t.Provider, t.Model, t.Effort, t.Base, t.State, t.Order, t.Status, t.Why, t.AgentID, t.TerminalID,
 		t.Worktree, t.CreatedAt, t.ChangedAt, t.ClosedAt, t.ClosedWhy, t.Relaunch, t.Number, t.Priority, labelsJSON(t.Labels), runJSON(t.Run), t.CloseFrom, t.Picked, t.ID)
 	return err
 }
@@ -345,6 +354,19 @@ func (s *Store) SaveIfUnchanged(t proto.Ticket, start bool, expected *int64, now
 	return s.Edit("", nil, now).Save(t, start, expected)
 }
 
+func validTicketLaunch(t proto.Ticket) bool {
+	if launch.ValidSwitch(t.Provider, t.Model, t.Effort) != nil {
+		return false
+	}
+	if t.Run != nil {
+		model, effort := t.EffectiveModelEffort()
+		if launch.ValidSwitch(t.Provider, model, effort) != nil || launch.ValidOptions(t.Run.Options) != nil {
+			return false
+		}
+	}
+	return true
+}
+
 func (e Editor) Save(t proto.Ticket, start bool, expected *int64) (proto.Ticket, error) {
 	now := e.now
 	t.Title, t.Prompt = strings.TrimSpace(t.Title), strings.TrimSpace(t.Prompt)
@@ -356,11 +378,11 @@ func (e Editor) Save(t proto.Ticket, start bool, expected *int64) (proto.Ticket,
 			}
 			t.Labels = names
 		}
-		if !t.Valid() || t.Run != nil && !start || expected != nil && (t.ID == "" || start) {
+		if !t.Valid() || !validTicketLaunch(t) || t.Run != nil && !start || expected != nil && (t.ID == "" || start) {
 			return ErrInvalid
 		}
 		if t.ID == "" {
-			t = proto.Ticket{ID: terminal.NewID(), Title: t.Title, Prompt: t.Prompt, Provider: t.Provider, Folder: t.Folder, Base: t.Base,
+			t = proto.Ticket{ID: terminal.NewID(), Title: t.Title, Prompt: t.Prompt, Provider: t.Provider, Model: t.Model, Effort: t.Effort, Folder: t.Folder, Base: t.Base,
 				Number: f.NextNumber(), Priority: t.Priority, Labels: t.Labels, Run: t.Run,
 				State: proto.TicketTodo, Order: f.nextOrder(), CreatedAt: now.UnixMilli(), ChangedAt: now.UnixMilli()}
 			if start {
@@ -374,30 +396,36 @@ func (e Editor) Save(t proto.Ticket, start bool, expected *int64) (proto.Ticket,
 			return ErrUnknown
 		}
 		x := &f.Tickets[i]
+		if e.keepModel && t.Model == "" && t.Effort == "" && t.Provider == x.Provider {
+			t.Model, t.Effort = x.Model, x.Effort
+		}
 		if expected != nil && (x.ChangedAt != *expected || x.State != proto.TicketTodo && x.State != proto.TicketQueued) {
 			return ErrBusy
 		}
 		if x.State != proto.TicketTodo && x.State != proto.TicketQueued {
 			if start && t.Run != nil && ended(*x) {
-				x.Run, x.Provider = t.Run, t.Provider
-				if !x.Valid() {
+				x.Run, x.Provider, x.Model, x.Effort = t.Run, t.Provider, t.Model, t.Effort
+				if !x.Valid() || !validTicketLaunch(*x) {
 					return ErrInvalid
 				}
 				restart(x, now)
 				t = *x
 				return nil
 			}
-			if start || t.Title != x.Title || t.Prompt != x.Prompt || t.Provider != x.Provider || t.Folder != x.Folder || t.Base != x.Base {
+			if start || t.Title != x.Title || t.Prompt != x.Prompt || t.Provider != x.Provider || t.Model != x.Model || t.Effort != x.Effort || t.Folder != x.Folder || t.Base != x.Base {
 				return ErrStarted
 			}
 			x.Priority, x.Labels = t.Priority, t.Labels
 			t = *x
 			return nil
 		}
-		if t.Run != nil || x.Folder != t.Folder || x.Provider != t.Provider || x.Base != t.Base {
+		switch {
+		case t.Run != nil || x.Folder != t.Folder || x.Provider != t.Provider || x.Base != t.Base:
 			x.Run = t.Run
+		case x.Model != t.Model || x.Effort != t.Effort:
+			x.Run = x.Run.AfterSettingsChange(*x, t)
 		}
-		x.Title, x.Prompt, x.Provider, x.Folder, x.Base, x.Priority, x.Labels, x.ChangedAt = t.Title, t.Prompt, t.Provider, t.Folder, t.Base, t.Priority, t.Labels, max(now.UnixMilli(), x.ChangedAt+1)
+		x.Title, x.Prompt, x.Provider, x.Model, x.Effort, x.Folder, x.Base, x.Priority, x.Labels, x.ChangedAt = t.Title, t.Prompt, t.Provider, t.Model, t.Effort, t.Folder, t.Base, t.Priority, t.Labels, max(now.UnixMilli(), x.ChangedAt+1)
 		if !x.Valid() {
 			return ErrInvalid
 		}

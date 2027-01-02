@@ -199,6 +199,7 @@ impl Desktop {
         self.close_menus(cx);
         window.focus(&self.root, cx);
         self.load_ticket_branches(Surface::Page, folder, cx);
+        self.load_models_of(&t.provider, cx);
         cx.notify();
     }
 
@@ -255,7 +256,11 @@ impl Desktop {
 
     pub(super) fn start_from_page(&mut self, immediately: bool, window: &mut Window, cx: &mut Context<Self>) {
         let is_repo = self.folder_is_repo(self.board.read(cx).page_folder());
-        let Some(draft) = self.board.read(cx).start_draft(is_repo, cx) else { return };
+        let Some(mut draft) = self.board.read(cx).start_draft(is_repo, cx) else { return };
+        if !self.agents.board_model_offered() {
+            draft.model.clear();
+            draft.effort.clear();
+        }
         if !immediately {
             return self.review_ticket(draft, window, cx);
         }

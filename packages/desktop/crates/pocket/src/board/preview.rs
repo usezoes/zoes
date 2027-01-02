@@ -240,6 +240,7 @@ impl Desktop {
             machine: self.project_host_name(&ticket.folder).unwrap_or_else(|| channel::this_machine!().into()),
             run: agent.map(|agent| Run { started: agent.created_at, model: agent.model.clone(), effort: agent.effort.clone(), access: agent.access.clone() }),
             pr: pr.map(|pr| (pr.number, pr.opened as i64)),
+            efforts: self.launch_efforts(&ticket.provider, &ticket.model),
         })
     }
 
@@ -271,6 +272,7 @@ impl Desktop {
         if let Some(folder) = folder {
             self.load_ticket_branches(super::logic::Surface::Page, folder, cx);
         }
+        self.load_models_of(&ticket.provider, cx);
         self.load_detail_comparison(&ticket, cx);
         window.focus(&self.root, cx);
         cx.notify();

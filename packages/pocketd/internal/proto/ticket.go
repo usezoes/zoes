@@ -25,6 +25,9 @@ const CapBoardPick = "board-pick.v1"
 // CapBoardLabels: board.label makes a label, and the board snapshot lists them with their colors.
 const CapBoardLabels = "board-labels.v1"
 
+// CapBoardModel: tickets carry model and effort choices saved before they start.
+const CapBoardModel = "board-model.v1"
+
 // PickColumns are the statuses board.pick takes, as the desktop names its columns.
 var PickColumns = []string{"needsYou", "inReview", "working", "queued", TicketTodo, "done", "merged"}
 
@@ -127,7 +130,10 @@ type Ticket struct {
 	Title    string `json:"title"`
 	Prompt   string `json:"prompt"`
 	Provider string `json:"provider"`
-	Folder   string `json:"folder"`
+	// Model and Effort start the ticket's session; empty leaves them to the agent.
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
+	Folder string `json:"folder"`
 	// Base is the branch its Worktree starts from; empty is the project's default.
 	Base  string `json:"base,omitempty"`
 	State string `json:"state"`
@@ -157,15 +163,58 @@ type Ticket struct {
 
 // TicketRun is the launch reviewed for a ticket, independent of its editable description.
 type TicketRun struct {
-	Model   string            `json:"model,omitempty"`
-	Effort  string            `json:"effort,omitempty"`
-	Access  string            `json:"access,omitempty"`
-	Plan    bool              `json:"plan,omitempty"`
-	Options map[string]string `json:"options,omitempty"`
-	Name    string            `json:"name,omitempty"`
-	PR      string            `json:"pr,omitempty"`
-	Local   bool              `json:"local,omitempty"`
-	Message string            `json:"message,omitempty"`
+	Model          string            `json:"model,omitempty"`
+	Effort         string            `json:"effort,omitempty"`
+	ModelOverride  bool              `json:"modelOverride,omitempty"`
+	EffortOverride bool              `json:"effortOverride,omitempty"`
+	Access         string            `json:"access,omitempty"`
+	Plan           bool              `json:"plan,omitempty"`
+	Options        map[string]string `json:"options,omitempty"`
+	Name           string            `json:"name,omitempty"`
+	PR             string            `json:"pr,omitempty"`
+	Local          bool              `json:"local,omitempty"`
+	Message        string            `json:"message,omitempty"`
+}
+
+// EffectiveModelEffort returns the model and effort t launches with, applying
+// explicit per-run overrides (including an explicit empty choice) over t's saved picks.
+func (t Ticket) EffectiveModelEffort() (model, effort string) {
+	model, effort = t.Model, t.Effort
+	if r := t.Run; r != nil {
+		if r.ModelOverride || r.Model != "" {
+			model = r.Model
+			if model != t.Model {
+				effort = ""
+			}
+		}
+		if r.EffortOverride || r.Effort != "" {
+			effort = r.Effort
+		}
+	}
+	return model, effort
+}
+
+// AfterSettingsChange returns a copy of r preserving unrelated launch settings
+// (checkout, plan, access, message) while clearing stale model/effort overrides
+// and model-specific options after a ticket's saved model or effort changed.
+func (r *TicketRun) AfterSettingsChange(was, next Ticket) *TicketRun {
+	if r == nil {
+		return nil
+	}
+	out := *r
+	switch {
+	case was.Model != next.Model:
+		out.Model, out.ModelOverride = "", false
+		out.Effort, out.EffortOverride = "", false
+		out.Options = nil
+	case was.Effort != next.Effort:
+		out.Effort, out.EffortOverride = "", false
+		if (out.ModelOverride || out.Model != "") && out.Model != next.Model {
+			out.Model, out.ModelOverride = "", false
+			out.Options = nil
+		}
+	}
+	return &out
 }
 
 func (r *TicketRun) valid() bool {
@@ -204,11 +253,16 @@ func (t Ticket) RunPrompt() string {
 	return strings.Join(parts, "\n\n")
 }
 
+func validModelOrEffort(s string) bool {
+	return s == "" || (!strings.HasPrefix(s, "-") && len(s) <= 128 && strings.TrimSpace(s) == s)
+}
+
 // Valid is what a client's board.save must satisfy.
 func (t Ticket) Valid() bool {
 	title := utf8.RuneCountInString(strings.TrimSpace(t.Title))
 	return title >= 1 && title <= MaxTicketTitle && strings.TrimSpace(t.Prompt) != "" && len(t.Prompt) <= MaxPrompt &&
-		providers.Get(t.Provider) != nil && t.Folder != "" && !strings.HasPrefix(t.Base, "-") &&
+		providers.Get(t.Provider) != nil && validModelOrEffort(t.Model) && validModelOrEffort(t.Effort) &&
+		t.Folder != "" && !strings.HasPrefix(t.Base, "-") &&
 		t.Priority >= 0 && t.Priority <= MaxTicketPriority && validLabels(t.Labels) && t.Run.valid() && len(t.RunPrompt()) <= MaxPrompt
 }
 
@@ -281,7 +335,7 @@ func NewBoard(tickets []Ticket, limit int, labels []BoardLabel) Board {
 }
 
 func decodeTicket(raw json.RawMessage, dst **Ticket) bool {
-	f, ok := strictObject(raw, "id", "title", "prompt", "provider", "folder", "base", "priority", "labels", "run")
+	f, ok := strictObject(raw, "id", "title", "prompt", "provider", "model", "effort", "folder", "base", "priority", "labels", "run")
 	if !ok {
 		return false
 	}
@@ -295,12 +349,19 @@ func decodeTicket(raw json.RawMessage, dst **Ticket) bool {
 		return false
 	}
 	if run, has := f["run"]; has {
-		if _, ok := strictObject(run, "model", "effort", "access", "plan", "options", "name", "pr", "local", "message"); !ok {
+		rf, ok := strictObject(run, "model", "effort", "access", "plan", "options", "name", "pr", "local", "message")
+		if !ok {
 			return false
 		}
 		t.Run = &TicketRun{}
 		if json.Unmarshal(run, t.Run) != nil {
 			return false
+		}
+		if _, set := rf["model"]; set {
+			t.Run.ModelOverride = true
+		}
+		if _, set := rf["effort"]; set {
+			t.Run.EffortOverride = true
 		}
 	}
 	if !t.Valid() {
