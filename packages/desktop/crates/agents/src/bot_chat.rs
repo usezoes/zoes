@@ -42,6 +42,8 @@ pub enum Says {
     /// The bot made the bot `peer_id`, or changed it.
     Made,
     Changed,
+    /// The chat went on with a backup model at its usage limit, or came back from one.
+    Moved,
     #[serde(other)]
     Unknown,
 }
@@ -220,10 +222,10 @@ impl Message {
         matches!(self.kind, Says::Passed | Says::Made | Says::Changed) || matches!(self.from, From::Main | From::Thread | From::Teammate) || self.answers(main)
     }
 
-    /// Whether it is a line that says how something ended: a permission that was answered, or a thread's own stop.
+    /// Whether it is a line that says how something ended, a permission that was answered or a thread's own stop, or which model goes on.
     pub(crate) fn is_line(&self, main: bool) -> bool {
         let answered = self.closed && self.ask.as_ref().is_some_and(|a| a.questions().is_empty());
-        (self.kind == Says::Ask && answered) || (self.kind == Says::Ended && !main)
+        (self.kind == Says::Ask && answered) || (self.kind == Says::Ended && !main) || self.kind == Says::Moved
     }
 
     /// Whether it is a line that names another bot.
@@ -700,6 +702,8 @@ mod tests {
         assert_eq!(near(Message { closed: true, answer: Some(Answer::default()), ..ask }, true), 0);
         let ended = Message { kind: Says::Ended, ..says("b", 2, From::Bot, 0) };
         assert_eq!((near(ended.clone(), true), near(ended, false)), (2, 0));
+        let moved = Message { kind: Says::Moved, ..says("b", 2, From::Bot, 0) };
+        assert_eq!((near(moved.clone(), true), near(moved, false)), (0, 0));
     }
 
     #[test]

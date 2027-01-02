@@ -84,8 +84,13 @@ func andHome(h *Harness) {
 
 func (h *Harness) backups(list ...accounts.Backup) {
 	h.t.Helper()
-	r := h.accountsOp(ops.Msg{Op: "accounts.backups", Key: "claude", Backups: map[string][]accounts.Backup{"claude": list}})
-	if !slices.Equal(r.Backups["claude"], list) {
+	h.backupsOf("claude", list...)
+}
+
+func (h *Harness) backupsOf(agent string, list ...accounts.Backup) {
+	h.t.Helper()
+	r := h.accountsOp(ops.Msg{Op: "accounts.backups", Key: agent, Backups: map[string][]accounts.Backup{agent: list}})
+	if !slices.Equal(r.Backups[agent], list) {
 		h.t.Fatalf("backups = %+v", r.Backups)
 	}
 }

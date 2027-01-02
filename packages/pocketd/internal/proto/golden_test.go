@@ -256,6 +256,7 @@ var serverGolden = map[string]any{
 		{ID: "a1/12", Seq: 18, From: FromBot, Kind: SaysText, Text: "Maya did.", Told: true, PeerID: "b2", Title: "Tally", At: 21},
 		{ID: "bm_19", Seq: 19, From: FromBot, Kind: SaysMade, Text: "Check each pull request.", PeerID: "b3", Title: "QA", At: 22},
 		{ID: "bm_20", Seq: 20, From: FromBot, Kind: SaysChanged, Text: "- Model: default → opus", PeerID: "b3", Title: "QA", At: 23},
+		{ID: "bm_21", Seq: 21, From: FromBot, Kind: SaysMoved, Text: "Left Opus at its limit. Continuing on Codex.", At: 24},
 	}, false),
 	"bots_chat_replies": NewBotChat("ch", "b1", "", []BotMessage{
 		{ID: "a1/9", Seq: 12, From: FromBot, Kind: SaysText, Text: "Both are fixed.", At: 13, PinnedAt: 15},

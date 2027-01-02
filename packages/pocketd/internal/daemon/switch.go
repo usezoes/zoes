@@ -96,8 +96,9 @@ var (
 const roomWait = 2 * time.Minute
 
 // Room is zero once agent id, between turns, is on an account with room: its own, else the signed-in one with the most
-// left when switching at a limit is on. Without one it is when the first has room again. refused records that its account
-// just ended a turn at its limit, which its usage may not show; false clears that.
+// left when switching at a limit is on. It is zero too once Route would take its next turn to a backup or back from one.
+// Else it is when the first of them has room again. refused records that its account just ended a turn at its limit,
+// which its usage may not show; false clears that.
 func (d *Daemon) Room(id string, refused bool) (time.Time, error) {
 	pr := d.presenceOf(id)
 	if pr == nil {
@@ -117,10 +118,20 @@ func (d *Daemon) Room(id string, refused bool) (time.Time, error) {
 		}
 		return time.Time{}, nil
 	}
-	if refused {
+	switch {
+	case refused:
 		d.Accounts.Hit(pr.provider, own, pr.limit())
-	} else {
+	case len(d.backupsOf(pr)) > 0:
+		// Its own limit may still stand while it waits only for a backup.
+		d.Accounts.Forgive(pr.provider)
+	default:
 		d.Accounts.Unhit(pr.provider, own)
+	}
+	pr.mu.Lock()
+	left := pr.left
+	pr.mu.Unlock()
+	if left != nil && d.isDue(*left) {
+		return time.Time{}, nil
 	}
 	d.readAccounts(pr.ctx, pr)
 	moves := !pr.typed && d.Resume != nil && d.Accounts.AutoSwitch()
@@ -130,7 +141,10 @@ func (d *Daemon) Room(id string, refused bool) (time.Time, error) {
 	}
 	best, ok := d.Accounts.Best(pr.provider, own, s.Model)
 	if !ok {
-		return until, nil
+		if d.takeStranded(id) && refused {
+			return until, nil
+		}
+		return d.elsewhere(pr, until), nil
 	}
 	if err := d.Switch(id, best); err != nil {
 		return time.Time{}, err
@@ -188,7 +202,7 @@ func (d *Daemon) Route(ctx context.Context, id, text string, start func()) (sent
 	picked, left := pr.picked, pr.left
 	pr.stuck = false
 	pr.mu.Unlock()
-	if left != nil && due(*left, d.Accounts.Standing(left.Provider, left.Account, left.Model), time.Now().UnixMilli()) {
+	if left != nil && d.isDue(*left) {
 		if back, sent, err := d.goBack(ctx, pr, *left, text, start); back {
 			return sent, err
 		}
@@ -203,6 +217,12 @@ func (d *Daemon) Route(ctx context.Context, id, text string, start func()) (sent
 	account := storeAccount(s.Account)
 	u := d.Accounts.UsageOf(pr.provider, account)
 	full := u.Limited() || u.ModelFull(s.Model)
+	waits := d.Waits != nil && d.Waits(id)
+	if waits && !full {
+		// What it waited for is the limit that refused it, which its usage may not show.
+		whole, own := d.Accounts.AtLimit(pr.provider, account, s.Model)
+		full = whole || own
+	}
 	if !full && (picked || !u.Near()) {
 		return false, nil
 	}
@@ -214,7 +234,10 @@ func (d *Daemon) Route(ctx context.Context, id, text string, start func()) (sent
 	if to, ok := choose(pr.provider, account, s.Model); ok {
 		d.moveNow(pr, to)
 	} else if full {
-		_, sent, err = d.toBackup(ctx, pr, text, start)
+		var moved bool
+		if moved, sent, err = d.toBackup(ctx, pr, text, start); waits && !moved {
+			d.strand(id)
+		}
 	}
 	return sent, err
 }

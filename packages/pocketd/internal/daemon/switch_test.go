@@ -480,6 +480,53 @@ func TestWithSwitchingAtALimitOffTheAgentStays(t *testing.T) {
 	noAsk(t, asks, "moved with switching off")
 }
 
+func TestRoomIsNowWhenABackupHasItAndNotAgainOnceNoneTookTheAgent(t *testing.T) {
+	s := onBuiltIn(t)
+	s.d.Waits = func(string) bool { return true }
+	s.d.Accounts.SetBackups("claude", []accounts.Backup{{Provider: "claude", Model: "fake-sonnet"}})
+	s.pr.a.SetModel("fake-opus")
+	resets := time.Now().Add(time.Hour).Truncate(time.Second)
+	for _, id := range []string{accounts.BuiltIn, "work"} {
+		s.d.Accounts.Hit("claude", id, accounts.Limit{Model: "opus", ResetsAt: resets.UnixMilli()})
+	}
+	room := func(refused bool) time.Time {
+		t.Helper()
+		at, err := s.d.Room("a-1", refused)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	if at := room(false); !at.IsZero() {
+		t.Fatalf("has to wait until %v", at)
+	}
+	s.d.strand("a-1")
+	s.d.Accounts.Hit("claude", accounts.BuiltIn, accounts.Limit{Model: "opus", ResetsAt: resets.UnixMilli()})
+	if at := room(false); !at.IsZero() {
+		t.Fatalf("a wait that is over doesn't try the backup again, but waits until %v", at)
+	}
+	s.d.strand("a-1")
+	s.pr.stream = &stream{limit: accounts.Limit{Model: "opus", ResetsAt: resets.UnixMilli()}}
+	if at := room(true); !at.Equal(resets) {
+		t.Fatalf("waits until %v", at)
+	}
+}
+
+func TestRoomIsWhenTheFirstOfTheBackupsHasItWithNoneFree(t *testing.T) {
+	s := onBuiltIn(t)
+	s.d.Waits = func(string) bool { return true }
+	s.d.Accounts.SetBackups("claude", []accounts.Backup{{Provider: "claude", Model: "fake-sonnet"}})
+	s.pr.a.SetModel("fake-opus")
+	soon, later := time.Now().Add(time.Hour).Truncate(time.Second), time.Now().Add(3*time.Hour).Truncate(time.Second)
+	for _, id := range []string{accounts.BuiltIn, "work"} {
+		s.d.Accounts.Hit("claude", id, accounts.Limit{Model: "opus", ResetsAt: later.UnixMilli()})
+		s.d.Accounts.Hit("claude", id, accounts.Limit{Model: "sonnet", ResetsAt: soon.UnixMilli()})
+	}
+	if at, err := s.d.Room("a-1", false); err != nil || !at.Equal(soon) {
+		t.Fatalf("%v, %v", at, err)
+	}
+}
+
 func TestAnAgentThatWaitsForItsLimitIsMovedOnlyByRoomAndSentNothing(t *testing.T) {
 	s := onBuiltIn(t)
 	s.reportUsage(t, 50, 30)

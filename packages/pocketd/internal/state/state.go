@@ -44,6 +44,8 @@ type Left struct {
 	Tries int  `json:"tries,omitempty"`
 	// Back is whether it has returned, and its first turn there hasn't ended.
 	Back bool `json:"back,omitempty"`
+	// Unsaid is the move as its chat is still to say it.
+	Unsaid string `json:"unsaid,omitempty"`
 }
 
 // PreviousChat remembers one native session per provider. Only a cursor

@@ -1,9 +1,11 @@
 //! What waits for a bot or a group that is away, stacked on the box it was written in.
 
 use super::Desktop;
+use crate::actions::OpenSettings;
 use crate::automations::logic::soon;
 use crate::bots::outbox::Away;
 use crate::bots::page::small;
+use crate::settings::Section;
 use crate::util::now_ms;
 use agents::bot_chat::{Waiting, one_line};
 use agents::groups::{Group, Member};
@@ -81,10 +83,17 @@ impl Desktop {
                     let (stop, go) =
                         (small("talk-limit-stop", ui::Variant::Ghost, i18n::t("Stop")), small("talk-limit-go", ui::Variant::Secondary, i18n::t("Try now")));
                     let same = own.clone();
-                    vec![
-                        stop.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.stop_talk(&own, cx))),
-                        go.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.go_on_talk(&same, cx))),
-                    ]
+                    let backup = self.lacks_backup(chat, &limited).then(|| {
+                        let add = small("talk-limit-backup", ui::Variant::Ghost, i18n::t("Add a backup model"));
+                        add.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.show_account_settings(window, cx)))
+                    });
+                    backup
+                        .into_iter()
+                        .chain([
+                            stop.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.stop_talk(&own, cx))),
+                            go.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.go_on_talk(&same, cx))),
+                        ])
+                        .collect()
                 }
             }
         };
@@ -120,6 +129,23 @@ impl Desktop {
             .border_color(SEPARATOR_STRONG)
             .text_size(px(13.));
         Some(tray.child(head).children(rows))
+    }
+
+    /// Whether a bot that waits in `chat`, one of `limited` in a group, could go on with a backup model if it had one.
+    fn lacks_backup(&self, chat: &str, limited: &[&Member]) -> bool {
+        let bots: Vec<String> = match self.talk_of(chat) {
+            Some((bot, _)) => vec![bot.id],
+            None => limited.iter().map(|m| m.bot_id.clone()).collect(),
+        };
+        bots.iter().filter_map(|id| self.agents.bots.get(id)).any(|b| {
+            let host = hosts::session::untag(&b.id).0.map(str::to_string);
+            self.accounts.lacks_backup(&host, &b.provider)
+        })
+    }
+
+    fn show_account_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_section(Section::Accounts, cx);
+        self.open_settings(&OpenSettings, window, cx);
     }
 
     fn waiting_row(&self, chat: &str, i: usize, w: &Waiting, cx: &mut Context<Self>) -> Stateful<Div> {

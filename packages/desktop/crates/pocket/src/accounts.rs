@@ -200,6 +200,12 @@ impl Accounts {
         if provider == "claude" { self.claude_usage.get(host).copied() } else { None }
     }
 
+    /// Whether a session of `provider` on `host` waits at its limit for want of a backup model, which that machine can keep.
+    pub(crate) fn lacks_backup(&self, host: &Host, provider: &str) -> bool {
+        let kept = self.backups.get(host).filter(|_| self.auto_switch.get(host) == Some(&true));
+        kept.is_some_and(|lists| lists.get(provider).is_none_or(Vec::is_empty))
+    }
+
     /// A single Claude login can grant usage access from its chip before it has any limits to show.
     pub(crate) fn chip(&self, host: &Host, provider: &str, account: &str, sandbox: bool) -> Option<(&Account, bool)> {
         let list = self.list(host);
@@ -975,6 +981,20 @@ mod tests {
         let unused = Account { signed_in: false, email: String::new(), ..account("claude", BUILT_IN) };
         let list = [unused, account("claude", "work")];
         assert!(!shared(&list, "claude"));
+    }
+
+    #[test]
+    fn a_backup_is_lacking_only_where_one_can_be_kept() {
+        let mut accounts = Accounts::default();
+        assert!(!accounts.lacks_backup(&None, "claude"), "a pocketd too old to keep any");
+        let kept = |models: &[&str]| models.iter().map(|m| daemon::Backup { provider: "codex".into(), model: m.to_string(), ..Default::default() }).collect();
+        accounts.backups.insert(None, BTreeMap::from([("claude".into(), kept(&["gpt"])), ("codex".into(), kept(&[]))]));
+        assert!(!accounts.lacks_backup(&None, "codex"));
+        accounts.auto_switch.insert(None, false);
+        assert!(!accounts.lacks_backup(&None, "codex"), "nothing moves while switching is off");
+        accounts.auto_switch.insert(None, true);
+        assert_eq!(["claude", "codex", "grok"].map(|p| accounts.lacks_backup(&None, p)), [false, true, true]);
+        assert!(!accounts.lacks_backup(&Some("mini".into()), "codex"));
     }
 
     #[test]

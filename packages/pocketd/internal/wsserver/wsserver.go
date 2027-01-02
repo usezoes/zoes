@@ -143,6 +143,8 @@ type Server struct {
 	// Bots serve the bots.v3 verbs and feed; nil serves none.
 	Bots       *bots.Bots
 	makingBots makings
+	// Picked is Daemon.Picked.
+	Picked func(agent, provider, model, effort string)
 
 	// Setup serves the project-setup.v1 verbs; nil serves none.
 	Setup *projectsetup.Manager

@@ -103,6 +103,14 @@
       "text": "- Model: default → opus",
       "at": 23,
       "peerId": "b3"
+    },
+    {
+      "id": "bm_21",
+      "seq": 21,
+      "from": "bot",
+      "kind": "moved",
+      "text": "Left Opus at its limit. Continuing on Codex.",
+      "at": 24
     }
   ],
   "older": false

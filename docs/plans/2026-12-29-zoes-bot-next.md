@@ -16,7 +16,7 @@ A bot is useful while the user is away from the computer, starts work when somet
 | 1 | Small leftovers | Two of them lose or widen something without a word |
 | 2 | iPhone: alerts, then the chat, then groups | Bots already remind and speak up, and nobody away from the desktop sees it |
 | 3 | Work that starts on an event | Ordinary automations have part of it |
-| Later | Four patches | See "The patches" below |
+| Later | Patches | See "The patches" below |
 
 Steps 0 to 3 are done on `feat/zoes-bot`.
 
@@ -78,7 +78,7 @@ Done when: a failing check on a thread's pull request wakes the bot once, a rest
 
 ## The patches
 
-Steps 4 to 6 as first written here, and gaps found later, are four patches with a plan each. One PR each unless its plan says more. Written 2026-12-30, on top of `feat/zoes-bot`, which has to be merged first.
+Steps 4 to 6 as first written here, and gaps found later, are patches with a plan each. One PR each unless its plan says more. Written 2026-12-30, on top of `feat/zoes-bot`, which has to be merged first.
 
 | Patch | Plan | Size | Needs |
 |---|---|---|---|
@@ -86,6 +86,7 @@ Steps 4 to 6 as first written here, and gaps found later, are four patches with 
 | 2. Make and use one quickly | `2026-12-30-zoes-bot-2-quick-start.md` | Medium | |
 | 3. Skills and MCP servers | `2026-12-30-zoes-bot-3-skills-and-tools.md` | Medium | |
 | 6. Groups: schedules and memory | `2026-12-30-zoes-bot-6-group-upkeep.md` | Medium | |
+| 10. A backup model at the usage limit | `2027-01-02-zoes-bot-10-backup-agent.md` | Medium | |
 
 Telegram (4), mail and calendar (5), webhooks from the internet (7), and Slack and more agents (9) are not needed now, so their plans were removed on 2026-12-31. They are still in commit `15ec098a9`. Patch 8, bots on Android, was dropped.
 

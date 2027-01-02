@@ -376,6 +376,7 @@ func serve(sock, handed string) error {
 	h.OfBot = ofBot
 	worktreeNames.SetOfBot(ofBot)
 	d.Waits, o.host.Room = ofBot, d.Room
+	d.Moved, o.host.Left = botStore.Moved, d.Left
 	d.Arrived, d.Lasts, d.Note = botStore.Arrived, botStore.Lasts, botStore.Note
 	d.Instructions, d.Refusal = botStore.InstructionsOf, botStore.Refusal
 	d.Unheard = func(session string, messages []agent.Steer) {
@@ -460,7 +461,7 @@ func serve(sock, handed string) error {
 		o.saved(f)
 		o.settleAsked(db)
 	}
-	ws := &wsserver.Server{Browser: o.tools.Browser, AppSettings: o.tools.AppSettings, Orch: o.engine, Checkpoints: o.checkpoints, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Models: o.host.AgentModels, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Bots: botStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
+	ws := &wsserver.Server{Browser: o.tools.Browser, AppSettings: o.tools.AppSettings, Orch: o.engine, Checkpoints: o.checkpoints, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Models: o.host.AgentModels, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Bots: botStore, Picked: d.Picked, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
 	o.host.NewBot, o.host.EditBot = ws.MakeBot, ws.ChangeBot
 	policy := machinepolicy.New(db, d.Broker)
 	ws.MachinePolicy, o.host.Policy = policy, policy

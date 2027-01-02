@@ -44,6 +44,8 @@ type Daemon struct {
 	Resume func(saved state.Terminal) (cmd string, args []string, reason string)
 	// Waits says that agent id goes on by itself once its account's limit resets, so nothing here moves it at the limit.
 	Waits func(id string) bool
+	// Moved hears that agent id went to a backup model or came back, in the words its chat says it in.
+	Moved func(id, note string)
 	// Relaunch is Resume whatever restore.resumeAgents says: a rewind restarts a running agent on its own
 	// conversation, which that setting doesn't cover.
 	Relaunch func(saved state.Terminal) (cmd string, args []string, reason string)
@@ -102,6 +104,7 @@ type Daemon struct {
 	sandboxLogin [sha256.Size]byte
 
 	restoring map[string]*hint   // by terminal id; under mu
+	stranded  map[string]bool    // agents no backup took; under mu
 	rewound   map[string]resumed // claude chats a rewind restarted, by agent id; under mu
 	polled    bool               // the poller has looked once, so a resume's wait runs; under mu
 	capturing chan struct{}      // closed once the capture under way is read; under mu

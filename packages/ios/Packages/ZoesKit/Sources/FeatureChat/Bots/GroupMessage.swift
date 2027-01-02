@@ -26,6 +26,8 @@ struct GroupMessage: View {
         } else if message.says == .ended {
             let error = message.error ?? ""
             BotNote(icon: .close, text: Text(error.isEmpty ? "\(who.name) stopped" : "\(who.name) stopped by an error: \(error)"), tint: error.isEmpty ? Palette.text3 : Palette.red)
+        } else if message.says == .moved {
+            BotNote(icon: .passed, text: Text("\(who.name) · \(message.text ?? "")"))
         } else if message.isLine(false) {
             BotAskCard(context: context, message: message, near: near)
         } else {

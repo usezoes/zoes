@@ -1,0 +1,15 @@
+# A bot that went on with a backup model at its usage limit and came back; then the same in a group, and in dark.
+fixture sessions
+env FIXTURE_BOTS=groups FIXTURE_MOVED=1
+click #nav-bots
+wait 1200
+click #bot-b1
+wait 1200
+shot moved-chat
+click #bot-g1
+wait 1200
+shot moved-group
+dark
+click #bot-b1
+wait 1200
+shot moved-chat-dark

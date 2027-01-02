@@ -128,6 +128,12 @@ struct BotRowsTests {
         #expect(BotRows.of([ask], main: false).isEmpty)
     }
 
+    @Test("which model goes on is a line in every chat")
+    func moved() {
+        let moved = says("a", .bot, .moved)
+        #expect([true, false].allSatisfy { moved.hasRow($0) && moved.isLine($0) && moved.side($0) == nil })
+    }
+
     @Test("an answered permission is a line, an answered question still a bubble")
     func lines() {
         let permission = says("a", .bot, .ask) { ($0.ask, $0.closed) = (command, true) }

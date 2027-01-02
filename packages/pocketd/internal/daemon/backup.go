@@ -27,11 +27,22 @@ func due(l state.Left, st accounts.Standing, now int64) bool {
 	switch {
 	case l.Back || st.FullAt > l.At:
 		return false
-	case l.Until > 0 && now >= l.Until, l.Shown && l.Tries == 0 && st.FreedAt > l.At:
+	case l.Shown && l.Tries == 0 && st.FreedAt > l.At:
 		return true
 	}
-	wait := min(returnMax, returnFirst<<min(l.Tries, 10))
-	return l.Until == 0 && now >= l.At+wait.Milliseconds()
+	return now >= returnAt(l)
+}
+
+// returnAt is when a session that left l tries to return, unless a reading shows earlier that it can, in unix ms.
+func returnAt(l state.Left) int64 {
+	if l.Until > 0 {
+		return l.Until
+	}
+	return l.At + min(returnMax, returnFirst<<min(l.Tries, 10)).Milliseconds()
+}
+
+func (d *Daemon) isDue(l state.Left) bool {
+	return due(l, d.Accounts.Standing(l.Provider, l.Account, l.Model), time.Now().UnixMilli())
 }
 
 // leaving is what a session leaves for a backup: its own model, also when it
@@ -76,7 +87,7 @@ func (d *Daemon) toBackup(ctx context.Context, pr *presence, text string, start 
 				continue
 			}
 			if err = d.runOn(pr, to, b.Model, b.Effort, &left); err == nil {
-				pr.a.Record(timeline.Event{Kind: "notice", Text: note})
+				d.moves(pr, note)
 				return true, false, nil
 			}
 		} else if start == nil || !d.ready(pr, b) {
@@ -128,6 +139,127 @@ func (d *Daemon) runOn(pr *presence, account, model, effort string, left *state.
 	return err
 }
 
+// backupsOf are the backups of pr's own agent, also while it is on one.
+func (d *Daemon) backupsOf(pr *presence) []accounts.Backup {
+	return d.Accounts.Backups()[cmp.Or(d.Left(pr.a.ID()), pr.provider)]
+}
+
+// strand notes that no backup took agent id, so that Room offers it none the next time.
+func (d *Daemon) strand(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.stranded == nil {
+		d.stranded = map[string]bool{}
+	}
+	d.stranded[id] = true
+}
+
+func (d *Daemon) takeStranded(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	was := d.stranded[id]
+	delete(d.stranded, id)
+	return was
+}
+
+// elsewhere is when pr, whose own accounts have no room until then, can go on with a backup: zero for now, and no later
+// than then.
+func (d *Daemon) elsewhere(pr *presence, then time.Time) time.Time {
+	s, list := pr.a.Summary(), d.backupsOf(pr)
+	pr.mu.Lock()
+	if left := pr.left; left != nil && !left.Back {
+		if at := time.UnixMilli(returnAt(*left)); at.Before(then) {
+			then = at
+		}
+	}
+	pr.mu.Unlock()
+	if len(list) == 0 {
+		return then
+	}
+	// The end of the turn that hit the limit may still be coming in.
+	for try := 0; !d.between(pr); try++ {
+		if try == 10 {
+			return then
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	for _, b := range list {
+		account := storeAccount(s.Account)
+		if b.Provider == pr.provider && b.Model == s.Model {
+			continue
+		}
+		if b.Provider != pr.provider {
+			p, err := d.previewOf(pr, b)
+			if account = storeAccount(p.Account); err != nil || accounts.Managed(b.Provider) && !d.Accounts.SignedIn(b.Provider, account) {
+				continue
+			}
+		}
+		if _, ok := d.roomFor(b.Provider, account, b.Model); ok {
+			return time.Time{}
+		}
+		if at := d.Accounts.FreeAt(b.Provider, account, b.Model, true); at.Before(then) {
+			then = at
+		}
+	}
+	return then
+}
+
+func (d *Daemon) previewOf(pr *presence, b accounts.Backup) (p proto.ContextPreview, err error) {
+	for range 10 {
+		if p, _, err = d.prepareContext(pr, b.Provider, b.Model); !errors.Is(err, errChanged) {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return p, err
+}
+
+// Left is the agent that agent id left for a backup and returns to; "" for none.
+func (d *Daemon) Left(id string) string {
+	pr := d.presenceOf(id)
+	if pr == nil {
+		return ""
+	}
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+	if pr.left == nil || pr.left.Back {
+		return ""
+	}
+	return pr.left.Provider
+}
+
+// Picked has agent id, while it is on a backup, return to what the user picked since: provider's model and effort, ""
+// leaving one as it was. Another provider than the one it left ends the return.
+func (d *Daemon) Picked(id, provider, model, effort string) {
+	pr := d.presenceOf(id)
+	if pr == nil {
+		return
+	}
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+	if pr.left == nil {
+		return
+	}
+	if pr.left.Provider != provider {
+		pr.left = nil
+		return
+	}
+	left := *pr.left
+	left.Model, left.Effort = cmp.Or(model, left.Model), cmp.Or(effort, left.Effort)
+	pr.left = &left
+}
+
+// moves says in pr's chat which model it goes on with.
+func (d *Daemon) moves(pr *presence, note string) {
+	if live := d.presenceOf(pr.a.ID()); live != nil {
+		live.takeUnsaid()
+	}
+	pr.a.Record(timeline.Event{Kind: "notice", Text: note})
+	if d.Moved != nil {
+		d.Moved(pr.a.ID(), note)
+	}
+}
+
 // ready is whether b's agent has an account for pr's folder that is signed in
 // and not at a limit, as far as pocketd knows.
 func (d *Daemon) ready(pr *presence, b accounts.Backup) bool {
@@ -174,7 +306,7 @@ func (d *Daemon) goBack(ctx context.Context, pr *presence, l state.Left, text st
 		return false, false, nil
 	}
 	if !sent {
-		pr.a.Record(timeline.Event{Kind: "notice", Text: note})
+		d.moves(pr, note)
 	}
 	return true, sent, err
 }
@@ -182,14 +314,16 @@ func (d *Daemon) goBack(ctx context.Context, pr *presence, l state.Left, text st
 // handOver sends text to another agent with the conversation, as the user's
 // own handoff does. sent is whether the message may have reached it.
 func (d *Daemon) handOver(ctx context.Context, pr *presence, to state.Launch, provider string, left *state.Left, text, note string, start func()) (sent bool, err error) {
+	leaves := *left
+	leaves.Unsaid = note
 	for try := 0; ; try++ {
 		p, _, err := d.prepareContext(pr, provider, to.Model)
 		if err == nil {
 			err = d.transferContext(ctx, pr, proto.ChatHandoff{Provider: provider, Model: to.Model, Revision: p.Revision, Context: p.Context}, text, func() {
 				sent = true
-				pr.a.Record(timeline.Event{Kind: "notice", Text: note})
+				d.moves(pr, note)
 				start()
-			}, func(e *state.Terminal) { e.Launch.Effort, e.Launch.Options, e.Left = to.Effort, to.Options, left })
+			}, func(e *state.Terminal) { e.Launch.Effort, e.Launch.Options, e.Left = to.Effort, to.Options, &leaves })
 		}
 		// The end of the turn that hit the limit may still be coming in.
 		if !sent && try < 5 && errors.Is(err, errChanged) && d.presenceOf(pr.a.ID()) == pr {
@@ -223,6 +357,20 @@ func (d *Daemon) unstick(pr *presence) {
 	if err != nil {
 		log.Printf("backup %s: continuing: %v", pr.a.ID(), err)
 	}
+}
+
+// takeUnsaid is the move pr's chat is still to say, once; "" for none.
+func (pr *presence) takeUnsaid() string {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+	if pr.left == nil || pr.left.Unsaid == "" {
+		return ""
+	}
+	left := *pr.left
+	left.Unsaid = ""
+	note := pr.left.Unsaid
+	pr.left = &left
+	return note
 }
 
 func (pr *presence) leave(l *state.Left) {

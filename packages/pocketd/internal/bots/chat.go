@@ -35,8 +35,8 @@ type Sessions interface {
 	Stop(session string) error
 	// Narrow lowers what session may do to access, once it runs, unless that is no less than it may do now.
 	Narrow(session, access string)
-	// Free is zero once an account has room for session, which it then runs on, else when one has. refused says that its
-	// account just ended a turn at its limit.
+	// Free is zero once an account or a backup model has room for session's next turn, else when one will. refused says
+	// that its account just ended a turn at its limit.
 	Free(session string, refused bool) (time.Time, error)
 	// Status is "" for a session that isn't running.
 	Status(session string) string

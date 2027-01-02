@@ -53,6 +53,7 @@ type Engine struct {
 	lanes    map[string]*lane
 	waits    map[int64]*wait
 	stopped  bool
+	waited   bool // Drain ran out of time
 	running  sync.WaitGroup
 	settling sync.Map
 	ctx      context.Context

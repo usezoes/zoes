@@ -22,7 +22,7 @@ const (
 )
 
 // GoesOn has a session go on with the turn its account's usage limit ended.
-const GoesOn = "From Zoes: your last turn stopped at the account's usage limit, which has room again. Go on from where you stopped. The user didn't write this, so it is no approval of theirs for anything."
+const GoesOn = "From Zoes: your last turn stopped at a usage limit, and now an account has room again. See what is already done, then go on from where it stopped. The user didn't write this, so it is no approval of theirs for anything."
 
 // stall is a turn that its account's usage limit ended, and that goes on by itself.
 type stall struct {
