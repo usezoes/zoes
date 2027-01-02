@@ -267,18 +267,16 @@ struct DaemonConnectionTests {
         #expect(server.accepted == 1)
     }
 
-    @Test("a dial stuck since before the app came back is made again at once, and a new one is left to finish")
+    @Test("a dial stuck since before the app came back is made again at once")
     func foregroundedOnAStuckDial() async throws {
         let server = try await TestServer { _, _ in }
         defer { server.stop() }
         let (connection, _) = await connect(server, stuckDial: .milliseconds(500))
         defer { Task { await connection.stop() } }
-        await connection.foregrounded(after: .seconds(5))
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(700))
         #expect(server.accepted == 1)
-        try await Task.sleep(for: .milliseconds(500))
         await connection.foregrounded(after: .seconds(5))
-        try await Task.sleep(for: .milliseconds(200))
+        for _ in 0..<100 where server.accepted < 2 { try await Task.sleep(for: .milliseconds(10)) }
         #expect(server.accepted == 2)
     }
 
@@ -290,6 +288,8 @@ struct DaemonConnectionTests {
         defer { Task { await connection.stop() } }
         try await Task.sleep(for: .milliseconds(100))
         await connection.foregrounded(after: .seconds(5))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(server.accepted == 1)
         #expect(await recorder.wait(seconds: 2) { $0.contains { $0.closed != nil } })
     }
 
