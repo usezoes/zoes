@@ -6344,6 +6344,7 @@ dependencies = [
  "tree-sitter-vue-next",
  "ttf-parser",
  "ui",
+ "unicode-width",
  "updater",
  "ureq",
  "url",

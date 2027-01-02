@@ -219,9 +219,9 @@ impl Render for TerminalPane {
                 }
                 let c = cursor::cursor(&f, typing, self.blink_on);
                 let caret = (focused || c.is_some()).then_some(((f.cursor_x, f.cursor_y), f.rows, c));
-                (surface::screen(&f, cells, m), Some((f.cols, f.rows)), f.at_bottom == 0, caret)
+                (surface::screen(&f, cells, m).into_any_element(), Some((f.cols, f.rows)), f.at_bottom == 0, caret)
             }
-            None => (div().text_color(TEXT_3).child(look.placeholder), None, false, None),
+            None => (div().text_color(TEXT_3).child(look.placeholder).into_any_element(), None, false, None),
         };
         self.sync_blink(cursor::blinks(frame_blink, cx.reduce_motion(), window.is_window_active()), cx);
         let caret = caret.map(|(at, rows, c)| {

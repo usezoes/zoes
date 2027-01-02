@@ -1,5 +1,6 @@
 pub(crate) mod context;
 pub(crate) mod cursor;
+pub(crate) mod grid;
 pub(crate) mod link;
 pub(crate) mod menu;
 pub(crate) mod mouse;

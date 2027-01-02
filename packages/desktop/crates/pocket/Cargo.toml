@@ -53,6 +53,7 @@ tree-sitter-swift.workspace = true
 tree-sitter-vue-next.workspace = true
 ttf-parser.workspace = true
 ui.workspace = true
+unicode-width = "0.2"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 updater.workspace = true
 url.workspace = true
