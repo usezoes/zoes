@@ -36,6 +36,13 @@ func (a *Agent) ExpectContext(sent, text string, change proto.ContextChange) {
 	a.echo = &contextEcho{sha256.Sum256([]byte(strings.TrimSpace(sent))), text, change}
 }
 
+// ExpectsContext is whether text is what ExpectContext was last told of and its user item hasn't come yet.
+func (a *Agent) ExpectsContext(text string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.echo != nil && a.echo.digest == sha256.Sum256([]byte(strings.TrimSpace(text)))
+}
+
 func (a *Agent) contextEcho(e *timeline.Event) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

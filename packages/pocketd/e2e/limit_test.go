@@ -13,6 +13,7 @@ import (
 
 	"pocketd/internal/accounts"
 	"pocketd/internal/ops"
+	"pocketd/internal/state"
 )
 
 // claudeDir is the fake claude's folder on account id, "" being the built-in login.
@@ -84,8 +85,13 @@ func andHome(h *Harness) {
 
 func (h *Harness) backups(list ...accounts.Backup) {
 	h.t.Helper()
-	r := h.accountsOp(ops.Msg{Op: "accounts.backups", Key: "claude", Backups: map[string][]accounts.Backup{"claude": list}})
-	if !slices.Equal(r.Backups["claude"], list) {
+	h.backupsOf("claude", list...)
+}
+
+func (h *Harness) backupsOf(agent string, list ...accounts.Backup) {
+	h.t.Helper()
+	r := h.accountsOp(ops.Msg{Op: "accounts.backups", Key: agent, Backups: map[string][]accounts.Backup{agent: list}})
+	if !slices.Equal(r.Backups[agent], list) {
 		h.t.Fatalf("backups = %+v", r.Backups)
 	}
 }
@@ -163,6 +169,26 @@ func TestAtTheLastLimitTheTurnContinuesOnAnotherAgentUntilTheReset(t *testing.T)
 	if a, _ := h.listed(agent); a.TerminalID != term || a.Account != "work" {
 		t.Fatalf("ended on %+v", a)
 	}
+}
+
+func TestABackupOfAnyAgentIsSentTheConversationOnce(t *testing.T) {
+	h := Start(t, launchReady(""), resumingAccounts, onWork, onlyWork)
+	phone := h.Owner()
+	create(phone, "r1", inRepo(h, map[string]any{"chat": true, "access": "full"}))
+	agent := reply(phone, "agent.created", "error").AgentID
+	phone.Prompt(agent, "remember the plan")
+	phone.WaitAll("the first turn", streamOf(agent, "result", ""), between(agent))
+	h.backups(accounts.Backup{Provider: "pi", Model: "fake"})
+	h.full("work", "five_hour", time.Hour)
+	phone.Prompt(agent, "go on")
+	phone.WaitWithin(20*time.Second, "the turn on Pi", all(onModel(agent, "pi", "fake"), streamOf(agent, "user", "continue"), statusOf(agent, "done")))
+
+	phone.Prompt(agent, "still limited")
+	phone.WaitAll("a second turn on Pi", streamOf(agent, "assistant", "echo: still limited"), statusOf(agent, "done"))
+	h.eventually("pocketd to save that it was told", func() bool {
+		f, _ := state.Load(state.Path(h.Home))
+		return len(f.Terminals) == 1 && f.Terminals[0].Left != nil && f.Terminals[0].Left.Untold == nil
+	})
 }
 
 func TestAModelsOwnLimitIsAnsweredByAnotherModelOnTheSameAccount(t *testing.T) {

@@ -30,6 +30,8 @@ public enum BotSays: String, Sendable {
     case waits
     /// The bot made the bot `peerId`, or changed it.
     case made, changed
+    /// The chat went on with a backup model at its usage limit, or came back from one.
+    case moved
     case unknown
 }
 
@@ -107,9 +109,9 @@ extension BotMessage {
         [.passed, .made, .changed].contains(says) || [.main, .thread, .teammate].contains(who) || answers(main)
     }
 
-    /// Whether it is a line that says how something ended: a permission that was answered, or a thread's own stop.
+    /// Whether it is a line that says how something ended, a permission that was answered or a thread's own stop, or which model goes on.
     public func isLine(_ main: Bool) -> Bool {
-        (says == .ask && closed == true && ask?.questions.isEmpty != false) || (says == .ended && !main)
+        (says == .ask && closed == true && ask?.questions.isEmpty != false) || (says == .ended && !main) || says == .moved
     }
 
     func namesPeer(_ main: Bool) -> Bool { relayed(main) && peerId?.isEmpty == false }

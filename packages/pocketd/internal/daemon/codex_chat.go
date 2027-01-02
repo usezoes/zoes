@@ -241,6 +241,7 @@ func (d *Daemon) chatCodex(x *codexChat, saved string, handedDown bool) {
 		params["cwd"] = pr.t.Info().Cwd
 		res, err = c.Call(ctx, "thread/start", params)
 		x.s.Shown, saved = false, ""
+		pr.owe(func(u *state.Untold) { u.After = 0 })
 	}
 	if err != nil {
 		c.Close()
@@ -266,7 +267,10 @@ func (d *Daemon) chatCodex(x *codexChat, saved string, handedDown bool) {
 	if pr.a.Summary().ProviderSessionID == thread && !stored && !x.s.Shown {
 		pr.a.ClearTimeline()
 	}
+	// A new thread in place of the one it was to take over on is the same conversation to the user.
+	pr.a.KeepTimeline(pr.owed() != nil)
 	pr.a.SetConversation(thread)
+	pr.a.KeepTimeline(false)
 	x.s.Replay(ctx, c, res)
 	stop()
 	context.AfterFunc(ctx, x.s.Close)

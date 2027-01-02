@@ -1269,7 +1269,8 @@ mod tests {
         );
         assert!(all[1..7].iter().all(|m| m.peer_id == "b2" && m.title == "Tally"));
         assert_eq!((all[7].kind, all[8].kind), (crate::bot_chat::Says::Made, crate::bot_chat::Says::Changed));
-        assert!(all[7..].iter().all(|m| m.peer_id == "b3" && m.relayed(true)));
+        assert!(all[7..9].iter().all(|m| m.peer_id == "b3" && m.relayed(true)));
+        assert_eq!((all[9].kind, all[9].relayed(true)), (crate::bot_chat::Says::Moved, false));
         assert_eq!((all[4].error.as_str(), all[5].from, all[6].told), ("The user paused it", From::Teammate, true));
     }
 

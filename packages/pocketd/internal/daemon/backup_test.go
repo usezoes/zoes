@@ -75,3 +75,17 @@ func TestOnlyAUsersMessageLetsItsTurnGoToAnotherAgent(t *testing.T) {
 		t.Fatal("a user's turn couldn't")
 	}
 }
+
+func TestATurnThatGoesThroughEndsAReturnOnlyOnceTheAgentIsToldTheConversation(t *testing.T) {
+	pr := &presence{left: &state.Left{Back: true, Untold: &state.Untold{}}}
+	// As a compaction does, which sends the agent nothing.
+	pr.kept()
+	if pr.owed() == nil {
+		t.Fatal("it forgot what the agent is still to be told")
+	}
+	pr.told()
+	pr.kept()
+	if pr.left != nil {
+		t.Fatalf("it still watches the return: %+v", pr.left)
+	}
+}

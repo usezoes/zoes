@@ -70,6 +70,7 @@ impl Desktop {
             (Says::Threads, _) => self.threads_card(chat, m, near, cx),
             (Says::Ask, _) => self.ask_card(chat, thread, m, near, cx),
             (Says::Ended, _) => self.ended(thread, m, near, cx),
+            (Says::Moved, _) => act("arrow-right", TEXT_3).child(div().min_w_0().child(m.text.clone())).into_any_element(),
             (_, From::User) => self.said_by_user(chat, &bot.id, m, near, cx).into_any_element(),
             (_, From::Automation) => act("bolt", TEXT_3).child(div().min_w_0().truncate().child(m.title.clone())).into_any_element(),
             _ => self.said_by_bot(chat, &bot.id, m, near, cx).when(!m.reactions.is_empty(), |d| d.pt(px(ROOM))).into_any_element(),

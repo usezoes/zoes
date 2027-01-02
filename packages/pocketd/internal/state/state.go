@@ -44,6 +44,18 @@ type Left struct {
 	Tries int  `json:"tries,omitempty"`
 	// Back is whether it has returned, and its first turn there hasn't ended.
 	Back bool `json:"back,omitempty"`
+	// Untold is the move to another agent that hasn't been sent its first message yet.
+	Untold *Untold `json:"untold,omitempty"`
+}
+
+// Untold is what an agent that takes over is still to be told: the conversation since After, in at most Limit bytes.
+type Untold struct {
+	// Note is the move as the chat is still to say it.
+	Note         string `json:"note"`
+	FromProvider string `json:"fromProvider"`
+	From         string `json:"from"`
+	After        int64  `json:"after,omitempty"`
+	Limit        int    `json:"limit"`
 }
 
 // PreviousChat remembers one native session per provider. Only a cursor

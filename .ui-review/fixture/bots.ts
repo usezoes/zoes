@@ -19,6 +19,14 @@ const LATE = process.env.FIXTURE_LATE === "1";
 /** FIXTURE_CALM=<ms>: the second bot asks nothing, so that what is typed to it is said, and what was sent comes back that much later. */
 const CALM = Number(process.env.FIXTURE_CALM ?? 0);
 const LIMIT = process.env.FIXTURE_LIMIT === "1";
+/** FIXTURE_MOVED=1: the first bot, and a bot of the group, went on with a backup model at the limit; the first is back. */
+const MOVED = process.env.FIXTURE_MOVED === "1";
+const LEFT = { from: "bot", kind: "moved", text: "Left Claude Code opus at its limit, which resets Mon 18:00. Continuing on Codex gpt-5.5." };
+const moved = (limited: string) => [
+  { ago: 5, from: "user", text: "Count how many people the crash hit this week" },
+  { ago: 4, ...LEFT, ...(limited && { author: limited }) },
+  { ago: 3, from: "bot", ...(limited && { author: limited }), text: "212 people on 2.4, and none on 2.3. The list is in crashes.csv." },
+];
 const SKILL = process.env.FIXTURE_SKILL === "1";
 /** FIXTURE_DRAFT=1: the first bot made a bot, changed it, and asks to have another reach more. */
 const DRAFT = process.env.FIXTURE_DRAFT === "1";
@@ -216,7 +224,7 @@ export const botVerbs = (seeded: boolean, project: string, botDir: string, now: 
   let seq = 0;
   let refused = false;
   const busy = new Set<string>();
-  const messages: any[] = !seeded ? [] : Object.entries(chats()).map(([chat, all]) => [chat, FILES && chat === "b1" ? [...all, ...named(botDir)] : all] as const)
+  const messages: any[] = !seeded ? [] : Object.entries(chats()).map(([chat, all]) => [chat, chat !== "b1" ? all : [...all, ...(FILES ? named(botDir) : []), ...(MOVED ? [...moved(""), { ago: 2, from: "user", text: "And by phone?" }, { ago: 1, from: "bot", kind: "moved", text: "Back on Claude Code opus." }, { ago: 0, from: "bot", text: "Most are on a Pixel 6, 140 of them." }] : [])]] as const)
     .flatMap(([chat, all]) => all.filter((m) => !CALM || chat !== "b2" || m.ago > 6).map((m, i) => ({ kind: "text", ...(/^[bw]t-/.test(chat) ? { threadId: chat, botId: "b1", ...(!i && { main: true }) } : { botId: chat }), ...m })))
     .sort((a, b) => b.ago - a.ago)
     .map(({ ago, ...m }) => ({ id: `bm${++seq}`, ...m, seq, at: now - ago * MIN }));
@@ -303,7 +311,7 @@ export const botVerbs = (seeded: boolean, project: string, botDir: string, now: 
       say(send, botId, { from: "bot", kind: "ask", ask: request });
     }, 3000);
   };
-  const grouped = groups.groupVerbs(GROUPS || BOX, BOX ? box.TALK : FILES ? [...groups.TALK, ...named(botDir)] : groups.TALK, now, () => bots, demo, quote);
+  const grouped = groups.groupVerbs(GROUPS || BOX, BOX ? box.TALK : FILES ? [...groups.TALK, ...named(botDir)] : MOVED ? [...groups.TALK, ...moved("b1")] : groups.TALK, now, () => bots, demo, quote);
   const tools = toolVerbs(WORST, now, () => bots.map((b) => b.id));
   if (LIMIT && GROUPS) grouped.list().groups[0].members[0].limitedUntil = day(0, 18);
   /** Answers `f` when it is a bots.* or groups.* message, or one about a bot's automation. */

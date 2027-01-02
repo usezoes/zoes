@@ -159,7 +159,7 @@ export const BotMessage = Schema.Struct({
    * `threads` shows the threads a turn started, `passed` the `text` given on to one or to the bot `peerId`, `ended` one that
    * ended without an answer, `answer` what a teammate answered, and `waits` that it waits for the user, in its own chat.
    */
-  kind: Schema.Literal("text", "threads", "passed", "ask", "ended", "answer", "waits", "made", "changed"),
+  kind: Schema.Literal("text", "threads", "passed", "ask", "ended", "answer", "waits", "made", "changed", "moved"),
   /** The automation's name, or what the bot `peerId` was called. */
   title: Schema.optional(Schema.String),
   text: Schema.optional(Schema.String),

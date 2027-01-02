@@ -1,0 +1,9 @@
+# A bot at its usage limit with no backup model, and the page where one is added.
+fixture sessions
+env FIXTURE_BOTS=1 FIXTURE_LIMIT=1
+click #nav-bots
+wait 1500
+shot limit-backup
+click #talk-limit-backup
+wait 1500
+shot limit-backup-settings

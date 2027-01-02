@@ -498,7 +498,13 @@ func (s *Server) updateBot(id string, e proto.BotEdit) error {
 			}
 		}
 	}
-	return s.Bots.Update(id, e)
+	if err := s.Bots.Update(id, e); err != nil {
+		return err
+	}
+	if s.Picked != nil {
+		s.Picked(b.AgentID, provider, e.Model, e.Effort)
+	}
+	return nil
 }
 
 // deleteBot closes the bot's sessions and drops the rest of it. A thread's worktree with uncommitted work stays.

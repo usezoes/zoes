@@ -303,13 +303,20 @@ func (e *Engine) KickAll() error {
 func (e *Engine) Drain(wait time.Duration) {
 	e.mu.Lock()
 	e.stopped = true
+	waited := e.waited
 	e.mu.Unlock()
+	if waited {
+		return
+	}
 	done := make(chan struct{})
 	go func() { e.running.Wait(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(wait):
 		log.Printf("orch: handing over with effects still running")
+		e.mu.Lock()
+		e.waited = true
+		e.mu.Unlock()
 	}
 }
 
@@ -337,7 +344,7 @@ func (e *Engine) Pause() {
 
 func (e *Engine) Resume() {
 	e.mu.Lock()
-	e.stopped = false
+	e.stopped, e.waited = false, false
 	e.mu.Unlock()
 	e.KickAll()
 }

@@ -129,6 +129,21 @@ func (b *Bots) give(agent, bot string, k known) error {
 	return err
 }
 
+// Moved says in the chat of session which model it goes on with.
+func (b *Bots) Moved(session, note string) {
+	b.mu.Lock()
+	m, ok := b.member(session)
+	under := b.under(m)
+	b.mu.Unlock()
+	if !ok {
+		return
+	}
+	b.Flush()
+	if err := b.put(m.in(), proto.BotMessage{ID: newID("bm_"), ThreadID: m.thread, From: proto.FromBot, Kind: proto.SaysMoved, Text: note, Under: under}); err != nil {
+		log.Printf("bot %s: %s: %v", m.bot, note, err)
+	}
+}
+
 // Note is what to tell agent ahead of its next turn: all of its bot when it was told nothing, else what changed in the
 // bot's soul and memory and with the other threads since, and how the user reacted, "" for nothing. told keeps that it was, once the turn is sent.
 func (b *Bots) Note(agent string) (note string, told func()) {

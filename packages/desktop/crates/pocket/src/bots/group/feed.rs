@@ -121,6 +121,7 @@ impl Desktop {
         let asks = m.ask.as_ref().filter(|_| m.kind == Says::Ask);
         let said = match m.kind {
             Says::Ended => return ended(&who.name, &m.error),
+            Says::Moved => return act("arrow-right", TEXT_3).child(div().min_w_0().child(format!("{} · {}", who.name, m.text))).into_any_element(),
             Says::Ask if asks.is_none_or(|a| a.questions().is_empty() && m.closed) => return self.ask_card(&g.id, "", m, place.near, cx),
             Says::Ask => match asks.and_then(one_question) {
                 Some(q) => self.group_question(g, m, &q, place.near, cx).into_any_element(),

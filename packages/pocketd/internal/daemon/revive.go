@@ -154,12 +154,19 @@ func (d *Daemon) Stopping() {
 
 // noted is text as the agent of pr is sent it, with what it should know ahead of a turn; told notes that it was sent.
 func (d *Daemon) noted(pr *presence, text string) (sent string, told func()) {
-	if _, _, command := slashCommand(text); command || d.Note == nil || midTurn(pr.a.Turn()) {
+	if _, _, command := slashCommand(text); command || midTurn(pr.a.Turn()) {
 		return text, func() {}
 	}
-	note, told := d.Note(pr.a.ID())
-	if note == "" {
-		return text, told
+	text, moved := d.untold(pr, text)
+	if d.Note == nil {
+		return text, moved
 	}
-	return timeline.Noted(note, text), told
+	note, noted := d.Note(pr.a.ID())
+	if note != "" {
+		text = timeline.Noted(note, text)
+	}
+	return text, func() {
+		moved()
+		noted()
+	}
 }

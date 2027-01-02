@@ -79,6 +79,8 @@ type Host struct {
 	CloseTerminal func(id string)
 	// Room is bots.Sessions.Free; nil always has some.
 	Room func(session string, refused bool) (time.Time, error)
+	// Left is Daemon.Left.
+	Left func(id string) string
 	// Bots are the bots whose sessions run here; nil has none.
 	Bots *bots.Bots
 	// Checkpoints captures the work tree around each chat turn; nil captures nothing.
@@ -198,9 +200,15 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 			return map[string]any{"started": true}, nil
 		}
 		if h.Route != nil && !turnless(a, p.Text) {
-			start := func() { h.Checkpoints.Start(ctx, a) }
-			// Another agent's chat wouldn't show who sent a wake.
-			if p.Origin != "" && p.Origin != orch.OriginUser {
+			own := p.Origin != "" && p.Origin != orch.OriginUser
+			start := func() {
+				if own {
+					a.Timeline.Expect(p.Text, p.Origin)
+				}
+				h.Checkpoints.Start(ctx, a)
+			}
+			// Another agent's chat wouldn't show who sent a wake. A bot's is read in its own chat.
+			if own && !h.ofBot(a.ID()) {
 				start = nil
 			}
 			starts := a.Starts()
@@ -210,6 +218,7 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 				return nil, err
 			}
 			if sent {
+				h.took(a, p)
 				began(ctx, a, starts)
 				return map[string]any{"started": true}, nil
 			}

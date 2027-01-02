@@ -7,11 +7,15 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "app-server" {
+		if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), "broken")); err == nil {
+			os.Exit(1)
+		}
 		appServerMain()
 		return
 	}

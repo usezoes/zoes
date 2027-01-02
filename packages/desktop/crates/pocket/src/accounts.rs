@@ -1,5 +1,6 @@
 //! Claude Code, Codex and Antigravity sign-ins on each machine: what its pocketd lists, their usage, and the terminals that sign in.
 
+use crate::bots::AGENTS;
 use crate::desktop::Desktop;
 use crate::util::now_ms;
 use chrono::{DateTime, TimeZone};
@@ -198,6 +199,13 @@ impl Accounts {
 
     pub(crate) fn claude_access(&self, host: &Host, provider: &str) -> Option<bool> {
         if provider == "claude" { self.claude_usage.get(host).copied() } else { None }
+    }
+
+    /// Whether a bot of `provider` on `host` waits at its limit for want of a backup model it can run on, which that machine
+    /// can keep.
+    pub(crate) fn lacks_backup(&self, host: &Host, provider: &str) -> bool {
+        let kept = self.backups.get(host).filter(|_| self.auto_switch.get(host) == Some(&true));
+        kept.is_some_and(|lists| !lists.get(provider).is_some_and(|l| l.iter().any(|b| AGENTS.contains(&b.provider.as_str()))))
     }
 
     /// A single Claude login can grant usage access from its chip before it has any limits to show.
@@ -975,6 +983,20 @@ mod tests {
         let unused = Account { signed_in: false, email: String::new(), ..account("claude", BUILT_IN) };
         let list = [unused, account("claude", "work")];
         assert!(!shared(&list, "claude"));
+    }
+
+    #[test]
+    fn a_backup_is_lacking_only_where_one_can_be_kept() {
+        let mut accounts = Accounts::default();
+        assert!(!accounts.lacks_backup(&None, "claude"), "a pocketd too old to keep any");
+        let on = |provider: &str, model: &str| daemon::Backup { provider: provider.into(), model: model.into(), ..Default::default() };
+        accounts.backups.insert(None, BTreeMap::from([("claude".into(), vec![on("pi", "glm"), on("codex", "gpt")]), ("codex".into(), vec![on("pi", "glm")])]));
+        assert!(!accounts.lacks_backup(&None, "codex"));
+        accounts.auto_switch.insert(None, false);
+        assert!(!accounts.lacks_backup(&None, "codex"), "nothing moves while switching is off");
+        accounts.auto_switch.insert(None, true);
+        assert_eq!(["claude", "codex", "grok"].map(|p| accounts.lacks_backup(&None, p)), [false, true, true]);
+        assert!(!accounts.lacks_backup(&Some("mini".into()), "codex"));
     }
 
     #[test]

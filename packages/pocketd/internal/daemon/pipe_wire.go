@@ -120,7 +120,15 @@ func (c pipeDriver) Prompt(text string) error {
 	if !c.inForeground() {
 		return errNotForeground
 	}
-	return c.s.Prompt(text)
+	told := func() {}
+	if _, _, command := slashCommand(text); !command && !midTurn(c.a.Turn()) {
+		text, told = c.d.untold(c.pr, text)
+	}
+	if err := c.s.Prompt(text); err != nil {
+		return err
+	}
+	told()
+	return nil
 }
 
 // Interrupt drops the prompts sent mid-turn with the turn; the chat puts them back in its queue.

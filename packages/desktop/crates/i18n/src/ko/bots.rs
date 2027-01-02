@@ -44,6 +44,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Usage limit reached.", "사용 한도에 도달했습니다."),
     ("Usage limit reached. Goes on at {}", "사용 한도에 도달했습니다. {}에 계속"),
     ("{} reached the usage limit.", "{}이(가) 사용 한도에 도달했습니다."),
+    ("Add a backup model", "예비 모델 추가"),
     ("Try now", "지금 시도"),
     ("{} is offline.", "{}이(가) 오프라인입니다."),
     ("{} is paused.", "{}이(가) 일시 중지되었습니다."),

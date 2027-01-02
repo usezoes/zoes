@@ -44,6 +44,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Usage limit reached.", "已达到用量上限。"),
     ("Usage limit reached. Goes on at {}", "已达到用量上限，将于 {} 继续"),
     ("{} reached the usage limit.", "{} 已达到用量上限。"),
+    ("Add a backup model", "添加备用模型"),
     ("Try now", "立即重试"),
     ("{} is offline.", "{} 已离线。"),
     ("{} is paused.", "{} 已暂停。"),

@@ -76,6 +76,7 @@ private struct BotMessageView: View {
             case .threads: BotThreadsCard(context: context, message: message, near: near)
             case .ask: BotAskCard(context: context, message: message, near: near)
             case .ended: BotEnded(context: context, message: message, near: near)
+            case .moved: BotNote(icon: .passed, text: Text(message.text ?? ""), lines: nil)
             default:
                 if message.who == .automation {
                     BotNote(icon: .bolt, text: Text(message.title ?? ""))

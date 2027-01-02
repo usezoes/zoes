@@ -331,6 +331,8 @@ const (
 	// SaysMade says that the bot made the bot PeerID, for what is in Text, and SaysChanged that it changed it, to that.
 	SaysMade    = "made"
 	SaysChanged = "changed"
+	// SaysMoved says in Text that the chat went on with a backup model at its usage limit, or came back from one.
+	SaysMoved = "moved"
 )
 
 // BotMessage is one message of a bot's main chat or of a thread. One added again with the same id changed.

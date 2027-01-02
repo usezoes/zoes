@@ -2721,3 +2721,24 @@ func TestAQueuedTaskKeepsTheAccountItWasGiven(t *testing.T) {
 		t.Fatalf("launched on %q", p.Account)
 	}
 }
+
+func TestAnEngineWaitsOnceForAStuckEffectAndAgainOnceItResumed(t *testing.T) {
+	f := &fakeEffector{hold: make(chan struct{})}
+	e := NewEngine(openTest(t), f)
+	defer e.Close()
+	defer close(f.hold)
+	if _, err := e.Dispatch(start("create:owner:r1", "opus")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(f.kinds()) == 1 })
+	took := func() time.Duration {
+		at := time.Now()
+		e.Drain(200 * time.Millisecond)
+		return time.Since(at)
+	}
+	first, second := took(), took()
+	e.Resume()
+	if third := took(); first < 200*time.Millisecond || second > 100*time.Millisecond || third < 200*time.Millisecond {
+		t.Fatalf("waited %s, %s and, resumed, %s", first, second, third)
+	}
+}

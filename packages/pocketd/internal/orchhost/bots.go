@@ -29,6 +29,10 @@ func (h *Host) botHandoff(a *agent.Agent, p orch.TurnPayload) (*proto.ChatHandof
 	if turn := a.Turn(); !ok || b.Provider == a.Provider() || turn != "idle" && turn != "done" {
 		return nil, nil
 	}
+	if h.Left != nil && h.Left(a.ID()) == b.Provider {
+		// It is on a backup until its limit resets, and Route takes it back.
+		return nil, nil
+	}
 	d, ok := a.Driver().(interface {
 		PreviewContext(provider, model string) (proto.ContextPreview, error)
 	})
@@ -41,6 +45,8 @@ func (h *Host) botHandoff(a *agent.Agent, p orch.TurnPayload) (*proto.ChatHandof
 	}
 	return &proto.ChatHandoff{Provider: b.Provider, Model: b.Model, Context: c.Context, Revision: c.Revision}, nil
 }
+
+func (h *Host) ofBot(session string) bool { return h.Bots != nil && h.Bots.ID(session) != "" }
 
 func (h *Host) took(a *agent.Agent, p orch.TurnPayload) {
 	if h.Bots != nil {
