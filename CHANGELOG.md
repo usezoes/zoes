@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.1.112
+
+- Pull requests follow the projects in your sidebar (#1204): (f57eda7f6)
+- Multiline commands stay within their process row (#1206): (0d456744e)
+- Images in an iPhone chat open over the blurred chat and zoom where you pinch (#1209): (fd1858ada)
+- Dictating on iPhone shows a waveform, and menus close without a stray line (#1198): (062355f42)
+- iPhone reconnects faster and reopens chats without reloading them (#1200): (36324e4ac)
+- Windows can connect to Linux SSH hosts (#1196): (973eb6602)
+- A session on another machine opens its chat right after a restart (#1199): (1c7f499de)
+- Phone chats keep goal and tasks in the menu and pick photos in place (#1203): (c54608ef3)
+- The chat composer drops the dot between the machine and the account (#1202): (669287b69)
+- The iPhone app opens on New session, and sent images can be viewed (#1201): (6ee20845f)
+
+## 0.1.111
+
+- The Zoes mascot wears pixel sunglasses in light mode (#1194): (f7b2752a3)
+- Short text fields cost no more to draw than before the long-prompt fix (#1192): (f21d439b7)
+- The actions under an agent's reply always show (#1191): (c6053adb9)
+- The pull request card in chat shows and hides without a wait (#1193): (ed14cb20f)
+- Editing the prompt while you dictate no longer repeats your words (#1189): (03b1602c0)
+- You can dictate into the iOS chat composer (#1188): (a19c993f1)
+- Agents pick the account of a session they start and see its usage (#1187): (04b0de999)
+- Board columns fit the window and stay in place during drags (#1186): (f0c9aa46a)
+- A Pull requests page lists, reviews and merges every PR that needs you (#1023): (7d45ca643)
+- Settings can be changed with the zoes command or by an agent (#1183): (572441e78)
+- Agents are found on their login PATH on NixOS and Guix (#1156): (923560c00)
+- The iPhone's Home shows what needs you, with the sidebar in a drawer (#1169): (9d3f7a014)
+- Old sessions on a remote machine go to Quiet as soon as it connects (#1177): (0a7d02977)
+- Dictation runs on your own computer, with no Claude or Codex login (#1171): (85546e001)
+- Typing a long prompt over a background image no longer lags (#1175): (3730b7791)
+- The iOS chat no longer jumps as replies stream, and its images open (#1172): (c713b3f05)
+- The README thanks contributors and stargazers (#1174): (2b54188dc)
+- The docs say Zoes is not affiliated with Zoes Security (#1173): (84471d843)
+- A closed "worked for" line hides the text between steps (#1170): (9ef5f7e8e)
+- A markdown file stays where it was scrolled when you switch sessions (#1159): (2e5472ac0)
+- The iOS app no longer freezes while you type or crashes on very long chats (#1148): (2de95dcf4)
+- A Markdown selection no longer flickers as the pointer moves (#1160): (95d30b69a)
+- Zoes skips falling mascots and uses one mascot on desktop and mobile (#1151): (9f2f2e7d8)
+- The goal pill is quieter and says why the goal isn't met (#1157): (f02caa3f6)
+- The sidebar's × button is no longer cut off on two-line rows (#1155): (3e84266b4)
+- A link in a chat opens on the first click (#1153): (d607538be)
+- The website is set in Allo, and says the iPhone app is out (#1154): (8ffcd2e29)
+- A Claude chat keeps its history after Claude changes folder (#1152): (97c482519)
+- Pasting with nothing focused goes to the chat composer (#1149): (78a518e9d)
+- A new session says when an agent isn't installed, and can install it (#1105): (c2795ddc1)
+- Typing on the New session page no longer lags (#1145): (3e634646a)
+
 ## 0.1.110
 
 - Activity follows the app language, and empty filters say so (#1143): (f654ad6ed)

@@ -1,11 +1,15 @@
 import SwiftUI
 
 /// The composer a chat and a new session share: what's attached, then +, the editor and its action. One line stands
-/// between the buttons; more stand over them, and from four the box can open up to `headroom` taller.
+/// between the buttons until it's `focused`; then, or with more lines, the text stands over them, and from four the box
+/// can open up to `headroom` taller.
 @MainActor
 public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View, Trailing: View>: View {
     let plusLabel: String
     let plusEnabled: Bool
+    let cancel: (() -> Void)?
+    let dictating: Bool
+    let focused: Bool
     let text: String
     let maxRows: Int
     let headroom: CGFloat
@@ -19,14 +23,17 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSize
 
-    /// `sizer` draws text as `editor` does, to measure how it wraps.
+    /// `sizer` draws text as `editor` does, to measure how it wraps. While `dictating`, `trailing` fills the row under the editor.
     public init(
-        plusLabel: String, plusEnabled: Bool = true, text: String, maxRows: Int, headroom: CGFloat, expanded: Binding<Bool>,
+        plusLabel: String, plusEnabled: Bool = true, cancel: (() -> Void)? = nil, dictating: Bool = false, focused: Bool, text: String, maxRows: Int, headroom: CGFloat, expanded: Binding<Bool>,
         @ViewBuilder plus: () -> Plus, @ViewBuilder attached: () -> Attached, @ViewBuilder editor: () -> Editor,
         @ViewBuilder sizer: @escaping (String) -> Sizer, @ViewBuilder trailing: () -> Trailing
     ) {
         self.plusLabel = plusLabel
         self.plusEnabled = plusEnabled
+        self.cancel = cancel
+        self.dictating = dictating
+        self.focused = focused
         self.text = text
         self.maxRows = maxRows
         self.headroom = max(headroom, 0)
@@ -38,7 +45,7 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
         self.trailing = trailing()
     }
 
-    private var stacked: Bool { expanded || lines.stacks }
+    private var stacked: Bool { expanded || dictating || lines.stacks || (cancel != nil && !text.isEmpty) }
 
     private var height: CGFloat { lines.height(maxRows: maxRows) + (expanded ? headroom : 0) }
 
@@ -48,13 +55,21 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
         VStack(alignment: .leading, spacing: 0) {
             attached
             ComposerLayout(stacked: stacked) {
-                Menu { plus } label: {
-                    Icon.plus.image(size: 20).font(.system(size: 19, weight: .regular)).foregroundStyle(Palette.text2.color)
-                        .hitTarget()
+                if let cancel {
+                    Button(action: cancel) {
+                        Image(systemName: "xmark").font(.system(size: 14)).foregroundStyle(Palette.text.color).composerCircle().hitTarget()
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityLabel(plusLabel)
+                } else {
+                    Menu { plus } label: {
+                        Icon.plus.image(size: 20).font(.system(size: 17, weight: .regular)).foregroundStyle(Palette.text.color)
+                            .composerCircle().hitTarget()
+                    }
+                    .opensMenu()
+                    .disabled(!plusEnabled)
+                    .accessibilityLabel(plusLabel)
                 }
-                .opensMenu()
-                .disabled(!plusEnabled)
-                .accessibilityLabel(plusLabel)
                 editor
                     // UIKit lays text out taller than `sizer` measures it, so a draft that fits would still scroll as it's
                     // typed. A `TextField` needs a spare line to stop that, a `TextEditor` 4pt. Not `scrollDisabled`: a
@@ -65,6 +80,11 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
                     // Room for a mark under the last line ("ệ").
                     .frame(height: max(height, 1) + 2, alignment: .topLeading)
                     .clipped()
+                    // A new line is already drawing when measured, so a clip that grew to it would cut it off.
+                    .transaction(value: lines.rows) { if lines.growing { $0.animation = nil } }
+                    // Else the text jumps ahead of the growing box.
+                    .geometryGroup()
+                    .frame(height: max(height, 1) + 2, alignment: .topLeading)
                     .padding(.top, 11)
                     .padding(.bottom, stacked ? 0 : 9)
                     // `clipped` leaves the spare line taking taps from the buttons under it.
@@ -88,6 +108,9 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
         .padding(.top, expanded ? -headroom : 0)
         .animation(reduceMotion ? nil : .composer, value: expanded)
         .onChange(of: text.isEmpty) { _, empty in if empty { expanded = false } }
+        .onChange(of: focused, initial: true) { _, focused in
+            withAnimation(lines.measured && !reduceMotion ? .composer : nil) { lines.focused = focused }
+        }
         .onChange(of: verticalSize, initial: true) { _, size in
             lines.short = size == .compact
             if lines.short { expanded = false }
@@ -100,7 +123,10 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
             .hidden()
             .accessibilityHidden(true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                withAnimation(lines.measured && !reduceMotion ? .composer : nil) { lines[keyPath: line] = height }
+                withAnimation(lines.measured && !reduceMotion ? .composer : nil) {
+                    lines.growing = height > lines[keyPath: line]
+                    lines[keyPath: line] = height
+                }
             }
     }
 
@@ -161,13 +187,20 @@ private struct ComposerLayout: Layout {
         subviews[1].place(
             at: CGPoint(x: bounds.minX + (stacked ? Self.leading : plus.width), y: bounds.minY),
             proposal: ProposedViewSize(width: stacked ? widths.above : widths.beside, height: nil))
-        subviews[2].place(at: CGPoint(x: bounds.maxX, y: bounds.maxY), anchor: .bottomTrailing, proposal: .unspecified)
+        subviews[2].place(
+            at: CGPoint(x: bounds.maxX, y: bounds.maxY), anchor: .bottomTrailing,
+            proposal: stacked ? ProposedViewSize(width: bounds.width - plus.width, height: nil) : .unspecified)
         subviews[3].place(at: bounds.origin, proposal: ProposedViewSize(width: widths.beside, height: nil))
         subviews[4].place(at: bounds.origin, proposal: ProposedViewSize(width: widths.above, height: nil))
     }
 }
 
 extension View {
+    /// The face of a composer's lesser buttons, the send button's size.
+    public func composerCircle() -> some View {
+        frame(width: 32, height: 32).background(Palette.fill.color, in: Circle())
+    }
+
     public func composerCard() -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.composer, style: .continuous)
         return glass(in: shape)

@@ -1,5 +1,6 @@
 use super::catalog::Setting;
 use super::dropdown::{Choice, Row, dropdown};
+use super::scripted::{Known, Scripted, Takes};
 use super::{Settings, SettingsEvent, action, row, sub_title};
 use crate::desktop::Desktop;
 use crate::pick_menu::grouped;
@@ -48,16 +49,31 @@ impl Holds {
 pub(super) const THEME: Setting = Setting::custom("theme", "Theme", "Theme", |d, s, cx| picker(d, s, Holds::Theme, cx))
     .hint(concat!("System follows ", channel::os_name!(), " light and dark"))
     .resets(|s| name(&[], chosen(&s.appearance)), |s, d| (s.appearance.theme, s.appearance.mode) = (d.appearance.theme.clone(), d.appearance.mode))
+    .scripted(Scripted {
+        get: |s| chosen(&s.appearance).into(),
+        takes: Takes::OneOf(|known| ids(known, Holds::Theme)),
+        set: |s, id, _| hold(s, Holds::Theme, id),
+    })
     .effect(apply);
 pub(super) const DAY: Setting = Setting::custom("theme-day", "Theme", "Day", |d, s, cx| picker(d, s, Holds::Day, cx))
     .hint(concat!("While ", channel::os_name!(), " is light"))
     .under(follows_macos)
     .resets(|s| name(&[], s.appearance.day.as_deref().unwrap_or(GRAPHITE_LIGHT)), |s, d| s.appearance.day = d.appearance.day.clone())
+    .scripted(Scripted {
+        get: |s| s.appearance.day.as_deref().unwrap_or(GRAPHITE_LIGHT).into(),
+        takes: Takes::OneOf(|known| ids(known, Holds::Day)),
+        set: |s, id, _| hold(s, Holds::Day, id),
+    })
     .effect(apply);
 pub(super) const NIGHT: Setting = Setting::custom("theme-night", "Theme", "Night", |d, s, cx| picker(d, s, Holds::Night, cx))
     .hint(concat!("While ", channel::os_name!(), " is dark"))
     .under(follows_macos)
     .resets(|s| name(&[], s.appearance.night.as_deref().unwrap_or(GRAPHITE_DARK)), |s, d| s.appearance.night = d.appearance.night.clone())
+    .scripted(Scripted {
+        get: |s| s.appearance.night.as_deref().unwrap_or(GRAPHITE_DARK).into(),
+        takes: Takes::OneOf(|known| ids(known, Holds::Night)),
+        set: |s, id, _| hold(s, Holds::Night, id),
+    })
     .effect(apply);
 pub(super) const CUSTOM: Setting =
     Setting::custom("custom-themes", "Theme", "Custom themes", custom_themes).hint("Import a theme file, or start from one on GitHub");
@@ -68,6 +84,19 @@ fn follows_macos(s: &Store) -> bool {
 
 fn apply(d: &mut Desktop, cx: &mut Context<Desktop>) {
     d.apply_theme(cx);
+}
+
+fn ids(known: &Known, holds: Holds) -> Vec<String> {
+    let pick = |row| match row {
+        Row::Pick(choice) => Some(choice.value),
+        Row::Heading(_) => None,
+    };
+    menu(known.themes, holds.only()).into_iter().filter_map(pick).collect()
+}
+
+fn hold(s: &mut Store, holds: Holds, id: &str) -> Result<(), String> {
+    holds.hold(&mut s.appearance, id.into());
+    Ok(())
 }
 
 /// The menu's rows: System where either appearance will do, then the built-in and the imported themes under their groups.

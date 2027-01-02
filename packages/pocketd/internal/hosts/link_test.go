@@ -138,7 +138,7 @@ type watched struct {
 func watch(s *supervisor, ctx context.Context, socket string) <-chan watched {
 	out := make(chan watched, 1)
 	go func() {
-		e, failure := s.watch(ctx, socket, "", 1, &Backoff{})
+		e, failure := s.watch(ctx, socket, "", 1, &Backoff{}, &atomic.Value{})
 		out <- watched{e, failure}
 	}()
 	return out

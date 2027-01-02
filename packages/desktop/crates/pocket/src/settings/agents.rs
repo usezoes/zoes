@@ -19,8 +19,10 @@ pub(super) const ROWS: &[Setting] = &[
         s.agents.enable(LaunchPick::PROVIDERS[i]);
     })
     .hint("Starts in a project that hasn't picked one, and in new agent tabs")
+    .names(&LaunchPick::PROVIDERS)
     .offers(offered_provider)
-    .shows(|s, live| index_of(s.agents.default_agent(live))),
+    .shows(|s, live| index_of(s.agents.default_agent(live)))
+    .user_only(),
     Setting::choice(
         "permission-mode",
         NEW,
@@ -30,8 +32,12 @@ pub(super) const ROWS: &[Setting] = &[
         |s| access_index(s.agents.access()),
         |s, i| s.agents.access = ACCESSES[i].into(),
     )
-    .hint("Agent's settings uses the agent's own config. Full skips every approval"),
-    Setting::switch("plan-mode", NEW, "Start in plan mode", |s| s.agents.plan, |s, on| s.agents.plan = on).hint("For providers that support plan mode"),
+    .hint("Agent's settings uses the agent's own config. Full skips every approval")
+    .names(&ACCESSES)
+    .user_only(),
+    Setting::switch("plan-mode", NEW, "Start in plan mode", |s| s.agents.plan, |s, on| s.agents.plan = on)
+        .hint("For providers that support plan mode")
+        .user_only(),
     Setting::switch("start-as-chat", NEW, "Start as a chat", |s| s.agents.start_as_chat, |s, on| s.agents.start_as_chat = on)
         .hint("Experimental. New chat in a tab's + menu always starts one"),
     Setting::choice(
@@ -73,7 +79,8 @@ pub(super) const ROWS: &[Setting] = &[
     )
     .hint("Paste only lets you edit before sending"),
     Setting::switch("suggest-next", "Composer", "Suggest a next message", |s| s.agents.suggest_next, |s, on| s.agents.suggest_next = on)
-        .hint("After a reply, an empty composer shows a likely follow-up. Tab inserts it. Each guess is a short model call on your account"),
+        .hint("After a reply, an empty composer shows a likely follow-up. Tab inserts it. Each guess is a short model call on your account")
+        .user_only(),
     Setting::choice(
         "add-to-chat-to",
         "Composer",
@@ -150,7 +157,7 @@ fn not_installed_label(n: usize) -> String {
 }
 
 /// Whether the switch can turn `provider` off: the last agent on offer stays on.
-fn can_disable(prefs: &store::prefs::agents::Agents, provider: &str, live: &::agents::Agents) -> bool {
+pub(super) fn can_disable(prefs: &store::prefs::agents::Agents, provider: &str, live: &::agents::Agents) -> bool {
     prefs.disabled.contains(provider) || prefs.offered(live) != [provider]
 }
 

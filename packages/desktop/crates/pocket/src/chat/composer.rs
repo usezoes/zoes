@@ -344,6 +344,7 @@ impl ComposerState {
                     crate::composer::quotes::retoken(&this.chats.input, &held, cx);
                     this.pill_typed_command(Prompt::Chat, window, cx);
                     this.draft_changed(Prompt::Chat, cx);
+                    this.chats.composer.update(cx, |c, cx| c.input_changed(cx));
                     this.chat_guess(cx);
                 }
                 _ => {}
@@ -619,8 +620,7 @@ impl ComposerState {
                 branch.is_some().then(crate::composer::well::chevron),
                 branch.map(|b| b.px(px(6.)).into_any_element()),
             ];
-            let dot = (host.is_some() && account.is_some()).then(|| div().text_color(TEXT_4).child("·").into_any_element());
-            let right = [host.map(IntoElement::into_any_element), dot, account.map(IntoElement::into_any_element)];
+            let right = [host.map(IntoElement::into_any_element), account.map(IntoElement::into_any_element)];
             let context = crate::composer::well::context_row(left.into_iter().flatten(), right.into_iter().flatten());
             let footer = (hint.is_some() || said.is_some()).then(|| footer(None, None, None, hint, said, asking));
             (crate::composer::well::well(context, body).into_any_element(), footer)

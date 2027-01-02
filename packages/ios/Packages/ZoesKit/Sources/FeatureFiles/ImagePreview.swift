@@ -11,7 +11,7 @@ struct ImagePreview: View {
     var body: some View {
         ScrollView {
             VStack(spacing: Space.l) {
-                PictureCard { ZoomableImage(data: data, name: name) }
+                PictureCard { ZoomableImage(data: data, name: name).clipped() }
                 if !facts.isEmpty {
                     GroupCard(facts, id: \.title, separatorInset: Space.m) { fact in
                         GroupRow(fact.title, leading: { RowIcon(fact.icon) }) { Text(fact.value).font(Typography.body).foregroundStyle(Palette.text2.color) }

@@ -27,7 +27,7 @@ fn tab_chip(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
 }
 
 impl Board {
-    pub(super) fn board_tabs(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn board_tabs(&self, width: f32, cx: &mut Context<Self>) -> Div {
         let view_on = self.active_view().or(self.side.view_on);
         let tabs: Vec<_> = Tab::ALL
             .into_iter()
@@ -104,7 +104,16 @@ impl Board {
             })
             .collect();
         let row = div().id("board-tab-row").flex_1().min_w_0().overflow_x_scroll().flex().items_center().gap(px(4.)).children(tabs).children(views);
-        div().h(px(36.)).flex_none().px(px(16.)).flex().items_center().gap(px(8.)).child(row).children(self.needs_pill(cx))
+        div()
+            .h(px(36.))
+            .flex_none()
+            .px(px(16.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(row)
+            .children(self.needs_pill(cx))
+            .children(self.hidden_columns_button(width, cx))
     }
 
     /// How many tickets wait on you; pressing it shows only those.

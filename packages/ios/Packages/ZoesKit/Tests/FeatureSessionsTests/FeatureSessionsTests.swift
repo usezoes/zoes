@@ -181,6 +181,7 @@ struct WorkspacesTests {
     func rollUp() {
         #expect(Workspaces.label(.working, count: 2) == "2 working")
         #expect(Workspaces.label(.needsYou, count: 1) == "1 needs you")
+        #expect(Workspaces.label(.needsYou, count: 2) == "2 need you")
         #expect(Workspaces.label(.failed, count: 1) == "1 failed")
         #expect(Workspaces.label(.done, count: 2) == "2 done")
         #expect(Workspaces.label(.idle, count: 3) == nil)
@@ -289,7 +290,7 @@ struct HomeTests {
         #expect(detail([], ["run"]) == "1 session")
         #expect(detail(["done"], ["run"]) == "1 up next · 2 sessions")
         let host = HomeSample.host()
-        let view = HomeView(host: host, mac: "m")
+        let view = HomeView(host: host, mac: "m", machines: [host])
         let choices = view.scopeChoices(view.sources)
         #expect(choices.map(\.name) == ["All projects"] + host.homeList().sections.map(\.name) + ["Threads"])
         #expect(choices.last?.detail != "No sessions" && choices[0].groups[0].recent.count >= choices[1].groups[0].recent.count)
@@ -739,6 +740,96 @@ struct NewSessionProjectTests {
         #expect(workspace.creations["r"]?.agentId == "a-working")
         if closeWindow { launch = nil } else { launch?.keep(nil) }
         #expect(workspace.takeStarted().map(\.agentId) == ["a-working"])
+    }
+
+    private func start(on host: HostModel, _ launch: SessionLaunch, follows: Bool = false, defaults: UserDefaults? = nil) -> NewSessionView {
+        NewSessionView(host: host, project: .first, place: nil, defaults: defaults, root: .init(appHost: host, followsApp: follows, showDrawer: {}), resume: launch.resumeRoot)
+    }
+
+    @Test("the first screen keeps its draft until the session it starts has its chat")
+    func rootDraft() {
+        let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
+        let launch = SessionLaunch()
+        let view = start(on: host, launch)
+        view.draft.prompt = "Fix it"
+        launch.keep(nil)
+        #expect(start(on: host, launch).draft.prompt == "Fix it")
+        #expect(!launch.rootStarting)
+        #expect(view.form.follows("a") && !start(on: host, launch).form.follows("a") && view.form.follows("b"))
+        #expect(!view.form.follows(nil) && view.form.follows("b"))
+        view.form.requestId = "r"
+        #expect(launch.rootStarting)
+        #expect(launch.rootStarts(.starting(mac: host.mac, requestId: "r")) && !launch.rootStarts(.starting(mac: host.mac, requestId: "other")))
+        let id = launch.rootId
+        launch.renewRoot()
+        #expect(launch.rootId != id && !launch.rootStarting)
+        #expect(start(on: host, launch).draft.prompt.isEmpty)
+    }
+
+    @Test("a new session in a project from the drawer is the first screen's own, with what was typed there, and leaves a start alone")
+    func rootTakesProject() {
+        let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
+        var hello = Sample.hello
+        hello.serverId = "studio"
+        let studio = HostModel.offline(hello: hello, messages: Sample.snapshot)
+        let launch = SessionLaunch()
+        let view = start(on: host, launch)
+        view.draft.prompt = "Fix it"
+        let route = Route.newSession(mac: studio.mac, project: Sample.projects[1].path)
+        let id = launch.rootId
+        #expect(launch.takeOnRoot(route) && launch.pendingPick == route && launch.rootId == id)
+        view.pick(project: Sample.projects[1].path, on: studio)
+        #expect(view.host === studio && view.draft.project == Sample.projects[1].path && view.draft.prompt == "Fix it")
+
+        #expect(!launch.takeOnRoot(.newSession(mac: host.mac, project: Sample.projects[0].path, place: "/p")))
+        #expect(!launch.takeOnRoot(.chat(mac: host.mac, agentId: "a")))
+        view.form.requestId = "r"
+        #expect(launch.takeOnRoot(.starting(mac: host.mac, requestId: "r")) && launch.rootStarting)
+        view.form.followUp = "Then test it"
+        #expect(!launch.takeOnRoot(route) && launch.rootStarting && launch.rootId == id)
+        view.form.followUp = ""
+        #expect(launch.takeOnRoot(route) && !launch.rootStarting && launch.rootId != id)
+    }
+
+    @Test("unfolding to the iPad's layout hands it the first screen's draft, and nothing when that is empty")
+    func rootToPad() throws {
+        let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
+        let launch = SessionLaunch()
+        let view = start(on: host, launch)
+        #expect(launch.takeRoot() == nil)
+        view.draft.prompt = "Fix it"
+        let route = try #require(launch.takeRoot())
+        #expect(route == .newSession(mac: host.mac, project: nil))
+        launch.keep(route)
+        #expect(NewSessionView(host: host, project: .first, place: nil, resume: { launch.resume($0, for: route) }).draft.prompt == "Fix it")
+        #expect(start(on: host, launch).draft.prompt.isEmpty)
+    }
+
+    @Test("a first screen opened before its machine lists its projects takes the last setup once it does, and keeps what was picked")
+    func rootFillsLate() throws {
+        let name = "root-late-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        func open(picks: Bool) -> NewSessionView {
+            let host = HostModel.offline(hello: Sample.hello, messages: [])
+            var last = LastSetup()
+            last.keep(NewSessionDraft(project: Sample.projects[1].path, place: .newWorktree), on: host.id, accessPicked: false, canMakeLocal: true)
+            last.save(to: defaults)
+            let view = start(on: host, SessionLaunch(), defaults: defaults)
+            #expect(view.draft.project.isEmpty)
+            view.draft.prompt = "Fix it"
+            (view.draft.plan, view.draft.account) = (true, "work")
+            if picks { view.pick { $0.pick(provider: .codex) } }
+            host.apply(Sample.snapshot.map { .message($0) })
+            view.fillOnceLoaded()
+            #expect(view.draft.prompt == "Fix it" && view.draft.plan)
+            return view
+        }
+        let typed = open(picks: false)
+        #expect(typed.draft.project == Sample.projects[1].path && typed.draft.account == "work")
+        let picked = open(picks: true)
+        #expect(picked.draft.provider == .codex)
+        #expect(picked.draft.project == Sample.projects[1].path)
     }
 
     @Test("a new session from All still starts in the first project")

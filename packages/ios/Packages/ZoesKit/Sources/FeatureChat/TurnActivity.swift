@@ -181,7 +181,7 @@ struct TurnActivity: View {
         if shell, call.status == .ok {
             HStack(spacing: 6) {
                 Seal(size: 14)
-                Text(BackgroundTray.lastLine(output) ?? "Done").lineLimit(1)
+                Text(BackgroundSheet.lastLine(output) ?? "Done").lineLimit(1)
                 if let ms = call.durationMs, ms >= 1000 { Text("· \(TimeText.elapsed(seconds: ms / 1000))").foregroundStyle(Palette.text3.color).fixedSize() }
             }
             .font(Typography.footnote).foregroundStyle(Palette.text2.color)

@@ -116,8 +116,9 @@ impl Desktop {
         }
     }
 
-    /// Stops hiding what was deleted here once `host`'s project list, just applied, lacks it.
+    /// Takes in `host`'s worktrees, just listed, and stops hiding those deleted here that it no longer lists.
     pub(crate) fn projects_listed(&mut self, host: &str, cx: &mut Context<Self>) {
+        self.know_host_trees();
         let lists = |project: &str, tree: &str| Some(self.agents.projects.get(project)?.iter().any(|t| t.path == tree));
         if self.store.settle_forgotten(host, lists) {
             self.save_soon(cx);

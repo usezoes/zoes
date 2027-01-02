@@ -102,6 +102,8 @@ type Msg struct {
 	// AutoSwitch is whether an agent at its account's limit moves to another, on an accounts reply.
 	AutoSwitch  *bool `json:"autoSwitch,omitempty"`
 	ClaudeUsage *bool `json:"claudeUsage,omitempty"`
+	// Spread is whether a session an agent starts goes to the account with the most left, on an accounts reply.
+	Spread *bool `json:"spread,omitempty"`
 	// Backups is by agent id: every agent's on an accounts reply ({} for none), Key's in accounts.backups.
 	Backups map[string][]accounts.Backup `json:"backups,omitzero"`
 	// Trees answers worktree.subagents.
@@ -452,7 +454,7 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 			}
 			c.Send(Msg{Ev: "ok"})
 			continue
-		case "accounts", "accounts.usage", "accounts.signin", "accounts.rename", "accounts.default", "accounts.signout", "accounts.remove", "accounts.switch", "accounts.autoswitch", "accounts.backups", "accounts.claudeusage":
+		case "accounts", "accounts.usage", "accounts.signin", "accounts.rename", "accounts.default", "accounts.signout", "accounts.remove", "accounts.switch", "accounts.autoswitch", "accounts.spread", "accounts.backups", "accounts.claudeusage":
 			if s.Accounts == nil {
 				c.Send(Msg{Ev: "error", Error: "accounts unsupported"})
 				continue

@@ -131,8 +131,7 @@ private struct BrowsedLink: Identifiable {
             } label: {
                 CircleMenuLabel(icon: .more)
             }
-            .buttonStyle(.plain)
-            .tint(Palette.text.color)
+            .opensMenu()
             .accessibilityLabel("More")
         }
 

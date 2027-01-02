@@ -2,13 +2,13 @@ import DesignSystem
 import Stores
 import SwiftUI
 
-/// The machine and Settings, over Home and over what takes its place on an iPhone.
+/// The machine and Settings, over what takes the first screen's place on an iPhone.
 @MainActor
 public struct HomeBar: View {
     let host: HostModel?
-    let settings: (() -> Void)?
+    let settings: () -> Void
 
-    public init(host: HostModel?, settings: (() -> Void)?) {
+    public init(host: HostModel?, settings: @escaping () -> Void) {
         self.host = host
         self.settings = settings
     }
@@ -17,7 +17,7 @@ public struct HomeBar: View {
         HStack(spacing: Space.s) {
             if let host { HomeHeader(host: host) }
             Spacer(minLength: Space.s)
-            if let settings { CircleButton(.gear, label: "Settings", large: true, action: settings) }
+            CircleButton(.gear, label: "Settings", large: true, action: settings)
         }
         .padding(.horizontal, Space.l)
         .frame(minHeight: 56)

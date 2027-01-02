@@ -1,0 +1,15 @@
+# The pull request list beside a long description and 44 checks
+fixture sessions
+env FIXTURE_GH_PRS=worst
+click #aside-pull-requests
+wait 4500
+expect #pr-main #triage-row-2
+
+# scrolling the list with Overview open
+bench-scroll #triage-row-2 0 -3
+
+click #Checks
+expect #pr-checks-list #Failed #triage-row-22
+
+# scrolling the list with Checks open
+bench-scroll #triage-row-22 0 -3

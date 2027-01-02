@@ -213,6 +213,50 @@ func TestAPhoneReadsAnImageOutsideItsTreesOnlyWhenTheReplyEmbedsIt(t *testing.T)
 	}
 }
 
+func TestAPhoneReadsAnImageAPromptAttached(t *testing.T) {
+	files, root, attachments := withFiles(t)
+	os.MkdirAll(attachments, 0o700)
+	for _, name := range []string{"first.png", "a b.jpg", "c.heic", "only.png", "quoted.png", "reply.png", "child.png", "other.png", "notes.txt"} {
+		os.WriteFile(filepath.Join(attachments, name), []byte("\x89PNG\r\n\x1a\nshot"), 0o600)
+	}
+	os.Symlink(filepath.Join(attachments, "first.png"), filepath.Join(attachments, "link.png"))
+	os.Symlink(filepath.Join(attachments, "notes.txt"), filepath.Join(attachments, "leak.png"))
+	reg, _, p := local(t, peer.FromDevice(devices.Device{ID: "d1", Scopes: devices.PhoneScopes}), files)
+	helloWith(p, proto.CapFiles)
+	a, _ := reg.Get("a1")
+	list := func(names ...string) string {
+		out := "# Attached images\n"
+		for _, name := range names {
+			out += "\n- " + filepath.Join(attachments, name)
+		}
+		return out
+	}
+	for i, e := range []timeline.Event{
+		{Kind: "user", Text: "Fix this\n\n" + list("first.png", "a b.jpg", "c.heic", "notes.txt", "link.png", "leak.png")},
+		{Kind: "user", Text: list("only.png")},
+		{Kind: "user", Text: list("quoted.png") + "\n\nis how a prompt ends"},
+		{Kind: "assistant_text", Text: list("reply.png")},
+		{Kind: "user", Text: list("child.png"), ParentToolUseID: "t1"},
+	} {
+		a.Timeline.Apply(e, int64(i+1))
+	}
+
+	read := func(name, agent string) map[string]any {
+		p.send(`{"type":"fs.read","id":"r","tree":` + q(root) + `,"path":` + q(filepath.Join(attachments, name)) + `,"agentId":` + q(agent) + `}`)
+		return p.recv()
+	}
+	for _, name := range []string{"first.png", "a b.jpg", "c.heic", "only.png", "link.png"} {
+		if m := read(name, "a1"); m["type"] != "fs.read" || m["kind"] != "image" {
+			t.Errorf("%s: %v", name, m)
+		}
+	}
+	for _, refused := range [][2]string{{"other.png", "a1"}, {"notes.txt", "a1"}, {"leak.png", "a1"}, {"quoted.png", "a1"}, {"reply.png", "a1"}, {"child.png", "a1"}, {"first.png", "nobody"}} {
+		if m := read(refused[0], refused[1]); m["type"] != "error" || m["code"] != proto.CodeOutsideTree {
+			t.Errorf("%v: %v", refused, m)
+		}
+	}
+}
+
 func TestAPhoneReadsAFileOutsideItsTreesOnlyWhenTheReplyLinksOrNamesIt(t *testing.T) {
 	files, root, _ := withFiles(t)
 	dir := t.TempDir()

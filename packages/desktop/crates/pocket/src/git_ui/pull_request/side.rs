@@ -1,3 +1,4 @@
+use super::page::page_pad;
 use super::{Branch, NoPr, PrSide, PrView, commits, left_to_fix};
 use crate::desktop::chrome::empty;
 use crate::lightbox::Gallery as _;
@@ -44,12 +45,16 @@ fn empty_state(glyph: &str, title: impl Into<SharedString>) -> Div {
 impl PrSide {
     /// The worktree's pull request: the composer while one is written, else the PR with its Conversation beside it, else how to open one.
     fn pr_side(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let panel = div().flex_1().min_h_0().flex().flex_col();
+        let panel = div().flex_1().min_h_0().flex().flex_col().when(self.frame.page.is_some(), |d| d.size_full());
         let Some(repo) = self.frame.branch.clone() else {
             return panel.child(empty("Not a git repository."));
         };
         if let Some(composer) = self.pr_composer(&repo, window, cx) {
             return panel.child(composer);
+        }
+        if let (Some(page), Some((_, pr)), PrView::Main) = (&self.frame.page, self.shown_pr(), self.track.view) {
+            let body = div().id("pr-main").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.main_scroll);
+            return panel.child(page_pad(body).child(self.pr_page(page, pr, cx)));
         }
         let Some((tree, pr)) = self.shown_pr() else {
             return panel
@@ -69,8 +74,9 @@ impl PrSide {
                 .child(self.pr_main(tree, pr, &repo, cx))
                 .into_any_element(),
             PrView::Conversation => self.pr_conversation(tree, pr, cx).into_any_element(),
+            PrView::Checks => self.page_checks(cx).into_any_element(),
         };
-        panel.child(self.pr_tabs(pr, cx)).child(body)
+        panel.children(self.frame.page.is_none().then(|| self.pr_tabs(pr, cx))).child(body)
     }
 
     fn pr_tabs(&self, pr: &Pr, cx: &mut Context<Self>) -> Div {

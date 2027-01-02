@@ -93,8 +93,7 @@ struct PrHeader: View {
                         Icon.chevronDown.image(size: 12).foregroundStyle(Palette.text3.color)
                     }
                 }
-                .menuIndicator(.hidden)
-                .tint(Palette.text.color)
+                .opensMenu()
             } else {
                 value
             }

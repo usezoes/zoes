@@ -27,6 +27,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,13 +60,23 @@ import app.zoes.android.design.rememberBackdrop
 import app.zoes.android.pairing.EndedStrip
 import app.zoes.android.shell.Route
 import app.zoes.android.shell.newSessionAt
+import app.zoes.chat.Adapter
+import app.zoes.chat.Background
 import app.zoes.chat.ChatTitle
+import app.zoes.chat.Composer
+import app.zoes.chat.ComposerMode
 import app.zoes.chat.ContextMeter
+import app.zoes.chat.GoalText
 import app.zoes.chat.TurnRef
 import app.zoes.chat.call
+import app.zoes.chat.inBackground
 import app.zoes.domain.SessionText
 import app.zoes.stores.HostModel
 import app.zoes.wire.Caps
+import app.zoes.wire.Scope
+
+/** A sheet on what the agent keeps at, opened from the header's menu. */
+private enum class WorkSheet { GOAL, BACKGROUND }
 
 @Composable
 fun ChatScreen(host: HostModel, agentId: String, onBack: () -> Unit, onOpen: (Route) -> Unit) {
@@ -74,6 +85,8 @@ fun ChatScreen(host: HostModel, agentId: String, onBack: () -> Unit, onOpen: (Ro
     val store = remember(host, agentId) { host.chat(agentId) }
     val chat by store.state.collectAsState()
     val composer = remember(host, agentId) { host.composer(agentId) }
+    val composerState = composer.state.collectAsState()
+    val info by remember(composer) { derivedStateOf { composerState.value.info } }
     val draft = remember(composer) { TextFieldState(composer.draft) }
     val agent = hostState.agent(agentId)
     val asks = hostState.requests.filter { it.agentId == agentId }
@@ -82,6 +95,7 @@ fun ChatScreen(host: HostModel, agentId: String, onBack: () -> Unit, onOpen: (Ro
     val focus = LocalFocusManager.current
     var details by remember { mutableStateOf<TurnDetails?>(null) }
     var map by remember { mutableStateOf(false) }
+    var work by remember { mutableStateOf<WorkSheet?>(null) }
     val meter = agent?.let(ContextMeter::of)
     var context by remember { mutableStateOf(false) }
     val opensOnPrompt = remember(store) { store.opensOnPrompt }
@@ -113,13 +127,23 @@ fun ChatScreen(host: HostModel, agentId: String, onBack: () -> Unit, onOpen: (Ro
         )
     }
 
+    val tasks = remember(chat.transcript) { inBackground(chat.transcript) }
+    val prompts = Composer.mode(mayPrompt = hostState.hello?.may(Scope.DRIVE) ?: true, asks = asks.isNotEmpty(), closed = hostState.loaded && agent == null) == ComposerMode.PROMPT
+    val adapter = remember(provider, info) { Adapter(provider, info?.chat) }
+
     val backdrop = rememberBackdrop()
     ChatLinks(host, agentId, cwd, onOpen) {
         Box(Modifier.fillMaxSize().background(colors.bg).systemBarsPadding().imePadding()) {
             Column(Modifier.fillMaxSize()) {
                 ChatHeader(agent?.let(SessionText::title) ?: "Chat", ChatTitle.subtitle(agent, chat.busy, machine), head?.let { ChatTitle.branch(it.branch, it.detached == true) } ?: agent?.branch, onBack) {
                     if (meter != null) ContextRingButton(meter, open = context, onClick = { context = !context })
-                    if (cwd != null) ChatMenu(host, agentId, cwd, head?.totals, github = hostState.hello?.has(Caps.GH) == true, onOpen)
+                    if (cwd != null) {
+                        ChatMenu(
+                            host, agentId, cwd, head?.totals, github = hostState.hello?.has(Caps.GH) == true,
+                            goal = agent.goal?.let(GoalText::state).takeIf { prompts }, tasks = if (prompts) tasks.size else 0,
+                            onGoal = { work = WorkSheet.GOAL }, onTasks = { work = WorkSheet.BACKGROUND }, onOpen,
+                        )
+                    }
                 }
                 EndedStrip(host)
                 ConnectionBanner(hostState, machine, host::retry, host::cancelRetry, Modifier.padding(horizontal = Space.l))
@@ -130,7 +154,7 @@ fun ChatScreen(host: HostModel, agentId: String, onBack: () -> Unit, onOpen: (Ro
                 }
                 CompositionLocalProvider(LocalBackdrop provides backdrop) {
                     ChatComposer(
-                        host, agentId, composer, draft, onBack, onShowTask = { call -> if (call.agent != null) onOpenAgent(call.id) else showCall(call.id) }, onShowAgents = { map = true },
+                        host, agentId, composer, draft, onBack, onShowAgents = { map = true },
                         onNew = { onOpen(newSessionAt(host, cwd, it.ifEmpty { null }, chat = agentId)) },
                     )
                 }
@@ -138,6 +162,15 @@ fun ChatScreen(host: HostModel, agentId: String, onBack: () -> Unit, onOpen: (Ro
             if (meter != null) ContextOverlay(meter, context, onDismiss = { context = false })
         }
         details?.let { TurnSheet(chat.transcript, it, provider, agent?.cwd.orEmpty(), onOpenAgent, onClosed = { details = null }) }
+        // An ask takes the composer's place, and a sheet would hide it.
+        when (work) {
+            WorkSheet.GOAL -> GoalSheet(agent?.goal.takeIf { prompts }, adapter.pausesGoal, onAct = { store.send("/goal $it") }, onClosed = { work = null })
+            WorkSheet.BACKGROUND -> BackgroundSheet(
+                if (prompts) tasks else emptyList(), stops = Background.stops(agent?.chatOnly == true, adapter.caps.interrupt, chat.busy, tasks), onStop = store::stopBackground,
+                onShow = { call -> if (call.agent != null) onOpenAgent(call.id) else showCall(call.id) }, onClosed = { work = null },
+            )
+            null -> Unit
+        }
         if (map) AgentMapSheet(chat.transcript, provider, agent?.let(SessionText::title).orEmpty(), onOpenAgent, onClosed = { map = false })
     }
 }

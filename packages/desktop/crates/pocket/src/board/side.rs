@@ -41,6 +41,8 @@ pub(crate) struct Side {
     pub(crate) composer_repo: bool,
     /// pocketd takes a status picked by hand, which starts nothing.
     pub(crate) pick_offered: bool,
+    /// Width taken by the sidebar beside the Board.
+    pub(crate) beside: f32,
 }
 
 pub(crate) struct Detail {

@@ -14,6 +14,7 @@ struct PadRoot: View {
     @Bindable var navigator: Navigator
     /// Here, as the sidebar is built anew between Settings' two columns and the sections' three.
     @State private var folds = PadSidebar.Folds()
+    @Environment(\.sessionLaunch) private var launch
 
     enum Item: Hashable {
         case allMachines
@@ -26,6 +27,9 @@ struct PadRoot: View {
             if navigator.tab == .settings { settings } else { sections }
         }
         .onChange(of: navigator.sessionsPath, initial: true) { _, _ in navigator.unstackSettings() }
+        .onAppear {
+            if navigator.tab == .sessions, navigator.sessionsPath.isEmpty, let route = launch?.takeRoot() { navigator.push(route) }
+        }
     }
 
     private var sidebar: some View {
@@ -68,7 +72,7 @@ struct PadRoot: View {
     }
 
     private var sessionList: some View {
-        Destination.root(navigator.tab, host: host, app: app, allMachines: navigator.allMachines, tree: navigator.tree, upNext: true, pair: pair,
+        Destination.root(navigator.tab, host: host, app: app, allMachines: navigator.allMachines, tree: navigator.tree, pair: pair,
                          open: { navigator.openFromHome($0, in: app) },
                          leave: navigator.leave)
             .safeAreaInset(edge: .top, spacing: 0) {

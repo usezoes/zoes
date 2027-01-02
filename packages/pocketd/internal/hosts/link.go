@@ -7,7 +7,9 @@ import (
 	"io"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -68,8 +70,8 @@ const (
 	exitWithin  = 500 * time.Millisecond
 	checkEvery  = 10 * time.Second
 	replyWithin = 5 * time.Second
-	// answerTries bounds only a tunnel's first status: a pocketd that takes connections but never answers isn't
-	// online, while one that answered may just be slow under load.
+	// answerTries bounds a tunnel's first status, and stdio forwards failing in a row: a pocketd that
+	// takes connections but never answers isn't online, while one that answered may just be slow under load.
 	answerTries = 3
 )
 
@@ -265,28 +267,39 @@ func (s *supervisor) connect(ctx context.Context, tunnel int, backoff *Backoff) 
 	local := m.paths.Socket(s.id)
 	// A token kept for a host that isn't Windows means its ssh refused to forward to the socket before.
 	owner, paired := loadOwner(m.paths.Token(s.id))
+	if windows && !paired {
+		var failure Failure
+		if owner, failure = m.pair(ctx, h, pairCommand(found.Dir, m.name)); failure != "" {
+			return endFailed, failure
+		}
+		paired = true
+	}
 	var fwd []string
-	var token, command string
+	var stdioErr atomic.Value
 	var err error
 	switch {
-	case windows:
-		if !paired {
-			var failure Failure
-			if owner, failure = m.pair(ctx, h, pairCommand(found.Dir, m.name)); failure != "" {
-				return endFailed, failure
-			}
+	case runtime.GOOS == "windows":
+		var stop func()
+		stop, err = m.startStdioForward(ctx, h, found, local, owner, &stdioErr)
+		if err == nil {
+			defer stop()
 		}
-		fwd, err = tcpForward(local, int(owner.Port))
-		token, command = owner.Token, windowsTunnelCommand()
+		fwd = options("ClearAllForwardings=yes")
 	case paired:
 		fwd, err = tcpForward(local, int(owner.Port))
-		token, command = owner.Token, tunnelCommand
 	default:
 		fwd, err = forward(local, found.Home, found.Dir)
-		command = tunnelCommand
 	}
 	if err != nil {
 		return endFailed, failureOf(err)
+	}
+	var token string
+	if paired {
+		token = owner.Token
+	}
+	command := tunnelCommand
+	if windows {
+		command = windowsTunnelCommand()
 	}
 	cmd, err := m.command(context.Background(), m.sshArgs(h, fwd, command))
 	if err != nil {
@@ -318,17 +331,18 @@ func (s *supervisor) connect(ctx context.Context, tunnel int, backoff *Backoff) 
 		}
 		s.send(event{evExited, tunnel})
 	}()
-	e, failure := s.watch(ctx, local, token, tunnel, backoff)
+	e, failure := s.watch(ctx, local, token, tunnel, backoff, &stdioErr)
 	// Closing stdin ends the host's cat or powershell, and ssh with it, before the kill makes sure.
 	stdin.Close()
 	cmd.Process.Kill()
 	cmd.Wait()
+	refusal, _ := stdioErr.Load().(string)
 	switch {
 	case e == endUnpaired:
 		os.Remove(m.paths.Token(s.id))
 	case e == endExited:
 		return endFailed, classify(stderr.String())
-	case !windows && !paired && failure == FailNotRunning && refusesSocketForward(stderr.String()):
+	case !paired && failure == FailNotRunning && refusesSocketForward(refusal+stderr.String()):
 		// ssh stays up but closes each forwarded connection, which reads as pocketd not running.
 		if _, failure := m.pair(ctx, h, unixPairCommand(found.Dir, m.name)); failure != "" {
 			return endFailed, failure
@@ -339,7 +353,7 @@ func (s *supervisor) connect(ctx context.Context, tunnel int, backoff *Backoff) 
 }
 
 // watch waits for the tunnel, then checks pocketd through it.
-func (s *supervisor) watch(ctx context.Context, socket, token string, tunnel int, backoff *Backoff) (end, Failure) {
+func (s *supervisor) watch(ctx context.Context, socket, token string, tunnel int, backoff *Backoff, stdioErr *atomic.Value) (end, Failure) {
 	switch e, ok := next(ctx, s.events, tunnel, readyWithin); {
 	case !ok:
 		return endFailed, FailTimedOut
@@ -350,10 +364,11 @@ func (s *supervisor) watch(ctx context.Context, socket, token string, tunnel int
 	var pv previewing
 	defer pv.stop()
 	for {
+		stdioErr.Store("")
 		st, err := status(socket, token, s.within)
 		switch {
 		case err == nil:
-			answered = true
+			answered, misses = true, 0
 			backoff.Reset()
 			if st.OS == "windows" {
 				s.m.setWindows(s.id, true)
@@ -368,10 +383,17 @@ func (s *supervisor) watch(ctx context.Context, socket, token string, tunnel int
 		case errors.Is(err, errClosed):
 			// The forward closes at once when nothing listens on the host, but also while ssh exits on a lost link.
 			e, ok := next(ctx, s.events, tunnel, exitWithin)
-			if !ok || e.kind == evReady {
+			if ok && e.kind != evReady {
+				return ended(e), ""
+			}
+			// Each stdio forward signs in again, so one can fail while the tunnel and pocketd are fine.
+			failure := stdioFailure(stdioErr)
+			if failure == "" {
 				return endFailed, FailNotRunning
 			}
-			return ended(e), ""
+			if misses++; misses == answerTries {
+				return endFailed, failure
+			}
 		case errors.Is(err, errNotOwner):
 			return endUnpaired, ""
 		case !answered:

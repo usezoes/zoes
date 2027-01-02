@@ -148,6 +148,7 @@ impl Desktop {
             Event::Browser(req) => return self.browser_request(req, window, cx),
             #[cfg(not(any(feature = "cef", target_os = "windows", target_os = "macos")))]
             Event::Browser(_) => return,
+            Event::Setting(req) => return self.on_setting_request(req, window, cx),
             Event::Setup(setup) => return self.on_project_setup(setup, window, cx),
             Event::Registry(list) => return self.on_registry(host, list, cx),
             Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, window, cx),
@@ -290,6 +291,7 @@ impl Desktop {
         if listed.is_some() {
             let agents = &self.agents;
             self.pr.update(cx, |p, cx| p.settle(|id| agents.get(id).and_then(Status::of), cx));
+            self.settle_triage(cx);
         }
         for agent in listed.map(|before| gone(&before, &self.agents.list)).unwrap_or_default() {
             self.chat_closed(&agent, window, cx);
@@ -361,6 +363,7 @@ impl Desktop {
             Event::ContextPreview { request, preview } => self.context_prepared(&request, preview, window, cx),
             Event::PromptFailed { agent, request, reason } => {
                 self.settle_context(&agent, &request, Some(&reason), window, cx);
+                self.github.triage.update(cx, |t, cx| t.refused(&request, &reason, cx));
                 // A chat not yet opened has no send to fail.
                 if let Some(v) = self.chats.views.get(&agent) {
                     v.update(cx, |v, _| v.send_failed(&request, &reason));
@@ -370,6 +373,7 @@ impl Desktop {
             Event::PromptState { agent, request, state } => {
                 if state == agents::PromptState::Taken {
                     self.settle_context(&agent, &request, None, window, cx);
+                    self.github.triage.update(cx, |t, _| t.taken(&request));
                 }
                 if let Some(v) = self.chats.views.get(&agent) {
                     v.update(cx, |v, _| v.prompt_state(&request, state));

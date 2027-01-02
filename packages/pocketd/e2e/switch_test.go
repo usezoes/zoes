@@ -187,13 +187,15 @@ func TestANewDefaultLeavesRunningAgentsWhereTheyAre(t *testing.T) {
 }
 
 // onWork has the test's Project pick claude's account "work".
-func onWork(h *Harness) {
+func onWork(h *Harness) { h.projectPicks("work") }
+
+func (h *Harness) projectPicks(account string) {
 	path := filepath.Join(h.Home, "desktop.json")
 	var f registry.File
 	raw, _ := os.ReadFile(path)
 	json.Unmarshal(raw, &f)
 	r := f.Repos[h.Repo]
-	r.Accounts = map[string]string{"claude": "work"}
+	r.Accounts = map[string]string{"claude": account}
 	f.Repos[h.Repo] = r
 	raw, _ = json.Marshal(f)
 	os.WriteFile(path, raw, 0o600)

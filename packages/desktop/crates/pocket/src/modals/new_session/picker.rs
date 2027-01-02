@@ -275,7 +275,7 @@ impl NewForm {
         let repo = self.draft.repo.as_deref();
         let none = ui::menu_pick("project-none", icon("folder", 14., TEXT_3), i18n::t(NO_PROJECT), self.draft.no_project()).on_click(cx.listener(
             |this, _: &ClickEvent, window, cx| {
-                this.draft.pick_no_project();
+                this.pick_no_project(window, cx);
                 this.focus_prompt(window, cx);
             },
         ));

@@ -11,6 +11,7 @@ path = "src/dictation.rs"
 flate2 = "1"
 ring.workspace = true
 tinyasr.workspace = true
+unicode-segmentation = "1"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
