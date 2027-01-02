@@ -21,7 +21,7 @@ final class Probe {
     private(set) var skipped = 0
 
     init(credentials: Credentials) {
-        connection = DaemonConnection(config: .init(host: credentials.host, token: credentials.deviceToken, clientId: credentials.clientId))
+        connection = DaemonConnection(config: .init(host: credentials.host, token: credentials.deviceToken, clientId: credentials.clientId, awayLimit: .zero))
         host = HostModel(credentials: credentials, connection: connection)
         let connection = connection
         Task { @MainActor [weak self] in

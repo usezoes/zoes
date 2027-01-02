@@ -66,13 +66,14 @@ func (l *launcher) launches() []orch.Effect {
 }
 
 type host struct {
-	engine *orch.Engine
-	parent proto.AgentSummary
-	sched  Schedules
-	board  Board
-	files  registry.File
-	envs   Environments
-	prs    map[string]*proto.PR // by tree
+	engine   *orch.Engine
+	parent   proto.AgentSummary
+	sched    Schedules
+	board    Board
+	files    registry.File
+	envs     Environments
+	prs      map[string]*proto.PR // by tree
+	accounts map[string][]Account // by agent kind
 	// outsideGit is the parent's Project not being a git repository.
 	outsideGit bool
 
@@ -117,6 +118,14 @@ func (h *host) ProjectFile() registry.File                  { return h.files }
 func (h *host) Environments() Environments                  { return h.envs }
 func (h *host) PR(_ context.Context, tree string) *proto.PR { return h.prs[tree] }
 func (h *host) Record(string, timeline.Event) error         { return nil }
+func (h *host) Accounts(kind string) []Account              { return h.accounts[kind] }
+
+func (h *host) CheckAccount(kind, id, _ string) error {
+	if !slices.ContainsFunc(h.accounts[kind], func(a Account) bool { return a.ID == id }) {
+		return fail(orch.CodeInvalid, "no account "+id)
+	}
+	return nil
+}
 
 type fixture struct {
 	srv    *httptest.Server

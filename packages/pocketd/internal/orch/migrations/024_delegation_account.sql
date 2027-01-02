@@ -1,0 +1,1 @@
+ALTER TABLE delegations ADD COLUMN account TEXT NOT NULL DEFAULT '';

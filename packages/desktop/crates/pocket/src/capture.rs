@@ -1276,7 +1276,7 @@ const STEPS: &[(&str, Step)] = &[
     ("settings-git", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Git, cx))),
     ("gh-accounts-sample", |d, _, _| {
         let accounts = ["octo-work", "octo-home", "octo-oss"].map(String::from).to_vec();
-        d.gh_accounts.checked(&git::github::GhStatus::Ready { version: "2.95.0".into(), login: accounts[0].clone(), accounts });
+        d.github.accounts.checked(&git::github::GhStatus::Ready { version: "2.95.0".into(), login: accounts[0].clone(), accounts });
     }),
     ("settings-diff", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Diff, cx))),
     ("settings-accounts", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Accounts, cx))),
@@ -1770,12 +1770,12 @@ const STEPS: &[(&str, Step)] = &[
             at: ago(mins),
         };
         let commit = |oid: &str, subject: &str, mins: u64| PrCommit { oid: oid.into(), subject: subject.into(), author: "minhngo".into(), at: ago(mins) };
-        let run = |name: &str, outcome: Outcome| Check { name: name.into(), outcome, url: "https://github.com/acme/app/actions/runs/1".into() };
+        let run = |name: &str, outcome: Outcome| Check { name: name.into(), outcome, url: "https://github.com/acme/app/actions/runs/1".into(), job: None };
         let pr = Pr {
             number: 128,
             title: "Fix stale terminal reveal".into(),
             url: "https://github.com/acme/app/pull/128".into(),
-            checks: Checks { passed: 3, failed: 1, pending: 0 },
+            checks: Checks { passed: 3, failed: 1, ..Checks::default() },
             runs: vec![run("lint", Outcome::Passed), run("typecheck", Outcome::Passed), run("test", Outcome::Failed), run("build", Outcome::Passed)],
             review: Review::ChangesRequested,
             reviews: vec![("hoang".into(), Review::ChangesRequested)],

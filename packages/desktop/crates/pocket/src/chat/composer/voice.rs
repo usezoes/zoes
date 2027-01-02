@@ -10,6 +10,7 @@ use super::{ChatBoxEvent, ComposerState};
 use crate::desktop::Desktop;
 use crate::speech::{Speech, guess};
 use dictation::recording::Recording;
+use dictation::shown::{Edit, Shown};
 use dictation::write::Written;
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
@@ -31,6 +32,8 @@ const HEAR_WITHIN: Duration = Duration::from_secs(10);
 const LONGEST: Duration = Duration::from_secs(600);
 /// How long the mic shows that its first language came.
 const CAME_FOR: Duration = Duration::from_millis(1600);
+/// How long typing must rest before heard words are written, which would else land amid what is typed.
+const TYPING_RESTS: Duration = Duration::from_secs(1);
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Target {
@@ -76,53 +79,6 @@ impl<T> Default for Voice<T> {
     fn default() -> Self {
         Self { phase: Phase::Idle, failed: Vec::new(), shown: None }
     }
-}
-
-/// Words a dictation put in its input before it ended, and where, so newer words replace them.
-#[derive(Clone, Debug, PartialEq)]
-struct Shown {
-    at: usize,
-    text: String,
-    /// How much of the input came after them.
-    after: usize,
-    /// What the words were written over, which a dictation that ends without any puts back.
-    under: String,
-}
-
-impl Shown {
-    /// Where the words are in `value`, counted from its start or, once an edit before them moved them, from its end.
-    fn place(&self, value: &str) -> Option<Range<usize>> {
-        let len = self.text.len();
-        let moved = value.len().checked_sub(self.after + len);
-        [Some(self.at), moved].into_iter().flatten().map(|at| at..at + len).find(|at| value.get(at.clone()) == Some(self.text.as_str()))
-    }
-
-    /// `place`, else the last of the same words, once edits on both sides moved them.
-    fn find(&self, value: &str) -> Option<Range<usize>> {
-        if let Some(at) = self.place(value) {
-            return Some(at);
-        }
-        value.rfind(&self.text).map(|i| i..i + self.text.len())
-    }
-}
-
-/// The edit that writes `said` into `value` over the words `shown` before, or at `selection` when there are none, and
-/// what it then shows. An empty `said` puts back what they were written over. None when `value` already shows it, or
-/// there is nothing to take out.
-fn written(value: &str, selection: Range<usize>, shown: Option<&Shown>, said: &str) -> Option<(Range<usize>, Shown)> {
-    let found = shown.and_then(|s| s.find(value));
-    if found.is_none() && said.trim().is_empty() {
-        return None;
-    }
-    let range = found.clone().unwrap_or(selection);
-    let under = match (shown, &found) {
-        (Some(s), Some(_)) => s.under.clone(),
-        _ => value[range.clone()].to_string(),
-    };
-    let text = if said.trim().is_empty() { under.clone() } else { spaced(&value[..range.start], &value[range.end..], said) };
-    let same = found.is_some() && shown.is_some_and(|s| (s.at, &s.text) == (range.start, &text));
-    let now = Shown { at: range.start, after: value.len() - range.end, text, under };
-    (!same).then_some((range, now))
 }
 
 #[derive(Debug, PartialEq)]
@@ -361,14 +317,6 @@ impl<T: Clone + PartialEq> Voice<T> {
     }
 }
 
-/// `text` as typed between `before` and `after`, spaced from the words beside it.
-pub(super) fn spaced(before: &str, after: &str, text: &str) -> String {
-    let text = text.trim();
-    let lead = if before.ends_with(|c: char| !c.is_whitespace()) { " " } else { "" };
-    let trail = if after.starts_with(char::is_alphanumeric) { " " } else { "" };
-    format!("{lead}{text}{trail}")
-}
-
 fn clock_label(at: Duration) -> String {
     let s = at.as_secs();
     format!("{}:{:02}", s / 60, s % 60)
@@ -387,6 +335,8 @@ pub(crate) struct Mic {
     writes: bool,
     /// A language just came, so the mic can be used.
     came: bool,
+    /// Whether this dictation has written words, which one undo takes back along with the next ones.
+    written: bool,
 }
 
 struct Take {
@@ -395,6 +345,47 @@ struct Take {
     turn: Arc<futures::lock::Mutex<()>>,
     writing: bool,
     wrote: Option<Result<Option<Written>, String>>,
+    unwritten: Unwritten,
+}
+
+/// The newest words, held back while the user types.
+#[derive(Default)]
+struct Unwritten {
+    words: Option<String>,
+    /// The input as last written or typed.
+    seen: String,
+    typed: bool,
+    waiting: bool,
+}
+
+#[derive(Debug, PartialEq)]
+enum Turn {
+    Write(String),
+    /// Ask again once `rested`.
+    Wait,
+    Nothing,
+}
+
+impl Unwritten {
+    fn changed(&mut self, input: String) {
+        self.typed |= self.seen != input;
+        self.seen = input;
+    }
+
+    fn turn(&mut self, composing: bool) -> Turn {
+        if self.waiting || self.words.is_none() {
+            return Turn::Nothing;
+        }
+        if std::mem::take(&mut self.typed) || composing {
+            self.waiting = true;
+            return Turn::Wait;
+        }
+        self.words.take().map_or(Turn::Nothing, Turn::Write)
+    }
+
+    fn rested(&mut self) {
+        self.waiting = false;
+    }
 }
 
 /// The first dictation, kept so it can be written again in the language it was really spoken in.
@@ -443,7 +434,7 @@ fn read(recording: Arc<Recording>, dir: PathBuf, langs: Vec<&'static str>) -> Un
 impl Mic {
     pub(super) fn new(speech: Entity<Speech>, cx: &App) -> Self {
         let writes = !speech.read(cx).writes().is_empty();
-        Self { speech, take: None, kept: Vec::new(), said: None, choosing: false, writes, came: false }
+        Self { speech, take: None, kept: Vec::new(), said: None, choosing: false, writes, came: false, written: false }
     }
 
     fn drop_take(&mut self) {
@@ -502,12 +493,13 @@ impl ComposerState {
     }
 
     fn dictate(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.voice.begin(target) {
+        if !self.voice.begin(target.clone()) {
             return;
         }
         self.mic.drop_take();
-        (self.mic.said, self.mic.choosing, self.mic.came) = (None, false, false);
-        self.mic.take = Some(Take { recording: Arc::default(), turn: Arc::default(), writing: false, wrote: None });
+        (self.mic.said, self.mic.choosing, self.mic.came, self.mic.written) = (None, false, false, false);
+        let unwritten = Unwritten { seen: self.typed_in(&target, cx).0, ..Default::default() };
+        self.mic.take = Some(Take { recording: Arc::default(), turn: Arc::default(), writing: false, wrote: None, unwritten });
         cx.notify();
         let reply = ask(json!({ "op": "mic.start" }), START_WITHIN, cx);
         cx.spawn_in(window, async move |this, cx| {
@@ -554,6 +546,7 @@ impl ComposerState {
                         let lost = this.update(cx, |this, cx| {
                             let on = this.voice.listening().is_some_and(|(_, at)| at == since);
                             on.then(|| {
+                                this.pin(cx);
                                 this.voice.stop(Instant::now());
                                 cx.notify();
                                 ask(json!({ "op": "mic.cancel" }), HEAR_WITHIN, cx)
@@ -595,6 +588,9 @@ impl ComposerState {
         if !self.voice.owns(target) {
             return false;
         }
+        // Before the stop: after it, what is typed right after the words no longer counts as among them.
+        self.follow_input(target, cx);
+        self.pin(cx);
         let now = Instant::now();
         match if keep { self.voice.stop(now) } else { self.voice.cancel(now) } {
             Order::Nothing => {}
@@ -618,9 +614,10 @@ impl ComposerState {
 
     fn erase(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(target) = self.voice.shown.as_ref().map(|(target, _)| target.clone()) {
-            self.write_dictated(&target, "", window, cx);
+            self.follow_input(&target, cx);
+            let edit = self.voice.shown.take().and_then(|(_, shown)| shown.take_out());
+            self.edit_input(&target, edit, window, cx);
         }
-        self.voice.shown = None;
     }
 
     fn end(&mut self, op: &'static str, window: &mut Window, cx: &mut Context<Self>) {
@@ -684,9 +681,8 @@ impl ComposerState {
                     let Some(take) = this.mic.take.as_mut().filter(|t| Arc::ptr_eq(&t.recording, &recording)) else { return false };
                     match heard {
                         Heard::Words(text) => {
-                            if let Some(target) = this.voice.hearing().cloned() {
-                                this.write_dictated(&target, &text, window, cx);
-                            }
+                            take.unwritten.words = Some(text);
+                            this.write_heard(window, cx);
                         }
                         Heard::Done(wrote) => {
                             (take.writing, take.wrote) = (false, Some(wrote));
@@ -703,8 +699,49 @@ impl ComposerState {
         .detach();
     }
 
+    fn write_heard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(target) = self.voice.hearing().cloned() else { return };
+        let composing = self.composing(&target, cx);
+        let Some(take) = &mut self.mic.take else { return };
+        match take.unwritten.turn(composing) {
+            Turn::Nothing => {}
+            Turn::Write(words) => {
+                self.write_dictated(&target, &words, window, cx);
+                let seen = self.typed_in(&target, cx).0;
+                if let Some(take) = &mut self.mic.take {
+                    take.unwritten.seen = seen;
+                }
+            }
+            Turn::Wait => {
+                let recording = take.recording.clone();
+                cx.spawn_in(window, async move |this, cx| {
+                    cx.background_executor().timer(TYPING_RESTS).await;
+                    _ = this.update_in(cx, |this, window, cx| {
+                        let Some(take) = this.mic.take.as_mut().filter(|t| Arc::ptr_eq(&t.recording, &recording)) else { return };
+                        take.unwritten.rested();
+                        this.write_heard(window, cx);
+                    });
+                })
+                .detach();
+            }
+        }
+    }
+
+    /// Whether a character is being composed in `target`'s input: a write then would replace it.
+    fn composing(&self, target: &Target, cx: &App) -> bool {
+        self.live_input(target).is_some_and(|input| input.read(cx).is_composing())
+    }
+
     /// Ends the dictation once its recording is over and written down.
     fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.voice.hearing().is_some_and(|target| self.composing(target, cx)) {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(TYPING_RESTS).await;
+                _ = this.update_in(cx, |this, window, cx| this.settle(window, cx));
+            })
+            .detach();
+            return;
+        }
         let Some(wrote) = self.mic.take.as_ref().and_then(|t| t.wrote.clone()) else { return };
         let lang = wrote.as_ref().ok().and_then(|w| w.as_ref()).map(|w| w.lang);
         match self.voice.wrote(wrote.map(|w| w.map(|w| w.text).unwrap_or_default())) {
@@ -747,9 +784,11 @@ impl ComposerState {
         if !self.voice.retry(target) {
             return cx.emit(ChatBoxEvent::Failed(t("Another chat is being dictated to").into()));
         }
-        self.mic.said = None;
+        (self.mic.said, self.mic.written) = (None, false);
+        let unwritten = Unwritten { seen: self.typed_in(target, cx).0, ..Default::default() };
         let kept = self.mic.kept.iter().position(|(of, _)| of == target).map(|at| self.mic.kept.remove(at).1);
-        self.mic.take = kept.map(|kept| Take { wrote: None, ..kept });
+        self.mic.take = kept.map(|kept| Take { wrote: None, unwritten, ..kept });
+        self.shown_in(target, cx);
         if self.mic.stranded(cx) {
             self.mic.speech.update(cx, |s, cx| s.start(guess(), cx));
         }
@@ -797,6 +836,9 @@ impl ComposerState {
                     None => return,
                 }
             };
+            while this.read_with(cx, |this, cx| this.mic.said.as_ref().is_some_and(|s| this.composing(&s.target, cx))).unwrap_or(false) {
+                cx.background_executor().timer(TYPING_RESTS).await;
+            }
             _ = this.update_in(cx, |this, window, cx| {
                 let still = |s: &&mut Said| s.again.as_ref().and_then(|a| a.writing.as_ref()).is_some_and(|w| Arc::ptr_eq(w, &copy));
                 let Some(said) = this.mic.said.as_mut().filter(still) else { return };
@@ -841,11 +883,11 @@ impl ComposerState {
 
     /// Whether the first dictation's words are still in `target` as they were written.
     fn still_said(&self, target: &Target, cx: &App) -> bool {
-        let value = match target {
-            Target::Prompt(prompt) => prompt.read(cx).value().to_string(),
-            Target::Chat(agent) => self.draft_of(agent, cx).0,
-        };
-        self.voice.shown.as_ref().is_some_and(|(of, shown)| of == target && shown.place(&value).is_some())
+        let (value, _) = self.typed_in(target, cx);
+        self.voice.shown.clone().filter(|(of, _)| of == target).is_some_and(|(_, mut shown)| {
+            shown.follow(&value, false);
+            shown.intact()
+        })
     }
 
     /// A language came, went or stopped coming.
@@ -876,61 +918,91 @@ impl ComposerState {
         cx.notify();
     }
 
-    /// Puts `text` in the input it was said for, over the words heard before it or at the cursor, or at the end of its
-    /// chat's draft when another chat holds the input. An empty `text` takes the heard words out.
-    fn write_dictated(&mut self, target: &Target, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let shown = self.voice.shown.take().filter(|(of, _)| of == target).map(|(_, s)| s);
-        let input = match target {
-            Target::Prompt(prompt) => prompt.clone(),
-            Target::Chat(agent) if self.holds(agent) => self.input.clone(),
-            Target::Chat(agent) => {
-                let (draft, _) = self.drafts.parked_mut(agent);
-                let end = draft.len()..draft.len();
-                let edit = written(draft, end, shown.as_ref(), text);
-                self.voice.shown = keep(
-                    target,
-                    shown,
-                    edit.map(|(range, now)| {
-                        draft.replace_range(range, &now.text);
-                        now
-                    }),
-                );
-                return;
+    /// The input `target`'s words go in, unless another chat holds it.
+    fn live_input(&self, target: &Target) -> Option<Entity<TextareaState>> {
+        match target {
+            Target::Prompt(prompt) => Some(prompt.clone()),
+            Target::Chat(agent) => self.holds(agent).then(|| self.input.clone()),
+        }
+    }
+
+    /// What `target`'s input or parked draft holds, and where words go in it.
+    fn typed_in(&self, target: &Target, cx: &App) -> (String, Range<usize>) {
+        match (self.live_input(target), target) {
+            (Some(input), _) => (input.read(cx).value().to_string(), input.read(cx).selected_range()),
+            (None, Target::Chat(agent)) => {
+                let draft = self.draft_of(agent, cx).0;
+                let end = draft.len();
+                (draft, end..end)
             }
+            (None, Target::Prompt(_)) => Default::default(),
+        }
+    }
+
+    /// Takes in what the user did to the words in `target`.
+    fn follow_input(&mut self, target: &Target, cx: &App) {
+        let ((value, _), listening) = (self.typed_in(target, cx), self.voice.listening().is_some());
+        if let Some((_, shown)) = self.voice.shown.as_mut().filter(|(of, _)| of == target) {
+            shown.follow(&value, listening);
+        }
+    }
+
+    /// An input was typed in. Each change is followed by itself, as two at once read as one that spans them.
+    pub(crate) fn input_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(input) = self.voice.hearing().map(|target| self.typed_in(target, cx).0)
+            && let Some(take) = &mut self.mic.take
+        {
+            take.unwritten.changed(input);
+        }
+        if let Some(target) = self.voice.shown.as_ref().map(|(target, _)| target.clone()) {
+            self.follow_input(&target, cx);
+        }
+    }
+
+    fn write_dictated(&mut self, target: &Target, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.follow_input(target, cx);
+        let edit = self.shown_in(target, cx).hear(text);
+        self.edit_input(target, edit, window, cx);
+    }
+
+    /// The words in `target`, or where they will go: at its cursor as it stands now.
+    fn shown_in(&mut self, target: &Target, cx: &App) -> &mut Shown {
+        let shown = self.voice.shown.take().filter(|(of, _)| of == target).unwrap_or_else(|| {
+            let (value, selection) = self.typed_in(target, cx);
+            (target.clone(), Shown::new(&value, selection))
+        });
+        &mut self.voice.shown.insert(shown).1
+    }
+
+    /// Keeps the place for words that come only after the stop, ahead of what is typed from then on.
+    fn pin(&mut self, cx: &App) {
+        if let Some(target) = self.voice.listening().map(|(target, _)| target.clone()) {
+            self.shown_in(&target, cx);
+        }
+    }
+
+    fn edit_input(&mut self, target: &Target, edit: Option<Edit>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = edit else { return };
+        let Some(input) = self.live_input(target) else {
+            if let Target::Chat(agent) = target {
+                self.drafts.parked_mut(agent).0.replace_range(edit.range, &edit.text);
+            }
+            return;
         };
-        let (value, selection) = (input.read(cx).value(), input.read(cx).selected_range());
-        let edit = written(&value, selection, shown.as_ref(), text);
-        self.voice.shown = keep(
-            target,
-            shown,
-            edit.map(|(range, now)| {
-                input.update(cx, |s, cx| {
-                    let (kept, reversed) = (outside(s.selected_range(), &range, now.text.len()), s.is_selection_reversed());
-                    s.set_selected_range(range, cx);
-                    s.replace_text_in_range(None, &now.text, window, cx);
-                    if let Some(selection) = kept {
-                        s.set_selected_range_with_direction(selection, reversed, cx);
-                    }
-                });
-                now
-            }),
-        );
+        let joins = std::mem::replace(&mut self.mic.written, true);
+        input.update(cx, |s, cx| {
+            let (selection, reversed) = (edit.carry(s.selected_range()), s.is_selection_reversed());
+            if joins {
+                s.resume_undo_group()
+            } else {
+                s.begin_undo_group()
+            }
+            s.set_selected_range(edit.range, cx);
+            s.replace_text_in_range(None, &edit.text, window, cx);
+            s.set_selected_range_with_direction(selection, reversed, cx);
+            s.end_undo_group();
+        });
     }
-}
-
-/// The user's selection once `range` is rewritten `len` bytes long, when it lies apart from `range`; None when it
-/// touches it, where the cursor follows the words.
-fn outside(selection: Range<usize>, range: &Range<usize>, len: usize) -> Option<Range<usize>> {
-    if selection.end < range.start {
-        return Some(selection);
-    }
-    let moved = |i: usize| i - range.len() + len;
-    (selection.start > range.end).then(|| moved(selection.start)..moved(selection.end))
-}
-
-/// What a dictation shows after a write: the words just written, else what it showed before.
-fn keep(target: &Target, before: Option<Shown>, written: Option<Shown>) -> Option<(Target, Shown)> {
-    written.or(before).map(|s| (target.clone(), s))
 }
 
 /// An op of this machine's pocketd, answered off the UI thread: the mic is always local, wherever the chat's project is.
@@ -952,7 +1024,8 @@ pub(super) fn watch(composer: &Entity<ComposerState>, window: &mut Window, cx: &
 
 #[cfg(test)]
 mod tests {
-    use super::{Clock, Done, Order, Pill, Recorded, Show, Shown, Started, Voice, clock_label, outside, spaced, written};
+    use super::{Clock, Done, Order, Pill, Recorded, Show, Started, Turn, Unwritten, Voice, clock_label};
+    use dictation::shown::Shown;
     use std::time::{Duration, Instant};
 
     fn listening(now: Instant) -> Voice<&'static str> {
@@ -1000,6 +1073,29 @@ mod tests {
     }
 
     #[test]
+    fn words_wait_until_the_typing_rests_and_then_only_the_newest_are_written() {
+        let mut unwritten = Unwritten { seen: "fix".into(), ..Default::default() };
+        let hear = |unwritten: &mut Unwritten, words: &str| {
+            unwritten.words = Some(words.into());
+            unwritten.turn(false)
+        };
+        unwritten.changed("fix".into());
+        assert_eq!(hear(&mut unwritten, "fix it"), Turn::Write("fix it".into()));
+        unwritten.changed("fix i".into());
+        assert_eq!(hear(&mut unwritten, "fix it now"), Turn::Wait);
+        assert_eq!(hear(&mut unwritten, "fix it now please"), Turn::Nothing, "one wait at a time");
+        unwritten.changed("fix in".into());
+        unwritten.changed("fix i".into());
+        unwritten.rested();
+        assert_eq!(unwritten.turn(false), Turn::Wait, "typed and taken back meanwhile");
+        unwritten.rested();
+        assert_eq!(unwritten.turn(true), Turn::Wait, "a character is being composed");
+        unwritten.rested();
+        assert_eq!(unwritten.turn(false), Turn::Write("fix it now please".into()));
+        assert_eq!(unwritten.turn(false), Turn::Nothing);
+    }
+
+    #[test]
     fn another_chats_dictation_leaves_a_kept_recording_alone() {
         let t0 = Instant::now();
         let mut voice = listening(t0);
@@ -1011,7 +1107,7 @@ mod tests {
         assert!(!voice.retry(&"a"), "one dictation at a time");
         voice.cancel(t0);
         voice.started(Err("gone".into()), t0);
-        voice.shown = Some(("b", Shown { at: 0, after: 0, text: "fix it".into(), under: String::new() }));
+        voice.shown = Some(("b", Shown::new("", 0..0)));
         assert!(voice.retry(&"a"));
         assert!(voice.owns(&"a"));
         assert_eq!(voice.shown, None, "giving up on a's words leaves b's");
@@ -1170,16 +1266,6 @@ mod tests {
     }
 
     #[test]
-    fn dictated_words_are_spaced_from_the_words_beside_them() {
-        assert_eq!(spaced("", "", " fix it "), "fix it");
-        assert_eq!(spaced("please", "", "fix it"), " fix it");
-        assert_eq!(spaced("please ", "", "fix it"), "fix it");
-        assert_eq!(spaced("please\n", "", "fix it"), "fix it");
-        assert_eq!(spaced("", "now", "fix it"), "fix it ");
-        assert_eq!(spaced("a", ". Thanks", "b"), " b");
-    }
-
-    #[test]
     fn a_dictation_for_the_prompt_leaves_the_chats_boxes_alone() {
         #[derive(Clone, Debug, PartialEq)]
         enum Place {
@@ -1198,95 +1284,5 @@ mod tests {
         voice.recorded(Ok(()));
         assert_eq!(voice.wrote(Ok("hello".into())), Done::Insert { target: Place::Prompt, text: "hello".into() });
         assert_eq!(voice.show(&Place::Chat("a")), Show::Mic);
-    }
-
-    fn write(value: &str, cursor: usize, shown: Option<&Shown>, said: &str) -> (String, Shown) {
-        let (range, now) = written(value, cursor..cursor, shown, said).expect("an edit");
-        let mut out = value.to_string();
-        out.replace_range(range, &now.text);
-        (out, now)
-    }
-
-    #[test]
-    fn words_said_over_a_selection_give_it_back_when_nothing_is_kept() {
-        let (range, shown) = written("keep this", 5..9, None, "that").expect("an edit");
-        let mut value = "keep this".to_string();
-        value.replace_range(range, &shown.text);
-        assert_eq!(value, "keep that");
-        let (value, shown) = write(&value, 0, Some(&shown), "that one");
-        assert_eq!(value, "keep that one");
-        let (value, _) = write(&value, 0, Some(&shown), "");
-        assert_eq!(value, "keep this");
-    }
-
-    #[test]
-    fn a_selection_apart_from_the_heard_words_stays_put() {
-        assert_eq!(outside(0..4, &(6..9), 12), Some(0..4), "before the words");
-        assert_eq!(outside(12..14, &(6..9), 5), Some(14..16), "after them, moved by how much they grew");
-        assert_eq!(outside(9..9, &(6..9), 12), None, "a cursor at their end follows them");
-        assert_eq!(outside(6..9, &(6..9), 12), None, "the words themselves");
-    }
-
-    #[test]
-    fn a_hearing_that_changes_nothing_leaves_the_input_alone() {
-        let (value, shown) = write("please", 6, None, "fix");
-        assert_eq!(written(&value, 0..0, Some(&shown), "fix"), None);
-        assert_eq!(written("please", 6..6, None, ""), None, "nothing shown, nothing said");
-        assert!(written("please", 6..6, Some(&shown), "fix").is_some(), "words gone from the input are written again");
-    }
-
-    #[test]
-    fn words_heard_go_in_at_the_cursor_and_each_newer_hearing_replaces_them() {
-        let (value, shown) = write("please", 6, None, "fix");
-        assert_eq!(value, "please fix");
-        let (value, shown) = write(&value, 0, Some(&shown), "fix the build");
-        assert_eq!(value, "please fix the build", "the cursor moved, the words stayed where they began");
-        let (value, _) = write(&value, 0, Some(&shown), "Fix the build.");
-        assert_eq!(value, "please Fix the build.");
-    }
-
-    #[test]
-    fn heard_words_are_found_again_after_typing_before_them() {
-        let (value, shown) = write("a b", 1, None, "said");
-        assert_eq!(value, "a said b");
-        let typed = format!("xx {value}");
-        let (value, _) = write(&typed, 0, Some(&shown), "said more");
-        assert_eq!(value, "xx a said more b");
-    }
-
-    #[test]
-    fn the_same_words_typed_elsewhere_are_not_the_ones_said() {
-        let (value, shown) = write("Please fix it;", 14, None, "fix it");
-        assert_eq!(value, "Please fix it; fix it");
-        assert_eq!(shown.place(&format!("Oh. {value}")), Some(18..25));
-        assert_eq!(shown.place(&format!("{value} now")), Some(14..21));
-        assert_eq!(shown.place("Please fix it; do it"), None);
-    }
-
-    #[test]
-    fn nothing_said_takes_the_heard_words_out() {
-        let (value, shown) = write("please", 6, None, "fix it");
-        let (value, now) = write(&value, 6, Some(&shown), "");
-        assert_eq!(value, "please");
-        assert_eq!(now, Shown { at: 6, after: 0, text: String::new(), under: String::new() });
-    }
-
-    #[test]
-    fn hearings_into_a_parked_draft_leave_the_final_words_once() {
-        let (mut draft, mut shown) = ("note".to_string(), None);
-        for said in ["fix", "fix the", "fix the build", "Fix the build."] {
-            let end = draft.len();
-            let now;
-            (draft, now) = write(&draft, end, shown.as_ref(), said);
-            shown = Some(now);
-        }
-        assert_eq!(draft, "note Fix the build.");
-    }
-
-    #[test]
-    fn heard_words_deleted_from_the_input_come_back_at_the_cursor() {
-        let (_, shown) = write("note", 4, None, "one");
-        let (value, _) = write("note", 4, Some(&shown), "one two");
-        assert_eq!(value, "note one two");
     }
 }

@@ -52,16 +52,18 @@ extension EnvironmentValues {
 public struct SearchField: View {
     let prompt: String
     let floating: Bool
+    let icon: Bool
     @Binding var text: String
 
-    public init(_ prompt: String, text: Binding<String>, floating: Bool = false) {
+    public init(_ prompt: String, text: Binding<String>, floating: Bool = false, icon: Bool = true) {
         self.prompt = prompt
         self.floating = floating
+        self.icon = icon
         _text = text
     }
 
     public var body: some View {
-        SearchBox(floating: floating) {
+        SearchBox(floating: floating, icon: icon) {
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .font(Typography.body)
@@ -79,17 +81,19 @@ public struct SearchField: View {
 @MainActor
 public struct SearchBox<Content: View>: View {
     let floating: Bool
+    let icon: Bool
     @ViewBuilder let content: Content
 
     /// `floating` draws it as glass, for one that sits over a list.
-    public init(floating: Bool = false, @ViewBuilder content: () -> Content) {
+    public init(floating: Bool = false, icon: Bool = true, @ViewBuilder content: () -> Content) {
         self.floating = floating
+        self.icon = icon
         self.content = content()
     }
 
     public var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.text3.color)
+            if icon { Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.text3.color) }
             content
         }
         .padding(.leading, floating ? Space.l : Space.m)
@@ -133,6 +137,26 @@ public struct ShowInDetail: Equatable {
 extension EnvironmentValues {
     /// Set on a split view column whose rows open in another column: a `NavigationLink` only finds destinations in its own.
     @Entry public var showInDetail: ShowInDetail?
+}
+
+/// Opens the iPhone's drawer from a screen that gives it the swipe. Equal while its owner is, as `ShowInDetail`.
+public struct ShowDrawer: Equatable {
+    let owner: ObjectIdentifier
+    let show: @MainActor () -> Void
+
+    public init(owner: AnyObject, show: @escaping @MainActor () -> Void) {
+        self.owner = ObjectIdentifier(owner)
+        self.show = show
+    }
+
+    @MainActor public func callAsFunction() { show() }
+
+    public static func == (a: Self, b: Self) -> Bool { a.owner == b.owner }
+}
+
+extension EnvironmentValues {
+    /// Nil on the iPad, where a chat keeps swipe Back.
+    @Entry public var showDrawer: ShowDrawer?
 }
 
 /// Leaves the bar's middle empty over a screen that leads with its own large title; `navigationTitle` still names it for

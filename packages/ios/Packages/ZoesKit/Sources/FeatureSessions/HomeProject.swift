@@ -30,8 +30,20 @@ struct HomeProject {
                 if let home { projects[home].checkouts.append(checkout) } else { projects.append(Self(checkouts: [checkout])) }
             }
         }
-        return projects
+        return sorted(projects, by: sources.first?.projectSort ?? .manual)
     }
+
+    /// Each machine sent its own in order; this orders them together.
+    private static func sorted(_ projects: [Self], by sort: HomeList.ProjectSort) -> [Self] {
+        switch sort {
+        case .manual: projects
+        case .name: HomeList.stable(projects) { $0.name.lowercased() < $1.name.lowercased() }
+        case .recent:
+            HomeList.stable(projects.map { (project: $0, at: $0.updatedAt) }) { $0.at > $1.at }.map(\.project)
+        }
+    }
+
+    private var updatedAt: Int { checkouts.map { $0.source.updatedAt(project: $0.section.id) }.max() ?? 0 }
 
     func holds(_ scope: Scope) -> Bool {
         guard case .project(let path, let machine) = scope else { return false }

@@ -75,6 +75,8 @@ pub(crate) struct UndoManager {
     pending: Option<PendingTransaction>,
     pending_intent: Option<EditIntent>,
     coalescing_boundary: bool,
+    /// Whether the last undo entry is a group that `resume_group` may reopen.
+    resumable: bool,
     last_changed_at: Option<Instant>,
     group_interval: Option<Duration>,
 }
@@ -90,6 +92,7 @@ impl UndoManager {
             pending: None,
             pending_intent: None,
             coalescing_boundary: false,
+            resumable: false,
             last_changed_at: None,
             group_interval: None,
         }
@@ -205,10 +208,36 @@ impl UndoManager {
     /// Close the innermost group. Without an open one this does nothing, which is also
     /// the case after `undo` or `redo` closed it.
     pub(super) fn end_group(&mut self, selections: Vec<CursorSelection>) {
-        if self.transaction_depth == 1 {
+        let outermost = self.transaction_depth == 1;
+        if outermost {
             self.record_selections_after(selections);
         }
+        let changed = self
+            .pending
+            .as_ref()
+            .is_some_and(|p| !is_noop_batch(&p.changes));
         self.commit_transaction();
+        self.resumable = outermost && changed;
+    }
+
+    /// Reopen the group that closed last, or open one when anything was recorded, undone
+    /// or redone since.
+    pub(super) fn resume_group(&mut self, selections: Vec<CursorSelection>) {
+        if !std::mem::take(&mut self.resumable) || self.transaction_depth > 0 {
+            return self.begin_group(selections);
+        }
+        let Some(last) = self.undo_transactions.pop() else {
+            return self.begin_group(selections);
+        };
+        self.transaction_depth = 1;
+        self.pending = Some(PendingTransaction {
+            intent: last.intent,
+            changes: last.changes,
+            selections_before: last.selections_before,
+            selections_after: last.selections_after,
+            auto_closed_pairs_before: last.auto_closed_pairs_before,
+            auto_closed_pairs_after: last.auto_closed_pairs_after,
+        });
     }
 
     /// Push one logical edit, which is one or more changes in application
@@ -219,6 +248,7 @@ impl UndoManager {
         }
 
         self.redo_transactions.clear();
+        self.resumable = false;
         let group_interval_elapsed = self.group_interval.is_some_and(|interval| {
             self.last_changed_at
                 .is_some_and(|last_changed_at| last_changed_at.elapsed() > interval)
@@ -383,11 +413,13 @@ impl UndoManager {
         self.pending = None;
         self.pending_intent = None;
         self.coalescing_boundary = false;
+        self.resumable = false;
         self.last_changed_at = None;
     }
 
     pub(super) fn undo(&mut self) -> Option<Replay> {
         self.commit_all_transactions();
+        self.resumable = false;
         let transaction = self.undo_transactions.pop()?;
         let replay = Replay {
             changes: transaction.changes.iter().rev().cloned().collect(),
@@ -402,6 +434,7 @@ impl UndoManager {
 
     pub(super) fn redo(&mut self) -> Option<Replay> {
         self.commit_all_transactions();
+        self.resumable = false;
         let transaction = self.redo_transactions.pop()?;
         let replay = Replay {
             changes: transaction.changes.clone(),

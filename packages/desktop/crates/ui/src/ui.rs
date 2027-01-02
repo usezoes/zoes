@@ -1648,7 +1648,7 @@ pub fn empty_hint(hint: &'static str) -> Div {
         .text_size(px(12.))
         .line_height(px(18.))
         .text_color(TEXT_4)
-        .child(hint)
+        .child(div().w_full().min_w_0().whitespace_normal().child(hint))
 }
 
 /// A card's small action button.

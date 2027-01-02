@@ -193,6 +193,16 @@ pub(crate) fn detail(pr: &Pr) -> String {
     }
 }
 
+pub(crate) fn word(state: PrState, draft: bool) -> &'static str {
+    match state {
+        PrState::Merged => i18n::t("Merged"),
+        PrState::Closed => i18n::t("Closed"),
+        PrState::Open if draft => i18n::t("Draft"),
+        // "Open" alone is translated as the verb.
+        PrState::Open => i18n::t("Open #{}").trim_end_matches(" #{}"),
+    }
+}
+
 /// The PR's icon and its colour, as GitHub shows its state.
 pub(crate) fn glyph(pr: &Pr) -> (&'static str, Token) {
     match pr.state {
@@ -227,7 +237,7 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let status = task.await;
             this.update(cx, |d, cx| {
-                d.gh_accounts.checked(&status);
+                d.github.accounts.checked(&status);
                 d.prs.checked(status);
                 d.poll_prs(cx);
                 cx.notify();
@@ -249,7 +259,7 @@ impl Desktop {
             .iter()
             .filter_map(|p| self.listed_trees(p))
             .flatten()
-            .filter(|w| !w.main && w.branch != "detached" && self.gh_accounts.accounts_of(&w.path).is_some())
+            .filter(|w| !w.main && w.branch != "detached" && self.github.accounts.accounts_of(&w.path).is_some())
             .map(|w| w.path)
             .collect();
         trees.sort();
@@ -414,7 +424,7 @@ mod tests {
 
     #[test]
     fn a_chip_is_toned_by_state_then_by_its_worst_check() {
-        let with = |state, draft, failed, pending, passed| Pr { state, draft, checks: Checks { passed, failed, pending }, ..pr(1) };
+        let with = |state, draft, failed, pending, passed| Pr { state, draft, checks: Checks { passed, failed, pending, ..Checks::default() }, ..pr(1) };
         let tones = [
             with(PrState::Merged, false, 1, 0, 0),
             with(PrState::Closed, false, 0, 0, 1),
@@ -437,7 +447,7 @@ mod tests {
 
     #[test]
     fn a_chips_tooltip_names_the_state_and_counts_the_checks() {
-        let open = Pr { checks: Checks { passed: 3, failed: 3, pending: 2 }, ..pr(1) };
+        let open = Pr { checks: Checks { passed: 3, failed: 3, pending: 2, ..Checks::default() }, ..pr(1) };
         let merged = Pr { state: PrState::Merged, ..pr(2) };
         let draft = Pr { draft: true, checks: Checks { pending: 1, ..Checks::default() }, ..pr(3) };
         assert_eq!([detail(&open), detail(&merged), detail(&draft)], ["3 failed · 2 pending · 3 passed", "Merged · No checks", "Draft · 1 pending"]);

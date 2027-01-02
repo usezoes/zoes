@@ -193,6 +193,7 @@ gpui-fast-d3d11 = { path = "vendor/gpui-fast-d3d11" }
 # It also keeps a Markdown selection painted when gpui-fast redraws the text alone, as on a pointer move; drop once upstream does.
 # It also scrolls a `TextViewState` back to where its text was left once that text is parsed, where `list_state` clamps to the blocks parsed so far; upstream has no equivalent.
 # It also measures an auto-growing textarea by counting rows up to its cap, where each width the layout tried wrapped the whole text again; drop once upstream does.
+# It also adds `resume_undo_group`, so words dictated one hearing after another undo as one step; upstream has no equivalent.
 gpui-base = { path = "vendor/gpui-base" }
 # gpui-fast-wgpu 0.1.24 drawing a texture the app hands over (`Window::paint_texture`, a surface on Linux), inside rounded
 # clips too, and sharing its device, so the in-app browser's Chromium frames stay on the GPU; upstream has no equivalent.

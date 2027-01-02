@@ -44,6 +44,8 @@ func TestEveryVerbAndPrincipalMatchesTheMatrix(t *testing.T) {
 		"ws:machine.list":        {"", "", "scope_denied", "scope_denied"},
 		"ws:machine.offer":       {"", "", "scope_denied", "scope_denied"},
 		"ws:config.set":          {"", "scope_denied", "scope_denied", "scope_denied"},
+		"ws:setting.request":     {"", "scope_denied", "scope_denied", "scope_denied"},
+		"ws:setting.result":      {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ws:worktree.rename":     {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ws:local.create":        {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ws:local.rename":        {"", "scope_denied", "scope_denied", "scope_denied"},

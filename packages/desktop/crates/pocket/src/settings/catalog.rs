@@ -1,5 +1,6 @@
 use super::Section;
 use super::Settings;
+use super::scripted::Scripted;
 use crate::desktop::Desktop;
 use agents::cloud::Account;
 use gpui_kit::{Context, Div};
@@ -19,6 +20,11 @@ pub(crate) type Offers = fn(&Store, &agents::Agents, usize) -> bool;
 
 /// The option a dropdown shows as chosen.
 pub(crate) type Shows = fn(&Store, &agents::Agents) -> usize;
+
+/// A key of pocketd's config and its value.
+pub(crate) type Config = (String, String);
+/// What pocketd keeps of a row's value.
+pub(crate) type Mirrors = fn(&Store) -> Config;
 
 /// Why a row can't apply right now, shown as its hint while its control is off, and a fix to offer.
 #[derive(Clone, Debug)]
@@ -90,6 +96,8 @@ pub(crate) struct Setting {
     pub shows: Option<Shows>,
     pub control: Control,
     pub effect: Option<Apply>,
+    /// Sent to pocketd before the row's `effect` runs.
+    pub mirrors: Option<Mirrors>,
     pub resets: Option<Resets>,
     /// Why the row can't apply in this store; its control is off while it says so.
     pub off: Option<fn(&Store) -> Option<Off>>,
@@ -98,6 +106,11 @@ pub(crate) struct Setting {
     /// Draws its own heading too, so its group isn't titled either.
     pub headed: bool,
     pub shown_while: Option<fn(&Account) -> bool>,
+    /// What a dropdown's options are called by key, when not after their labels.
+    pub names: Option<&'static [&'static str]>,
+    pub scripted: Option<Scripted>,
+    /// It decides what agents may do, what programs run or what leaves the machine, so an agent can't change it.
+    pub user_only: bool,
 }
 
 impl Setting {
@@ -114,11 +127,15 @@ impl Setting {
             shows: None,
             control,
             effect: None,
+            mirrors: None,
             resets: None,
             off: None,
             bare: false,
             headed: false,
             shown_while: None,
+            names: None,
+            scripted: None,
+            user_only: false,
         }
     }
 
@@ -221,6 +238,26 @@ impl Setting {
 
     pub const fn effect(mut self, effect: Apply) -> Self {
         self.effect = Some(effect);
+        self
+    }
+
+    pub const fn mirrors(mut self, config: Mirrors) -> Self {
+        self.mirrors = Some(config);
+        self
+    }
+
+    pub const fn names(mut self, names: &'static [&'static str]) -> Self {
+        self.names = Some(names);
+        self
+    }
+
+    pub const fn scripted(mut self, scripted: Scripted) -> Self {
+        self.scripted = Some(scripted);
+        self
+    }
+
+    pub const fn user_only(mut self) -> Self {
+        self.user_only = true;
         self
     }
 
@@ -373,7 +410,7 @@ pub(crate) fn reset(rows: &'static [Setting], store: &mut Store) -> Vec<&'static
 
 /// The row with `id` on any page, provider pages included.
 pub(crate) fn find(id: &str) -> Option<&'static Setting> {
-    Section::ALL.into_iter().chain((0..agents::providers::COUNT).map(Section::Provider)).flat_map(|s| s.rows()).find(|r| r.id == id)
+    Section::every().flat_map(|s| s.rows()).find(|r| r.id == id)
 }
 
 pub(crate) fn advanced_count(rows: &[Setting]) -> usize {

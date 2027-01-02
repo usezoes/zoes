@@ -64,7 +64,7 @@ pub(crate) fn glyph_slot(glyph: impl IntoElement) -> Div {
 }
 
 impl PrSide {
-    pub(super) fn face(&self, login: &str, size: f32) -> Div {
+    pub(crate) fn face(&self, login: &str, size: f32) -> Div {
         face(login, size, self.avatars.path(login))
     }
 }

@@ -1,0 +1,30 @@
+# Resize the PR list, then cancel and reopen a PR review before submitting it.
+fixture sessions
+env FIXTURE_GH_PRS=1
+click #aside-pull-requests
+wait 4000
+click #Checks
+pan #triage-list-seam -200 0
+move 1050 805
+shot pr-minimum
+pan #triage-list-seam 340 0
+move 1050 805
+shot pr-maximum
+pan #triage-list-seam -160 0
+hand-click #triage-filter
+shot pr-filters
+hand-click #triage-filter
+click #triage-send
+shot pr-session
+move #form-pr-reference
+wait 750
+shot pr-preview
+click #form-pr-back
+shot pr-cancelled
+click #triage-send
+click #new-session-body #input-state
+type Review the last failing check
+shot pr-draft
+key enter
+wait 1600
+shot pr-launched

@@ -61,7 +61,7 @@ impl PrSide {
         }
     }
 
-    fn fix_button(&self, action: FixAction, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    pub(super) fn fix_button(&self, action: FixAction, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let base = |id: &'static str, glyph: &'static str, label: String, primary: bool| {
             let (fill, ink) = if primary { (TEXT, ON_TEXT) } else { (FILL_2, TEXT) };
             div()
@@ -93,7 +93,7 @@ impl PrSide {
                 let label = format!("Send {n} {} to agent", if n == 1 { "fix" } else { "fixes" });
                 let why = why.clone();
                 Some(
-                    base("pr-fix-all", "agent", label, true)
+                    base("pr-fix-all", "agent", label, self.frame.page.is_none())
                         .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.send_action(&action, cx))),
                 )
@@ -102,13 +102,13 @@ impl PrSide {
     }
 
     /// Merge with the chosen method, and the methods under it; `held` says why it can't yet. Filled once ready with nothing left to fix.
-    fn split(&self, ready: bool, busy: Option<&'static str>, held: Option<String>, nothing_to_fix: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn split(&self, ready: bool, busy: Option<&'static str>, held: Option<String>, nothing_to_fix: bool, cx: &mut Context<Self>) -> Div {
         let method = self.track.method;
         let filled = (ready && nothing_to_fix) || busy.is_some();
         let tint = move |a: f32| if filled { Hsla::from(ON_TEXT).opacity(a) } else { Hsla::from(TEXT).opacity(a * 0.5) };
         let (fill, ink) = if filled { (TEXT, ON_TEXT) } else { (FILL_2, TEXT_2) };
         let glyph = |name: &str, group: &'static str| icon(name, 14., ink).when(!filled, |i| i.group_hover(group, |s| s.text_color(TEXT)));
-        let cell = |id: &'static str| div().id(id).group(id).h_full().flex().items_center().justify_center().when(!filled, |d| d.hover(|s| s.text_color(TEXT)));
+        let cell = |id: &'static str| div().id(id).group(id).h_full().flex().items_center().justify_center();
         let lead = match busy {
             Some(_) => spinner("pr-merging", 14., ink).into_any_element(),
             None => glyph("merge", "pr-merge").into_any_element(),
@@ -120,6 +120,7 @@ impl PrSide {
             .rounded_l(px(9.))
             .child(lead)
             .child(busy.unwrap_or(method.label()))
+            .when(!ready && !filled, |d| d.hover(|s| s.text_color(TEXT)))
             .when_some(held, |d, held| d.tooltip(move |window, cx| Tooltip::new(held.clone()).build(window, cx)));
         let main = main.when(ready, |d| {
             d.cursor_pointer()
@@ -127,7 +128,7 @@ impl PrSide {
                 .active(move |s| s.bg(tint(0.22)))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.merge_pr(cx)))
         });
-        let chevron = cell("pr-merge-methods").w(px(36.)).rounded_r(px(9.)).child(glyph("chevron-up", "pr-merge-methods")).when(busy.is_none(), |d| {
+        let chevron = cell("pr-merge-methods").w(px(36.)).rounded_r(px(9.)).child(glyph("chevron-down", "pr-merge-methods")).when(busy.is_none(), |d| {
             ui::popover_trigger(
                 d.cursor_pointer().hover(move |s| s.bg(tint(0.12))).active(move |s| s.bg(tint(0.22))),
                 self.merge_menu,
@@ -157,7 +158,8 @@ impl PrSide {
                 .occlude()
                 .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| this.shut_menus(cx)))
                 .children(rows);
-            div().absolute().left_0().top(px(38.)).child(deferred(ui::menu_in("pr-methods-in", menu)).with_priority(1))
+            let anchor = if self.frame.page.is_some() { div().right_0() } else { div().left_0() };
+            anchor.absolute().top(px(38.)).child(deferred(ui::menu_in("pr-methods-in", menu)).with_priority(1))
         });
         let divider = if filled { Hsla::from(ink).opacity(0.26) } else { SEPARATOR.into() };
         div()

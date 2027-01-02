@@ -10,14 +10,16 @@ struct HomeSource {
     let host: HostModel
     let mac: String
     let built: HomeList.Built
+    let projectSort: HomeList.ProjectSort
     let places: SessionPlaces
     private let visible: Set<String>
     private var projectSessions: [String: Set<String>] = [:]
 
-    init(host: HostModel, mac: String, built: HomeList.Built) {
+    init(host: HostModel, mac: String, built: HomeList.Built, projectSort: HomeList.ProjectSort = .manual) {
         self.host = host
         self.mac = mac
         self.built = built
+        self.projectSort = projectSort
         var places = SessionPlaces(built)
         for id in host.sessions.upNext where places.places[id] == nil && !places.threads.contains(id) {
             var ancestor = id
@@ -34,6 +36,10 @@ struct HomeSource {
         for (id, place) in places.places {
             projectSessions[place.projectPath, default: []].insert(id)
         }
+    }
+
+    func updatedAt(project path: String) -> Int {
+        projectSessions[path, default: []].compactMap { host.sessions.session($0)?.ranked.updatedAt }.max() ?? 0
     }
 
     func groups(in scope: Scope, matching query: String = "") -> SessionGroups {

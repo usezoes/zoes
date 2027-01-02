@@ -49,6 +49,8 @@ var createWait = 10 * time.Minute
 type Who struct {
 	Owner bool
 	Key   string
+	// Parent is the session of this machine that starts the new one; nil when a person or an automation does.
+	Parent *proto.AgentSummary
 }
 
 type Failure struct{ Code, Message, Detail string }
@@ -193,7 +195,14 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 		return Result{Err: fail("unknown_project", "This project isn't on your "+machine.Word+" anymore")}
 	}
 	env := l.d.LoginEnv()
-	picked := l.pick(s.Provider, s.Account, f.Repos[s.Project].Accounts[s.Provider])
+	prefer := f.Repos[s.Project].Accounts[s.Provider]
+	if s.Account == "" && w.Parent != nil && !l.startable(s.Provider, prefer) {
+		prefer = l.childAccount(*w.Parent, s.Provider, s.Model)
+	}
+	picked := l.pick(s.Provider, s.Account, prefer)
+	if w.Parent != nil && s.Account != "" && picked != s.Account {
+		return Result{Err: fail(proto.CodeUnknownAccount, fmt.Sprintf("Account %q can't take a session now", s.Account))}
+	}
 	account, fl := l.account(s.Provider, picked)
 	if fl != nil {
 		return Result{Err: fl}

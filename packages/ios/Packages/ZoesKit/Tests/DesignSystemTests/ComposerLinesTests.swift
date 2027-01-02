@@ -16,6 +16,15 @@ struct ComposerLinesTests {
         #expect(lines(beside: 2, above: 2).stacks)
     }
 
+    @Test("the focused composer puts even one line over the buttons, but not on a short screen")
+    func focusStacks() {
+        var lines = lines(beside: 1, above: 1)
+        lines.focused = true
+        #expect(lines.stacks && lines.rows == 1)
+        lines.short = true
+        #expect(!lines.stacks)
+    }
+
     @Test("a draft that wraps between the buttons stays over them, though it fits one line there")
     func wrappedDraftStaysStacked() {
         let lines = lines(beside: 2, above: 1)

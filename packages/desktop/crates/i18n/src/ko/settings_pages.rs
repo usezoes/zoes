@@ -218,6 +218,19 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ),
     ("Add a second account of the same agent to switch between them", "같은 에이전트의 계정을 하나 더 추가하면 계정 간에 전환할 수 있습니다"),
     ("Switch accounts near a limit", "한도에 가까워지면 계정 전환"),
+    ("Spread the sessions agents start over accounts", "에이전트가 시작한 세션을 여러 계정에 분산"),
+    (
+        "Each goes to the account with the most left. A project's own account comes first.",
+        "각 세션은 남은 사용량이 가장 많은 계정에서 시작됩니다. 프로젝트에 지정한 계정이 우선합니다.",
+    ),
+    (
+        "Each uses the account of the agent that starts it. Turn on to send it to the account with the most left.",
+        "각 세션은 세션을 시작한 에이전트의 계정을 사용합니다. 켜면 남은 사용량이 가장 많은 계정에서 시작됩니다.",
+    ),
+    (
+        "Turn on Claude Code usage access too. Until then, a Claude Code session uses the account of the agent that starts it.",
+        "Claude Code 사용량 조회 권한도 켜세요. 그전까지 Claude Code 세션은 세션을 시작한 에이전트의 계정을 사용합니다.",
+    ),
     ("Backup models for {}", "{}의 예비 모델"),
     (
         "Tried in order when every account is at its limit. The session returns to its own model after the reset.",

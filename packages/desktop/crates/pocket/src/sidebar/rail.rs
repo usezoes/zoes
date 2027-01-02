@@ -250,7 +250,7 @@ impl Desktop {
                 _ => None,
             },
             bottom: !self.has_rail(),
-            pages: pages::offered(&self.agents).map(|p| (p.name, p.icon, p.screen)).collect(),
+            pages: pages::on_rail(&self.agents).map(|p| (p.name, p.icon, p.screen)).collect(),
             toggle: rail_toggle(HAS_LIGHTS, self.layout),
         };
         self.sidebar.read(cx).rail.clone().update(cx, |r, cx| r.set(frame, cx));

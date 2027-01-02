@@ -272,7 +272,8 @@ func TestStderrTellsWhatWentWrong(t *testing.T) {
 		{"Timeout, server 127.0.0.1 not responding.", FailDropped},
 		{"Connection to 127.0.0.1 closed by remote host.", FailDropped},
 		{"Connection closed by 127.0.0.1 port 2230", FailThrottled},
-		{"Bad local forwarding specification '/l:/r'", FailPathTooLong},
+		{`Bad local forwarding specification 'C:\Users\dev\.zoes\hosts\dev.sock:/home/dev/.zoes/pocketd.sock'`, FailOther},
+		{"unix_listener: path too long for Unix domain socket", FailPathTooLong},
 		{"", FailOther},
 	} {
 		if got := classify(c.stderr); got != c.want {

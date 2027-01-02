@@ -1,6 +1,7 @@
 //! A host's resource readings, as its pocketd's `stats` reports them, and the rates the last minute of them gives.
 
 use serde::Deserialize;
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -448,13 +449,22 @@ pub struct Line {
     pub dim: bool,
 }
 
+/// The command as shown in a process row, with line breaks replaced by spaces.
+pub fn command_preview(command: &str) -> Cow<'_, str> {
+    let breaks = ['\r', '\n'];
+    if command.contains(breaks) { Cow::Owned(command.replace(breaks, " ")) } else { Cow::Borrowed(command) }
+}
+
 /// Whether `row` matches `query`: digits match the start of a pid, anything else the name, command or user.
 pub fn matches(row: &ProcRow, query: &str) -> bool {
     let q = query.trim().to_lowercase();
     if !q.is_empty() && q.bytes().all(|b| b.is_ascii_digit()) {
         return row.pid.to_string().starts_with(&q);
     }
-    q.is_empty() || row.name.to_lowercase().contains(&q) || row.cmd.to_lowercase().contains(&q) || row.user.to_lowercase().contains(&q)
+    q.is_empty() || row.name.to_lowercase().contains(&q) || row.user.to_lowercase().contains(&q) || {
+        let cmd = row.cmd.to_lowercase();
+        cmd.contains(&q) || matches!(command_preview(&cmd), Cow::Owned(preview) if preview.contains(&q))
+    }
 }
 
 /// `lines` in the order `held` showed them, so rows don't move under the pointer: gone ones drop out, new ones go last.
@@ -648,6 +658,17 @@ mod tests {
         assert!(matches(&r, "  "));
         let named = ProcRow { name: "x1".into(), ..row(9, 1, "", 0.) };
         assert!(!matches(&named, "1"));
+    }
+
+    #[test]
+    fn the_filter_matches_multiline_commands_with_spaces_or_original_line_breaks() {
+        let command = "/usr/bin/osascript -e Alpha\nBeta\rGamma\r\nDelta";
+        let rows = [ProcRow { cmd: command.into(), ..row(42, 0, "osascript", 0.) }, row(43, 0, "other", 0.)];
+        for tree in [false, true] {
+            let expected = vec![Line { row: 0, depth: 0, dim: false }];
+            assert_eq!(lines(&rows, Sort::default(), "ALPHA BETA GAMMA  DELTA", tree), expected);
+            assert_eq!(lines(&rows, Sort::default(), "alpha\nbeta\rgamma\r\ndelta", tree), expected);
+        }
     }
 
     #[test]

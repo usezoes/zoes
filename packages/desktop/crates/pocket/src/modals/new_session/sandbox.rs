@@ -150,7 +150,7 @@ impl NewForm {
     /// Runs the session on Instabox, on `machine` or the one pocketd picks, from a project on This Mac.
     pub(crate) fn in_sandbox(&mut self, machine: Option<Picked>, cx: &mut Context<Self>) {
         (self.draft.sandbox, self.draft.sandbox_on, self.draft.picker) = (true, machine, None);
-        if matches!(self.draft.source, Source::Pr(_)) {
+        if matches!(self.draft.source, Source::Pr { .. }) {
             self.draft.unlink_pr();
         }
         if !self.machine.is_empty() {

@@ -10,6 +10,7 @@ import SwiftUI
 struct PromptEditor: View {
     @Binding var text: String
     @Binding var caret: Int?
+    @Binding var selectedFrom: Int?
     @State private var shown = AttributedString()
     @State private var selection = AttributedTextSelection()
     /// The text as last styled and its insertion point then, nil while a range is selected: what an edit started from.
@@ -44,6 +45,11 @@ struct PromptEditor: View {
             .onChange(of: selection) { _, new in
                 let at = Self.offset(new, in: shown)
                 if at != caret { caret = at }
+                if case .ranges(let ranges) = new.indices(in: shown), let first = ranges.ranges.first {
+                    selectedFrom = shown.utf8.distance(from: shown.utf8.startIndex, to: first.lowerBound)
+                } else {
+                    selectedFrom = nil
+                }
                 // An edit moves the selection too; only a move alone is where the next edit starts.
                 if String(shown.characters) == before.text { before.point = Self.point(new, in: shown) }
             }

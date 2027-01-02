@@ -12,14 +12,17 @@ public enum Revival: Sendable, Equatable {
     /// unanswered for 20s plus 10s, and a suspended app answers none.
     public static let awayLimit = Duration.seconds(30)
 
-    public static func onPath(online: Bool, satisfied: Bool, interfacesChanged: Bool) -> Revival {
+    /// `carrierGone`: the interface the socket runs over left. Others come and go without touching it, and a Tailscale
+    /// tunnel outlives the network under it.
+    public static func onPath(online: Bool, satisfied: Bool, carrierGone: Bool) -> Revival {
         guard satisfied else { return .none }
         guard online else { return .reconnect }
-        return interfacesChanged ? .redial : .verify
+        return carrierGone ? .redial : .verify
     }
 
-    public static func onForeground(online: Bool, away: Duration) -> Revival {
+    /// `quiet` is how long the socket has heard nothing: one that came up since the app returned isn't the one it left with.
+    public static func onForeground(online: Bool, away: Duration, quiet: Duration, limit: Duration = awayLimit) -> Revival {
         guard online else { return .reconnect }
-        return away > awayLimit ? .redial : .verify
+        return min(away, quiet) > limit ? .redial : .verify
     }
 }

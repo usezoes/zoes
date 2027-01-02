@@ -52,5 +52,8 @@ func Parse(out []byte, nonce string) ([]string, error) {
 			env = append(env, string(kv))
 		}
 	}
+	if len(env) == 0 {
+		return nil, errors.New("empty env")
+	}
 	return env, nil
 }
