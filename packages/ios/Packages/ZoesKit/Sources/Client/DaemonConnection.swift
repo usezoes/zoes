@@ -170,11 +170,11 @@ public actor DaemonConnection {
         ping(within: config.pongTimeout)
     }
 
-    /// Takes the place of a ping already out that ends later, or whose wait ran out while the app was suspended.
+    /// Takes the place of a ping already out that was answered, ends later, or whose wait ran out while the app was suspended.
     private func ping(within limit: Duration) {
         guard isOnline, let connection else { return }
         let sent = ContinuousClock.now
-        if checking != nil, (sent...sent + limit).contains(checkEnds) { return }
+        if let checking, heard < checking, (sent...sent + limit).contains(checkEnds) { return }
         checkEnds = sent + limit
         checking = sent
         arriving = connection.startDataTransferReport()

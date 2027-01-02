@@ -320,6 +320,19 @@ struct DaemonConnectionTests {
         #expect(await recorder.events.contains { $0.closed != nil })
     }
 
+    @Test("a network change after the ping was answered pings again")
+    func revivalAfterAnAnswer() async throws {
+        let server = try await TestServer(answersPings: false, script: helloThenAck)
+        defer { server.stop() }
+        let (connection, recorder) = await connect(server, revivalTimeout: .milliseconds(400))
+        defer { Task { await connection.stop() } }
+        #expect(await recorder.wait { $0.contains(where: \.isConnected) })
+        await connection.foregrounded(after: .seconds(1))
+        _ = try await connection.request(.agentInterrupt(.init(agentId: "a")))
+        await connection.foregrounded(after: .seconds(1))
+        #expect(await recorder.wait(seconds: 2) { $0.contains { $0.closed != nil } })
+    }
+
     @Test("coming back after a short background keeps the socket")
     func foregroundedSoon() async throws {
         let server = try await TestServer(script: helloThenAck)
