@@ -447,7 +447,7 @@ func (pr *presence) leave(l *state.Left) {
 func (pr *presence) kept() {
 	pr.mu.Lock()
 	pr.stuck = false
-	if pr.left != nil && pr.left.Back {
+	if pr.left != nil && pr.left.Back && pr.left.Untold == nil {
 		pr.left = nil
 	}
 	pr.mu.Unlock()
