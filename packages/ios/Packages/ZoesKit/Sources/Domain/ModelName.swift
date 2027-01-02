@@ -1,8 +1,10 @@
 /// "claude-haiku-4-5-20251001" reads as "Haiku 4.5", "haiku" as "Haiku", "openai-codex/gpt-5.4" as "GPT 5.4",
 /// "opencode/big-pickle" as "Big Pickle" and "us.anthropic.claude-opus-5-5" as "Opus 5.5": the id without who serves
 /// it, its date or "claude-", numbers joined by a dot. Claude's "[1m]" for its 1M-context window stays as written.
-/// The desktop's `agents::model_name` is the reference: this follows it, never the other way round.
+/// DeepSeek Harness's `["provider","model"]` reads as the model. The desktop's `agents::model_name` is the reference:
+/// this follows it, never the other way round.
 public func modelName(_ model: String) -> String {
+    let model = jsonModel(model) ?? model
     let isNumber = { (word: Substring) in !word.isEmpty && word.allSatisfy { $0.isASCII && $0.isNumber } }
     var id = model.split(separator: "/", omittingEmptySubsequences: false).last ?? ""
     // Hermes writes "provider:model"; Bedrock ends an id in ":0".
@@ -23,3 +25,26 @@ public func modelName(_ model: String) -> String {
     }
     return name + window
 }
+
+/// The model inside DeepSeek Harness's `["provider","model"]`, when `raw` is exactly that pair.
+private func jsonModel(_ raw: String) -> String? {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard trimmed.count >= 2, trimmed.hasPrefix("["), trimmed.hasSuffix("]") else { return nil }
+    guard let (_, rest) = quoted(String(trimmed.dropFirst().dropLast().trimmingCharacters(in: .whitespacesAndNewlines))) else { return nil }
+    let afterComma = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard afterComma.hasPrefix(",") else { return nil }
+    let second = String(afterComma.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let (model, tail) = quoted(second), tail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+    return model
+}
+
+/// One double-quoted string and what follows it. A backslash means this is not a plain model id.
+private func quoted(_ text: String) -> (String, String)? {
+    guard text.hasPrefix("\"") else { return nil }
+    let body = text.dropFirst()
+    guard let end = body.firstIndex(of: "\"") else { return nil }
+    let value = body[..<end]
+    if value.contains("\\") { return nil }
+    return (String(value), String(body[body.index(after: end)...]))
+}
+

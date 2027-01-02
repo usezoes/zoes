@@ -23,6 +23,12 @@ struct ModelNameTests {
         ])
     }
 
+    @Test("a DeepSeek Harness pair reads as its model")
+    func deepseekHarnessPair() {
+        #expect(modelName(#"["deepseek-official","deepseek-v4-flash"]"#) == "Deepseek V4 Flash")
+        #expect(modelName(#"["deepseek-official", "deepseek-v4-flash"]"#) == "Deepseek V4 Flash")
+    }
+
     @Test("Claude's 1M-context mark stays as written after the name")
     func contextWindow() {
         let ids = ["claude-opus-4-7[1m]", "sonnet[1m]", "claude-haiku-4-5-20251001[1m]", "[1m]"]

@@ -68,7 +68,7 @@ type Chat struct {
 }
 
 // All is every provider, in the order clients list them.
-var All = []*Spec{&Claude, &Codex, &Cursor, &Grok, &OpenCode, &Pi, &Omp, &Fx, &Hermes, &Antigravity, &Copilot, &Kimi, &Cline, &Vibe}
+var All = []*Spec{&Claude, &Codex, &Cursor, &Grok, &OpenCode, &Pi, &Omp, &Fx, &Hermes, &Antigravity, &Copilot, &Kimi, &Cline, &Vibe, &DeepSeekHarness}
 
 // Get is the provider named id, or nil.
 func Get(id string) *Spec {

@@ -325,7 +325,7 @@ mod tests {
         let mut a = Agents::default();
         assert_eq!(
             a.enabled(),
-            ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"]
+            ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe", "dsh"]
         );
         let live = pocketd(&[("claude", true), ("codex", false), ("pi", true), ("hermes", true)]);
         for p in LaunchPick::PROVIDERS {
@@ -553,6 +553,7 @@ mod tests {
             [
                 (false, false),
                 (false, false),
+                (true, true),
                 (true, true),
                 (true, true),
                 (true, true),

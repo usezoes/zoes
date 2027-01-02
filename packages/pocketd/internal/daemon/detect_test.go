@@ -124,6 +124,9 @@ func TestAPipeRunsEachAgentsACPServer(t *testing.T) {
 		{"/bin/kimi acp --pocketd --access ask", "kimi"},
 		{"/bin/cline --acp --pocketd --access ask", "cline"},
 		{"/bin/vibe-acp --pocketd --access ask", "vibe"},
+		{"/bin/dsh --profile acp --pocketd --access ask", "dsh"},
+		{"/bin/dsh", ""},
+		{"/bin/dsh web", ""},
 		{"/bin/hermes gateway", ""},
 		{"/bin/opencode serve", ""},
 	} {

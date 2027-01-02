@@ -78,6 +78,7 @@ func TestEachNewAgentRunsForTheChatOnItsTransportAndCarriesItsLaunch(t *testing.
 		{"kimi", "auto", true, "k2", "", "kimi acp --pocketd --access auto --plan --model k2"},
 		{"cline", "edits", false, "", "", "cline --acp --pocketd --access edits"},
 		{"vibe", "ask", true, "", "", "vibe --pocketd --access ask --plan"},
+		{"dsh", "ask", false, "", "", "dsh --profile acp --pocketd --access ask"},
 	} {
 		s := spec(c.provider, c.access, c.plan)
 		s.Model, s.Effort, s.Prompt, s.Chat = c.model, c.effort, "fix it", true

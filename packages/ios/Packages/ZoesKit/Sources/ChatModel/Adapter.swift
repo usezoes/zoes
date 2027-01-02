@@ -39,19 +39,23 @@ public struct Capabilities: Hashable, Sendable {
 public struct Adapter: Hashable, Sendable {
     /// Nil for a provider this build doesn't know.
     public let agent: AgentName?
+    /// Kept for a provider with no `AgentName`, so DeepSeek Harness still drives as ACP.
+    private let provider: String
     private let said: ChatCaps?
 
     /// The adapter for a pocketd agent, by its summary's `provider` and the chat caps pocketd `said` for it, nil until they
     /// arrive; a generic one for a provider this build doesn't know.
     public static func `for`(_ provider: String, _ said: ChatCaps?) -> Adapter {
-        Adapter(agent: AgentName(rawValue: provider), said: said)
+        Adapter(agent: AgentName(rawValue: provider), provider: provider, said: said)
     }
 
     /// What pocketd drives the agent's chat over.
     private enum Driver { case claude, codex, pi, acp, other }
 
     private var driver: Driver {
-        switch agent {
+        // No name or icon for it here; the chat still treats it as ACP.
+        if provider == "dsh" { return .acp }
+        return switch agent {
         case .claude: .claude
         case .codex: .codex
         case .pi, .omp: .pi

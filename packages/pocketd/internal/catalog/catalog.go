@@ -63,7 +63,8 @@ var asks = map[string]ask{
 	providers.Kimi.ID:        {args: []string{"acp"}, input: acpInput, read: acp},
 	providers.Cline.ID:       {args: []string{"--acp"}, input: acpInput, read: acp},
 	// Its server is a program of its own, which takes no subcommand.
-	providers.Vibe.ID: {input: acpInput, read: acp},
+	providers.Vibe.ID:            {input: acpInput, read: acp},
+	providers.DeepSeekHarness.ID: {args: []string{"--profile", "acp"}, input: acpInput, read: acp},
 }
 
 // backup is what a kind offers when its CLI lists nothing: the desktop's fallback.

@@ -31,6 +31,8 @@ func acpArgv(p *providers.Spec, l state.Launch, argv []string) []string {
 		argv = append(argv, "--acp")
 	case &providers.Vibe:
 		// ServerExe runs its server, which takes no subcommand.
+	case &providers.DeepSeekHarness:
+		argv = append(argv, "--profile", "acp")
 	default:
 		argv = append(argv, "acp")
 	}

@@ -126,7 +126,9 @@ pub fn model_label(a: &Summary) -> String {
 /// "claude-haiku-4-5-20251001" reads as "Haiku 4.5", "haiku" as "Haiku", "openai-codex/gpt-5.4" as "GPT 5.4",
 /// "opencode/big-pickle" as "Big Pickle" and "us.anthropic.claude-opus-5-5" as "Opus 5.5": the id without who serves
 /// it, its date or "claude-", numbers joined by a dot. Claude's "[1m]" for its 1M-context window stays as written.
+/// DeepSeek Harness's `["provider","model"]` reads as the model.
 pub fn model_name(model: &str) -> String {
+    let model = json_model(model).unwrap_or(model);
     let number = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit());
     let id = model.rsplit('/').next().unwrap_or(model);
     // Hermes writes "provider:model"; Bedrock ends an id in ":0".
@@ -151,6 +153,25 @@ pub fn model_name(model: &str) -> String {
         after_number = number(word);
     }
     name + window
+}
+
+/// The model inside DeepSeek Harness's `["provider","model"]`, when `raw` is exactly that pair.
+fn json_model(raw: &str) -> Option<&str> {
+    let body = raw.trim().strip_prefix('[')?.strip_suffix(']')?.trim();
+    let (_, rest) = quoted(body)?;
+    let rest = rest.trim_start().strip_prefix(',')?.trim_start();
+    let (model, rest) = quoted(rest)?;
+    rest.trim().is_empty().then_some(model)
+}
+
+/// One double-quoted string and what follows it. A backslash is left for the caller, since a model id has none.
+fn quoted(text: &str) -> Option<(&str, &str)> {
+    let text = text.strip_prefix('"')?;
+    let end = text.find('"')?;
+    if text[..end].contains('\\') {
+        return None;
+    }
+    Some((&text[..end], &text[end + 1..]))
 }
 
 /// One model a provider's CLI lists.
@@ -227,6 +248,12 @@ mod tests {
             ["GPT 5.4", "Big Pickle", "Sonnet 4.5", "GPT 6 Sol", "GLM 5.2 Fast", "Composer 2.5", "Gemini 3.8 Flash High", "3.5 Sonnet", "Haiku", ""]
         );
         assert_eq!(model_label(&summary("pi", Some("deepseek/deepseek-v4-pro"))), "Deepseek V4 Pro");
+    }
+
+    #[test]
+    fn a_deepseek_harness_pair_reads_as_its_model() {
+        assert_eq!(model_name(r#"["deepseek-official","deepseek-v4-flash"]"#), "Deepseek V4 Flash");
+        assert_eq!(model_name(r#"["deepseek-official", "deepseek-v4-flash"]"#), "Deepseek V4 Flash");
     }
 
     #[test]

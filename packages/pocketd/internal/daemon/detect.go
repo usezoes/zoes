@@ -43,7 +43,7 @@ func Provider(argv []string) string {
 		return ""
 	}
 	p := providers.ByCmd(named(argv))
-	if p == nil {
+	if p == nil || p == &providers.DeepSeekHarness {
 		return ""
 	}
 	if p == &providers.Antigravity && len(argv) > 3 && argv[1] == accounts.AgyDirFlag {
@@ -70,13 +70,18 @@ func pipedProvider(argv []string) string {
 	if inner == nil {
 		return ""
 	}
-	if p := providers.ByCmd(named(inner)); p != nil && len(inner) > 1 && kindOf[p.ID].serves(inner[1]) {
+	if p := providers.ByCmd(named(inner)); p != nil && len(inner) > 1 && (kindOf[p.ID].serves(inner[1]) || dshACP(p, inner)) {
 		return p.ID
 	}
 	if p := providers.ByACPCmd(named(inner)); p != nil {
 		return p.ID
 	}
 	return Provider(inner)
+}
+
+// dshACP is DeepSeek Harness's ACP server: `dsh --profile acp`, not a subcommand named acp.
+func dshACP(p *providers.Spec, argv []string) bool {
+	return p == &providers.DeepSeekHarness && len(argv) > 2 && argv[1] == "--profile" && argv[2] == "acp"
 }
 
 // agentProc finds the agent in procs. A pipe is its agent's, in the same group.

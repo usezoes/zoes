@@ -14,7 +14,7 @@ func TestAnAutomationWithoutAccessOrWorktreeRunsInItsFolderOnTheAgentsSettings(t
 }
 
 func TestAnAutomationOfAnyAgentStartsAsAChat(t *testing.T) {
-	for _, provider := range []string{"claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"} {
+	for _, provider := range []string{"claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe", "dsh"} {
 		if s := Spec(proto.Automation{Folder: "/r", Provider: provider, Prompt: "p"}, "abcdef12-3456"); !s.Chat {
 			t.Errorf("%s started as a terminal", provider)
 		}

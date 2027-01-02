@@ -312,7 +312,7 @@ const HERMES_TUI_ONLY: &[&str] = &[
     "exit",
 ];
 
-pub const ALL: [Builtin; 14] = [
+pub const ALL: [Builtin; 15] = [
     Builtin {
         id: "claude",
         command: "claude",
@@ -525,6 +525,13 @@ pub const ALL: [Builtin; 14] = [
         install: Install { command: "uv tool install mistral-vibe", then: "run vibe once to sign in" },
         ..CHAT_ONLY_DEFAULTS
     },
+    Builtin {
+        id: "dsh",
+        command: "dsh",
+        models: Catalog { args: &["--profile", "acp"], ..ACP_MODELS },
+        install: Install { command: "npm i -g @deepseek-ai/dsh@latest", ..Install::NONE },
+        ..CHAT_ONLY_DEFAULTS
+    },
 ];
 
 const PI_MODELS: Catalog = Catalog { input: r#"{"type":"get_available_models"}"#, answer: Some(catalogs::pi_answered), parse: catalogs::pi, ..Catalog::NONE };
@@ -617,7 +624,7 @@ mod tests {
     #[test]
     fn each_agent_takes_the_efforts_and_plan_mode_pocketd_lists_for_it() {
         let thinking: &[&str] = &["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-        let expected: [(&str, &[&str], bool); 15] = [
+        let expected: [(&str, &[&str], bool); 16] = [
             ("claude", &["low", "medium", "high", "xhigh", "max"], true),
             ("codex", &[], false),
             ("cursor", &[], true),
@@ -632,6 +639,7 @@ mod tests {
             ("kimi", &[], true),
             ("cline", &[], true),
             ("vibe", &[], true),
+            ("dsh", &[], false),
             ("gemini", &[], false),
         ];
         for (id, efforts, plan) in expected {
@@ -690,7 +698,7 @@ mod tests {
     #[test]
     fn claude_comes_first_so_an_unknown_pick_starts_it() {
         assert_eq!(known("gemini").id, "claude");
-        assert_eq!(IDS, ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"]);
+        assert_eq!(IDS, ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe", "dsh"]);
     }
 
     #[test]
@@ -790,7 +798,7 @@ mod tests {
     #[test]
     fn a_server_s_catalog_says_which_line_answers_and_a_cli_that_exits_does_not() {
         let servers: Vec<&str> = ALL.iter().filter(|b| b.models.answer.is_some()).map(|b| b.id).collect();
-        assert_eq!(servers, ["cursor", "opencode", "pi", "omp", "hermes", "antigravity", "kimi", "cline", "vibe"]);
+        assert_eq!(servers, ["cursor", "opencode", "pi", "omp", "hermes", "antigravity", "kimi", "cline", "vibe", "dsh"]);
         let models = &known("pi").models;
         let answer =
             r#"{"type":"response","command":"get_available_models","success":true,"data":{"models":[{"id":"m","name":"M","provider":"p","reasoning":false}]}}"#;

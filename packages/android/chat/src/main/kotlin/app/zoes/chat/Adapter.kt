@@ -11,7 +11,7 @@ data class Adapter(val provider: String, private val said: ChatCaps? = null) {
         "claude" -> Driver.CLAUDE
         "codex" -> Driver.CODEX
         "pi", "omp" -> Driver.PI
-        "cursor", "grok", "opencode", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe" -> Driver.ACP
+        "cursor", "grok", "opencode", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe", "dsh" -> Driver.ACP
         else -> Driver.OTHER
     }
 

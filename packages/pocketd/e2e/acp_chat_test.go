@@ -126,7 +126,7 @@ func TestAChatHermesStreamsItsReplyAndEndsItsTurn(t *testing.T) {
 }
 
 func TestEachNewACPAgentRunsItsServerAndEndsATurn(t *testing.T) {
-	for _, provider := range []string{"copilot", "kimi", "cline", "vibe"} {
+	for _, provider := range []string{"copilot", "kimi", "cline", "vibe", "dsh"} {
 		t.Run(provider, func(t *testing.T) {
 			_, phone, _, id := chatACP(t, provider, nil)
 			phone.Prompt(id, "hello")

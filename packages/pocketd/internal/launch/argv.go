@@ -1,6 +1,7 @@
 package launch
 
 import (
+	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
@@ -55,7 +56,7 @@ var clis = func() map[string]cli {
 
 // ValidSwitch refuses a model or effort a running agent can't switch to.
 func ValidSwitch(provider, name, effort string) error {
-	if name != "" && !model.MatchString(name) {
+	if !allowedModel(provider, name) {
 		return errors.New(badModel)
 	}
 	if c := clis[provider]; c != nil && effort != "" {
@@ -103,7 +104,7 @@ func Piped(exe string, argv []string) []string {
 // one, claude's session is named after the prompt. A fork's args come first,
 // since codex forks with a subcommand.
 func Argv(s proto.LaunchSpec, name string, args config.AgentArgs) ([]string, *Failure) {
-	if s.Model != "" && !model.MatchString(s.Model) {
+	if !allowedModel(s.Provider, s.Model) {
 		return nil, fail("invalid_spec", badModel)
 	}
 	if ValidOptions(s.Options) != nil {
@@ -157,4 +158,20 @@ func Slug(prompt string) string {
 		}
 	}
 	return strings.Join(words, "-")
+}
+
+// allowedModel is a model name a launch may carry. DeepSeek Harness names one as a JSON pair of
+// who serves it and the model, ["deepseek-official","deepseek-v4-flash"], which its ACP option value is.
+func allowedModel(provider, name string) bool {
+	if name == "" || model.MatchString(name) {
+		return true
+	}
+	if provider != providers.DeepSeekHarness.ID {
+		return false
+	}
+	var pair []string
+	if json.Unmarshal([]byte(name), &pair) != nil || len(pair) != 2 {
+		return false
+	}
+	return model.MatchString(pair[0]) && model.MatchString(pair[1])
 }

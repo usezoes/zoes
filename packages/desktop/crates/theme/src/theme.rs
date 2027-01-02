@@ -628,7 +628,7 @@ pub struct Brand {
     pub accent: Option<(&'static str, Token)>,
 }
 
-pub const BRANDS: [Brand; 14] = [
+pub const BRANDS: [Brand; 15] = [
     Brand { id: "claude", name: "Claude Code", short: "Claude", color: AGENT_CLAUDE, glyph: "claude", tinted: true, accent: None },
     Brand { id: "codex", name: "Codex", short: "Codex", color: AGENT_CODEX, glyph: "openai", tinted: false, accent: None },
     // Their makers draw these marks in the ink around them, so they have no colour of their own.
@@ -644,6 +644,7 @@ pub const BRANDS: [Brand; 14] = [
     Brand { id: "kimi", name: "Kimi Code CLI", short: "Kimi", color: TEXT_2, glyph: "kimi", tinted: false, accent: Some(("kimi-dot", AGENT_KIMI)) },
     Brand { id: "cline", name: "Cline", short: "Cline", color: TEXT_2, glyph: "cline", tinted: false, accent: None },
     Brand { id: "vibe", name: "Mistral Vibe", short: "Vibe", color: TEXT_2, glyph: "vibe", tinted: false, accent: None },
+    Brand { id: "dsh", name: "DeepSeek Harness", short: "DeepSeek", color: TEXT_2, glyph: "deepseek", tinted: false, accent: None },
 ];
 
 pub const PROVIDER_NAMES: [&str; BRANDS.len()] = {
@@ -877,6 +878,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "copy",
     "corner-down-right",
     "cpu",
+    "deepseek",
     "cursor",
     "diff-multiple",
     "diff-split",
@@ -1496,7 +1498,7 @@ mod tests {
     fn every_agent_has_a_brand_whose_mark_is_one_filled_shape_the_caller_or_its_colour_inks() {
         assert_eq!(
             BRANDS.each_ref().map(|b| b.id),
-            ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"]
+            ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe", "dsh"]
         );
         assert_eq!(
             PROVIDER_NAMES[2..],
@@ -1512,7 +1514,8 @@ mod tests {
                 "GitHub Copilot CLI",
                 "Kimi Code CLI",
                 "Cline",
-                "Mistral Vibe"
+                "Mistral Vibe",
+                "DeepSeek Harness"
             ]
         );
         for b in &BRANDS {

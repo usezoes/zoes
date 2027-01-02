@@ -73,6 +73,14 @@ class SlashTest {
     }
 
     @Test
+    fun `deepseek harness stays an acp chat so model and effort are local`() {
+        val dsh = Adapter("dsh")
+        assertEquals(model, dsh.command("model", ""))
+        assertEquals(effort, dsh.command("effort", "high"))
+        assertEquals(CommandKind.Local(LocalCommand.NEW), dsh.command("new", ""))
+    }
+
+    @Test
     fun `pi sets its thinking and compacts itself, and leaves its TUI's commands out`() {
         assertEquals(effort, Adapter("pi").command("thinking", "high"))
         assertEquals(compact, Adapter("pi").command("compact", "keep the plan"))

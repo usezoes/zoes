@@ -171,6 +171,23 @@ func TestControlBytesAreStrippedFromThePrompt(t *testing.T) {
 	}
 }
 
+func TestDeepSeekHarnessCarriesItsModelAsThePairItsACPOptionUses(t *testing.T) {
+	s := spec("dsh", "ask", false)
+	s.Chat = true
+	s.Model = `["deepseek-official","deepseek-v4-flash"]`
+	argv, f := argvOf(s, "")
+	if f != nil {
+		t.Fatal(f)
+	}
+	if got := state.Parse("dsh", argv).Model; got != s.Model {
+		t.Fatalf("got %q", got)
+	}
+	s.Model = `["--yolo","deepseek-v4-flash"]`
+	if _, f := argvOf(s, ""); f == nil || f.Code != "invalid_spec" {
+		t.Fatalf("a pair that looks like a flag: %v", f)
+	}
+}
+
 func TestAModelThatLooksLikeAFlagIsAnInvalidSpec(t *testing.T) {
 	for _, m := range []string{"-c", "--dangerously-bypass-approvals-and-sandbox"} {
 		if _, f := argvOf(proto.LaunchSpec{Provider: "codex", Access: "ask", Model: m}, ""); f == nil || f.Code != "invalid_spec" {

@@ -212,6 +212,19 @@
         "subAgents": false,
         "sendNow": false
       }
+    },
+    {
+      "id": "dsh",
+      "available": true,
+      "efforts": [],
+      "plan": false,
+      "chat": {
+        "interrupt": true,
+        "compact": false,
+        "sendWhileWorking": true,
+        "subAgents": false,
+        "sendNow": false
+      }
     }
   ],
   "maxAccess": "full",

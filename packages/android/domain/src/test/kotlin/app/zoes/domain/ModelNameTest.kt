@@ -14,6 +14,12 @@ class ModelNameTest {
     )
 
     @Test
+    fun `a DeepSeek Harness pair reads as its model`() = reads(
+        """["deepseek-official","deepseek-v4-flash"]""" to "Deepseek V4 Flash",
+        """["deepseek-official", "deepseek-v4-flash"]""" to "Deepseek V4 Flash",
+    )
+
+    @Test
     fun `Claude's 1M-context mark stays as written after the name`() = reads(
         "claude-opus-4-7[1m]" to "Opus 4.7[1m]", "claude-haiku-4-5-20251001[1m]" to "Haiku 4.5[1m]", "[1m]" to "[1m]",
     )

@@ -1891,6 +1891,7 @@ mod tests {
         "Cline",
         "Codex",
         "Cursor CLI (Grok Build)",
+        "DeepSeek Harness",
         "DuckDuckGo",
         "Git",
         "Git & GitHub",
