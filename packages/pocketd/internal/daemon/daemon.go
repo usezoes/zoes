@@ -44,6 +44,8 @@ type Daemon struct {
 	Resume func(saved state.Terminal) (cmd string, args []string, reason string)
 	// Waits says that agent id goes on by itself once its account's limit resets, so nothing here moves it at the limit.
 	Waits func(id string) bool
+	// RunsOn says whether agent id can go on with provider as its backup. Nil means it can with any.
+	RunsOn func(id, provider string) bool
 	// Moved hears that agent id went to a backup model or came back, in the words its chat says it in.
 	Moved func(id, note string)
 	// Relaunch is Resume whatever restore.resumeAgents says: a rewind restarts a running agent on its own

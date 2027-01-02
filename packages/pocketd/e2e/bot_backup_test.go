@@ -119,6 +119,10 @@ func TestABotAtItsLimitGoesOnWithItsBackupAndComesBackAfterTheReset(t *testing.T
 	if s, _ := o.summary(chat); s.Provider != "codex" {
 		t.Fatalf("the user's message took it to %s", s.Provider)
 	}
+	// The fake keeps what it is asked and its echo.
+	if n := strings.Count(codexPrompts(t, h), "Previous chat history follows"); n != 2 {
+		t.Fatalf("Codex was told %d times what was said before", n/2)
+	}
 	if time.Now().After(reset) {
 		t.Fatal("too slow to tell")
 	}
@@ -443,6 +447,25 @@ func TestABackupThatKeptNothingOfAnEarlierTurnIsToldTheWholeConversation(t *test
 	botSays(o, chat, "are you there")
 	if prompts := codexPrompts(t, h); !strings.Contains(prompts, `history\nUser: remember the heron`) || strings.Contains(prompts, `history\nUser: back home`) {
 		t.Fatalf("it was told only %s", prompts)
+	}
+}
+
+func TestABotGoesToNoBackupThatCantRunABot(t *testing.T) {
+	h := Start(t, atItsLimit(t), withCodex)
+	o := h.Owner(proto.CapBots)
+	chat := startBot(o, map[string]any{"project": h.Repo, "access": "full"})
+	botSays(o, chat, "hello there")
+	onPi := accounts.Backup{Provider: "pi", Model: "fake"}
+	h.backups(onPi)
+	reset := h.full("", "five_hour", time.Hour)
+	o.bot("send", map[string]any{"messageId": "w0", "text": "fix the login"})
+	h.waits(40*time.Second, "the bot to wait on its own agent", func() bool { return h.bots().Bots[0].LimitedUntil >= reset.UnixMilli() })
+
+	h.backups(onPi, onCodex)
+	o.bot("goOn", nil)
+	h.wentOn(o, chat, "", "codex")
+	if got := moves(o.chat("")); len(got) != 1 || !strings.Contains(got[0], "Codex") {
+		t.Fatalf("its chat says %q", got)
 	}
 }
 

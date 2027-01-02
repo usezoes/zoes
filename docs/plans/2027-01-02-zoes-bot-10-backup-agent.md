@@ -25,6 +25,7 @@ A bot whose agent is out of usage goes on with a backup model, on another agent 
 | Another account of the same agent has room | Moves there; no backup is used |
 | A backup has room | Moves to the first that has, and is told to see what is done and go on from there |
 | The backups are at their limits too | Waits for whichever resets first |
+| A backup is on an agent that can't run a bot, as Pi | Skips it: there the bot would have no soul, memory or rules |
 | No backup could take it | Waits for its own reset. No backup is tried again before that, unless the user presses **Try now** |
 
 **Coming back.** The first turn after the reset starts on the bot's own agent, whoever started it. Never in the middle of a turn.

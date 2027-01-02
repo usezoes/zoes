@@ -376,6 +376,7 @@ func serve(sock, handed string) error {
 	h.OfBot = ofBot
 	worktreeNames.SetOfBot(ofBot)
 	d.Waits, o.host.Room = ofBot, d.Room
+	d.RunsOn = func(id, provider string) bool { return !ofBot(id) || bots.Runs(provider) }
 	d.Moved, o.host.Left = botStore.Moved, d.Left
 	d.Arrived, d.Lasts, d.Note = botStore.Arrived, botStore.Lasts, botStore.Note
 	d.Instructions, d.Refusal = botStore.InstructionsOf, botStore.Refusal

@@ -81,7 +81,7 @@ func (d *Daemon) toBackup(ctx context.Context, pr *presence, text string, start 
 	left := d.leaving(pr, own && !whole)
 	at := d.Accounts.Standing(pr.provider, "", s.Model).FreeAt
 	var failed []accounts.Backup
-	for _, b := range d.Accounts.Backups()[left.Provider] {
+	for _, b := range d.backupsOf(pr) {
 		note := "Left " + modelName(pr.provider, s.Model) + " at its limit" + resets(at) + ". Continuing on " + modelName(b.Provider, b.Model) + "."
 		if b.Provider == pr.provider {
 			to, ok := d.roomFor(pr.provider, account, b.Model)
@@ -145,9 +145,16 @@ func (d *Daemon) runOn(pr *presence, account, model, effort string, left *state.
 	return err
 }
 
-// backupsOf are the backups of pr's own agent, also while it is on one.
+// backupsOf are the backups of pr's own agent that pr can run on, also while it is on one.
 func (d *Daemon) backupsOf(pr *presence) []accounts.Backup {
-	return d.Accounts.Backups()[cmp.Or(d.Left(pr.a.ID()), pr.provider)]
+	id := pr.a.ID()
+	var list []accounts.Backup
+	for _, b := range d.Accounts.Backups()[cmp.Or(d.Left(id), pr.provider)] {
+		if d.RunsOn == nil || d.RunsOn(id, b.Provider) {
+			list = append(list, b)
+		}
+	}
+	return list
 }
 
 // strand notes that failed couldn't start for agent id, so that Room doesn't offer it those the next time.
