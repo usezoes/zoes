@@ -8,6 +8,7 @@ pub(crate) mod side;
 use crate::chat::composer::suggest::{Prompt, Suggest};
 use crate::chat::composer::{MAX_ROWS, MIN_ROWS};
 use crate::chat::mention;
+use crate::composer::pills::kept_pills;
 use crate::composer::{Composer, ComposerEvent};
 use crate::creating::Create;
 use crate::desktop::Desktop;
@@ -20,14 +21,15 @@ use crate::util::{LOCAL_ICON, WORKTREE_ICON};
 use agents::locals::Local;
 use agents::{Agents, Event};
 use git::github;
-use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
+use gpui_kit::component::input::{InlineToken, InputContent, InputEvent, InputState, TextareaState};
 use gpui_kit::*;
 use hosts::start::Branches as RepoBranches;
 use machine::{Blocker, blocker};
 use picker::Picker;
+use project::origin::github_repo;
 use serde_json::{Value, json};
 use side::{Project, Side};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Instant;
 use store::LaunchPick;
@@ -227,7 +229,7 @@ impl Draft {
         }
     }
 
-    fn review_checkout<'a>(&'a self, project: &'a str, checkouts: &[String], url: &str, empty: bool) -> Option<&'a str> {
+    fn review_checkout<'a>(&'a self, project: &'a str, checkouts: &[String], origin: Option<&str>, url: &str, empty: bool) -> Option<&'a str> {
         if empty {
             return Some(project);
         }
@@ -236,7 +238,12 @@ impl Draft {
         if repo != project && !checkouts.contains(repo) {
             return None;
         }
-        let same = if typed.contains('/') { typed == url } else { self.linked_pr().is_some_and(|n| parse_pr(url) == Some(n)) };
+        let same = if typed.contains('/') {
+            typed == url
+        } else {
+            let (remote, _) = url.split_once("/pull/")?;
+            self.linked_pr()? == parse_pr(url)? && github_repo(origin?)? == github_repo(remote)?
+        };
         same.then_some(repo)
     }
 
@@ -270,6 +277,7 @@ impl Draft {
     }
 
     fn unlink_pr(&mut self) {
+        self.copying = None;
         self.source = Source::New;
     }
 
@@ -359,8 +367,8 @@ impl Draft {
             (None, Source::Pr { .. }) => json!({"new": {"pr": name}}),
         };
         match self.source.review() {
-            Some((url, _)) => pick.spec(project, checkout, &format!("{url}\n\n{}", prompt.trim())),
-            None => pick.spec(project, checkout, prompt.trim()),
+            Some((url, _)) if !prompt.contains(&format!("({url})")) => pick.spec(project, checkout, &format!("{url}\n\n{}", prompt.trim())),
+            _ => pick.spec(project, checkout, prompt.trim()),
         }
     }
 
@@ -388,6 +396,20 @@ impl Draft {
         self.base = 0;
         if let Some(read) = self.repo.as_ref().and_then(|r| self.read.get(r)).cloned() {
             self.show(read);
+        }
+    }
+
+    fn switch_checkout(&mut self, repo: String, scratch: bool, origins: &BTreeMap<String, String>) {
+        let origin = |key: &str| origins.get(key).and_then(|o| github_repo(o));
+        let linked = self.linked_pr().is_some() && self.repo.as_ref() != Some(&repo);
+        let keep = linked && self.repo.as_deref().and_then(origin).is_some_and(|old| origin(&repo) == Some(old));
+        let pr = keep.then(|| std::mem::take(&mut self.source));
+        if linked {
+            self.copying = None;
+        }
+        self.pick_repo(Some(repo), scratch);
+        if let Some(pr) = pr {
+            self.source = pr;
         }
     }
 
@@ -501,6 +523,46 @@ fn name_problem(name: &str, taken: &HashSet<String>) -> Option<&'static str> {
     }
 }
 
+const PR_REFERENCE: &str = "pr:reference";
+
+fn pr_content(content: InputContent, url: &str) -> InputContent {
+    let Some(number) = parse_pr(url) else { return content };
+    let label = format!("#{number}");
+    let full = format!("{label} ({url})");
+    if content.tokens().iter().any(|t| t.token().id() == PR_REFERENCE && (t.token().text().as_ref() == label || t.token().text().as_ref() == full)) {
+        return content;
+    }
+    let content = instructions(content);
+    if let Some(at) = content.text().find(&full) {
+        let range = at..at + full.len();
+        return content.clone().with_token(range, InlineToken::new(PR_REFERENCE, full).with_label(label)).unwrap_or(content);
+    }
+    let text = format!("{label} {}", content.text());
+    kept_pills(&content, text, Some((0, InlineToken::new(PR_REFERENCE, label))))
+}
+
+// A fix keeps its original sentence and URL. A review's extra number is only for the editor.
+fn instructions(content: InputContent) -> InputContent {
+    let Some(span) = content.tokens().iter().find(|t| t.token().id() == PR_REFERENCE) else { return content };
+    let mut text = content.text().to_string();
+    let mut range = span.range();
+    if span.token().text() == span.token().label() {
+        if text[range.end..].starts_with(' ') {
+            range.end += 1;
+        }
+        text.replace_range(range.clone(), "");
+    } else {
+        range = 0..0;
+    }
+    let mut result = InputContent::new(text);
+    for other in content.tokens().iter().filter(|t| t.token().id() != PR_REFERENCE) {
+        let r = other.range();
+        let shift = if r.start >= range.end { range.len() } else { 0 };
+        result = result.clone().with_token(r.start - shift..r.end - shift, other.token().clone()).unwrap_or(result);
+    }
+    result
+}
+
 /// `typed`, with `added` after it once there are words to keep.
 fn appended(typed: &str, added: Option<String>) -> String {
     match added.filter(|a| !a.is_empty()) {
@@ -563,7 +625,7 @@ impl NewForm {
     pub(crate) fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         // A hidden window draws no frame, so `covered` may not run for long.
         if !shown {
-            if self.draft.source.review().is_some() {
+            if matches!(self.draft.source, Source::Pr { .. }) {
                 self.draft.copying = None;
             }
             self.review_hover = false;
@@ -586,7 +648,39 @@ impl NewForm {
     }
 
     fn empty(&self, cx: &App) -> bool {
-        self.prompt.read(cx).value().trim().is_empty() && !self.composer.read(cx).draft.sends_without_text() && self.tickets.is_empty()
+        self.tickets.is_empty() && self.empty_prompt(cx)
+    }
+
+    fn empty_prompt(&self, cx: &App) -> bool {
+        let input = self.prompt.read(cx);
+        let text = input.value();
+        let empty = text.trim().is_empty() || input.tokens().iter().any(|t| t.token().id() == PR_REFERENCE && text.trim() == t.token().label().as_ref());
+        empty && !self.composer.read(cx).draft.sends_without_text()
+    }
+
+    fn reference(&self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.prompt.update(cx, |s, cx| {
+            let content = pr_content(s.content(), url);
+            let end = content.text().len();
+            let starts_with_pr = content.tokens().first().is_some_and(|t| t.range().start == 0 && t.token().id() == PR_REFERENCE);
+            s.set_value(content, window, cx);
+            if starts_with_pr {
+                s.set_selected_range(end..end, cx);
+            }
+        });
+    }
+
+    fn unlink_pr(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.draft.unlink_pr();
+        self.review_hover = false;
+        self.prompt.update(cx, |s, cx| s.set_value(instructions(s.content()), window, cx));
+    }
+
+    fn pick_no_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.draft.linked_pr().is_some() {
+            self.unlink_pr(window, cx);
+        }
+        self.edit(cx, Draft::pick_no_project);
     }
 
     pub(crate) fn set(&mut self, side: Side) {
@@ -648,17 +742,18 @@ impl NewForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (bool, bool, Option<String>) {
-        let typed = self.prompt.read(cx).value().to_string();
-        let keep = !typed.trim().is_empty() || self.composer.read(cx).draft.sends_without_text();
+        let keep = !self.empty_prompt(cx);
         let keep_project = keep && prompt.is_none();
-        let text = appended(&typed, prompt);
+        let content = self.prompt.read(cx).content();
+        let content = if keep_project { content } else { instructions(content) };
+        let text = appended(content.text(), prompt);
         self.draft.seed = crate::util::now_ms() as usize;
         self.detached_plan = None;
         self.tickets.clear();
         self.field.hide();
         let held = self.composer.read(cx).draft.quotes.clone();
         self.prompt.update(cx, |s, cx| {
-            s.set_value(crate::composer::quotes::tokened(text.into(), &held), window, cx);
+            s.set_value(crate::composer::quotes::tokened(kept_pills(&content, text, None), &held), window, cx);
             s.focus(window, cx);
         });
         if !keep {
@@ -710,10 +805,11 @@ impl NewForm {
             }),
             cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.subscribe(&models, |_, _, _: &InputEvent, cx| cx.notify()),
-            cx.subscribe(&pr, |this, pr, ev: &InputEvent, cx| {
+            cx.subscribe_in(&pr, window, |this, pr, ev: &InputEvent, window, cx| {
                 if let InputEvent::PressEnter { secondary, .. } = ev {
                     let typed = pr.read(cx).value().to_string();
                     this.draft.link_pr(&typed);
+                    this.reference(&typed, window, cx);
                     if *secondary {
                         cx.emit(NewFormEvent::Start);
                     }
@@ -849,7 +945,7 @@ impl Desktop {
             ReopenProject::Keep => {}
             ReopenProject::Refresh(repo) => self.read_draft_repo(repo, window, cx),
             ReopenProject::Pick(repo) => self.pick_repo(repo, window, cx),
-            ReopenProject::Clear => self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.pick_no_project())),
+            ReopenProject::Clear => self.new_form.update(cx, |f, cx| f.pick_no_project(window, cx)),
         }
     }
 
@@ -868,7 +964,14 @@ impl Desktop {
     fn read_draft_repo(&mut self, repo: String, window: &mut Window, cx: &mut Context<Self>) {
         let folders = self.store.worktrees_dir(&repo, &self.host_agents.shared_of(&repo));
         let scratch = self.store.is_scratch(&repo);
-        self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.pick_repo(Some(repo.clone()), scratch)));
+        self.new_form.update(cx, |f, cx| {
+            let linked = f.draft.linked_pr().is_some();
+            f.draft.switch_checkout(repo.clone(), scratch, &self.store.origins);
+            if linked && f.draft.linked_pr().is_none() {
+                f.unlink_pr(window, cx);
+            }
+            cx.notify();
+        });
         let client = self.start_client(hosts::split(&repo).0);
         let dir = repo.clone();
         let task = cx.background_executor().spawn(async move { client?.branches(&dir, &folders) });
@@ -1005,7 +1108,7 @@ impl Desktop {
         }
         let (name, prompt, target) = {
             let f = self.new_form.read(cx);
-            (f.draft.name(), f.prompt.read(cx).value().to_string(), f.draft.target())
+            (f.draft.name(), instructions(f.prompt.read(cx).content()).text().to_string(), f.draft.target())
         };
         let local = match target {
             Target::NewLocal => {
@@ -1279,7 +1382,7 @@ impl Desktop {
 
     pub(crate) fn can_open_detached_session(&self, cx: &App) -> bool {
         let form = self.new_form.read(cx);
-        may_start(&self.agents) && form.prompt.read(cx).value().trim().is_empty() && !form.composer.read(cx).draft.sends_without_text()
+        may_start(&self.agents) && form.empty_prompt(cx)
     }
 
     pub(crate) fn open_detached_board_session(&mut self, prompt: String, launch: DetachedBoardLaunch, window: &mut Window, cx: &mut Context<Self>) {
@@ -1307,9 +1410,22 @@ impl Desktop {
     /// The New session page on the PR at `url`, with `prompt` written for the user to send.
     pub(crate) fn new_session_on_pr(&mut self, project: String, url: &str, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.pr_session_project(&project, url, cx) else { return };
-        self.new_session(Some(prompt), true, window, cx);
-        self.pick_repo(project, window, cx);
-        self.new_form.update(cx, |f, _| f.draft.link_pr(url));
+        if self.new_form.read(cx).empty(cx) {
+            self.new_session(Some(prompt), true, window, cx);
+            self.pick_repo_in(project, true, window, cx);
+            self.new_form.update(cx, |f, _| {
+                f.run_here();
+                f.draft.link_pr(url);
+            });
+        } else {
+            self.new_session(None, true, window, cx);
+            self.new_form.read(cx).prompt.clone().update(cx, |s, cx| {
+                let content = instructions(s.content());
+                let text = appended(content.text(), Some(prompt));
+                s.set_value(kept_pills(&content, text, None), window, cx);
+            });
+        }
+        self.new_form.update(cx, |f, cx| f.reference(url, window, cx));
     }
 
     fn pr_session_project(&mut self, project: &str, url: &str, cx: &mut Context<Self>) -> Option<String> {
@@ -1317,8 +1433,9 @@ impl Desktop {
             return None;
         }
         let form = self.new_form.read(cx);
+        let origin = form.draft_repo().and_then(|repo| self.store.origins.get(repo)).map(String::as_str);
         if form.tickets.is_empty()
-            && let Some(repo) = form.draft.review_checkout(project, self.aside.merges.checkouts(project), url, form.empty(cx))
+            && let Some(repo) = form.draft.review_checkout(project, self.aside.merges.checkouts(project), origin, url, form.empty(cx))
         {
             return Some(repo.to_string());
         }
@@ -1333,6 +1450,7 @@ impl Desktop {
         self.new_form.update(cx, |f, cx| {
             f.run_here();
             f.edit(cx, |d| d.source = Source::Pr { typed: url.into(), review_title: Some(title.into()) });
+            f.reference(url, window, cx);
         });
     }
 
@@ -1364,7 +1482,7 @@ impl Desktop {
     /// The page the Sessions + opens: a session with no project, unless one is picked on it.
     pub(crate) fn new_session_without_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.new_session(None, false, window, cx);
-        self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.pick_no_project()));
+        self.new_form.update(cx, |f, cx| f.pick_no_project(window, cx));
     }
 
     /// The page a project's + opens: a session in a new Worktree or Local of `project`.
@@ -1734,19 +1852,20 @@ mod tests {
     fn a_review_resumes_only_its_own_draft() {
         let mut draft = Draft { repo: Some("/app".into()), ..Draft::default() };
         let url = "https://github.com/acme/app/pull/7";
-        assert_eq!(draft.review_checkout("/app", &[], url, true), Some("/app"));
-        assert_eq!(draft.review_checkout("/app", &[], url, false), None);
+        let origin = Some("git@github.com:ACME/App.git");
+        assert_eq!(draft.review_checkout("/app", &[], origin, url, true), Some("/app"));
+        assert_eq!(draft.review_checkout("/app", &[], origin, url, false), None);
         draft.link_pr("https://github.com/other/app/pull/7");
-        assert_eq!(draft.review_checkout("/app", &[], url, false), None);
+        assert_eq!(draft.review_checkout("/app", &[], origin, url, false), None);
         for typed in [url, "#7", "7"] {
             draft.link_pr(typed);
-            assert_eq!(draft.review_checkout("/app", &[], url, false), Some("/app"));
-            assert_eq!(draft.review_checkout("/other", &[], url, false), None);
+            assert_eq!(draft.review_checkout("/app", &[], origin, url, false), Some("/app"));
+            assert_eq!(draft.review_checkout("/other", &[], origin, url, false), None);
         }
         draft.source = Source::Pr { typed: url.into(), review_title: Some("Fix CI".into()) };
-        assert_eq!(draft.review_checkout("/app", &[], url, false), Some("/app"));
-        assert_eq!(draft.review_checkout("/other", &[], url, false), None);
-        assert_eq!(draft.review_checkout("/app", &[], "https://github.com/acme/app/pull/8", false), None);
+        assert_eq!(draft.review_checkout("/app", &[], origin, url, false), Some("/app"));
+        assert_eq!(draft.review_checkout("/other", &[], origin, url, false), None);
+        assert_eq!(draft.review_checkout("/app", &[], origin, "https://github.com/acme/app/pull/8", false), None);
     }
 
     #[test]
@@ -1754,11 +1873,66 @@ mod tests {
         let checkouts = ["/me/app".into(), "//devbox/app".into()];
         let mut draft = Draft { repo: Some("//devbox/app".into()), ..Draft::default() };
         let url = "https://github.com/acme/app/pull/7";
+        let origin = Some("git@github.com:ACME/App.git");
         draft.link_pr(url);
-        assert_eq!(draft.review_checkout("/me/app", &checkouts, url, false), Some("//devbox/app"));
-        assert_eq!(draft.review_checkout("/me/app", &checkouts, url, true), Some("/me/app"));
-        assert_eq!(draft.review_checkout("/me/app", &checkouts[..1], url, false), None);
-        assert_eq!(draft.review_checkout("/me/app", &checkouts, "https://github.com/other/app/pull/7", false), None);
+        assert_eq!(draft.review_checkout("/me/app", &checkouts, origin, url, false), Some("//devbox/app"));
+        assert_eq!(draft.review_checkout("/me/app", &checkouts, origin, url, true), Some("/me/app"));
+        assert_eq!(draft.review_checkout("/me/app", &checkouts[..1], origin, url, false), None);
+        assert_eq!(draft.review_checkout("/me/app", &checkouts, origin, "https://github.com/other/app/pull/7", false), None);
+        draft.link_pr("#7");
+        assert_eq!(draft.review_checkout("/me/app", &checkouts, None, url, false), None);
+        assert_eq!(draft.review_checkout("/me/app", &checkouts, Some("git@github.com:other/App.git"), url, false), None);
+        assert_eq!(draft.review_checkout("/me/app", &checkouts, origin, url, false), Some("//devbox/app"));
+        assert_eq!(draft.review_checkout("//devbox/app", &checkouts, origin, url, false), Some("//devbox/app"));
+    }
+
+    #[test]
+    fn a_review_follows_only_checkouts_of_the_same_repository() {
+        let origins = [
+            ("/app".into(), "https://github.com/acme/app".into()),
+            ("//box/app".into(), "git@github.com:ACME/App.git".into()),
+            ("/other".into(), "https://github.com/other/app".into()),
+        ]
+        .into();
+        let mut draft = Draft { repo: Some("/app".into()), ..Draft::default() };
+        draft.link_pr("#7");
+        draft.switch_checkout("//box/app".into(), false, &origins);
+        assert_eq!(draft.linked_pr(), Some(7));
+        draft.switch_checkout("/other".into(), false, &origins);
+        assert_eq!(draft.linked_pr(), None);
+    }
+
+    #[test]
+    fn a_fix_links_the_number_in_the_sentence_and_sends_the_original_prompt_once() {
+        let url = "https://github.com/acme/app/pull/1204";
+        let text = format!("Xem lại\n\nFix what holds back PR #1204 ({url}):\n\n1. Check the diff.");
+        let content = super::pr_content(text.clone().into(), url);
+        let [link] = content.tokens() else { panic!("expected one PR link") };
+        assert_eq!(&text[..link.range().start], "Xem lại\n\nFix what holds back PR ");
+        assert_eq!(link.token().label(), "#1204");
+        assert_eq!(&text[link.range()], format!("#1204 ({url})"));
+        let draft = Draft { source: Source::Pr { typed: url.into(), review_title: Some("Tests".into()) }, ..Draft::default() };
+        let sent = super::instructions(content);
+        assert_eq!(draft.spec(&claude(), "/app", None, url, sent.text())["prompt"], text);
+        assert!(sent.tokens().is_empty());
+    }
+
+    #[test]
+    fn a_review_link_survives_reopening_without_becoming_part_of_the_instructions() {
+        let url = "https://github.com/acme/app/pull/7";
+        let text = "Review #7\nKeep this line.";
+        let content = super::pr_content(text.into(), url);
+        assert_eq!(content.text(), &format!("#7 {text}"));
+        assert_eq!(super::pr_content(content.clone(), url), content);
+        assert_eq!(super::instructions(content).text(), text);
+        assert_eq!(super::instructions(super::pr_content("".into(), url)).text(), "");
+    }
+
+    #[test]
+    fn unlinking_keeps_a_typed_pr_number_and_a_picked_command() {
+        let url = "https://github.com/acme/app/pull/7";
+        let typed = gpui_kit::component::input::InputContent::new("#7 /review").with_token(3..10, crate::composer::pills::command_token("review")).unwrap();
+        assert_eq!(super::instructions(super::pr_content(typed.clone(), url)), typed);
     }
 
     #[test]

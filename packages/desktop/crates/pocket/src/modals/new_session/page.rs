@@ -1,4 +1,4 @@
-use super::{NewForm, NewFormEvent, Target};
+use super::{NewForm, NewFormEvent, PR_REFERENCE, Source, Target};
 use crate::chat::composer::drop_zone;
 use crate::chat::composer::send_button::send_button;
 use crate::chat::composer::suggest::{Press, launch_list};
@@ -8,7 +8,7 @@ use crate::composer::rich::rich_keys;
 use crate::composer::well::{chevron, context_row, well};
 use crate::field::{self, with_field};
 use chat::Action;
-use gpui_kit::component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, Textarea};
+use gpui_kit::component::input::{Enter, Escape, IndentInline, InlineTokenHoverEvent, MoveDown, MoveUp, Textarea};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
@@ -156,7 +156,13 @@ impl Render for NewForm {
                     .gap(px(7.))
                     .text_color(TEXT_3)
                     .child(icon("pull-request", 14., TEXT_3))
-                    .child(i18n::tf("based off PR #{}", &[&n.to_string()])),
+                    .child(i18n::tf("based off PR #{}", &[&n.to_string()]))
+                    .child(ui::icon_button_sized("pr-unlink", "x", 20., TEXT_3).aria_label(i18n::t("Unlink pull request")).on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.unlink_pr(window, cx);
+                            this.focus_prompt(window, cx);
+                        },
+                    ))),
             ),
             None => (!scratch && f.target() == Target::Worktree).then(|| self.branch_select(side, cx)),
         };
@@ -172,71 +178,56 @@ impl Render for NewForm {
         let dictating = side.composer.read(cx).voice.owns(&voice::Target::Prompt(prompt.clone()));
         let send = send_button("form-start".into(), Action::Send, empty, !ready || dictating)
             .when(ready && !empty && !dictating, |d| d.on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::Start))));
-        let pill = pr.map(|n| {
-            let unlink = div()
-                .id("pr-unlink")
-                .size(px(18.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(9.))
-                .cursor_pointer()
-                .hover(|s| s.bg(FILL_3))
-                .child(icon("x", 10., TEXT_3))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.draft.unlink_pr();
-                    this.focus_prompt(window, cx);
-                }));
-            div()
-                .id("form-pr-reference")
-                .h(px(26.))
-                .pl(px(9.))
-                .pr(px(4.))
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(6.))
-                .rounded(px(8.))
-                .bg(FILL_2)
-                .text_size(px(12.5))
-                .font_weight(FontWeight::MEDIUM)
-                .child(icon("pull-request", 13., TEXT_2))
-                .child(format!("#{n}"))
-                .child(unlink)
-                .when_some(f.source.review(), |pill, (url, title)| {
-                    let preview = ui::pop(div().id("form-pr-preview"))
-                        .bg(POPOVER)
-                        .role(Role::Tooltip)
-                        .w(px(360.))
-                        .p(px(10.))
-                        .whitespace_normal()
-                        .font_weight(FontWeight::NORMAL)
-                        .line_height(px(18.))
-                        .child(div().text_size(px(12.)).text_color(TEXT_3).font_family(MONO).child(url.to_string()))
-                        .child(div().mt(px(3.)).text_size(px(13.)).text_color(TEXT).child(title.to_string()));
-                    pill.relative()
-                        .on_hover(cx.listener(|this, hover: &bool, _, cx| {
-                            this.review_hover = *hover;
-                            cx.notify();
-                        }))
-                        .track_focus(&self.review_focus)
-                        .aria_label(format!("#{n} {title} {url}"))
-                        .focus_visible(|s| s.bg(FILL_4))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                                window.focus(&this.review_focus, cx);
-                                cx.stop_propagation();
-                            }),
-                        )
-                        .when(self.review_hover || self.review_focus.is_focused(window), |d| {
-                            let tip = anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(preview);
-                            d.child(div().absolute().left_0().top(px(-6.)).child(deferred(tip).with_priority(1)))
-                        })
-                })
-                .into_any_element()
-        });
-        let textarea = Textarea::new(&self.prompt);
+        let focus = self.review_focus.clone();
+        let preview = self.review_hover || focus.is_focused(window);
+        let review = match &f.source {
+            Source::Pr { typed, review_title } if typed.contains('/') => Some((typed.clone(), review_title.clone())),
+            _ => None,
+        };
+        let textarea = Textarea::new(&self.prompt)
+            .on_token_hover(cx.listener(|this, event: &InlineTokenHoverEvent, _, cx| {
+                if event.token().id() == PR_REFERENCE {
+                    this.review_hover = event.is_hovered();
+                    cx.notify();
+                }
+            }))
+            .token(move |t, _, _| {
+                if t.token().id() != PR_REFERENCE {
+                    return crate::composer::pills::token(t).into_any_element();
+                }
+                let label = t.token().label().clone();
+                let link = div()
+                    .id("form-pr-reference")
+                    .h(t.line_height())
+                    .line_height(t.line_height())
+                    .text_color(MD_LINK)
+                    .when(t.is_selected(), |d| d.bg(FILL_3))
+                    .child(div().when(preview && review.is_some(), |d| d.underline()).child(label.clone()));
+                let Some((url, title)) = &review else { return link.into_any_element() };
+                let clicked = focus.clone();
+                link.relative()
+                    .cursor_pointer()
+                    .track_focus(&focus)
+                    .aria_label(format!("{label} {} {url}", title.as_deref().unwrap_or_default()))
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        window.focus(&clicked, cx);
+                        cx.stop_propagation();
+                    })
+                    .when(preview, |d| {
+                        let tip = ui::pop(div().id("form-pr-preview"))
+                            .bg(POPOVER)
+                            .role(Role::Tooltip)
+                            .w(px(360.))
+                            .p(px(10.))
+                            .whitespace_normal()
+                            .line_height(px(18.))
+                            .child(div().text_size(px(12.)).text_color(TEXT_3).font_family(MONO).child(url.clone()))
+                            .when_some(title.clone(), |d, title| d.child(div().mt(px(3.)).text_size(px(13.)).text_color(TEXT).child(title)));
+                        let tip = anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(tip);
+                        d.child(div().absolute().left_0().top(px(-6.)).child(deferred(tip).with_priority(1)))
+                    })
+                    .into_any_element()
+            });
         let trailing = link.map(IntoElement::into_any_element).into_iter().collect();
         let mut cards = self.ticket_cards(cx);
         let (host, target) = (&side.composer, voice::Target::Prompt(self.prompt.clone()));
@@ -244,18 +235,7 @@ impl Render for NewForm {
         let hint = voice::hint(host, dictation, &target, cx);
         cards.extend(voice::card(host, dictation, &target, cx).map(|row| div().pt(px(10.)).px(px(14.)).child(row).into_any_element()));
         let voice = voice::control(host, dictation, target.clone(), "form-mic".into(), cx.reduce_motion(), cx);
-        let frame = Frame {
-            project: f.repo.clone(),
-            typing,
-            chips: &side.chips,
-            attachments: &side.attachments,
-            pills: pill.into_iter().collect(),
-            cards,
-            trailing,
-            voice,
-            hint,
-            send,
-        };
+        let frame = Frame { project: f.repo.clone(), typing, chips: &side.chips, attachments: &side.attachments, cards, trailing, voice, hint, send };
         let composer = self.composer.update(cx, |c, cx| c.frame(textarea, frame, cx));
         let composer = voice::folds(composer, host, host.read(cx), &target);
         let (key, text) = self.suggesting(cx);
