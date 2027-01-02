@@ -14,7 +14,7 @@ move #board-col-2 #board-column-more-2
 # Leaving the hover menu and releasing over the source keeps the ticket in To do.
 hand-hold 410 170 930 -97
 move #board-hidden-1
-move #board-col-0 #ticket-t13
+move #board-col-0
 # The button is highlighted, as Working is, while the held ticket can drop on Queued.
 shot board-hidden-lifted
 hand-release

@@ -1,0 +1,30 @@
+# A held ticket is its whole card, and the column it lands in shows a dashed placeholder where it will land.
+fixture sessions
+env CAPTURE_WINDOW=1500x900
+dark
+board
+move #board-col-0 #ticket-t1
+shot board-card-rest
+# Past the last To do card, it lands below it.
+hand-hold #board-col-0 #ticket-t1 6 200
+shot board-card-below
+hand-release
+move #board-col-0 #ticket-t1
+shot board-card-reordered
+# Back above the first.
+hand-pan #board-col-0 #ticket-t1 0 -90
+move #board-col-0 #ticket-t1
+# Between two queued cards, which part for it.
+hand-hold #board-col-0 #ticket-t1 6 10
+move #board-col-1 #ticket-t4
+shot board-card-queued
+# Needs you takes nothing, so it shows no placeholder.
+move #board-col-3
+shot board-card-refused
+# A started ticket leads Working, wherever the pointer is.
+move #board-col-2
+shot board-card-working
+move #board-col-1 #ticket-t4
+hand-release
+move #board-col-1 #ticket-t1
+shot board-card-moved

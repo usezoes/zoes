@@ -1,4 +1,4 @@
-use super::logic::{Action, Col, Field, Landing, Quick, Slot, Tone, action_field, activity, column, landing, note, quick, reorders_nothing};
+use super::logic::{Action, Col, Drag, Field, Landing, Quick, Slot, Tone, action_field, activity, column, landing, note, quick, stays};
 use super::parts::{agent_mark, note_kind, priority_glyph, project_mark, status_glyph};
 use super::{Board, BoardEvent, Menu, Message};
 use crate::desktop::alerts::answer_row;
@@ -13,21 +13,26 @@ use ui::{card_pill as pill, quick_button};
 pub(super) struct DragTicket {
     pub(super) id: String,
     pub(super) from: Col,
-    title: String,
 }
 
-impl Render for DragTicket {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        ui::pop(div())
-            .w(px(264.))
-            .p(px(10.))
-            .rounded(px(CARD_RADIUS))
-            .text_size(px(13.))
-            .line_height(px(18.))
-            .font_weight(FontWeight::MEDIUM)
+struct HeldCard {
+    board: WeakEntity<Board>,
+    id: String,
+    slot: Slot,
+    width: Pixels,
+}
+
+impl Render for HeldCard {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let body = self.board.update(cx, |b, cx| b.ticket(&self.id).map(|t| b.ticket_body(t, self.slot, cx)));
+        // Drawn outside the window's root, so it repeats the text style set there.
+        card_face()
+            .font_family(ui_font())
+            .line_height(relative(1.2))
             .text_color(TEXT)
-            .line_clamp(2)
-            .child(self.title.clone())
+            .w(self.width)
+            .shadow(vec![ui::ring(SEPARATOR_STRONG, 1.), ui::shadow(rgba(0x0000001f), 2., 6.), ui::shadow(rgba(0x00000033), 12., 32.)])
+            .children(body.ok().flatten())
     }
 }
 
@@ -70,7 +75,8 @@ impl Board {
     }
 
     pub(super) fn drop_ticket(&mut self, id: &str, from: Col, to: Col, before: Option<&str>, cx: &mut Context<Self>) {
-        if reorders_nothing(from, to, self.order) {
+        let column = self.columns[to as usize].iter().map(|&i| self.tickets.tickets[i].id.as_str());
+        if from == to && stays(column, id, before) {
             return;
         }
         match landing(id, from, to, before) {
@@ -276,18 +282,17 @@ impl Board {
             return div().into_any_element();
         }
         let col = slot.col;
+        if let Some(drag) = self.drag.as_ref().filter(|d| d.id == t.id) {
+            let hole = (!drag.is_over(col)).then(|| card_row(div().h(px(drag.height)).rounded(px(CARD_RADIUS)).bg(FILL_1)));
+            return div().w_full().children(hole).into_any_element();
+        }
         let dark = is_dark();
         let (picked, at_cursor) = (self.selection.picked.contains(&t.id), self.selection.cursor.as_ref() == Some(&t.id));
         let hoverable = !picked;
         let rest = if col == Col::NeedsYou { card_shadow(SEPARATOR_STRONG, 1.) } else { card_shadow(SEPARATOR, 0.5) };
-        let card = div()
+        let card = card_face()
             .id(SharedString::from(format!("ticket-{}", t.id)))
             .group("board-ticket-card")
-            .pl(px(12.))
-            .pr(px(10.))
-            .py(px(7.))
-            .rounded(px(CARD_RADIUS))
-            .bg(if dark { POPOVER } else { SURFACE_RAISED })
             .shadow(rest)
             .when(col.finished() && !dark, |d| d.opacity(0.6))
             .when(hoverable && !at_cursor, |d| d.hover(|s| s.shadow(card_shadow(SEPARATOR_STRONG, 0.5))))
@@ -296,19 +301,35 @@ impl Board {
             .when(picked, |d| d.shadow(vec![ui::ring(if dark { ACCENT_RING } else { TEXT_3 }, 1.5)]))
             .child(self.ticket_body(t, slot, cx));
         let card = self.ticket_shell(card, t, cx).when(col.lifts() && !self.groups.active(), |d| {
-            let before = t.id.clone();
-            d.on_drag(DragTicket { id: t.id.clone(), from: col, title: t.title.clone() }, |d, _, _, cx| cx.new(|_| d.clone())).on_drop(cx.listener(
-                move |this, d: &DragTicket, _, cx| {
-                    cx.stop_propagation();
-                    this.drop_ticket(&d.id, d.from, col, Some(&before), cx);
-                },
-            ))
+            let (board, list) = (cx.weak_entity(), self.lists[col as usize].clone());
+            d.on_drag(DragTicket { id: t.id.clone(), from: col }, move |d, at, _, cx| {
+                let row = list.bounds_for_item(slot.pos).unwrap_or_default().size;
+                let height = f32::from(row.height) - CARD_GAP;
+                let drag = Drag { id: d.id.clone(), from: d.from, height, grab: at.y.into(), over: None, drawn: None };
+                board.update(cx, |b, _| b.drag = Some(drag)).ok();
+                cx.new(|_| HeldCard { board: board.clone(), id: d.id.clone(), slot, width: row.width - px(2. * CARD_INSET) })
+            })
         });
-        div().w_full().px(px(8.)).pb(px(6.)).child(card).into_any_element()
+        card_row(card).into_any_element()
     }
 }
 
 const CARD_RADIUS: f32 = 12.;
+const CARD_INSET: f32 = 8.;
+pub(super) const CARD_GAP: f32 = 6.;
+
+fn card_face() -> Div {
+    div().pl(px(12.)).pr(px(10.)).py(px(7.)).rounded(px(CARD_RADIUS)).bg(if is_dark() { POPOVER } else { SURFACE_RAISED })
+}
+
+fn card_row(card: impl IntoElement) -> Div {
+    div().w_full().px(px(CARD_INSET)).pb(px(CARD_GAP)).child(card)
+}
+
+/// Stands where a dragged card of this height would land.
+pub(super) fn placeholder(height: f32) -> Div {
+    card_row(div().h(px(height)).rounded(px(CARD_RADIUS)).border(px(1.5)).border_dashed().border_color(TEXT_3).bg(FILL_2))
+}
 
 fn card_shadow(edge: Token, width: f32) -> Vec<BoxShadow> {
     vec![ui::ring(edge, width), ui::shadow(SHADOW, 1., 1.)]

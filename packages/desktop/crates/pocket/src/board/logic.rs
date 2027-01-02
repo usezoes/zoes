@@ -535,18 +535,70 @@ pub(crate) fn escape(on_page: bool, sheet: bool, searching: bool, typing: bool, 
     }
 }
 
-/// A ticket being dragged: the column it left and the one it was last over.
+/// Where a dragged ticket is held: over `col`, past `near` of its other cards.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) struct Drag {
-    pub(crate) from: Col,
-    pub(crate) over: Option<Col>,
+pub(crate) struct Spot {
+    pub(crate) col: Col,
+    pub(crate) near: usize,
 }
 
-/// The drag after the pointer moved inside or outside `col`; `None` when nothing changed.
-pub(crate) fn drag_moved(drag: Option<Drag>, from: Col, col: Col, inside: bool) -> Option<Drag> {
-    let was = drag.filter(|d| d.from == from).and_then(|d| d.over);
-    let over = if inside { Some(col) } else { was.filter(|c| *c != col) };
-    (drag.map(|d| d.from) != Some(from) || over != was).then_some(Drag { from, over })
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) struct Drag {
+    pub(crate) id: String,
+    pub(crate) from: Col,
+    pub(crate) height: f32,
+    /// How far down its card the pointer holds it.
+    pub(crate) grab: f32,
+    /// Where it was last over, in a column that takes it or not.
+    pub(crate) over: Option<Spot>,
+    /// The placeholder's column and row as last drawn; the list's measured heights include it.
+    pub(crate) drawn: Option<(Col, usize)>,
+}
+
+impl Drag {
+    pub(crate) fn is_over(&self, col: Col) -> bool {
+        self.over.is_some_and(|o| o.col == col)
+    }
+
+    /// Follows the pointer to `spot` in `col`, or out of `col` when `None`. Whether anything changed.
+    pub(crate) fn moved(&mut self, col: Col, spot: Option<Spot>) -> bool {
+        let over = spot.or(self.over.filter(|o| o.col != col));
+        let changed = over != self.over;
+        self.over = over;
+        changed
+    }
+
+    /// The column it would land in and the row it would land above, its length for below them all; `None` where a drop isn't taken.
+    pub(crate) fn lands_at(&self, tickets: &[Ticket], columns: &Columns, order: Order) -> Option<(Col, usize)> {
+        let Spot { col, near } = self.over.filter(|o| o.col == self.from || o.col.takes(self.from))?;
+        let line = &columns[col as usize];
+        let others: Vec<usize> = (0..line.len()).filter(|&row| tickets[line[row]].id != self.id).collect();
+        let past = if by_hand(col, order) {
+            near
+        } else if order == Order::Activity {
+            // Landing there is its latest activity.
+            0
+        } else {
+            let held = tickets.iter().position(|t| t.id == self.id)?;
+            let mut sorted: Vec<usize> = others.iter().map(|&row| line[row]).chain([held]).collect();
+            sorted.sort_unstable();
+            sort_line(&mut sorted, tickets, col, order);
+            sorted.iter().position(|&i| i == held)?
+        };
+        Some((col, others.get(past).copied().unwrap_or(line.len())))
+    }
+}
+
+/// How many cards of these `heights`, the first at `top`, a held card centred on `center` has passed.
+pub(crate) fn cards_passed(top: f32, heights: impl Iterator<Item = f32>, held: f32, center: f32) -> usize {
+    let mut edge = top;
+    heights
+        .take_while(|height| {
+            let past = center > edge + (held + height) / 2.;
+            edge += height;
+            past
+        })
+        .count()
 }
 
 /// What a column says while a ticket lifted from `from` hovers it: whether it lands, and why or why not.
@@ -656,16 +708,24 @@ pub(crate) fn arrange(tickets: &[Ticket], filters: &Filters, order: Order) -> Co
             line.sort_by_key(|&i| Reverse(activity(&tickets[i])));
             line.truncate(FINISHED_SHOWN);
         }
-        match order {
-            _ if *col == Col::Queued => line.sort_by_key(|&i| tickets[i].order),
-            Order::Activity if col.lifts() => line.sort_by_key(|&i| tickets[i].order),
-            Order::Activity => line.sort_by_key(|&i| Reverse(activity(&tickets[i]))),
-            Order::Created => line.sort_by_key(|&i| Reverse(tickets[i].created_at)),
-            Order::Priority => line.sort_by_key(|&i| priority_rank(tickets[i].priority)),
-            Order::Name => line.sort_by_cached_key(|&i| tickets[i].title.to_lowercase()),
-        }
+        sort_line(line, tickets, *col, order);
     }
     columns
+}
+
+/// Whether `col` keeps the order its tickets were dragged into.
+fn by_hand(col: Col, order: Order) -> bool {
+    col == Col::Queued || col == Col::Todo && order == Order::Activity
+}
+
+fn sort_line(line: &mut [usize], tickets: &[Ticket], col: Col, order: Order) {
+    match order {
+        _ if by_hand(col, order) => line.sort_by_key(|&i| tickets[i].order),
+        Order::Activity => line.sort_by_key(|&i| Reverse(activity(&tickets[i]))),
+        Order::Created => line.sort_by_key(|&i| Reverse(tickets[i].created_at)),
+        Order::Priority => line.sort_by_key(|&i| priority_rank(tickets[i].priority)),
+        Order::Name => line.sort_by_cached_key(|&i| tickets[i].title.to_lowercase()),
+    }
 }
 
 pub(crate) fn shown_cols(tab: Tab, show_closed: bool) -> impl Iterator<Item = Col> {
@@ -925,18 +985,18 @@ pub(crate) enum Landing {
     Move { column: State, before: Option<String> },
 }
 
-/// Whether a drop would rewrite an order the current sort hides, so the card would only snap back.
-pub(crate) fn reorders_nothing(from: Col, to: Col, order: Order) -> bool {
-    from == Col::Todo && to == Col::Todo && order != Order::Activity
+/// Whether landing above `before` leaves the ticket `id` where it is in its own column.
+pub(crate) fn stays<'a>(mut column: impl Iterator<Item = &'a str>, id: &str, before: Option<&str>) -> bool {
+    column.any(|t| t == id) && column.next() == before
 }
 
-/// What dropping the ticket `id` lifted from `from` on `to` does, before the ticket `before` when it landed on one.
+/// What dropping the ticket `id` lifted from `from` on `to` does, above the ticket `before` or below them all.
 pub(crate) fn landing(id: &str, from: Col, to: Col, before: Option<&str>) -> Option<Landing> {
     if before == Some(id) {
         return None;
     }
     if from == to {
-        return to.state().filter(|_| from.lifts() && before.is_some()).map(|column| Landing::Move { column, before: before.map(str::to_string) });
+        return to.state().filter(|_| from.lifts()).map(|column| Landing::Move { column, before: before.map(str::to_string) });
     }
     if !to.takes(from) {
         return None;
@@ -1086,12 +1146,71 @@ mod tests {
 
     #[test]
     fn a_drag_tracks_the_column_it_is_over_and_only_changes_when_that_does() {
-        let started = drag_moved(None, Col::Queued, Col::Working, true);
-        assert_eq!(started, Some(Drag { from: Col::Queued, over: Some(Col::Working) }));
-        assert_eq!(drag_moved(started, Col::Queued, Col::Working, true), None);
-        assert_eq!(drag_moved(started, Col::Queued, Col::Todo, false), None);
-        assert_eq!(drag_moved(started, Col::Queued, Col::Working, false), Some(Drag { from: Col::Queued, over: None }));
-        assert_eq!(drag_moved(started, Col::Todo, Col::Todo, true), Some(Drag { from: Col::Todo, over: Some(Col::Todo) }));
+        let mut drag = held("t", Col::Queued);
+        let spot = |col, near| Some(Spot { col, near });
+        assert!(drag.moved(Col::Working, spot(Col::Working, 0)));
+        assert!(!drag.moved(Col::Working, spot(Col::Working, 0)));
+        assert!(!drag.moved(Col::Todo, None));
+        assert!(drag.moved(Col::Todo, spot(Col::Todo, 0)));
+        assert!(drag.moved(Col::Todo, spot(Col::Todo, 1)));
+        assert!(!drag.moved(Col::Working, None));
+        assert!(drag.moved(Col::Todo, None));
+        assert_eq!(drag.over, None);
+    }
+
+    fn held(id: &str, from: Col) -> Drag {
+        Drag { id: id.into(), from, height: 80., grab: 40., over: None, drawn: None }
+    }
+
+    fn lands_at(tickets: &[Ticket], id: &str, col: Col, near: usize, order: Order) -> Option<(Col, usize)> {
+        let from = column(tickets.iter().find(|t| t.id == id).unwrap());
+        Drag { over: Some(Spot { col, near }), ..held(id, from) }.lands_at(tickets, &arrange(tickets, &Filters::default(), order), order)
+    }
+
+    #[test]
+    fn a_held_card_passes_another_once_it_covers_more_of_the_place_below() {
+        let passed = |center| cards_passed(100., [100., 60.].into_iter(), 80., center);
+        assert_eq!(passed(0.), 0);
+        assert_eq!(passed(190.), 0);
+        assert_eq!(passed(191.), 1);
+        assert_eq!(passed(270.), 1);
+        assert_eq!(passed(271.), 2);
+        assert_eq!(cards_passed(100., std::iter::empty(), 80., 500.), 0);
+    }
+
+    #[test]
+    fn a_ticket_lands_by_hand_where_it_is_held_and_elsewhere_where_the_order_puts_it() {
+        let named = |id: &str, state, title: &str, order| Ticket { title: title.into(), order, ..ticket(id, state, Status::Working) };
+        let tickets = [
+            named("a", State::Todo, "Ant", 0),
+            named("b", State::Todo, "Bee", 1),
+            named("c", State::Todo, "Cat", 2),
+            named("q", State::Queued, "Bat", 0),
+            named("w", State::Live, "Ape", 0),
+        ];
+        let row = |id, col, near, order| lands_at(&tickets, id, col, near, order).map(|(_, row)| row);
+        assert_eq!(row("a", Col::Todo, 1, Order::Activity), Some(2));
+        assert_eq!(row("a", Col::Todo, 2, Order::Activity), Some(3));
+        assert_eq!(row("q", Col::Todo, 0, Order::Activity), Some(0));
+        assert_eq!(row("q", Col::Todo, 0, Order::Name), Some(1));
+        assert_eq!(row("b", Col::Todo, 0, Order::Name), Some(2));
+        assert_eq!(row("a", Col::Queued, 1, Order::Name), Some(1));
+        assert_eq!(row("a", Col::Working, 1, Order::Activity), Some(0));
+        assert_eq!(row("b", Col::Working, 0, Order::Name), Some(1));
+        assert_eq!(row("a", Col::Done, 0, Order::Activity), None);
+        assert_eq!(row("q", Col::Working, 0, Order::Activity), None);
+    }
+
+    #[test]
+    fn a_held_ticket_keeps_a_place_to_land_when_the_board_changes_under_it() {
+        let todo = |id| ticket(id, State::Todo, Status::None);
+        let working = |id| ticket(id, State::Live, Status::Working);
+        let before = [todo("a"), todo("b"), todo("c")];
+        assert_eq!(lands_at(&before, "a", Col::Todo, 1, Order::Activity), Some((Col::Todo, 2)));
+        assert_eq!(lands_at(&before[..2], "a", Col::Todo, 1, Order::Activity), Some((Col::Todo, 2)));
+        assert_eq!(lands_at(&before[..1], "a", Col::Todo, 1, Order::Activity), Some((Col::Todo, 1)));
+        assert_eq!(lands_at(&before, "a", Col::Working, 0, Order::Activity), Some((Col::Working, 0)));
+        assert_eq!(lands_at(&[todo("a"), working("w")], "a", Col::Working, 0, Order::Activity), Some((Col::Working, 0)));
     }
 
     #[test]
@@ -1340,7 +1459,8 @@ mod tests {
         assert_eq!(landing("t", Col::Todo, Col::Todo, Some("x")), Some(before));
         assert_eq!(landing("t", Col::Queued, Col::Todo, None), Some(Landing::Move { column: State::Todo, before: None }));
         assert_eq!(landing("t", Col::Todo, Col::Queued, Some("x")), Some(Landing::Move { column: State::Queued, before: Some("x".into()) }));
-        assert_eq!(landing("t", Col::Todo, Col::Todo, None), None);
+        assert_eq!(landing("t", Col::Todo, Col::Todo, None), Some(Landing::Move { column: State::Todo, before: None }));
+        assert_eq!(landing("t", Col::Working, Col::Working, None), None);
         assert_eq!(landing("t", Col::Queued, Col::Working, None), None);
     }
 
@@ -1442,10 +1562,21 @@ mod tests {
     }
 
     #[test]
-    fn dragging_within_a_sorted_to_do_changes_nothing_but_leaving_it_still_works() {
-        assert!(reorders_nothing(Col::Todo, Col::Todo, Order::Priority));
-        assert!(!reorders_nothing(Col::Todo, Col::Todo, Order::Activity));
-        assert!(!reorders_nothing(Col::Todo, Col::Queued, Order::Priority));
+    fn dragging_within_a_sorted_to_do_changes_nothing() {
+        let tickets = ["c", "a", "b"].map(|id| ticket(id, State::Todo, Status::None));
+        let line = arrange(&tickets, &Filters::default(), Order::Name)[Col::Todo as usize].clone();
+        for held in ["a", "b", "c"] {
+            let (_, row) = lands_at(&tickets, held, Col::Todo, 0, Order::Name).unwrap();
+            let ids = || line.iter().map(|&i| tickets[i].id.as_str());
+            assert!(stays(ids(), held, ids().nth(row)), "{held}");
+        }
+    }
+
+    #[test]
+    fn a_ticket_stays_only_when_it_lands_above_the_one_already_below_it() {
+        let stays = |id, before| stays(["a", "b", "c"].into_iter(), id, before);
+        assert!(stays("a", Some("b")) && stays("c", None));
+        assert!(!stays("a", Some("c")) && !stays("a", None) && !stays("c", Some("a")) && !stays("gone", None));
     }
 
     #[test]
