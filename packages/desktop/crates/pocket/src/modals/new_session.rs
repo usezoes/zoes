@@ -45,6 +45,7 @@ pub struct NewForm {
     pr: Entity<InputState>,
     review_focus: FocusHandle,
     review_hover: bool,
+    fix_prompt: Option<String>,
     draft: Draft,
     pub(crate) machine: String,
     pub(crate) preparations: Vec<agents::setup::Preparation>,
@@ -563,6 +564,13 @@ fn instructions(content: InputContent) -> InputContent {
     result
 }
 
+fn without_fix(content: InputContent, generated: Option<&str>) -> InputContent {
+    let content = instructions(content);
+    let Some((before, after)) = generated.and_then(|fix| content.text().rsplit_once(fix)) else { return content };
+    let before = before.strip_suffix("\n\n").unwrap_or(before);
+    kept_pills(&content, format!("{before}{after}"), None)
+}
+
 /// `typed`, with `added` after it once there are words to keep.
 fn appended(typed: &str, added: Option<String>) -> String {
     match added.filter(|a| !a.is_empty()) {
@@ -673,7 +681,8 @@ impl NewForm {
     fn unlink_pr(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.draft.unlink_pr();
         self.review_hover = false;
-        self.prompt.update(cx, |s, cx| s.set_value(instructions(s.content()), window, cx));
+        let fix = self.fix_prompt.take();
+        self.prompt.update(cx, |s, cx| s.set_value(without_fix(s.content(), fix.as_deref()), window, cx));
     }
 
     fn pick_no_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -745,7 +754,7 @@ impl NewForm {
         let keep = !self.empty_prompt(cx);
         let keep_project = keep && prompt.is_none();
         let content = self.prompt.read(cx).content();
-        let content = if keep_project { content } else { instructions(content) };
+        let content = if keep_project { content } else { without_fix(content, self.fix_prompt.take().as_deref()) };
         let text = appended(content.text(), prompt);
         self.draft.seed = crate::util::now_ms() as usize;
         self.detached_plan = None;
@@ -827,6 +836,7 @@ impl NewForm {
             pr,
             review_focus: cx.focus_handle().tab_stop(true),
             review_hover: false,
+            fix_prompt: None,
             draft: Draft::default(),
             machine: String::new(),
             preparations: Vec::new(),
@@ -1410,22 +1420,24 @@ impl Desktop {
     /// The New session page on the PR at `url`, with `prompt` written for the user to send.
     pub(crate) fn new_session_on_pr(&mut self, project: String, url: &str, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.pr_session_project(&project, url, cx) else { return };
-        if self.new_form.read(cx).empty(cx) {
-            self.new_session(Some(prompt), true, window, cx);
+        let fresh = self.new_form.read(cx).empty(cx);
+        self.new_session(None, true, window, cx);
+        if fresh {
             self.pick_repo_in(project, true, window, cx);
             self.new_form.update(cx, |f, _| {
                 f.run_here();
                 f.draft.link_pr(url);
             });
-        } else {
-            self.new_session(None, true, window, cx);
-            self.new_form.read(cx).prompt.clone().update(cx, |s, cx| {
-                let content = instructions(s.content());
+        }
+        self.new_form.update(cx, |f, cx| {
+            let previous = f.fix_prompt.replace(prompt.clone());
+            f.prompt.update(cx, |s, cx| {
+                let content = without_fix(s.content(), previous.as_deref());
                 let text = appended(content.text(), Some(prompt));
                 s.set_value(kept_pills(&content, text, None), window, cx);
             });
-        }
-        self.new_form.update(cx, |f, cx| f.reference(url, window, cx));
+            f.reference(url, window, cx);
+        });
     }
 
     fn pr_session_project(&mut self, project: &str, url: &str, cx: &mut Context<Self>) -> Option<String> {
@@ -1926,6 +1938,20 @@ mod tests {
         assert_eq!(super::pr_content(content.clone(), url), content);
         assert_eq!(super::instructions(content).text(), text);
         assert_eq!(super::instructions(super::pr_content("".into(), url)).text(), "");
+    }
+
+    #[test]
+    fn unlinking_a_fix_keeps_user_notes_and_removes_the_generated_request() {
+        let url = "https://github.com/acme/app/pull/7";
+        let fix = format!("Fix PR #7 ({url})\nThen commit and push.");
+        let linked = super::pr_content(format!("My notes\n\n{fix}\nKeep the tests.").into(), url);
+        let detached = super::without_fix(linked, Some(&fix));
+        assert_eq!(detached.text(), "My notes\nKeep the tests.");
+        let next = super::pr_content(detached, "#8");
+        assert_eq!(next.text(), "#8 My notes\nKeep the tests.");
+        let edited = fix.replace("commit and push", "show me the diff");
+        let linked = super::pr_content(edited.clone().into(), url);
+        assert_eq!(super::without_fix(linked, Some(&fix)).text(), &edited);
     }
 
     #[test]
