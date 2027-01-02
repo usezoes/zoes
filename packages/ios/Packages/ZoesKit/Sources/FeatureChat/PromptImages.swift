@@ -52,6 +52,7 @@ private struct ImageTile: View {
     @Environment(\.imageViewing) private var viewing
     @State private var loaded: PromptImage?
     @State private var attempt = 0
+    @State private var place = UUID().uuidString
 
     private struct Ask: Equatable {
         let path: String
@@ -85,7 +86,7 @@ private struct ImageTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .viewedFrom(path, viewing)
+        .viewedFrom(place, viewing)
         .accessibilityLabel("Image \(name)")
         .task(id: Ask(path: path, scope: images?.scope, online: images?.online == true, attempt: attempt)) { await load() }
     }
@@ -95,7 +96,7 @@ private struct ImageTile: View {
         guard let viewing else { return }
         Task {
             let whole = await Task.detached(priority: .userInitiated) { ZoomableImage.decode(image.data, maxPixels: ZoomableImage.maxPixels) }.value
-            viewing.show(ViewedImage(id: path, image: whole ?? image.thumbnail, name: name))
+            viewing.show(ViewedImage(id: place, image: whole ?? image.thumbnail, name: name, radius: Radius.card))
         }
     }
 

@@ -7,7 +7,7 @@ import SwiftUI
 public struct SentPrompt: View {
     let text: String
     let images: [ChatStore.Attachment]
-    @Namespace private var thumbnails
+    @State private var thumbnails = Thumbnails()
     @State private var viewed: ViewedImage?
 
     public init(text: String, images: [ChatStore.Attachment]) {
@@ -18,7 +18,7 @@ public struct SentPrompt: View {
     public var body: some View {
         BubbleBody(text: text, images: images.paths)
             .environment(\.promptImages, PromptImages(scope: "sent") { path in images.first { $0.path == path }?.thumbnail })
-            .environment(\.imageViewing, ImageViewing(namespace: thumbnails) { viewed = $0 })
-            .viewing($viewed, in: thumbnails)
+            .environment(\.imageViewing, ImageViewing(thumbnails: thumbnails) { viewed = $0 })
+            .viewing($viewed, from: thumbnails)
     }
 }

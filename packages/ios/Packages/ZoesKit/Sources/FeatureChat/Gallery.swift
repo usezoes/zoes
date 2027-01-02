@@ -164,7 +164,7 @@ public enum ChatGallery {
                 return AnyView(NavigationStack {
                     ChatScreen(store: once("image-open") { wallet(WalletChat.solo) }, machine: "Mingo's MacBook Pro", openLink: { _ in }, live: false)
                 }
-                .modifier(Viewing(viewed: image.map { ViewedImage(id: path, image: $0, name: "horizon.png") }))
+                .modifier(Viewing(viewed: image.map { ViewedImage(id: path, image: $0, name: "horizon.png", radius: Radius.card) }))
                 .environment(\.promptImages, PromptImages(scope: "gallery") { attachments[$0] })
                 .environment(\.frozenNow, Sample.now))
             }
@@ -204,13 +204,13 @@ public enum ChatGallery {
 
     /// Opens tapped images full screen.
     private struct Viewing: ViewModifier {
-        @Namespace private var images
+        @State private var thumbnails = Thumbnails()
         @State var viewed: ViewedImage?
 
         func body(content: Content) -> some View {
             content
-                .environment(\.imageViewing, ImageViewing(namespace: images) { viewed = $0 })
-                .viewing($viewed, in: images)
+                .environment(\.imageViewing, ImageViewing(thumbnails: thumbnails) { viewed = $0 })
+                .viewing($viewed, from: thumbnails)
         }
     }
 

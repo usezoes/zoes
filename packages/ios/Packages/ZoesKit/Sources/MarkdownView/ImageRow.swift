@@ -62,6 +62,8 @@ struct MarkdownImage: View {
     @State private var fetched: PlatformImage?
     @State private var failed = false
     @State private var attempt = 0
+    @State private var place = UUID().uuidString
+    private static let radius: CGFloat = 6
 
     private struct Ask: Equatable {
         let source: String
@@ -73,7 +75,7 @@ struct MarkdownImage: View {
     var body: some View {
         content
             .accessibilityLabel(image.alt.isEmpty ? "Image" : image.alt)
-            .viewedFrom(image.source, viewing)
+            .viewedFrom(place, viewing)
             // Blocks are told apart by place, so another image can take this one's.
             .onChange(of: [image.source, webURL == nil ? repo?.scope : nil]) {
                 fetched = nil
@@ -84,7 +86,7 @@ struct MarkdownImage: View {
                 if let link, let url = LinkURL.url(for: link) {
                     openURL(url)
                 } else if let viewing, let shown = shown?.cgImage {
-                    viewing.show(ViewedImage(id: image.source, image: shown, name: image.alt.isEmpty ? image.source : image.alt))
+                    viewing.show(ViewedImage(id: place, image: shown, name: image.alt.isEmpty ? image.source : image.alt, radius: Self.radius))
                 }
             }
     }
@@ -151,7 +153,7 @@ struct MarkdownImage: View {
                 view.aspectRatio(aspect, contentMode: .fit).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
     }
 
     private func placeholder(_ symbol: String) -> some View {

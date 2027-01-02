@@ -46,7 +46,7 @@ private struct HostedChat: View {
     @State private var simulator: SimulatorPage?
     @State private var toast: Toast?
     @State private var viewed: ViewedImage?
-    @Namespace private var images
+    @State private var thumbnails = Thumbnails()
 
     init(host: HostModel, agentId: String, turnChanges: @escaping (TurnChangesRequest) -> AnyView, open: @escaping (Route) -> Void) {
         self.host = host
@@ -69,8 +69,8 @@ private struct HostedChat: View {
         .environment(\.repoImages, cwd.map(replyImages))
         .environment(\.promptImages, cwd.map(promptImages))
         .environment(\.pageText, cwd.map(pageText))
-        .environment(\.imageViewing, ImageViewing(namespace: images) { viewed = $0 })
-        .viewing($viewed, in: images)
+        .environment(\.imageViewing, ImageViewing(thumbnails: thumbnails) { viewed = $0 })
+        .viewing($viewed, from: thumbnails)
         #if os(iOS)
             .fullScreenCover(item: $linkedPage) { page in
                 LinkedPageScreen(page: page, files: host.files, agentId: agentId)
