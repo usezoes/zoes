@@ -3,15 +3,15 @@ module pocketd
 go 1.27.1
 
 require (
-	github.com/coder/websocket v1.8.15
-	github.com/creack/pty v1.1.24
+	github.com/coder/websocket v1.8.17
+	github.com/creack/pty v1.1.25
 	github.com/gen2brain/malgo v0.11.28
-	github.com/klauspost/compress v1.20.5
+	github.com/klauspost/compress v1.21.0
 	github.com/mingo023/zoes-device v0.1.9
 	github.com/yuin/goldmark v1.8.8
-	golang.org/x/sys v0.49.0
-	golang.org/x/term v0.46.0
-	modernc.org/sqlite v1.61.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/term v0.49.0
+	modernc.org/sqlite v1.64.0
 	rsc.io/qr v0.2.0
 )
 
@@ -26,7 +26,7 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260921155816-b14227669459 // indirect
 	google.golang.org/grpc v1.86.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
-	modernc.org/libc v1.79.0 // indirect
+	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 )
