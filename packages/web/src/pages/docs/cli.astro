@@ -39,6 +39,10 @@ zoes ticket list [--json]
 zoes ticket read [--json] &lt;id&gt;
 zoes ticket update [--title &lt;text&gt;] [--provider &lt;agent&gt;] [--base &lt;branch&gt;] [--prompt &lt;text|-&gt;] &lt;id&gt;
 zoes ticket delete &lt;id&gt;
+zoes setting list [--json] [&lt;word&gt;...]
+zoes setting get [--json] &lt;key&gt;
+zoes setting set &lt;key&gt; &lt;value&gt;
+zoes setting reset &lt;key&gt;
 zoes host add [--name &lt;text&gt;] [--json] &lt;ssh-alias&gt;</code></pre>
 
 				<h2 id="conventions">Conventions</h2>
@@ -155,6 +159,23 @@ zoes host add [--name &lt;text&gt;] [--json] &lt;ssh-alias&gt;</code></pre>
 				<h2 id="ticket-delete">ticket delete</h2>
 				<pre><code>zoes ticket delete &lt;id&gt;</code></pre>
 				<p>Deletes the ticket.</p>
+
+				<h2 id="setting-list">setting list</h2>
+				<pre><code>zoes setting list [--json] [&lt;word&gt;...]</code></pre>
+				<p>Prints one line per setting of the app: its key, value, and name. Words narrow the list to the settings that hold all of them in their key, page, group, name, or hint. <code>--json</code> adds each setting's default and the options or range it takes. The <code>setting</code> commands need the Zoes app open on this computer.</p>
+
+				<h2 id="setting-get">setting get</h2>
+				<pre><code>zoes setting get [--json] &lt;key&gt;</code></pre>
+				<p>Prints the setting's value.</p>
+
+				<h2 id="setting-set">setting set</h2>
+				<pre><code>zoes setting set &lt;key&gt; &lt;value&gt;</code></pre>
+				<p>Changes the setting in the open app, as its row in Settings does. For example, <code>zoes setting set theme tokyo-night</code>. A switch takes <code>on</code> or <code>off</code>. A value the setting doesn't take fails with exit code 1 and changes nothing.</p>
+				<p>An agent can do the same from a Zoes chat, except for settings that decide what agents may do, which programs run, or what leaves the machine. See <a href="/docs/tools">Agent tools</a>.</p>
+
+				<h2 id="setting-reset">setting reset</h2>
+				<pre><code>zoes setting reset &lt;key&gt;</code></pre>
+				<p>Puts the setting back to its default.</p>
 
 				<h2 id="host-add">host add</h2>
 				<pre><code>zoes host add [--name &lt;text&gt;] [--json] &lt;ssh-alias&gt;</code></pre>

@@ -12,6 +12,8 @@ struct ChatHeader: View {
     let git: TreeChanges?
     let context: (used: Int, window: Int)?
     let more: [ChatMenuItem]
+    /// Called only while the menu shows, so what it reads doesn't redraw the chat.
+    let working: @MainActor () -> [ChatMenuItem]
     @Binding var overlay: ChatOverlay?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -32,7 +34,7 @@ struct ChatHeader: View {
                 if let context {
                     ContextRingButton(used: context.used, window: context.window, open: overlay == .context) { toggle(.context) }
                 }
-                if !more.isEmpty { ChoiceMenu(icon: .more, label: "More") { MoreRows(items: more) } }
+                if !more.isEmpty { ChoiceMenu(icon: .more, label: "More") { MoreRows(working: working, items: more) } }
             }
         }
     }
@@ -68,9 +70,15 @@ private struct HeaderDetail: View {
 /// Its own view, so what a live hint reads redraws only the menu.
 @MainActor
 private struct MoreRows: View {
+    let working: @MainActor () -> [ChatMenuItem]
     let items: [ChatMenuItem]
 
     var body: some View {
+        Section { rows(working()) }
+        Section { rows(items) }
+    }
+
+    private func rows(_ items: [ChatMenuItem]) -> some View {
         ForEach(items) { item in
             Button(action: item.action) {
                 Text(item.title)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -85,6 +86,17 @@ func (f *fixture) say(t *testing.T, session string, items ...proto.Item) {
 		k.Item(session, 1, it)
 	}
 	k.Close()
+}
+
+// ordered counts the launches committed, run or not.
+func (f *fixture) ordered(t *testing.T) (n int) {
+	t.Helper()
+	if err := f.store.Tx(func(tx *orch.Tx) error {
+		return tx.QueryRow(`SELECT COUNT(*) FROM outbox WHERE kind IN (?, ?)`, orch.EffLaunch, orch.EffForkLaunch).Scan(&n)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 func (f *fixture) effectKinds() []string {
@@ -766,6 +778,56 @@ func TestAHostPathIsAnAbsolutePathOnAnyOSWrittenAsTheHostListsIt(t *testing.T) {
 		got, ok := hostPath(in)
 		if got != want || ok != (want != "") {
 			t.Errorf("hostPath(%q) = %q, %v; want %q", in, got, ok, want)
+		}
+	}
+}
+
+func TestEachToolThatStartsASessionTakesAnAccountOfItsAgent(t *testing.T) {
+	for tool, args := range map[string]string{
+		"delegate_task":        `{"task":"x","target":{"account":%q,"agent":"codex"%s}}`,
+		"zoes_thread_launch":   `{"prompt":"x","target":{"account":%q,"agent":"codex"%s}}`,
+		"create_threads":       `{"threads":[{"prompt":"x","target":{"account":%q,"agent":"codex"%s}}]}`,
+		"zoes_thread_transfer": `{"action":"fork","target":{"account":%q,"agent":"codex"%s}}`,
+	} {
+		f := newFixture(t)
+		f.host.accounts = map[string][]Account{"codex": {{ID: "work"}}, "claude": {{ID: "home"}}}
+		for _, bad := range [][2]string{{"home", ""}, {"work", `,"environmentId":"auto"`}, {"work", `,"environmentId":"devbox"`}} {
+			if sc, isErr := f.call(t, tool, fmt.Sprintf(args, bad[0], bad[1])); !isErr {
+				t.Errorf("%s on %v: %v", tool, bad, sc)
+			}
+		}
+		launches := func() []orch.Effect { return append(f.eff.launches(), f.eff.effects(orch.EffForkLaunch)...) }
+		if n := f.ordered(t); n != 0 {
+			t.Fatalf("%s ordered %d it refused", tool, n)
+		}
+		f.ok(t, tool, fmt.Sprintf(args, "work", ""))
+		eventually(t, tool+" to launch", func() bool { return len(launches()) == 1 })
+		var p orch.LaunchPayload
+		json.Unmarshal(launches()[0].Payload, &p)
+		if p.Account != "work" {
+			t.Errorf("%s launched on %q", tool, p.Account)
+		}
+	}
+}
+
+func TestARetriedCallGetsItsSessionEvenOnceTheAccountCantRunAnother(t *testing.T) {
+	for tool, args := range map[string]string{
+		"delegate_task":      `{"task":"x","target":{"account":"home"},"clientRequestId":"r"}`,
+		"zoes_thread_launch": `{"prompt":"x","target":{"account":"home"},"clientRequestId":"r"}`,
+		"create_threads":     `{"threads":[{"prompt":"x","target":{"account":"home"}}],"clientRequestId":"r"}`,
+	} {
+		f := newFixture(t)
+		f.host.accounts = map[string][]Account{"claude": {{ID: "home"}}}
+		first := f.ok(t, tool, args)
+		f.host.accounts = nil
+		again := f.ok(t, tool, args)
+		for _, id := range []string{"taskId", "threadId", "threads"} {
+			if !reflect.DeepEqual(again[id], first[id]) {
+				t.Errorf("%s gave %v, then %v", tool, first[id], again[id])
+			}
+		}
+		if n := f.ordered(t); n != 1 {
+			t.Errorf("%s ordered %d", tool, n)
 		}
 	}
 }

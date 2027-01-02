@@ -1,15 +1,36 @@
 use super::Board;
-use super::Layout;
-use super::logic::{Body, body};
+use super::logic::{BOARD_PAD_X, Body, COL_GAP, body, column_width};
+use super::{Layout, Menu};
 use crate::desktop::chrome::Overlay;
 use crate::desktop::{Desktop, caption};
 use crate::lightbox::Gallery as _;
+use crate::panels::CARD_FRAME;
 use gpui_kit::base::{h_resizable, resizable_panel};
 use gpui_kit::*;
 use theme::*;
 
+impl Board {
+    fn board_width(&self, window: &Window) -> f32 {
+        let viewport = f32::from(window.viewport_size().width);
+        let full = (viewport - self.side.beside - CARD_FRAME).max(0.);
+        if self.preview.as_ref().is_some_and(|p| !p.full) {
+            let measured = f32::from(self.columns_scroll.bounds().size.width);
+            let estimate = (full - (viewport * 0.3).max(380.)).max(280.);
+            if measured > 0. && measured < full - 100. { measured } else { estimate }
+        } else {
+            full
+        }
+    }
+}
+
 impl Render for Board {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !cx.has_active_drag() {
+            self.drag = None;
+            if matches!(self.menu, Some(Menu::HiddenColumns { drag_trigger: Some(_) })) {
+                self.menu = None;
+            }
+        }
         if crate::util::language_changed(&mut self.placeholder_locale) {
             for (input, english) in [(&self.search, "Search tickets"), (&self.filter_search, "Add filter…")] {
                 input.update(cx, |s, cx| s.set_placeholder(i18n::t(english), window, cx));
@@ -46,22 +67,23 @@ impl Render for Board {
                         "No tickets in this tab."
                     })))
                     .into_any_element(),
-                Body::Columns if self.groups.active() => self.board_group_columns(cx).into_any_element(),
+                Body::Columns if self.groups.active() => self.board_group_columns(self.board_width(window), cx).into_any_element(),
                 Body::Columns => {
-                    let columns: Vec<_> = self.shown.clone().into_iter().map(|col| self.board_column(col, cx)).collect();
+                    let folds: Vec<_> = self.shown.iter().map(|&col| self.collapsed[col as usize]).collect();
+                    let width = column_width(self.board_width(window), &folds);
+                    let columns: Vec<_> = self.shown.iter().map(|&col| self.board_column(col, width, cx)).collect();
                     div()
                         .id("board-columns")
                         .flex_1()
                         .min_h_0()
                         .overflow_x_scroll()
                         .track_scroll(&self.columns_scroll)
-                        .px(px(16.))
+                        .px(px(BOARD_PAD_X))
                         .pt(px(2.))
                         .pb(px(16.))
                         .flex()
-                        .gap(px(10.))
+                        .gap(px(COL_GAP))
                         .children(columns)
-                        .children(self.hidden_columns(cx))
                         .into_any_element()
                 }
                 Body::List => self.board_list(cx).into_any_element(),
@@ -69,7 +91,7 @@ impl Render for Board {
             }
         };
         let area = div().relative().flex_1().min_h_0().flex().flex_col().child(main).children(self.board_toast(cx)).children(self.bulk_bar(cx));
-        page.child(self.board_tabs(cx))
+        page.child(self.board_tabs(self.board_width(window), cx))
             .children(self.active_filters(cx))
             .child(area)
             .children(self.card_menu(cx))

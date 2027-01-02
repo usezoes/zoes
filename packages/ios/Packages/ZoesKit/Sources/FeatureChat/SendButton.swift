@@ -95,7 +95,7 @@ struct SendButton: View {
 }
 
 @MainActor
-struct GhostStop: View {
+struct SideStop: View {
     let enabled: Bool
     let stop: () -> Void
 
@@ -105,7 +105,7 @@ struct GhostStop: View {
             stop()
         } label: {
             RoundedRectangle(cornerRadius: 2).fill(Palette.text.color).frame(width: 10, height: 10)
-                .frame(width: 32, height: 32)
+                .composerCircle()
                 .hitPad()
         }
         .buttonStyle(.pressable)

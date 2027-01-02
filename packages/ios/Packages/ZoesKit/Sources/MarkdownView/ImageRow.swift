@@ -62,6 +62,8 @@ struct MarkdownImage: View {
     @State private var fetched: PlatformImage?
     @State private var failed = false
     @State private var attempt = 0
+    @State private var place = UUID().uuidString
+    private static let radius: CGFloat = 6
 
     private struct Ask: Equatable {
         let source: String
@@ -73,7 +75,7 @@ struct MarkdownImage: View {
     var body: some View {
         content
             .accessibilityLabel(image.alt.isEmpty ? "Image" : image.alt)
-            .viewedFrom(image.source, viewing)
+            .viewedFrom(place, viewing)
             // Blocks are told apart by place, so another image can take this one's.
             .onChange(of: [image.source, webURL == nil ? repo?.scope : nil]) {
                 fetched = nil
@@ -84,7 +86,7 @@ struct MarkdownImage: View {
                 if let link, let url = LinkURL.url(for: link) {
                     openURL(url)
                 } else if let viewing, let shown = shown?.cgImage {
-                    viewing.show(ViewedImage(id: image.source, image: shown, name: image.alt.isEmpty ? image.source : image.alt))
+                    viewing.show(ViewedImage(id: place, image: shown, name: image.alt.isEmpty ? image.source : image.alt, radius: Self.radius))
                 }
             }
     }
@@ -151,7 +153,7 @@ struct MarkdownImage: View {
                 view.aspectRatio(aspect, contentMode: .fit).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
     }
 
     private func placeholder(_ symbol: String) -> some View {
@@ -181,46 +183,6 @@ struct MarkdownImage: View {
         var cgImage: CGImage? { cgImage(forProposedRect: nil, context: nil, hints: nil) }
     }
 #endif
-
-/// Views left to right, wrapping when the row is full.
-struct FlowLayout: Layout {
-    var spacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = arrange(proposal.width ?? .infinity, subviews)
-        return CGSize(width: rows.map(\.width).max() ?? 0, height: rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1)))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in arrange(bounds.width, subviews) {
-            var x = bounds.minX
-            for i in row.items {
-                let size = subviews[i].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
-                subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-                x += size.width + spacing
-            }
-            y += row.height + spacing
-        }
-    }
-
-    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> [(items: [Int], width: CGFloat, height: CGFloat)] {
-        var rows: [(items: [Int], width: CGFloat, height: CGFloat)] = []
-        var current: (items: [Int], width: CGFloat, height: CGFloat) = ([], 0, 0)
-        for (i, view) in subviews.enumerated() {
-            let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
-            if !current.items.isEmpty, current.width + spacing + size.width > width {
-                rows.append(current)
-                current = ([], 0, 0)
-            }
-            current.width += (current.items.isEmpty ? 0 : spacing) + size.width
-            current.height = max(current.height, size.height)
-            current.items.append(i)
-        }
-        if !current.items.isEmpty { rows.append(current) }
-        return rows
-    }
-}
 
 extension PlatformImage {
     /// `data` as an image, decoded off the main actor to `ZoomableImage.maxPixels` at most.

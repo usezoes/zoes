@@ -1,0 +1,5 @@
+{
+  "type": "setting.request",
+  "id": "s1",
+  "op": "list"
+}

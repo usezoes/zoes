@@ -406,12 +406,54 @@ pub(crate) fn tab_count(tickets: &[Ticket], tab: Tab, show_closed: bool) -> usiz
     tickets.iter().filter(|t| on_page(shown(t), tab, show_closed)).count()
 }
 
+const COL_MIN: f32 = 216.;
+const COL_MAX: f32 = 360.;
+pub(crate) const FOLDED_COL_W: f32 = 60.;
+pub(crate) const COL_GAP: f32 = 10.;
+pub(crate) const BOARD_PAD_X: f32 = 16.;
+
+/// The width every open column gets, even when a ticket changes columns. `folds` says which of the columns, in order, are folded.
+/// When they can't all fit, the Board scrolls and the last column in view is cut in half, so it shows there is more.
+pub(crate) fn column_width(viewport_width: f32, folds: &[bool]) -> f32 {
+    let folded = folds.iter().filter(|f| **f).count();
+    let gaps = folds.len().saturating_sub(1) as f32 * COL_GAP;
+    let available = viewport_width - 2. * BOARD_PAD_X - gaps - folded as f32 * FOLDED_COL_W;
+    let fitted = available / (folds.len() - folded).max(1) as f32;
+    if fitted >= COL_MIN {
+        return fitted.floor().min(COL_MAX);
+    }
+    let (mut room, mut whole, mut width) = (viewport_width - BOARD_PAD_X, 0., COL_MIN);
+    for &fold in folds {
+        if fold {
+            room -= FOLDED_COL_W + COL_GAP;
+            continue;
+        }
+        let halved = (room / (whole + 0.5)).floor();
+        if whole > 0. && halved >= COL_MIN {
+            width = halved.min(COL_MAX);
+        }
+        room -= COL_GAP;
+        whole += 1.;
+    }
+    width
+}
+
 /// The columns the Board draws, then those it lists as hidden: what was folded away, Closed unless shown, and Queued and Merged while empty. Only All tickets lists them.
 pub(crate) fn board_cols(columns: &Columns, tab: Tab, show_closed: bool, tucked: &[bool; COLS.len()]) -> (Vec<Col>, Vec<Col>) {
     let vacant = |c: Col| matches!(c, Col::Queued | Col::Merged) && columns[c as usize].is_empty();
     let (shown, away): (Vec<Col>, Vec<Col>) =
         COLS.into_iter().filter(|c| tab.shows(*c)).partition(|c| (show_closed || *c != Col::Closed) && !tucked[*c as usize] && !vacant(*c));
     (shown, if tab == Tab::All { away } else { away.into_iter().filter(|c| tucked[*c as usize]).collect() })
+}
+
+/// The hidden columns the menu lists: those a click brings back, and while a ticket from `dragged` is held, those it can drop on.
+pub(crate) fn hidden_cols(away: &[Col], tucked: &[bool; COLS.len()], dragged: Option<Col>) -> Vec<Col> {
+    away.iter().copied().filter(|c| restorable(*c, tucked) || dragged.is_some_and(|from| c.takes(from))).collect()
+}
+
+/// Whether a click brings a hidden column back. Queued and Merged come back on their own once they hold a ticket.
+pub(crate) fn restorable(col: Col, tucked: &[bool; COLS.len()]) -> bool {
+    col == Col::Closed || tucked[col as usize]
 }
 
 /// What the page's main area shows.
@@ -1335,6 +1377,68 @@ mod tests {
         let (shown, away) = board_cols(&Columns::default(), Tab::All, false, &tucked);
         assert!(!shown.contains(&Col::Working) && away.contains(&Col::Working));
         assert_eq!(board_cols(&Columns::default(), Tab::Active, false, &tucked).1, vec![Col::Working]);
+    }
+
+    #[test]
+    fn a_ticket_entering_an_empty_column_keeps_the_same_layout() {
+        let mut columns = Columns::default();
+        columns[Col::Todo as usize].push(0);
+        let layout = |columns: &Columns| {
+            let (shown, _) = board_cols(columns, Tab::All, false, &FOLDED);
+            let width = column_width(1154., &vec![false; shown.len()]);
+            (shown, width)
+        };
+        let before = layout(&columns);
+        assert_eq!(before.1, 216.);
+        columns[Col::Working as usize].push(1);
+        assert_eq!(layout(&columns), before);
+    }
+
+    #[test]
+    fn column_width_shares_the_room_left_by_manual_folds() {
+        assert_eq!(column_width(1152., &[false; 5]), 216.);
+        assert_eq!(column_width(1154., &[false, true, false, false, false]), 255.);
+        assert_eq!(column_width(1634., &[false; 5]), 312.);
+        assert_eq!(column_width(2114., &[false; 5]), 360.);
+        assert!(column_width(0., &[]).is_finite());
+        assert!(column_width(1154., &[true; 5]).is_finite());
+    }
+
+    #[test]
+    fn columns_that_overflow_leave_the_last_one_in_view_cut_in_half() {
+        let (o, f) = (false, true);
+        let boards: [(f32, &[bool]); 8] = [
+            (1151., &[o; 5]),
+            (914., &[o; 5]),
+            (1154., &[o; 6]),
+            (1214., &[o; 6]),
+            (700., &[o; 5]),
+            (914., &[o, o, o, o, f, f]),
+            (914., &[f, f, o, o, o, o]),
+            (914., &[o, f, o, o, o, f]),
+        ];
+        for (viewport, folds) in boards {
+            let width = column_width(viewport, folds);
+            let mut x = BOARD_PAD_X;
+            let cut = folds.iter().find_map(|&fold| {
+                let (start, w) = (x, if fold { FOLDED_COL_W } else { width });
+                x += w + COL_GAP;
+                (x - COL_GAP > viewport).then_some((viewport - start) / w)
+            });
+            assert!(width >= COL_MIN && cut.is_some_and(|c| (0.45..=0.55).contains(&c)), "{folds:?} in {viewport}: {width} wide, {cut:?} of the cut one shows");
+        }
+        assert_eq!(column_width(280., &[false; 5]), COL_MIN);
+    }
+
+    #[test]
+    fn the_hidden_menu_lists_only_columns_a_click_restores_or_the_held_ticket_can_drop_on() {
+        let away = [Col::Queued, Col::Merged, Col::Closed];
+        assert_eq!(hidden_cols(&away, &FOLDED, None), vec![Col::Closed]);
+        assert_eq!(hidden_cols(&away, &FOLDED, Some(Col::Todo)), vec![Col::Queued, Col::Closed]);
+        assert_eq!(hidden_cols(&away, &FOLDED, Some(Col::InReview)), vec![Col::Closed]);
+        let mut tucked = FOLDED;
+        tucked[Col::Merged as usize] = true;
+        assert_eq!(hidden_cols(&away, &tucked, None), vec![Col::Merged, Col::Closed]);
     }
 
     #[test]

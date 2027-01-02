@@ -11,7 +11,7 @@ public enum Icon: String, CaseIterable, Hashable, Sendable {
     case appearance, shieldCheck, shieldBolt, lock, cpu, gauge, target, layers
     case queue, map, automation, copy, quote, trash, discard, folder
     case eye, filter, external, newSession, question, hand, list, tree
-    case offline, play, check, phone, thought
+    case offline, play, check, phone, thought, menu
 
     public var systemName: String {
         switch self {
@@ -68,7 +68,7 @@ public enum Icon: String, CaseIterable, Hashable, Sendable {
         case .lock: "lock"
         case .cpu: "cpu"
         case .gauge: "gauge.with.dots.needle.33percent"
-        case .target: "scope"
+        case .target: "target"
         case .layers: "square.stack.3d.up"
         case .queue: "text.badge.plus"
         case .automation: "timer"
@@ -90,6 +90,7 @@ public enum Icon: String, CaseIterable, Hashable, Sendable {
         case .check: "checkmark"
         case .phone: "iphone"
         case .thought: "lightbulb"
+        case .menu: "line.3.horizontal"
         }
     }
 

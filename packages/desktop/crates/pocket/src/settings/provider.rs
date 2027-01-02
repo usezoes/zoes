@@ -1,9 +1,10 @@
-use super::agents::{make_default, status_line, status_source, toggle_enabled};
-use super::catalog::Setting;
+use super::agents::{can_disable, make_default, status_line, status_source, toggle_enabled};
+use super::catalog::{Config, Setting};
 use super::dropdown::dropdown;
 use super::dropdown::picks;
 use super::fields::{self, Commit, Draft, TextField};
 use super::models::{effort_options, model_rows};
+use super::scripted::{self, DEFAULT, Scripted, Takes, or_default};
 use super::{Section, Settings, SettingsEvent, action, field_box, ring_around, row};
 use crate::desktop::Desktop;
 use crate::models::{effort_label, model_or_default, not_found};
@@ -44,16 +45,31 @@ pub(crate) fn model_menu(i: usize) -> &'static str {
 
 const fn rows<const P: usize>() -> [Setting; 9] {
     [
-        Setting::custom(ROW_IDS[P][0], ENABLED, "Enabled", |d, s, cx| d.enabled_row(P, s, cx)).resets(
-            |s| if s.agents.disabled.contains(LaunchPick::PROVIDERS[P]) { "Off" } else { "On" }.into(),
-            |s, from| {
-                if from.agents.disabled.contains(LaunchPick::PROVIDERS[P]) {
-                    s.agents.disabled.insert(LaunchPick::PROVIDERS[P].into());
-                } else {
-                    s.agents.enable(LaunchPick::PROVIDERS[P]);
-                }
-            },
-        ),
+        Setting::custom(ROW_IDS[P][0], ENABLED, "Enabled", |d, s, cx| d.enabled_row(P, s, cx))
+            .resets(
+                |s| if s.agents.disabled.contains(LaunchPick::PROVIDERS[P]) { "Off" } else { "On" }.into(),
+                |s, from| {
+                    if from.agents.disabled.contains(LaunchPick::PROVIDERS[P]) {
+                        s.agents.disabled.insert(LaunchPick::PROVIDERS[P].into());
+                    } else {
+                        s.agents.enable(LaunchPick::PROVIDERS[P]);
+                    }
+                },
+            )
+            .scripted(Scripted {
+                get: |s| if s.agents.disabled.contains(LaunchPick::PROVIDERS[P]) { "off" } else { "on" }.into(),
+                takes: Takes::Switch,
+                set: |s, v, known| {
+                    let p = LaunchPick::PROVIDERS[P];
+                    match v {
+                        "on" => s.agents.enable(p),
+                        _ if can_disable(&s.agents, p, known.live) => s.agents.disable(p, known.live),
+                        _ => return Err("Zoes keeps one agent on".into()),
+                    }
+                    Ok(())
+                },
+            })
+            .user_only(),
         Setting::text(
             ROW_IDS[P][1],
             DEFAULTS,
@@ -68,17 +84,47 @@ const fn rows<const P: usize>() -> [Setting; 9] {
                 |s| model_or_default(&s.agents.provider(LaunchPick::PROVIDERS[P]).model),
                 |s, from| s.agents.provider_mut(LaunchPick::PROVIDERS[P]).model = from.agents.provider(LaunchPick::PROVIDERS[P]).model,
             )
+            .scripted(Scripted {
+                get: |s| or_default(&s.agents.provider(LaunchPick::PROVIDERS[P]).model),
+                takes: Takes::Text,
+                set: |s, v, _| {
+                    s.agents.provider_mut(LaunchPick::PROVIDERS[P]).model = scripted::name_or_default(v)?;
+                    Ok(())
+                },
+            })
             .hint("The list comes from the CLI"),
-        Setting::custom(ROW_IDS[P][3], DEFAULTS, "Effort", |d, s, cx| d.effort_row(P, s, cx)).resets(
-            |s| effort_label(&s.agents.provider(LaunchPick::PROVIDERS[P]).effort),
-            |s, from| s.agents.provider_mut(LaunchPick::PROVIDERS[P]).effort = from.agents.provider(LaunchPick::PROVIDERS[P]).effort,
-        ),
+        Setting::custom(ROW_IDS[P][3], DEFAULTS, "Effort", |d, s, cx| d.effort_row(P, s, cx))
+            .resets(
+                |s| effort_label(&s.agents.provider(LaunchPick::PROVIDERS[P]).effort),
+                |s, from| s.agents.provider_mut(LaunchPick::PROVIDERS[P]).effort = from.agents.provider(LaunchPick::PROVIDERS[P]).effort,
+            )
+            .scripted(Scripted {
+                get: |s| or_default(&s.agents.provider(LaunchPick::PROVIDERS[P]).effort),
+                takes: Takes::OneOf(|known| {
+                    let levels = (known.efforts)(LaunchPick::PROVIDERS[P]);
+                    if levels.is_empty() { levels } else { [DEFAULT.to_string()].into_iter().chain(levels).collect() }
+                }),
+                set: |s, v, _| {
+                    s.agents.provider_mut(LaunchPick::PROVIDERS[P]).effort = scripted::name_or_default(v)?;
+                    Ok(())
+                },
+            }),
         Setting::custom(ROW_IDS[P][4], LAUNCH, "Command", |d, s, _| d.launch_row(P, Launch::Command, s))
             .resets(
                 |s| command_label(&s.agents.provider(LaunchPick::PROVIDERS[P]).command),
                 |s, from| s.agents.provider_mut(LaunchPick::PROVIDERS[P]).command = from.agents.provider(LaunchPick::PROVIDERS[P]).command,
             )
-            .effect(|d, cx| d.send_launch(P, Launch::Command, cx))
+            .scripted(Scripted {
+                get: |s| Launch::Command.text(&s.agents, LaunchPick::PROVIDERS[P]),
+                takes: Takes::Text,
+                set: |s, v, _| {
+                    Launch::Command.set(&mut s.agents, LaunchPick::PROVIDERS[P], v.trim().into());
+                    Ok(())
+                },
+            })
+            .mirrors(|s| Launch::Command.config(s, LaunchPick::PROVIDERS[P]))
+            .effect(|d, _| d.models.forget(LaunchPick::PROVIDERS[P]))
+            .user_only()
             .hint("Binary name or path. Found on PATH by default"),
         args_row::<P, 0>().hint("Added only when launching with a prompt, e.g. --, --prompt, -i"),
         args_row::<P, 1>().hint("Used to restore a previous session; its id goes after these, e.g. --resume. Leave empty if the agent can't resume by id"),
@@ -100,7 +146,16 @@ const fn args_row<const P: usize, const A: usize>() -> Setting {
                     from.agents.provider(LaunchPick::PROVIDERS[P]).args_mut(Args::ALL[A]).clone()
             },
         )
-        .effect(|d, cx| d.send_launch(P, Launch::Args(Args::ALL[A]), cx))
+        .scripted(Scripted {
+            get: |s| s.agents.args(LaunchPick::PROVIDERS[P], Args::ALL[A]),
+            takes: Takes::Text,
+            set: |s, v, _| {
+                Launch::Args(Args::ALL[A]).set(&mut s.agents, LaunchPick::PROVIDERS[P], v.trim().into());
+                Ok(())
+            },
+        })
+        .mirrors(|s| Launch::Args(Args::ALL[A]).config(s, LaunchPick::PROVIDERS[P]))
+        .user_only()
 }
 
 fn args_label(args: &str) -> String {
@@ -138,6 +193,10 @@ impl Launch {
             Self::Command => agents.provider(provider).command,
             Self::Args(a) => agents.args(provider, a),
         }
+    }
+
+    fn config(self, s: &Store, provider: &str) -> Config {
+        (self.key(provider), self.text(&s.agents, provider))
     }
 
     /// Args equal to pocketd's default are stored as that default, so Reset has nothing to undo.
@@ -257,13 +316,12 @@ impl Desktop {
         f.set(&mut self.store.agents, p, text.clone());
         self.save_soon(cx);
         cx.notify();
-        let (key, sent) = (f.key(p), text.clone());
+        let saved = self.save_config((f.key(p), text.clone()), cx);
         cx.spawn_in(window, async move |this, cx| {
-            let result =
-                cx.background_executor().spawn(async move { daemon::request(&serde_json::json!({"op": "config-set", "key": key, "text": sent})) }).await;
+            let result = saved.await;
             this.update_in(cx, |d, window, cx| {
                 if let Err(e) = result {
-                    d.fail(tf("Zoes kept the {} {}: {}", &[&d.agent_name(p), t(f.noun()), &e.to_string()]), cx);
+                    d.fail(tf("Zoes kept the {} {}: {}", &[&d.agent_name(p), t(f.noun()), &e]), cx);
                     // A newer edit has its own request; putting `before` back would undo it.
                     if f.text(&d.store.agents, p) == text {
                         f.set(&mut d.store.agents, p, before);
@@ -280,16 +338,6 @@ impl Desktop {
             .ok();
         })
         .detach();
-    }
-
-    /// Sends the store's value after Reset.
-    pub(super) fn send_launch(&mut self, i: usize, f: Launch, cx: &mut Context<Self>) {
-        let p = LaunchPick::PROVIDERS[i];
-        let (key, text) = (f.key(p), f.text(&self.store.agents, p));
-        self.set_host(key, text, cx);
-        if f == Launch::Command {
-            self.models.forget(p);
-        }
     }
 }
 

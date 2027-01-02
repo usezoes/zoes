@@ -24,7 +24,7 @@ let modules: [(name: String, deps: [Target.Dependency], tested: Bool)] = [
     ("MarkdownView", ["MarkdownModel", "Highlight", "DesignSystem"], true),
     ("CodeView", ["Highlight", "DiffModel", "DesignSystem"], true),
     ("AttachUI", ["Stores", "DesignSystem"], true),
-    ("FeatureChat", ["Stores", "AttachUI", "ChatModel", "Wire", "MarkdownModel", "MarkdownView", "CodeView", "DesignSystem", "Domain", "FileIcons", "Fixtures"], true),
+    ("FeatureChat", [.target(name: "CVoice", condition: .when(platforms: [.iOS])), "Stores", "AttachUI", "ChatModel", "Wire", "MarkdownModel", "MarkdownView", "CodeView", "DesignSystem", "Domain", "FileIcons", "Fixtures"], true),
     ("FeatureSessions", ["Stores", "AttachUI", "ChatModel", "DesignSystem", "Domain", "Fixtures"], true),
     ("FeatureGit", ["Stores", "Client", "CodeView", "DiffModel", "DesignSystem", "Domain", "FileIcons", "Fixtures"], true),
     ("FeatureGitHub", ["Stores", "ChatModel", "MarkdownView", "DesignSystem", "Domain", "Fixtures"], true),
@@ -65,6 +65,7 @@ let package = Package(
         .package(url: "https://github.com/swiftlang/swift-cmark", branch: "gfm"),
     ],
     targets: modules.map { .target(name: $0.name, dependencies: $0.deps, resources: resources[$0.name]) }
+        + [.systemLibrary(name: "CVoice")]
         + [.target(name: "Loopback", dependencies: ["Wire"], path: "Tests/Loopback")]
         + modules.filter(\.tested).map {
             .testTarget(

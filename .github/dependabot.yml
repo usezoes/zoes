@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule: { interval: weekly }
     labels: [dependencies, "type: internal"]
+    ignore:
+      # v4 rewrites the Schema API packages/protocol is written in; migrate by hand.
+      - dependency-name: effect
+        versions: [">=4"]
     groups:
       javascript:
         patterns: ["*"]

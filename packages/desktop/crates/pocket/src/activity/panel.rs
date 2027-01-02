@@ -364,7 +364,7 @@ mod tests {
 
     #[test]
     fn failed_checks_come_first_then_running_passed_and_skipped() {
-        let check = |name: &str, outcome| Check { name: name.into(), outcome, url: String::new() };
+        let check = |name: &str, outcome| Check { name: name.into(), outcome, url: String::new(), job: None };
         let runs = [
             check("lint", Outcome::Passed),
             check("docs", Outcome::Skipped),

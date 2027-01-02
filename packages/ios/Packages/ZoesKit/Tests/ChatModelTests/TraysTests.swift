@@ -26,15 +26,6 @@ func aTaskSaysWhatItDoes() {
     #expect(Background.name(server) == "bun run dev" && Background.doing(server) == nil)
 }
 
-@Test("the folded tray shows the newest step of any task")
-func theFoldedTrayShowsTheNewestStep() {
-    let a = agent("a", [call(.read(path: "old.rs"), 5)])
-    let b = agent("b", [call(.search(query: "left-pad"), 9)])
-    let server = call(.shell(command: "bun run dev"), 20)
-    #expect(Background.newest([a, b, server]) == "Find left-pad")
-    #expect(Background.newest([server]) == nil)
-}
-
 @Test("a chat left with only background work still offers a stop")
 func aChatLeftWithOnlyBackgroundWork() {
     let (a, server) = (agent("Review", []), call(.shell(command: "bun run dev"), 0))
@@ -67,19 +58,19 @@ func editingAHeldSend() {
     #expect(Queue.editing("typed", "held") == "typed\n\nheld")
 }
 
-@Test("a goal keeps its pill only while active or paused")
-func aGoalKeepsItsPillOnlyWhileActiveOrPaused() {
-    #expect(GoalPill.label("active") == "Goal active")
-    #expect(GoalPill.label("paused") == "Goal paused")
-    #expect(GoalPill.label("complete") == nil && GoalPill.label("blocked") == nil)
+@Test("a goal shows only while active or paused")
+func aGoalShowsOnlyWhileActiveOrPaused() {
+    #expect(GoalText.state("active") == "Active")
+    #expect(GoalText.state("paused") == "Paused")
+    #expect(GoalText.state("complete") == nil && GoalText.state("blocked") == nil)
 }
 
 @Test("a goal shows its tokens against a budget only when it has one")
 func aGoalShowsItsTokens() {
     let goal = { (used: Int, budget: Int) in Goal(objective: "", status: "active", tokensUsed: used, tokenBudget: budget) }
-    #expect(GoalPill.spent(goal(16510, 50000)) == "16,510 / 50,000 tokens")
-    #expect(GoalPill.spent(goal(16510, 0)) == "16,510 tokens")
-    #expect(GoalPill.spent(goal(0, 0)) == nil)
+    #expect(GoalText.spent(goal(16510, 50000)) == "16,510 / 50,000 tokens")
+    #expect(GoalText.spent(goal(16510, 0)) == "16,510 tokens")
+    #expect(GoalText.spent(goal(0, 0)) == nil)
 }
 
 @Test("thousands groups digits")

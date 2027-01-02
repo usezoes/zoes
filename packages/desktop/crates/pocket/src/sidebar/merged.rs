@@ -47,6 +47,10 @@ impl Merges {
         arranged
     }
 
+    pub(crate) fn revision(&self) -> Option<u64> {
+        self.seen
+    }
+
     pub(crate) fn projects(&self) -> &[Merged] {
         &self.list
     }

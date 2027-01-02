@@ -107,8 +107,12 @@ public struct RootView: View {
             guard let link = DeepLink.parse(url) else { return false }
             var transaction = Transaction()
             // A started session's screen already looks like the chat that takes its place.
-            transaction.disablesAnimations = navigator.path(navigator.tab).last?.startsSession == true
-            withTransaction(transaction) { navigator.show(link, macs: macs) }
+            let onStart = navigator.tab == .sessions && navigator.sessionsPath.isEmpty && launch.rootStarting
+            transaction.disablesAnimations = onStart || navigator.path(navigator.tab).last?.startsSession == true
+            withTransaction(transaction) {
+                navigator.show(link, macs: macs)
+                if onStart { launch.renewRoot() }
+            }
             return true
         }
     }

@@ -22,8 +22,12 @@ public final class AppModel {
     @ObservationIgnored private let defaults: UserDefaults?
     private static let namesKey = "machines.names"
 
+    /// Where each Mac's chats are cached; nil caches none.
+    @ObservationIgnored private let chats: URL?
+
     /// `defaults` keeps the names given to machines; nil keeps none.
-    public init(vault: (any CredentialVault)? = nil, cloud: CloudAccount? = nil, defaults: UserDefaults? = nil) {
+    public init(vault: (any CredentialVault)? = nil, cloud: CloudAccount? = nil, defaults: UserDefaults? = nil, chats: URL? = nil) {
+        self.chats = chats
         self.defaults = defaults
         names = defaults?.dictionary(forKey: Self.namesKey) as? [String: String] ?? [:]
         self.vault = vault
@@ -32,8 +36,8 @@ public final class AppModel {
     }
 
     /// Every saved Mac, connecting; a Mac that revoked this phone waits for a new code instead.
-    public static func restore(from vault: any CredentialVault, cloud: CloudAccount? = nil, defaults: UserDefaults? = nil) -> AppModel {
-        let app = AppModel(vault: vault, cloud: cloud, defaults: defaults)
+    public static func restore(from vault: any CredentialVault, cloud: CloudAccount? = nil, defaults: UserDefaults? = nil, chats: URL? = nil) -> AppModel {
+        let app = AppModel(vault: vault, cloud: cloud, defaults: defaults, chats: chats)
         if let cloud { Task { await cloud.refresh() } }
         for credentials in (try? vault.all()) ?? [] {
             app.saved[credentials.deviceId] = credentials
@@ -47,13 +51,17 @@ public final class AppModel {
     @discardableResult
     public func add(_ credentials: Credentials, start: Bool = true) -> HostModel {
         if let host = hosts.first(where: { $0.id == credentials.deviceId }) { return host }
-        return add(HostModel(credentials: credentials), start: start)
+        return add(host(credentials), start: start)
     }
 
     /// Adds a Mac built elsewhere, with its own connection settings or clock; a Mac already added is returned as is.
     @discardableResult
     public func add(_ host: HostModel, start: Bool = true) -> HostModel {
         add(host, at: hosts.count, start: start)
+    }
+
+    private func host(_ credentials: Credentials, connection: DaemonConnection? = nil) -> HostModel {
+        HostModel(credentials: credentials, connection: connection, cache: chats.map { ChatCache(root: $0, mac: credentials.deviceId) })
     }
 
     private func add(_ host: HostModel, at index: Int, start: Bool) -> HostModel {
@@ -90,6 +98,7 @@ public final class AppModel {
         if let at = hosts.firstIndex(where: { $0.id == deviceId }) {
             let host = hosts.remove(at: at)
             host.push.center.forget(mac: host.mac)
+            host.cache?.end()
             let connection = host.connection
             Task {
                 _ = try? await connection.request(.pushUnregister, timeout: .seconds(5))
@@ -111,7 +120,7 @@ public final class AppModel {
         let credentials = saved[deviceId] ?? hosts[at].credentials
         guard !credentials.isRevoked else { return }
         hosts[at].stop()
-        let host = HostModel(credentials: credentials)
+        let host = host(credentials)
         hosts[at] = host
         showName(host)
         watch(host)
@@ -137,7 +146,7 @@ public final class AppModel {
         }
         save(credentials)
         if select { lastPaired = credentials.deviceId }
-        return add(HostModel(credentials: credentials), at: place ?? hosts.count, start: true)
+        return add(host(credentials), at: place ?? hosts.count, start: true)
     }
 
     /// Pairs with the Mac a link names: trades its code for a token, saves it, and connects.
@@ -196,6 +205,7 @@ public final class AppModel {
             guard let at = hosts.firstIndex(where: { $0.id == id }) else { continue }
             let host = hosts.remove(at: at)
             host.stop()
+            host.cache?.end()
             // A machine a QR-paired Mac now stands for shares that Mac's badge entry, so only one that left the account forgets it.
             if !machines.contains(where: { $0.hostId == dialing.hostId }) { host.push.center.forget(mac: host.mac) }
         }
@@ -206,7 +216,7 @@ public final class AppModel {
                 host: machine.addresses.first ?? "", deviceToken: "", deviceId: id, macName: machine.name, clientId: clientId, hostId: machine.hostId)
             let config = DaemonConnection.Config(host: credentials.host, token: nil, clientId: clientId, direct: cloud.direct(machine))
             cloudHosts[id] = machine
-            add(HostModel(credentials: credentials, connection: DaemonConnection(config: config)))
+            add(host(credentials, connection: DaemonConnection(config: config)))
         }
     }
 

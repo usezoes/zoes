@@ -173,8 +173,8 @@ public enum HomeList {
         return path.index(after: slash) < path.endIndex && [".anywhere", ".zoes"].contains { parent.hasSuffix("/\($0)/sessions") }
     }
 
-    static func stable(_ sections: [Section], _ before: (Section, Section) -> Bool) -> [Section] {
-        sections.enumerated().sorted { a, b in
+    public static func stable<Item>(_ items: [Item], _ before: (Item, Item) -> Bool) -> [Item] {
+        items.enumerated().sorted { a, b in
             before(a.element, b.element) || (!before(b.element, a.element) && a.offset < b.offset)
         }.map(\.element)
     }

@@ -203,6 +203,16 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ),
     ("Add a second account of the same agent to switch between them", "为同一智能体添加第二个账户即可在两者之间切换"),
     ("Switch accounts near a limit", "接近上限时切换账户"),
+    ("Spread the sessions agents start over accounts", "将智能体启动的会话分散到各账户"),
+    ("Each goes to the account with the most left. A project's own account comes first.", "每个会话都会在剩余额度最多的账户上启动。项目自己指定的账户优先。"),
+    (
+        "Each uses the account of the agent that starts it. Turn on to send it to the account with the most left.",
+        "每个会话都使用启动它的智能体的账户。打开后，会话会在剩余额度最多的账户上启动。",
+    ),
+    (
+        "Turn on Claude Code usage access too. Until then, a Claude Code session uses the account of the agent that starts it.",
+        "请同时打开 Claude Code 用量访问权限。在此之前，Claude Code 会话使用启动它的智能体的账户。",
+    ),
     ("Backup models for {}", "{} 的备用模型"),
     (
         "Tried in order when every account is at its limit. The session returns to its own model after the reset.",

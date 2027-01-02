@@ -23,7 +23,7 @@ var (
 // notification or a goal may have started.
 const limitContinue = "continue"
 
-// LimitRefresh bounds the usage read that picks the account an agent at its limit moves to.
+// LimitRefresh bounds the usage read that picks the account an agent at its limit moves to, or a new session starts on.
 var LimitRefresh = 10 * time.Second
 
 // Switch moves agent id to account, accounts.BuiltIn being the built-in

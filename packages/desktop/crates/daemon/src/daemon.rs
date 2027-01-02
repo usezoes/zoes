@@ -51,6 +51,8 @@ pub struct Msg {
     pub auto_switch: Option<bool>,
     #[serde(rename = "claudeUsage")]
     pub claude_usage: Option<bool>,
+    /// Whether a session an agent starts goes to the account with the most left; absent from a pocketd too old to.
+    pub spread: Option<bool>,
     /// Each agent's backup models, by its id; absent from a pocketd too old to keep any.
     pub backups: Option<std::collections::BTreeMap<String, Vec<Backup>>>,
     pub unchanged: bool,

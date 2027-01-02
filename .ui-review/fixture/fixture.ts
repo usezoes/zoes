@@ -37,6 +37,7 @@
 // repositories; devbox's app-ios is a project, the twin of this Mac's, and 10.0.4.12 (retrying) holds one called api.
 // With FIXTURE_HOST_FILES, devbox's git holds a clone unanswered, as one over a slow link would; FIXTURE_CLONE_DONE=1 lets it succeed.
 // FIXTURE_HOST_DELAY_MS delays each of devbox's replies, as a host over a real link answers.
+// FIXTURE_HOST_TREES=slow|dropped has devbox take 20s to answer "git worktree list", or drop the connection at each; its pocketd still lists them at once.
 // FIXTURE_HOST_AGENTS=1 (with FIXTURE_HOST_FILES) also serves devbox's agent websocket, logged to pocketd-frames-devbox-ws.jsonl: a create there
 // starts an agent and echoes its prompt. devbox lists no terminals, so its chat doesn't open.
 // FIXTURE_HOST_BROWSER=1 (with FIXTURE_HOST_AGENTS and FIXTURE_ONE_SIDEBAR) has devbox's agent "search" use the desktop's browser once its chat is on
@@ -124,6 +125,7 @@ import { appendFileSync, constants, cpSync, mkdirSync, readdirSync, readFileSync
 import { createServer as createHttpServer } from "node:http";
 import { createConnection, createServer, type Socket } from "node:net";
 import { basename, dirname, join } from "node:path";
+import { LONG_REPO, SHORT_REPO } from "./gh-prs-worst";
 import { PDFS } from "./pdfs";
 import { QUIET } from "./quiet";
 
@@ -264,6 +266,15 @@ Object.assign(SCENARIOS, QUIET);
 
 const [name, arg] = process.argv.slice(2);
 const ONE_SIDEBAR = !!process.env.FIXTURE_ONE_SIDEBAR;
+const GH_PRS = !!process.env.FIXTURE_GH_PRS;
+const ORIGIN_OWNER = ONE_SIDEBAR ? "mingo023" : GH_PRS ? "acme" : "";
+function projectOrigin(path: string) {
+  const name = basename(path);
+  if (process.env.FIXTURE_GH_PRS === "worst" && (name === "app-android" || name === "app-ios")) {
+    return `git@github.com:${name === "app-android" ? LONG_REPO : SHORT_REPO}.git`;
+  }
+  return `git@github.com:${ORIGIN_OWNER}/${name}.git`;
+}
 if (ONE_SIDEBAR) {
   process.env.FIXTURE_HOST_FILES = "1";
   process.env.FIXTURE_HOST_AGENTS = "1";
@@ -443,10 +454,14 @@ if (process.env.FIXTURE_IDLE) for (const a of scenario.agents) a.status = "idle"
 
 // FIXTURE_GH_STUB=1 puts a `gh` on this Mac's login-shell PATH: one account, `pr view` always refused (so the PRs a capture step set stay), and
 // comment, create, merge, ready and graphql mutations succeed. Each call is appended to <home>/gh.log, argv then the working directory.
+// FIXTURE_GH_PRS=1 (implies it) has two accounts and the pull requests of gh-prs.ts behind that `gh`, and gives this Mac's projects acme/<name> as origin. FIXTURE_GH_NO_DIFF=1 has it refuse every diff, FIXTURE_GH_NO_VIEW=1 every pull request's page.
+// FIXTURE_GH_PRS=worst has it list what strains the page, =none nothing; FIXTURE_GH_DELAY=<ms> holds each of its answers but `auth` that long.
+const ghKnobs = ["PRS", "NO_DIFF", "NO_VIEW", "DELAY"].map((k) => `FIXTURE_GH_${k}=${process.env[`FIXTURE_GH_${k}`] ?? ""}`).join(" ");
 const mergedTrees = scenario.agents.filter((a) => a.merged).map((a) => treePath(a.repo, a.branch!));
-if (process.env.FIXTURE_GH_STUB || mergedTrees.length) {
+if (process.env.FIXTURE_GH_STUB || GH_PRS || mergedTrees.length) {
   const script = `#!/bin/sh
 echo "$* (in $PWD)" >> "$HOME/gh.log"
+${GH_PRS ? `[ "$1" = --version ] || ${ghKnobs} exec "${process.execPath}" "${join(import.meta.dir, "gh-prs.ts")}" "$@"` : ""}
 case "$1 $2" in
   "--version "*) echo "gh version 2.81.0 (2026-01-01)";;
   "auth status") printf 'github.com\\n  ✓ Logged in to github.com account me (keyring)\\n  - Active account: true\\n';;
@@ -589,14 +604,14 @@ const sections = () => scenario.groups && {
 const BACK_THREAD = "/home/dev/.zoes/sessions/calm-river";
 const lostThreads = process.env.FIXTURE_LOST_HOST ? ["savvy-crane", "calm-river"].map((t) => `//5f0c1d9e7a3b2846/home/dev/.zoes/sessions/${t}`) : [];
 if (process.env.FIXTURE_DICTATION) cpSync(process.env.FIXTURE_DICTATION, join(pocket, "dictation"), { recursive: true, mode: constants.COPYFILE_FICLONE });
-write(join(pocket, "desktop.json"), JSON.stringify({ dictation: process.env.FIXTURE_DICTATION ? { langs: (process.env.FIXTURE_DICTATION_LANGS ?? "vi,en").split(","), met: !process.env.FIXTURE_DICTATION_UNMET } : undefined, agents: process.env.FIXTURE_PROVIDER ? { default: process.env.FIXTURE_PROVIDER } : undefined, projects: [...scenario.repos.map(repoPath), ...hostProjects, ...lostThreads], scratch: lostThreads, forgotten: process.env.FIXTURE_BACK_HOST ? { [`//devbox${BACK_THREAD}`]: "", "//devbox/home/dev/code/app-android-search": "//devbox/home/dev/code/app-android" } : {}, origins: ONE_SIDEBAR ? Object.fromEntries([...scenario.repos.map(repoPath), ...hostProjects].map(p => [p, `git@github.com:mingo023/${p.split("/").at(-1)}.git`])) : undefined, children: children.map((c) => [c.id, c.parent]), sections: sections(), collapsed: scenario.collapsed?.map(repoPath), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
+write(join(pocket, "desktop.json"), JSON.stringify({ dictation: process.env.FIXTURE_DICTATION ? { langs: (process.env.FIXTURE_DICTATION_LANGS ?? "vi,en").split(","), met: !process.env.FIXTURE_DICTATION_UNMET } : undefined, agents: process.env.FIXTURE_PROVIDER ? { default: process.env.FIXTURE_PROVIDER } : undefined, projects: [...scenario.repos.map(repoPath), ...hostProjects, ...lostThreads], scratch: lostThreads, forgotten: process.env.FIXTURE_BACK_HOST ? { [`//devbox${BACK_THREAD}`]: "", "//devbox/home/dev/code/app-android-search": "//devbox/home/dev/code/app-android" } : {}, origins: ORIGIN_OWNER ? Object.fromEntries([...scenario.repos.map(repoPath), ...hostProjects].map(p => [p, projectOrigin(p)])) : undefined, children: children.map((c) => [c.id, c.parent]), sections: sections(), collapsed: scenario.collapsed?.map(repoPath), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
 
 // As pocketd's registry: the projects it holds, by path, each with the id it minted.
 const registered = new Map<string, { id: string; repo: Record<string, unknown> }>(
   [...scenario.repos.map(repoPath), join(home, "code", "app-extra"), ...(process.env.FIXTURE_THREAD ? [threadPath] : [])].map((path, i) => [path, { id: `p${i + 1}`, repo: {} }]),
 );
 const registrySettings = { git: { remote: "", commit_all: null, force_with_lease: false }, access: "", worktree_root: "" };
-const registryList = () => JSON.stringify({ type: "registry.list", projects: [...registered].map(([path, p]) => ({ id: p.id, path, repo: p.repo, ...(ONE_SIDEBAR ? { origin: `git@github.com:mingo023/${path.split("/").at(-1)}.git` } : {}) })), tracked, settings: registrySettings });
+const registryList = () => JSON.stringify({ type: "registry.list", projects: [...registered].map(([path, p]) => ({ id: p.id, path, repo: p.repo, ...(ORIGIN_OWNER ? { origin: projectOrigin(path) } : {}) })), tracked, settings: registrySettings });
 const registryVerb = (f: { type: string; path?: string; repo?: Record<string, unknown>; settings?: typeof registrySettings; tracked?: boolean }) => {
   if (f.type === "project.add" && f.path && !registered.has(f.path)) registered.set(f.path, { id: `p${registered.size + 1}`, repo: f.repo ?? {} });
   else if (f.type === "project.remove" && f.path) registered.delete(f.path);
@@ -1339,6 +1354,7 @@ function statsReading(host: string, procs: boolean) {
 const conns = new Set<Socket>();
 let spawned = 0;
 let claudeUsage = !process.env.FIXTURE_CLAUDE_USAGE_OFF;
+let spread = false;
 const reports = new Map<string, object | undefined>(claudeUsage ? ACCOUNTS.filter(a => a.provider === "claude").map(a => [a.id, "usage" in a ? a.usage : undefined] as const) : []);
 const limits = (session: number, week: number) => ({ ...usage(session, week), models: [{ name: "Sonnet", percent: 32, resetsAt: now + 4 * 1440 * MIN }], extraAvailable: true });
 const backups: Record<string, { provider: string; model: string; effort?: string }[]> = {};
@@ -1359,15 +1375,16 @@ const ops = (c: Socket, first: Buffer) => {
       if (op.op === "status") reply({ ev: "status", status: { hostId: CLOUD_SESSIONS ? "fixture" : undefined, os: "darwin", caps: ["stats.v1"] } });
       if (op.op === "stats") reply({ ev: "stats", id: op.id, stats: statsReading("here", !!op.procs) });
       if (op.op === "accounts" && accountsFails-- > 0) reply({ ev: "error", error: "pocketd is starting" });
-      else if (["accounts", "accounts.usage", "accounts.claudeusage", "accounts.backups"].includes(op.op)) {
+      else if (["accounts", "accounts.usage", "accounts.claudeusage", "accounts.spread", "accounts.backups"].includes(op.op)) {
         if (op.op === "accounts.backups") Object.assign(backups, op.backups);
+        if (op.op === "accounts.spread") spread = op.text === "on";
         if (op.op === "accounts.claudeusage") {
           claudeUsage = op.text === "on";
           if (!claudeUsage) reports.clear();
           else reports.set(op.id || "builtin", limits(23, 51));
         }
         const accounts = ACCOUNTS.map(a => a.provider !== "claude" ? a : { ...a, usage: reports.get(a.id) });
-        reply({ ev: "accounts", accounts, autoSwitch: true, claudeUsage, backups });
+        reply({ ev: "accounts", accounts, autoSwitch: true, claudeUsage, spread, backups });
       }
       if (op.op === "attach") reply({ ev: "snapshot", id: op.id, cols: 140, rows: ROWS, data: Buffer.from(screen(op.id)).toString("base64") });
       if (op.op === "accounts.signin") {
@@ -1395,7 +1412,7 @@ const ops = (c: Socket, first: Buffer) => {
         else reply({ ev: "ok", data: heard().toString("base64") });
         if (op.op === "mic.stop" || op.op === "mic.cancel") micBusy = false;
       }
-      if (process.env.FIXTURE_LOG && ["input", "resize", "spawn", "close", "accounts.signin", "accounts", "accounts.usage", "accounts.claudeusage", "accounts.backups"].includes(op.op))
+      if (process.env.FIXTURE_LOG && ["input", "resize", "spawn", "close", "accounts.signin", "accounts", "accounts.usage", "accounts.claudeusage", "accounts.spread", "accounts.backups"].includes(op.op))
         appendFileSync(process.env.FIXTURE_LOG.replace(/\.jsonl$/, "-terminals.jsonl"), JSON.stringify({ ...op, ...(op.data && { data: Buffer.from(op.data, "base64").toString("latin1") }) }) + "\n");
       // A new terminal (a split, a new tab) is a shell with a prompt; input is echoed back as output.
       if (op.op === "spawn") {
@@ -1692,6 +1709,12 @@ if (process.env.FIXTURE_HOST_FILES) {
           reply({ ev: "exec", code, stdout: Buffer.from(stdout).toString("base64"), stderr: Buffer.from(stderr).toString("base64") });
         } else if (op.op === "exec") {
           const out = hostGit(op.argv);
+          const listing = op.argv.includes("worktree") && op.argv.includes("list");
+          if (listing && process.env.FIXTURE_HOST_TREES === "dropped") return c.destroy();
+          if (listing && process.env.FIXTURE_HOST_TREES === "slow") {
+            setTimeout(() => send({ ev: "exec", stdout: Buffer.from(out ?? "").toString("base64") }), 20_000);
+            continue;
+          }
           reply(out === null ? { ev: "exec", code: 128, stderr: Buffer.from("fatal: not a git repository\n").toString("base64") } : { ev: "exec", stdout: Buffer.from(out).toString("base64") });
         } else if (ONE_SIDEBAR && op.op === "attach") reply({ ev: "snapshot", cols: 140, rows: ROWS, data: "" });
         else if (ONE_SIDEBAR && ["detach", "resize"].includes(op.op)) reply({});

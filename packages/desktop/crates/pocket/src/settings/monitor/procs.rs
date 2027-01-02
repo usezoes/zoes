@@ -5,7 +5,7 @@ use crate::settings::Settings;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use hosts::stats::{Column, Line, ProcRow, hold, lines};
+use hosts::stats::{Column, Line, ProcRow, command_preview, hold, lines};
 use i18n::{t, tf};
 use std::ops::Range;
 use std::rc::Rc;
@@ -155,7 +155,7 @@ fn process_row(r: &ProcRow, line: Line, picked: Option<(u32, i64)>, cx: &mut Con
         .min_w_0()
         .children(guide)
         .child(div().flex_none().text_color(dim).child(r.name.clone()))
-        .child(div().truncate().text_color(TEXT_3).child(r.cmd.clone()));
+        .child(div().truncate().text_color(TEXT_3).child(command_preview(&r.cmd).into_owned()));
     let bar_w = (r.cpu / 100.).clamp(0., 1.);
     let cpu = div()
         .flex()

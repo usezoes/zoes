@@ -14,7 +14,7 @@ extension Image {
 /// Outlines on a 24-unit grid that SF Symbols draws differently or not at all: the design's (page 02), drawn once per
 /// size since iOS can't draw an SVG file.
 enum DesktopIcon: String, CaseIterable {
-    case worktree, branch, commit, prOpen, prMerged, prClosed, prDraft, laptop
+    case worktree, branch, commit, prOpen, prMerged, prClosed, prDraft, laptop, mic
 
     @MainActor private static var drawn: [String: CGImage] = [:]
 
@@ -35,7 +35,7 @@ enum DesktopIcon: String, CaseIterable {
         context.translateBy(x: 0, y: CGFloat(pixels))
         context.scaleBy(x: unit, y: -unit)
         context.setStrokeColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
-        context.setLineWidth(1.5)
+        context.setLineWidth(lineWidth)
         context.setLineCap(.round)
         context.setLineJoin(.round)
         context.addPath(outline.cgPath)
@@ -43,21 +43,32 @@ enum DesktopIcon: String, CaseIterable {
         return context.makeImage()
     }
 
+    private var lineWidth: CGFloat {
+        switch self {
+        case .worktree: 2
+        case .mic: 1.8
+        default: 1.5
+        }
+    }
+
     private var outline: Path {
         var path = Path()
-        func ring(_ x: CGFloat, _ y: CGFloat) { path.addEllipse(in: CGRect(x: x - 2, y: y - 2, width: 4, height: 4)) }
+        func ring(_ x: CGFloat, _ y: CGFloat, radius: CGFloat = 2) {
+            path.addEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+        }
         func line(_ x0: CGFloat, _ y0: CGFloat, _ x1: CGFloat, _ y1: CGFloat) {
             path.move(to: CGPoint(x: x0, y: y0))
             path.addLine(to: CGPoint(x: x1, y: y1))
         }
         switch self {
         case .worktree:
-            path.move(to: CGPoint(x: 11.5, y: 18.5))
-            path.addLine(to: CGPoint(x: 5, y: 18.5))
-            path.addLine(to: CGPoint(x: 5, y: 4))
-            line(5, 9.5, 11.5, 9.5)
-            path.addRoundedRect(in: CGRect(x: 12, y: 7, width: 8, height: 5), cornerSize: CGSize(width: 1.6, height: 1.6))
-            path.addRoundedRect(in: CGRect(x: 12, y: 16, width: 8, height: 5), cornerSize: CGSize(width: 1.6, height: 1.6))
+            ring(6, 6, radius: 3)
+            ring(18, 6, radius: 3)
+            ring(6, 18, radius: 3)
+            line(6, 9, 6, 15)
+            path.arc(to: CGPoint(x: 9, y: 12), radius: 3, clockwise: true)
+            path.addLine(to: CGPoint(x: 15, y: 12))
+            path.arc(to: CGPoint(x: 18, y: 9), radius: 3, clockwise: false)
         case .branch:
             ring(6.5, 5.5)
             ring(6.5, 18.5)
@@ -106,6 +117,14 @@ enum DesktopIcon: String, CaseIterable {
             line(6, 8, 6, 16)
             line(18, 6, 18, 7)
             line(18, 10.5, 18, 12)
+        case .mic:
+            path.addRoundedRect(in: CGRect(x: 8, y: 2, width: 8, height: 12), cornerSize: CGSize(width: 4, height: 4), style: .circular)
+            line(13, 8, 16, 8)
+            path.move(to: CGPoint(x: 4.5, y: 10))
+            path.arc(to: CGPoint(x: 12, y: 17.5), radius: 7.5, clockwise: false)
+            path.arc(to: CGPoint(x: 19.5, y: 10), radius: 7.5, clockwise: false)
+            line(12, 17.5, 12, 22)
+            line(8, 22, 16, 22)
         case .laptop:
             path = LaptopOutline.Shape24().path(in: CGRect(x: 0, y: 0, width: 24, height: 24))
         }

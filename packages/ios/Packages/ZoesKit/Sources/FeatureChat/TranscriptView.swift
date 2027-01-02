@@ -124,13 +124,25 @@ final class Floating {
     var jump = false
 }
 
+/// Where the transcript's links go, kept current by the chat screen.
+@MainActor
+final class TranscriptLinks {
+    private(set) var openLink: (MarkdownLink) -> Void = { _ in }
+    private(set) var openAgent: (_ callId: String) -> Void = { _ in }
+
+    func update(openLink: @escaping (MarkdownLink) -> Void, openAgent: @escaping (_ callId: String) -> Void) {
+        self.openLink = openLink
+        self.openAgent = openAgent
+    }
+}
+
 /// The transcript, bottom-anchored: it follows the tail while at the end, holds a sent prompt at the top while its reply
 /// grows under it, and offers a jump to the end once far from it.
+/// Equatable: the chat screen's other redraws would lay every row out again.
 @MainActor
-struct TranscriptView: View {
+struct TranscriptView: View, Equatable {
     let store: ChatStore
-    let openLink: (MarkdownLink) -> Void
-    let openAgent: (_ callId: String) -> Void
+    let links: TranscriptLinks
     let showDetails: (TurnRef) -> Void
     let showCall: (_ id: String) -> Void
     var startAt: String?
@@ -143,10 +155,16 @@ struct TranscriptView: View {
     @State private var made = Made()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.frozenNow) private var frozenNow
+    @Environment(\.drawerSurface) private var surface
+
+    nonisolated static func == (a: TranscriptView, b: TranscriptView) -> Bool {
+        a.store === b.store && a.links === b.links && a.startAt == b.startAt
+    }
 
     /// The rows, made once per store. Not observed: the list reads their ids and each row its own box.
     private final class Made {
         var rows: TranscriptRows?
+        var openedBeforeRows = false
     }
 
     var body: some View {
@@ -154,7 +172,7 @@ struct TranscriptView: View {
         // Mounted once there are rows, or the loaded chat has none, so the bottom anchor applies to real rows. Rows
         // come first so a mounted list doesn't track `session`, which changes on each streamed word.
         if !transcriptRows.ids.list.isEmpty || (store.folded && !store.hasOlder && store.session.ids.isEmpty) {
-            list
+            if made.openedBeforeRows && surface?.moving == true { Color.clear } else { loaded }
         } else if store.loadFailed {
             Button {
                 Haptics.tap()
@@ -173,8 +191,15 @@ struct TranscriptView: View {
                 .foregroundStyle(Palette.text2.color)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
+            let _ = made.openedBeforeRows = true
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .opacity(surface?.moving == true ? 0 : 1)
         }
+    }
+
+    private var loaded: some View {
+        let _ = made.openedBeforeRows = false
+        return list
     }
 
     @ViewBuilder
@@ -270,7 +295,7 @@ struct TranscriptView: View {
         }
     }
 
-    private var rowActions: RowActions {
+    var rowActions: RowActions {
         RowActions(
             retry: { [store] id in store.retry(id) },
             sendNow: { [store] in store.sendNow() },
@@ -278,8 +303,8 @@ struct TranscriptView: View {
             editFrom: { [store] seq in store.editFrom(seq) },
             showDetails: showDetails,
             showCall: showCall,
-            openLink: openLink,
-            openAgent: openAgent,
+            openLink: { [links] in links.openLink($0) },
+            openAgent: { [links] in links.openAgent($0) },
             reveal: { [store] in store.reveals[$0] })
     }
 

@@ -156,6 +156,19 @@ public enum ChatGallery {
                 .environment(\.frozenNow, Sample.now))
             }
         }
+        // A prompt's image open full screen, over the chat it was sent in.
+        let opened = [false, true].map { dark in
+            GalleryScene(dark ? "chat-image-open-dark" : "chat-image-open", dark: dark) {
+                let path = "/att/horizon.png"
+                let image = attachments[path].flatMap { ZoomableImage.decode($0, maxPixels: ZoomableImage.maxPixels) }
+                return AnyView(NavigationStack {
+                    ChatScreen(store: once("image-open") { wallet(WalletChat.solo) }, machine: "Mingo's MacBook Pro", openLink: { _ in }, live: false)
+                }
+                .modifier(Viewing(viewed: image.map { ViewedImage(id: path, image: $0, name: "horizon.png", radius: Radius.card) }))
+                .environment(\.promptImages, PromptImages(scope: "gallery") { attachments[$0] })
+                .environment(\.frozenNow, Sample.now))
+            }
+        }
         // An HTML file the agent wrote, as its own row: the page drawn in the reply, opening full screen at Preview or Source.
         let writing = [false, true].map { dark in
             GalleryScene(dark ? "chat-html-file-dark" : "chat-html-file", dark: dark) {
@@ -176,7 +189,7 @@ public enum ChatGallery {
                 .environment(\.frozenNow, Sample.now))
             }
         }
-        return design + chats + details + narrow + keyboardUp + subAgents + viewing + writing + files
+        return design + chats + details + narrow + keyboardUp + subAgents + viewing + opened + writing + files
     }
 
     /// A pixel icon's PNG by the name a fixture gives it, as `assets/rocket.png`.
@@ -191,13 +204,13 @@ public enum ChatGallery {
 
     /// Opens tapped images full screen.
     private struct Viewing: ViewModifier {
-        @Namespace private var images
-        @State private var viewed: ViewedImage?
+        @State private var thumbnails = Thumbnails()
+        @State var viewed: ViewedImage?
 
         func body(content: Content) -> some View {
             content
-                .environment(\.imageViewing, ImageViewing(namespace: images) { viewed = $0 })
-                .viewing($viewed, in: images)
+                .environment(\.imageViewing, ImageViewing(thumbnails: thumbnails) { viewed = $0 })
+                .viewing($viewed, from: thumbnails)
         }
     }
 
@@ -262,8 +275,8 @@ public enum ChatGallery {
                 }
                 return s
             },
-            frame("6.6", overlay: .background) { wallet(WalletChat.running(background: 3), goal: goal("paused")) },
-            frame("6.13", overlay: .goal) { wallet(WalletChat.solo, goal: goal("active")) },
+            frame("6.6", work: .background) { wallet(WalletChat.running(background: 3), goal: goal("paused")) },
+            frame("6.13", work: .goal) { wallet(WalletChat.solo, goal: goal("active")) },
             frame("6.14", height: 924) {
                 let s = wallet(WalletChat.solo)
                 s.draft.text = "Also cap the delay at 10s"
@@ -370,7 +383,7 @@ public enum ChatGallery {
     }
 
     @MainActor static func frame(
-        _ id: String, height: CGFloat = 890, dark: Bool = false, overlay: ChatOverlay? = nil,
+        _ id: String, height: CGFloat = 890, dark: Bool = false, overlay: ChatOverlay? = nil, work: WorkSheet? = nil,
         startAt: (@MainActor (ChatStore) -> String?)? = nil, make: @escaping @MainActor () -> ChatStore
     ) -> GalleryScene {
         GalleryScene("d\(id)", size: CGSize(width: 393, height: height), dark: dark) {
@@ -382,8 +395,25 @@ public enum ChatGallery {
                     store: store, machine: "Mingo's MacBook Pro", openLink: { _ in }, live: false, git: host.git.changes(walletCwd), more: more,
                     overlay: overlay, startAt: startAt?(store))
             }
+            .overlay(alignment: .bottom) { if let work { sheet(work, store) } }
             .environment(\.frozenNow, Sample.now)
-            .environment(\.promptImages, attachments))
+            .environment(\.promptImages, PromptImages(scope: "gallery") { attachments[$0] }))
+        }
+    }
+
+    /// Drawn in place: a real sheet has its own window, which the gallery doesn't capture.
+    @MainActor private static func sheet(_ work: WorkSheet, _ store: ChatStore) -> some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.32)
+            Group {
+                switch work {
+                case .goal: if let goal = store.summary?.goal { GoalSheet(store: store, goal: goal) }
+                case .background: BackgroundSheet(store: store) { _ in }
+                }
+            }
+            .frame(height: 280)
+            .background(Palette.bg.color)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: Radius.sheet, topTrailingRadius: Radius.sheet, style: .continuous))
         }
     }
 

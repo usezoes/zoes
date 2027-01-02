@@ -1,15 +1,18 @@
-use super::catalog::{Look, Setting};
+use super::catalog::{Config, Look, Setting};
 use super::cloud::{dotted, icon_tile, tiled_row};
-use super::host::{port_text, tailnet_line};
+use super::host::{parse_port, port_field, port_text, tailnet_line};
+use super::scripted::{Scripted, Takes};
 use super::{Section, Settings, SettingsEvent, action, field_box, footnote, row};
 use crate::desktop::chrome::Confirm;
 use crate::util::now_ms;
+use agents::app_settings::Range;
 use agents::cloud::phone_line;
 use daemon::Device;
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use i18n::{t, tf};
+use store::Store;
 use theme::*;
 
 pub(super) const ROWS: &[Setting] = &[
@@ -25,14 +28,34 @@ pub(super) const ROWS: &[Setting] = &[
         |s, i| s.phone.tailnet = i == 1,
     )
     .hint("Tailnet lets the phone connect from anywhere over Tailscale")
-    .effect(|d, cx| d.set_reach("listen", if d.store.phone.tailnet { "auto" } else { "loopback" }.into(), cx)),
+    .mirrors(listen)
+    .effect(|d, cx| d.load_host(cx))
+    .user_only(),
     Setting::custom("tailscale", "Network", "Tailscale", |d, s, cx| d.tailscale_row(s, cx)).under(|s| s.phone.tailnet),
     Setting::custom("phone-port", "Network", "Port", |d, s, _| d.port_row(s))
         .note(|_| Some(format!("Change it only if another app already uses {}", channel::phone_port())))
         .advanced()
         .resets(|s| if s.phone.port == 0 { channel::phone_port() } else { s.phone.port }.to_string(), |s, defaults| s.phone.port = defaults.phone.port)
-        .effect(|d, cx| d.set_reach("port", port_text(d.store.phone.port), cx)),
+        .scripted(Scripted {
+            get: |s| port_field(s.phone.port),
+            takes: Takes::Number(Range { min: 1024, max: 65535, step: 1, unit: "" }),
+            set: |s, v, _| {
+                s.phone.port = parse_port(v, channel::phone_port())?;
+                Ok(())
+            },
+        })
+        .mirrors(port)
+        .effect(|d, cx| d.load_host(cx))
+        .user_only(),
 ];
+
+fn listen(s: &Store) -> Config {
+    ("listen".into(), if s.phone.tailnet { "auto" } else { "loopback" }.into())
+}
+
+fn port(s: &Store) -> Config {
+    ("port".into(), port_text(s.phone.port))
+}
 
 /// Whether a QR-paired phone counts as connected, and its line: "Last seen 2d · iOS 17.6 · this Mac only".
 fn device_line(d: &Device, now: i64) -> (bool, String) {

@@ -1,0 +1,7 @@
+# A session on devbox opened while devbox's git still lists its worktrees: its chat shows, as pocketd has listed them.
+fixture chat
+env FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=moved FIXTURE_CHAT=host-files FIXTURE_HOST_TREES=slow
+wait 1500
+click #aside-tree://devbox/home/dev/code/app-android-search
+wait 2500
+shot host-session-slow

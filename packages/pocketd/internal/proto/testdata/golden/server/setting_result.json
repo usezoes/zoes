@@ -1,0 +1,39 @@
+{
+  "type": "setting.result",
+  "id": "1",
+  "settings": [
+    {
+      "key": "scrollback",
+      "section": "terminal",
+      "group": "Shell",
+      "label": "Scrollback",
+      "kind": "number",
+      "value": "20000",
+      "default": "10000",
+      "range": {
+        "min": 1000,
+        "max": 100000,
+        "step": 1000,
+        "unit": " lines"
+      }
+    },
+    {
+      "key": "permission-mode",
+      "section": "agents",
+      "group": "New sessions",
+      "label": "Permission mode",
+      "hint": "Full skips every approval",
+      "kind": "choice",
+      "value": "ask",
+      "default": "agents-settings",
+      "options": [
+        "agents-settings",
+        "ask",
+        "edits",
+        "auto",
+        "full"
+      ],
+      "userOnly": true
+    }
+  ]
+}

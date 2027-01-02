@@ -116,9 +116,11 @@ struct IslandBoard: View {
                 }
             }
             .padding(.horizontal, Space.l)
-            .padding(.top, 230)
+            .padding(.top, 200)
             IslandRegion.expanded(states["needs-you-command"]!)
-                .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 16)
+                .padding(.horizontal, 20)
+                .frame(height: IslandRegion.expandedRoom, alignment: .top).clipped()
+                .padding(.top, 37).padding(.bottom, 13)
                 .background(.black, in: RoundedRectangle(cornerRadius: 44, style: .continuous))
                 .padding(.horizontal, 11)
                 .padding(.top, 11)

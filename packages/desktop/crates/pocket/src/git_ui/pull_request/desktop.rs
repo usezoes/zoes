@@ -40,6 +40,7 @@ impl Desktop {
             draft: self.store.git.draft,
             writer: provider_name(&self.store.git.agent),
             minute: (now_ms() / 60_000) as u64,
+            page: None,
             tree,
             branch,
             pr,
@@ -95,6 +96,7 @@ impl Desktop {
             PrEvent::ViewThread(id) => self.view_thread(id, cx),
             PrEvent::DeleteMerged(tree) => self.delete_merged(tree, cx),
             PrEvent::Undo => self.undo_pr(cx),
+            PrEvent::Approve | PrEvent::RequestChanges { .. } | PrEvent::ShowConversation => {}
         }
     }
 
@@ -460,10 +462,9 @@ impl Desktop {
             this.update_in(cx, |d, window, cx| {
                 match res {
                     Ok(out) => {
-                        let url = out.lines().last().unwrap_or_default().trim().to_string();
                         d.prs.edit(&tree, |pr| {
                             if let Some(n) = pr.notes.iter_mut().find(|n| **n == note) {
-                                (n.id, n.url) = (url.rsplit('#').next().unwrap_or("posted").to_string(), url);
+                                n.posted(&out);
                             }
                         });
                         d.prs.expire(&tree, Instant::now());
@@ -471,7 +472,7 @@ impl Desktop {
                     }
                     Err(e) => {
                         d.prs.edit(&tree, |pr| pr.notes.retain(|n| *n != note));
-                        d.pr.update(cx, |p, cx| p.comment_failed(tree, body, &e, window, cx));
+                        d.pr.update(cx, |p, cx| p.comment_failed(tree, body, false, &e, window, cx));
                     }
                 }
                 cx.notify();
@@ -495,7 +496,7 @@ impl Desktop {
         });
         let notice = undo.then(|| {
             let text = if resolved { "Resolved the conversation" } else { "Reopened the conversation" };
-            (text.to_string(), Undo { tree: dir.clone(), thread: thread.clone(), resolved: !resolved })
+            (text.to_string(), Undo { tree: dir.clone(), thread: thread.clone(), resolved: !resolved, account: None })
         });
         self.pr.update(cx, |p, cx| p.resolved(&thread, notice, cx));
         let (argv, gh) = (github::resolve_argv(&thread, resolved), self.gh_in(&dir, cx));
@@ -521,7 +522,7 @@ impl Desktop {
     }
 
     pub(crate) fn undo_pr(&mut self, cx: &mut Context<Self>) {
-        let Some(Undo { tree, thread, resolved }) = self.pr.update(cx, |p, cx| p.take_undo(cx)) else { return };
+        let Some(Undo { tree, thread, resolved, .. }) = self.pr.update(cx, |p, cx| p.take_undo(cx)) else { return };
         self.resolve_in(tree, thread, resolved, false, cx);
     }
 
