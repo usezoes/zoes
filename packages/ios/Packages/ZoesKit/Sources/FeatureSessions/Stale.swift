@@ -12,10 +12,10 @@ struct Stale: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.staleSince, asOf)
-            .task(id: host.link) {
+            .task(id: host.waitingSince) {
                 asOf = nil
-                guard host.link != .online, host.hello != nil, let since = host.offlineSince else { return }
-                let wait = Reachability.reconnectingAfter - Date().timeIntervalSince(since)
+                guard host.link != .online, host.hello != nil, let since = host.offlineSince, let waiting = host.waitingSince else { return }
+                let wait = Reachability.reconnectingAfter - Date().timeIntervalSince(waiting)
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
                 guard !Task.isCancelled else { return }
                 asOf = Int(since.timeIntervalSince1970 * 1000)

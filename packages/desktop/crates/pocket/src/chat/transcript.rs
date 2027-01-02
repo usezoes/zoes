@@ -157,7 +157,6 @@ pub(crate) struct View {
     editing: Option<edit::Editing>,
     /// Where the pointer is on the prompt timeline; its moves redraw only the transcript.
     pub(super) pointer: Entity<timeline::Pointer>,
-    hovered: Entity<meta::Hovered>,
     /// Where the prompt timeline's long tick is sliding.
     pub(super) lit: Option<timeline::Lit>,
     /// Whether the chat has shown what it opened with; text after that streams in.
@@ -271,7 +270,6 @@ impl View {
             sticky_open: None,
             editing: None,
             pointer,
-            hovered: cx.new(|_| meta::Hovered::default()),
             lit: None,
             primed: false,
             at_top,
@@ -1449,8 +1447,7 @@ impl View {
                                 let emit = cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ViewEvent::ShowTurn(seq)));
                                 meta::changed(&id, c.files, c.added, c.removed, emit)
                             });
-                        meta::meta(&id, view.copied(&key), copy(key.clone(), answer(t, turns.clone()), cx), retry, changed, worked, at)
-                            .opacity(if view.hovered.read(cx).is_on(&t.turns[turns.start].id) { 1. } else { 0. })
+                        meta::meta(&id, view.copied(&key), copy(key.clone(), answer(t, turns), cx), retry, changed, worked, at)
                     }
                     None => return div().id(SharedString::from(id)).into_any_element(),
                 },
@@ -1553,21 +1550,8 @@ impl View {
             _ => inner,
         };
 
-        let hovered = view.hovered.clone();
-        let reply = row.turn().filter(|_| !prompt(&row)).map(|turn| t.turns[chat::reply_start(t, turn)].id.clone());
         let element = div()
             .id(SharedString::from(id.clone()))
-            .on_hover({
-                let id = id.clone();
-                move |over, _, cx| {
-                    hovered.update(cx, |h, cx| {
-                        let changed = if *over { h.enter(&id, reply.as_deref()) } else { h.leave(&id) };
-                        if changed {
-                            cx.notify();
-                        }
-                    })
-                }
-            })
             .w_full()
             .flex()
             .justify_center()

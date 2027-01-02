@@ -1010,6 +1010,38 @@ func EmbedsImage(items []proto.Item, path string) bool {
 	})
 }
 
+const imagesHeading = "# Attached images\n\n"
+
+// AttachesImage says whether a prompt of the session ends in a list of attached images holding path, as the apps write it.
+func (t *Timeline) AttachesImage(path string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return AttachesImage(t.items, path)
+}
+
+func AttachesImage(items []proto.Item, path string) bool {
+	return slices.ContainsFunc(items, func(it proto.Item) bool {
+		return it.Kind == "user" && it.ParentToolUseID == "" && slices.Contains(attachedImages(it.Text), path)
+	})
+}
+
+// attachedImages are the paths a prompt ends with under "# Attached images"; none when anything else follows the heading.
+func attachedImages(prompt string) []string {
+	at := strings.LastIndex("\n\n"+prompt, "\n\n"+imagesHeading)
+	if at < 0 {
+		return nil
+	}
+	var paths []string
+	for line := range strings.Lines(prompt[at+len(imagesHeading):]) {
+		path, listed := strings.CutPrefix(strings.TrimRight(line, "\r\n"), "- ")
+		if !listed {
+			return nil
+		}
+		paths = append(paths, path)
+	}
+	return paths
+}
+
 func clamp(out string) string {
 	if len(out) <= proto.ToolOutputLimit {
 		return out

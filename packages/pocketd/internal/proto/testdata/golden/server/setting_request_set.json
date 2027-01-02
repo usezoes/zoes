@@ -1,0 +1,8 @@
+{
+  "type": "setting.request",
+  "id": "s2",
+  "op": "set",
+  "key": "scrollback",
+  "value": "20000",
+  "byAgent": true
+}

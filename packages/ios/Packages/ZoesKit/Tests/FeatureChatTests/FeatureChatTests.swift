@@ -58,9 +58,9 @@ struct FeatureChatTests {
 
     @Test("a background command reads as what it last printed")
     func backgroundCommandLastLine() {
-        #expect(BackgroundTray.lastLine("VITE ready\n  localhost:5173  \n\n") == "localhost:5173")
-        #expect(BackgroundTray.lastLine("\n  \n") == nil)
-        #expect(BackgroundTray.lastLine(nil) == nil)
+        #expect(BackgroundSheet.lastLine("VITE ready\n  localhost:5173  \n\n") == "localhost:5173")
+        #expect(BackgroundSheet.lastLine("\n  \n") == nil)
+        #expect(BackgroundSheet.lastLine(nil) == nil)
     }
 
     @Test("the sample turns do and change what the acceptance table says")
@@ -77,7 +77,7 @@ struct FeatureChatTests {
         let items = ActivityItem.items(work[0])
         guard case .files(_, true, let calls)? = items.dropFirst().first else { return #expect(Bool(false), "edits in a row are one stop") }
         #expect(ActivityItem.paths(calls).map(\.path).count == 3)
-        #expect(work.map { BackgroundTray.lastLine($0.steps.last?.block.call?.output) } == ["12 tests passed", "3 tests passed"])
+        #expect(work.map { BackgroundSheet.lastLine($0.steps.last?.block.call?.output) } == ["12 tests passed", "3 tests passed"])
     }
 
     @Test("a steer under the reply says when the agent reads it")

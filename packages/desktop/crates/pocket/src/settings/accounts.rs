@@ -112,6 +112,16 @@ fn flash_fade(t: f32) -> f32 {
     if t < 0.35 { 1. } else { 1. - (t - 0.35) / 0.65 }
 }
 
+/// What the spread switch says under its title; `unread` is that Zoes may not read the usage of Claude accounts it would choose between.
+fn spread_hint(usable: bool, on: bool, unread: bool) -> &'static str {
+    match (usable, on) {
+        (false, _) => t("Add a second account of the same agent to switch between them"),
+        (true, false) => t("Each uses the account of the agent that starts it. Turn on to send it to the account with the most left."),
+        (true, true) if unread => t("Turn on Claude Code usage access too. Until then, a Claude Code session uses the account of the agent that starts it."),
+        (true, true) => t("Each goes to the account with the most left. A project's own account comes first."),
+    }
+}
+
 fn menu_row(id: impl Into<ElementId>, icon: &str, label: &str, enabled: bool) -> Stateful<Div> {
     ui::menu_row(id, icon, label, None).when(!enabled, |d| d.opacity(0.45).cursor_default())
 }
@@ -310,6 +320,9 @@ impl Settings {
                 policies.push(self.auto_switch_row(m, all, cx));
                 policies.extend(self.backup_rows(m, all, cx));
             }
+            if let Some(on) = m.spread {
+                policies.push(self.spread_row(m, all, on, cx));
+            }
             if let Some(on) = m.claude_usage {
                 policies.push(self.claude_usage_row(m, all, on, cx));
             }
@@ -390,6 +403,23 @@ impl Settings {
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Accounts(AccountsAct::SetAuto { host: host.clone(), on: !on }))))
         });
         let title = self.policy_title(m, named, t("Switch accounts near a limit"));
+        row(title, Some(hint), toggle).min_h(px(57.5))
+    }
+
+    fn spread_row(&self, m: &MachineSide, named: bool, on: bool, cx: &mut Context<Self>) -> Div {
+        let usable = LaunchPick::PROVIDERS.into_iter().any(|p| accounts::shared(&m.list, p));
+        let on = on && usable;
+        let unread = m.claude_usage == Some(false) && accounts::shared(&m.list, "claude");
+        let hint = spread_hint(usable, on, unread);
+        let host = m.host.clone();
+        let id = SharedString::from(format!("accounts-spread-{}", host.as_deref().unwrap_or_default()));
+        let switch = switch(SharedString::from(format!("{id}-switch")), on);
+        let toggle = div().id(id).flex_none().child(switch).when(!usable, |d| d.opacity(0.45)).when(usable, |d| {
+            d.cursor_pointer().on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                cx.emit(SettingsEvent::Accounts(AccountsAct::Op { host: host.clone(), msg: accounts::spread_op(!on) }))
+            }))
+        });
+        let title = self.policy_title(m, named, t("Spread the sessions agents start over accounts"));
         row(title, Some(hint), toggle).min_h(px(57.5))
     }
 
@@ -614,7 +644,7 @@ fn account_menu(id: &SharedString, key: Key, a: &Account, name: String, cx: &mut
 
 #[cfg(test)]
 mod tests {
-    use super::{can_use_for_new, enter_visible, flash_fade, remove_blocked};
+    use super::{can_use_for_new, enter_visible, flash_fade, remove_blocked, spread_hint};
     use crate::accounts::BUILT_IN;
     use daemon::Account;
 
@@ -653,5 +683,13 @@ mod tests {
     fn the_flash_holds_then_fades_out() {
         assert_eq!((flash_fade(0.), flash_fade(0.35), flash_fade(1.)), (1., 1., 0.));
         assert!(flash_fade(0.6) < 1. && flash_fade(0.6) > 0.);
+    }
+
+    #[test]
+    fn spreading_asks_for_usage_access_only_once_it_is_on_without_it() {
+        assert!(spread_hint(true, true, true).starts_with("Turn on Claude Code usage access"));
+        assert!(spread_hint(true, true, false).starts_with("Each goes to the account with the most left"));
+        assert!(spread_hint(true, false, true).starts_with("Each uses the account of the agent"));
+        assert!(spread_hint(false, false, true).starts_with("Add a second account"));
     }
 }

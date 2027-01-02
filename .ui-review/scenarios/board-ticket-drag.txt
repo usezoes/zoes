@@ -1,0 +1,26 @@
+# Only t1 in To do and t3 in Queued match. All six columns keep their positions.
+fixture sessions
+env CAPTURE_WINDOW=1500x900
+board
+click #board-search-field
+type ize
+shot board-drag-before
+# Vertical drags from the right edge must neither queue the ticket nor start it.
+hand-hold 526 170 0 20
+shot board-drag-over-card
+hand-release
+move #board-col-0 #ticket-t1
+hand-hold 526 170 0 150
+shot board-drag-over-space
+hand-release
+move #board-col-0 #ticket-t1
+# Queue it deliberately, then check the empty To do on the left stays put and accepts a drop.
+hand-pan 410 170 220 0
+move #board-col-1 #ticket-t1
+hand-pan 630 170 0 150
+move #board-col-1 #ticket-t1
+hand-hold 630 170 -220 150
+shot board-drag-back
+hand-release
+move #board-col-0 #ticket-t1
+shot board-drag-after

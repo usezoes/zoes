@@ -12,7 +12,10 @@ pub use runner::{Exec, MAX_READ, NotConnected, Output, Runner, Stat, too_large};
 mod diff;
 pub use diff::{Kind, Line, Options, blobs, diff_texts, file_diff, hunk_start, parse, split, texts, words};
 pub use graph::{GraphCommit, Tip, Tips, log_graph, tips};
+mod patch;
+pub use patch::{FilePatch, file_patches};
 mod suggestion;
+pub mod triage;
 pub use suggestion::{Suggested, apply_suggestion, suggested};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -213,7 +216,7 @@ pub struct Worktree {
     pub path: String,
     pub branch: String,
     pub main: bool,
-    /// Zoes made it, whatever folder it is in.
+    /// Zoes made it, whatever folder it is in, or its host's pocketd lists it.
     pub made: bool,
     /// When its folder was made, if known.
     pub created: Option<SystemTime>,
@@ -240,16 +243,17 @@ fn parse_worktrees(out: &str) -> Vec<Worktree> {
         .collect()
 }
 
-/// The repository's checkouts: the main one, then the rest oldest first.
-pub fn worktrees(run: &Runner, cwd: &str) -> Vec<Worktree> {
-    let mut out = parse_worktrees(&git(run, cwd, &["worktree", "list", "--porcelain"]).unwrap_or_default());
+/// The repository's checkouts: the main one, then the rest oldest first; an error where its machine can't be asked.
+pub fn worktrees(run: &Runner, cwd: &str) -> std::io::Result<Vec<Worktree>> {
+    let listed = output(run, cwd, &["worktree", "list", "--porcelain"])?;
+    let mut out = if listed.success() { parse_worktrees(&String::from_utf8_lossy(&listed.stdout)) } else { Vec::new() };
     for w in &mut out {
         w.path = run.place(&w.path);
         w.made = !w.main && marked(run, &w.path);
         w.created = run.stat(&w.path).ok().flatten().and_then(|s| s.created);
     }
     out.sort_by_key(|w| (!w.main, w.created));
-    out
+    Ok(out)
 }
 
 /// Whether pocketd left its marker in `tree`'s git folder, as it does for each worktree it makes (`worktree.Marker`).
@@ -545,7 +549,8 @@ mod tests {
         for name in ["zeta", "alpha", "mid"] {
             add_worktree(r, dir.join(name).to_str().unwrap(), name, "HEAD").unwrap();
         }
-        let names: Vec<String> = worktrees(&Runner::Local, r).iter().map(|w| w.path.rsplit(std::path::is_separator).next().unwrap().to_string()).collect();
+        let names: Vec<String> =
+            worktrees(&Runner::Local, r).unwrap().iter().map(|w| w.path.rsplit(std::path::is_separator).next().unwrap().to_string()).collect();
         assert_eq!(names, ["repo", "zeta", "alpha", "mid"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -557,7 +562,7 @@ mod tests {
         let (repo, side) = (dir.join("repo"), dir.join("side"));
         let r = repo.to_str().unwrap();
         add_worktree(r, side.to_str().unwrap(), "side", "HEAD").unwrap();
-        let paths: Vec<String> = worktrees(&Runner::Local, r).into_iter().map(|w| w.path).collect();
+        let paths: Vec<String> = worktrees(&Runner::Local, r).unwrap().into_iter().map(|w| w.path).collect();
         // git spells out the 8.3 short names a temp folder can have (`RUNNER~1`); so does `canonicalize`.
         let long = |p: &std::path::Path| p.canonicalize().unwrap().to_str().unwrap().trim_start_matches(r"\\?\").to_string();
         assert_eq!(paths, [long(&repo), long(&side)]);
@@ -573,8 +578,15 @@ mod tests {
             add_worktree(r, dir.join(name).to_str().unwrap(), name, "HEAD").unwrap();
         }
         std::fs::write(repo.join(".git/worktrees/ours/anywhere"), "").unwrap();
-        let made: Vec<bool> = worktrees(&Runner::Local, r).iter().map(|w| w.made).collect();
+        let made: Vec<bool> = worktrees(&Runner::Local, r).unwrap().iter().map(|w| w.made).collect();
         assert_eq!(made, [false, true, false]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_git_has_no_worktrees_for_is_an_answer_not_an_error() {
+        let dir = scratch_repo("no-worktrees");
+        assert_eq!(worktrees(&Runner::Local, dir.join("none").to_str().unwrap()).unwrap(), []);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -585,7 +597,7 @@ mod tests {
         let r = repo.to_str().unwrap();
         let offline = Runner::Remote(std::sync::Arc::new(NotConnected));
         assert_eq!(read(&offline, r, true), None);
-        assert!(worktrees(&offline, r).is_empty());
+        assert!(worktrees(&offline, r).is_err());
         assert_eq!(texts(&offline, r, "a"), (String::new(), String::new()));
         assert!(repo.join("a").exists());
         std::fs::remove_dir_all(&dir).unwrap();
@@ -642,7 +654,8 @@ mod tests {
             ("//box/w/near/../../r/.git/worktrees/near/anywhere", ""),
             ("//box/w/theirs/.git", "gitdir: /r/.git/worktrees/theirs\n"),
         ]));
-        let made: Vec<(String, bool)> = worktrees(&Runner::Remote(std::sync::Arc::new(host)), "//box/r").into_iter().map(|w| (w.path, w.made)).collect();
+        let made: Vec<(String, bool)> =
+            worktrees(&Runner::Remote(std::sync::Arc::new(host)), "//box/r").unwrap().into_iter().map(|w| (w.path, w.made)).collect();
         assert_eq!(made, [("//box/r", false), ("//box/w/ours", true), ("//box/w/near", true), ("//box/w/theirs", false)].map(|(p, m)| (p.to_string(), m)));
     }
 

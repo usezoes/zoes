@@ -123,7 +123,6 @@ var patterns = []struct {
 	{"has changed and you have requested strict checking", FailKeyChanged},
 	{"Host key verification failed", FailUnknownKey},
 	{"Permission denied (", FailAuth},
-	{"Bad local forwarding specification", FailPathTooLong},
 	{"too long for Unix domain socket", FailPathTooLong},
 	{"Could not resolve hostname", FailNoSuchHost},
 	{"Connection refused", FailRefused},
@@ -297,7 +296,11 @@ func destination(host Host, command string) []string {
 		dest = t.Addr
 	}
 	// A saved host is read back from disk, so one starting with - must not become an option.
-	return append(out, "--", dest, command)
+	out = append(out, "--", dest)
+	if command != "" {
+		out = append(out, command)
+	}
+	return out
 }
 
 // powershell sends script as -EncodedCommand so cmd.exe, the account's default ssh shell, never meets its quoting.
@@ -364,11 +367,15 @@ func tcpForward(local string, port int) ([]string, error) {
 }
 
 func forward(local, home, homeDirName string) ([]string, error) {
-	remote := strings.TrimRight(home, "/") + "/" + homeDirName + "/pocketd.sock"
+	remote := remoteSocket(home, homeDirName)
 	if len(local) > maxSocketPath || len(remote) > maxSocketPath {
 		return nil, &SSHError{FailPathTooLong}
 	}
 	return forwardOptions(local + ":" + remote), nil
+}
+
+func remoteSocket(home, homeDirName string) string {
+	return strings.TrimRight(home, "/") + "/" + homeDirName + "/pocketd.sock"
 }
 
 func forwardOptions(spec string) []string {

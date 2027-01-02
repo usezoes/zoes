@@ -4,7 +4,7 @@ use crate::ids::PAIR;
 use crate::linklog::LinkLog;
 use crate::resend::{Resend, is_prompt};
 use crate::timelines::Timelines;
-use crate::{Event, Outbox, cloud, hosts, queue};
+use crate::{Event, Outbox, app_settings, cloud, hosts, queue};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -72,9 +72,15 @@ pub fn connect_with(sock: &Path, token: Option<String>, peer: Peer, log: Option<
 
 // Only the long-lived reader below dispatches browser requests, this Mac's
 // agents' and a host's. One-shot lookups use hello directly and must never
-// become a browser route.
+// become a browser route. Nor may they take setting requests, which only this
+// Mac's pocketd may send.
 fn serving_hello(token: Option<&str>, peer: Peer) -> Value {
     let mut message = hello(token, peer);
+    if peer == Peer::ThisMac
+        && let Some(caps) = message["caps"].as_array_mut()
+    {
+        caps.push(json!(app_settings::CAP));
+    }
     if peer != Peer::Cloud
         && cfg!(any(feature = "browser", target_os = "windows", target_os = "macos"))
         && let Some(caps) = message["caps"].as_array_mut()
@@ -82,6 +88,10 @@ fn serving_hello(token: Option<&str>, peer: Peer) -> Value {
         caps.push(json!("browser.v1"));
     }
     message
+}
+
+fn offers(hello: &Value, cap: &str) -> bool {
+    hello["caps"].as_array().is_some_and(|caps| caps.iter().any(|v| v == cap))
 }
 
 pub(crate) fn hello(token: Option<&str>, peer: Peer) -> Value {
@@ -251,10 +261,16 @@ pub(crate) fn serve<S: Socket>(
         let Ok(mut f) = serde_json::from_str::<Frame>(&raw) else { continue };
         match f.kind.as_str() {
             "browser.request" => {
-                if hello["caps"].as_array().is_some_and(|caps| caps.iter().any(|v| v == "browser.v1"))
+                if offers(hello, "browser.v1")
                     && let Ok(request) = serde_json::from_str(&raw)
                 {
                     carry.report(tx, vec![Event::Browser(request)])?;
+                }
+                continue;
+            }
+            "setting.request" => {
+                if offers(hello, app_settings::CAP) {
+                    carry.report(tx, Vec::from_iter(app_settings::decode(&f.kind, &raw)))?;
                 }
                 continue;
             }
@@ -576,7 +592,7 @@ mod tests {
     #[test]
     fn browser_requests_come_from_this_mac_and_hosts_and_require_an_in_app_browser() {
         let mut local = CAPS.to_vec();
-        local.extend(["cloud.v1", "sandbox.v1"]);
+        local.extend(["cloud.v1", "sandbox.v1", "desktop-settings.v1"]);
         if cfg!(any(feature = "browser", target_os = "windows", target_os = "macos")) {
             local.push("browser.v1");
         }
@@ -587,6 +603,15 @@ mod tests {
         for peer in [Peer::ThisMac, Peer::Host] {
             assert!(!offers(hello(None, peer)), "a one-shot lookup takes no requests");
         }
+    }
+
+    #[test]
+    fn only_this_macs_pocketd_may_ask_for_a_setting() {
+        assert!(offers(&serving_hello(None, Peer::ThisMac), app_settings::CAP));
+        for peer in [Peer::Host, Peer::Cloud] {
+            assert!(!offers(&serving_hello(None, peer), app_settings::CAP));
+        }
+        assert!(!offers(&hello(None, Peer::ThisMac), app_settings::CAP), "a one-shot lookup takes no requests");
     }
 
     #[test]

@@ -48,6 +48,10 @@ struct Destination: View {
         }
     }
 
+    static let skillMenu = SkillMenu { rows, room, pick in AnyView(SkillSuggestList(rows: rows, room: room, pick: pick)) }
+
+    static func sentPrompt(_ text: String, _ images: [ChatStore.Attachment]) -> AnyView { AnyView(SentPrompt(text: text, images: images)) }
+
     @ViewBuilder
     static func screen(
         _ route: Route, _ host: HostModel, open: @escaping @MainActor (Route) -> Void, leave: @escaping @MainActor (String) -> Void,
@@ -57,8 +61,7 @@ struct Destination: View {
         case .sessions, .project, .trees, .worktree, .local, .automations:
             SessionsView(host: host, route: route, open: open, leave: leave)
         case .newSession, .starting:
-            NewSessionScreen(host: host, route: route, picked: picked) { text, images in AnyView(SentPrompt(text: text, images: images)) }
-                .environment(\.skillMenu, SkillMenu { rows, room, pick in AnyView(SkillSuggestList(rows: rows, room: room, pick: pick)) })
+            NewSessionScreen(host: host, route: route, picked: picked, sent: sentPrompt).environment(\.skillMenu, skillMenu)
         case .chat(_, let agentId):
             ChatView(
                 host: host, agentId: agentId,
@@ -80,10 +83,9 @@ struct Destination: View {
     }
 
     /// The root of a section for a Mac, its sessions narrowed to `tree` if given; a Mac whose link ended shows why instead.
-    /// With `upNext`, a Mac's sessions leave out its projects, as the iPad's sidebar holds them.
     @ViewBuilder
     static func root(
-        _ tab: Tab, host: HostModel?, app: AppModel, allMachines: Bool = false, tree: Route? = nil, upNext: Bool = false, pair: @escaping @MainActor () -> Void,
+        _ tab: Tab, host: HostModel?, app: AppModel, allMachines: Bool = false, tree: Route? = nil, pair: @escaping @MainActor () -> Void,
         open: @escaping @MainActor (Route) -> Void, leave: @escaping @MainActor (String) -> Void
     ) -> some View {
         switch tab {
@@ -94,9 +96,7 @@ struct Destination: View {
                 if host.reachability(at: .now).isFinal {
                     EndedView(app: app, host: host)
                 } else if allMachines {
-                    SessionsView.allMachines(app.sessionHosts, host: host, sidebar: upNext, open: open)
-                } else if upNext && tree == nil {
-                    UpNextList(host: host, open: open)
+                    SessionsView.allMachines(app.sessionHosts, host: host, open: open)
                 } else {
                     SessionsView(host: host, route: tree ?? .sessions(mac: host.mac), open: open, leave: leave)
                 }

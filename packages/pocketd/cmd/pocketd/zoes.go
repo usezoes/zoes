@@ -36,6 +36,10 @@ func zoesUsage() string {
        zoes ticket update [--title <text>] [--provider <agent>] [--base <branch>] [--prompt <text|->] <id>
        zoes ticket delete <id>
        zoes host add [--name <text>] [--json] <ssh-alias>
+       zoes setting list [--json] [<word>...]
+       zoes setting get [--json] <key>
+       zoes setting set <key> <value>
+       zoes setting reset <key>
 <agent> is ` + strings.Join(providers.IDs(), "|")
 }
 
@@ -103,6 +107,14 @@ func zoes(args []string, stdout io.Writer) (int, error) {
 		return 0, ticketDeleteCmd(flags, rest)
 	case "host add":
 		return 0, hostAddCmd(flags, rest, stdout)
+	case "setting list":
+		return 0, settingListCmd(flags, rest, stdout)
+	case "setting get":
+		return 0, settingGetCmd(flags, rest, stdout)
+	case "setting set":
+		return 0, settingSetCmd(rest, stdout)
+	case "setting reset":
+		return 0, settingResetCmd(flags, rest, stdout)
 	}
 	return 0, errUsage
 }

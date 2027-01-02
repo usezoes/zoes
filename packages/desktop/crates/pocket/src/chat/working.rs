@@ -2,7 +2,7 @@ use super::shimmer::shimmer;
 use gpui_kit::*;
 use theme::*;
 
-pub(super) fn format_elapsed(secs: i64) -> String {
+pub(crate) fn format_elapsed(secs: i64) -> String {
     let secs = secs.max(0);
     match secs {
         0..60 => format!("{secs}s"),

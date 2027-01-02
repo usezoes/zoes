@@ -91,7 +91,7 @@ impl Composer {
     }
 
     pub(crate) fn frame(&mut self, textarea: Textarea, f: Frame, cx: &mut Context<Self>) -> Div {
-        let Frame { project, typing, chips, attachments, pills, cards, trailing, voice, hint, send } = f;
+        let Frame { project, typing, chips, attachments, cards, trailing, voice, hint, send } = f;
         let (prompt, search, menu, slider) = (self.prompt.clone(), self.search.clone(), self.draft.menu, self.draft.slider.clone());
         let remove = |id: ElementId, take: fn(&mut Draft, usize), i: usize| {
             file_card::remove_button(
@@ -103,7 +103,7 @@ impl Composer {
             )
         };
         let draft = &self.draft;
-        let attached = (!pills.is_empty() || draft.has_attachments()).then(|| {
+        let attached = draft.has_attachments().then(|| {
             let images = draft
                 .images
                 .iter()
@@ -116,9 +116,9 @@ impl Composer {
                     i,
                 ))
             });
-            file_card::attachment_strip().children(pills).children(images).children(files)
+            file_card::attachment_strip().children(images).children(files)
         });
-        let textarea = pills::with_pills(textarea).appearance(false).text_size(px(INPUT_TEXT_SIZE)).line_height(px(INPUT_LINE_HEIGHT)).on_paste({
+        let textarea = textarea.appearance(false).text_size(px(INPUT_TEXT_SIZE)).line_height(px(INPUT_LINE_HEIGHT)).on_paste({
             let (this, prompt, attachments) = (cx.weak_entity(), prompt.clone(), attachments.to_path_buf());
             move |item, window, cx| paste_in(&this, &prompt, &attachments, item, window, cx)
         });
@@ -147,6 +147,7 @@ impl Composer {
             let from = std::iter::once(search.read(cx).focus_handle(cx)).chain(slider.borrow().focus.clone()).collect();
             hand_focus(from, prompt.read(cx).focus_handle(cx))
         });
+        let input = crate::chat::composer::voice::hinted(div().child(textarea).child(marks_overlay(prompt.clone())), hint, prompt.read(cx).value().is_empty());
         frame(typing)
             .children(handoff)
             .on_mouse_down(MouseButton::Left, {
@@ -155,11 +156,7 @@ impl Composer {
             })
             .children(cards)
             .children(attached)
-            .child(prompt_text().child(crate::chat::composer::voice::hinted(
-                div().child(textarea).child(marks_overlay(prompt.clone())),
-                hint,
-                prompt.read(cx).value().is_empty(),
-            )))
+            .child(prompt_text().child(input))
             .child(bar)
     }
 
@@ -185,7 +182,6 @@ pub(crate) struct Frame<'a> {
     pub(crate) typing: bool,
     pub(crate) chips: &'a Chips,
     pub(crate) attachments: &'a Path,
-    pub(crate) pills: Vec<AnyElement>,
     /// Cards above the prompt, such as the Board tickets it starts.
     pub(crate) cards: Vec<AnyElement>,
     pub(crate) trailing: Vec<AnyElement>,

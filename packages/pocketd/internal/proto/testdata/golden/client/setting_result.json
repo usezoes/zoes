@@ -1,0 +1,1 @@
+{"type":"setting.result","id":"s2","settings":[{"key":"scrollback","section":"terminal","group":"Shell","label":"Scrollback","kind":"number","value":"20000","default":"10000","range":{"min":1000,"max":100000,"step":1000,"unit":" lines"}}]}

@@ -1781,6 +1781,7 @@ dependencies = [
  "ring",
  "tempfile",
  "tinyasr",
+ "unicode-segmentation",
  "ureq",
 ]
 

@@ -70,32 +70,37 @@ struct CredentialsTests {
 struct RevivalTests {
     @Test("a path with no route does nothing, so airplane mode causes no redial churn")
     func unsatisfiedPath() {
-        #expect(Revival.onPath(online: false, satisfied: false, interfacesChanged: true) == .none)
-        #expect(Revival.onPath(online: true, satisfied: false, interfacesChanged: true) == .none)
+        #expect(Revival.onPath(online: false, satisfied: false, carrierGone: true) == .none)
+        #expect(Revival.onPath(online: true, satisfied: false, carrierGone: true) == .none)
     }
 
-    @Test("an online link whose interfaces changed dials afresh, and one whose didn't is only pinged")
+    @Test("an online link whose own interface left dials afresh, and one is only pinged when others came or went")
     func onlineOnPath() {
-        #expect(Revival.onPath(online: true, satisfied: true, interfacesChanged: true) == .redial)
-        #expect(Revival.onPath(online: true, satisfied: true, interfacesChanged: false) == .verify)
+        #expect(Revival.onPath(online: true, satisfied: true, carrierGone: true) == .redial)
+        #expect(Revival.onPath(online: true, satisfied: true, carrierGone: false) == .verify)
     }
 
     @Test("a route back to an offline link dials now")
     func offlineOnPath() {
-        #expect(Revival.onPath(online: false, satisfied: true, interfacesChanged: false) == .reconnect)
-        #expect(Revival.onPath(online: false, satisfied: true, interfacesChanged: true) == .reconnect)
+        #expect(Revival.onPath(online: false, satisfied: true, carrierGone: false) == .reconnect)
+        #expect(Revival.onPath(online: false, satisfied: true, carrierGone: true) == .reconnect)
     }
 
     @Test("an online link comes back from more than thirty seconds away with a fresh dial, and from less with a ping")
     func foreground() {
-        #expect(Revival.onForeground(online: true, away: .seconds(31)) == .redial)
-        #expect(Revival.onForeground(online: true, away: .seconds(30)) == .verify)
-        #expect(Revival.onForeground(online: true, away: .zero) == .verify)
+        #expect(Revival.onForeground(online: true, away: .seconds(31), quiet: .seconds(40)) == .redial)
+        #expect(Revival.onForeground(online: true, away: .seconds(30), quiet: .seconds(40)) == .verify)
+        #expect(Revival.onForeground(online: true, away: .zero, quiet: .seconds(40)) == .verify)
+    }
+
+    @Test("a socket that came up since the app returned is kept, however long the app was away")
+    func freshSocketInFront() {
+        #expect(Revival.onForeground(online: true, away: .seconds(600), quiet: .milliseconds(200)) == .verify)
     }
 
     @Test("an offline link dials now when the app comes back, however long it was away")
     func offlineForeground() {
-        #expect(Revival.onForeground(online: false, away: .zero) == .reconnect)
-        #expect(Revival.onForeground(online: false, away: .seconds(60)) == .reconnect)
+        #expect(Revival.onForeground(online: false, away: .zero, quiet: .seconds(40)) == .reconnect)
+        #expect(Revival.onForeground(online: false, away: .seconds(60), quiet: .seconds(40)) == .reconnect)
     }
 }

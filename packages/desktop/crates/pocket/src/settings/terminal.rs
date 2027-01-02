@@ -1,5 +1,6 @@
 use super::appearance::{FontMenu, font_row, monospaced};
 use super::catalog::{Look, Setting};
+use super::scripted::{Scripted, Takes};
 use super::{Settings, SettingsEvent, action, field_box, row};
 use crate::desktop::Desktop;
 use crate::terminal_view::surface::Metrics;
@@ -38,6 +39,7 @@ const LINK_CLICKS: [&str; 2] = [if cfg!(target_os = "macos") { "⌘-click" } els
 
 pub(super) const ROWS: &[Setting] = &[
     Setting::custom("terminal-font", "Text", "Font", |d, s, cx| font_row(d, s, &FONT, cx))
+        .scripted(Scripted { get: |s| FONT.key(s), takes: Takes::Text, set: |s, v, known| FONT.pick(s, v, known) })
         .resets(|s| FONT.name(s), |s, d| s.terminal.font = d.terminal.font.clone()),
     Setting::stepper("terminal-size", "Text", "Size", (9, 24, 1), " pt", |s| s.terminal.size, |s, n| s.terminal.size = n),
     Setting::stepper("line-height", "Text", "Line height", (100, 200, 10), "%", |s| s.terminal.line_height, |s, n| s.terminal.line_height = n).advanced(),
@@ -83,7 +85,8 @@ pub(super) const ROWS: &[Setting] = &[
     .hint("Leave off if you type characters like @ or € with Option"),
     Setting::switch("copy-on-select", "Keyboard & mouse", "Copy on select", |s| s.terminal.copy_on_select, |s, on| s.terminal.copy_on_select = on),
     Setting::switch("confirm-paste", "Keyboard & mouse", "Confirm multi-line paste", |s| s.terminal.confirm_paste, |s, on| s.terminal.confirm_paste = on)
-        .hint("Asks before pasting text that would run several commands"),
+        .hint("Asks before pasting text that would run several commands")
+        .user_only(),
     Setting::choice(
         "link-click",
         "Keyboard & mouse",
@@ -94,14 +97,27 @@ pub(super) const ROWS: &[Setting] = &[
         |s, i| s.terminal.click_opens_links = i == 1,
     ),
     Setting::choice("shell", "Shell", "Shell", &["Login shell", "Custom"], Look::Segmented, |s| s.terminal.shell as usize, |s, i| s.terminal.shell = SHELLS[i])
-        .note(|_| Some(format!("Login shell is {}{SHELL_SOURCE}", daemon::login_shell()))),
-    Setting::custom("shell-path", "Shell", "Shell path", shell_path).under(|s| s.terminal.shell == Shell::Custom).resets(
-        |s| if s.terminal.shell_path.is_empty() { "Not set".into() } else { crate::util::tilde(&s.terminal.shell_path) },
-        |s, from| s.terminal.shell_path = from.terminal.shell_path.clone(),
-    ),
+        .note(|_| Some(format!("Login shell is {}{SHELL_SOURCE}", daemon::login_shell())))
+        .user_only(),
+    Setting::custom("shell-path", "Shell", "Shell path", shell_path)
+        .under(|s| s.terminal.shell == Shell::Custom)
+        .resets(
+            |s| if s.terminal.shell_path.is_empty() { "Not set".into() } else { crate::util::tilde(&s.terminal.shell_path) },
+            |s, from| s.terminal.shell_path = from.terminal.shell_path.clone(),
+        )
+        .scripted(Scripted {
+            get: |s| s.terminal.shell_path.clone(),
+            takes: Takes::Checked(|path| shell_problem(path, runs).filter(|_| !path.is_empty()).map_or(Ok(()), Err)),
+            set: |s, v, _| {
+                s.terminal.shell_path = v.into();
+                Ok(())
+            },
+        })
+        .user_only(),
     Setting::text("shell-args", "Shell", "Arguments", "--login", |s| s.terminal.shell_args.clone(), |s, v| s.terminal.shell_args = v)
         .hint("Split at spaces")
-        .under(|s| s.terminal.shell == Shell::Custom),
+        .under(|s| s.terminal.shell == Shell::Custom)
+        .user_only(),
     Setting::switch("confirm-close", "Shell", "Confirm before closing a terminal in use", |s| s.terminal.confirm_close, |s, on| s.terminal.confirm_close = on)
         .hint("When a command other than the shell has it"),
     Setting::stepper("scrollback", "Shell", "Scrollback", (1_000, 100_000, 1_000), " lines", |s| s.terminal.scrollback, |s, n| s.terminal.scrollback = n)
@@ -173,7 +189,7 @@ pub(super) struct Swatch {
 }
 
 /// `#RRGGBB` or `RRGGBB` as 0xRRGGBB.
-fn parse_hex(text: &str) -> Option<u32> {
+pub(super) fn parse_hex(text: &str) -> Option<u32> {
     let hex = text.trim().trim_start_matches('#');
     (hex.len() == 6).then(|| u32::from_str_radix(hex, 16).ok()).flatten()
 }

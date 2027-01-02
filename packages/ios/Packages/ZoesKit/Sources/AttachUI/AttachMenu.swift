@@ -72,9 +72,10 @@ public struct AttachButtons: View {
 public enum AttachMenu {
     public typealias Attach = (_ data: Data, _ name: String, _ thumbnail: Data?) -> Void
 
-    static func add(ext: String, _ load: @escaping @Sendable () -> Data?, to attach: @escaping Attach, unreadable: @escaping () -> Void = {}) {
+    @discardableResult
+    static func add(ext: String, _ load: @escaping @Sendable () -> Data?, to attach: @escaping Attach, unreadable: @escaping () -> Void = {}) -> Task<Void, Never> {
         let name = "\(UUID().uuidString.prefix(8)).\(ext)"
-        Task {
+        return Task {
             let loaded = await Task.detached(priority: .userInitiated) { () -> (Data, Data?)? in
                 guard let data = load() else { return nil }
                 return (data, Thumbnail.make(data))
@@ -98,7 +99,6 @@ private struct AttachPickers: ViewModifier {
     let attach: AttachMenu.Attach
     let unreadable: () -> Void
     #if os(iOS)
-        @State private var photos: [PhotosPickerItem] = []
         @State private var sources = AttachSource.available
         @Environment(\.scenePhase) private var scenePhase
     #endif
@@ -109,21 +109,8 @@ private struct AttachPickers: ViewModifier {
                 .environment(\.attachSources, sources)
                 .onChange(of: scenePhase) { _, _ in sources = AttachSource.available }
                 .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in sources = AttachSource.available }
-                .photosPicker(isPresented: shows(.photos), selection: $photos, maxSelectionCount: 4, matching: .images)
-                .onChange(of: photos) { _, items in
-                    guard !items.isEmpty else { return }
-                    photos = []
-                    for item in items {
-                        let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-                        Task { @MainActor in
-                            guard let data = try? await item.loadTransferable(type: Data.self) else { return unreadable() }
-                            add(ext: ext) { data }
-                        }
-                    }
-                }
-                .fullScreenCover(isPresented: shows(.camera)) {
-                    CameraPicker { image in add(ext: "jpg") { image.jpegData(compressionQuality: 0.85) } }.ignoresSafeArea()
-                }
+                .sheet(isPresented: shows(.photos)) { PhotosSheet(add: add(photos:)) }
+                .sheet(isPresented: shows(.camera)) { CameraSheet { photo in add(ext: "jpg") { photo } } }
                 .fileImporter(isPresented: shows(.file), allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
                     guard case .success(let urls) = result else { return unreadable() }
                     for url in urls {
@@ -148,6 +135,21 @@ private struct AttachPickers: ViewModifier {
         Binding(get: { source == s }, set: { if !$0, source == s { source = nil } })
     }
 
+    #if os(iOS)
+        private func add(photos: [PhotosPickerItem]) {
+            Task {
+                for item in photos {
+                    let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+                    guard let data = try? await item.loadTransferable(type: Data.self) else {
+                        unreadable()
+                        continue
+                    }
+                    await AttachMenu.add(ext: ext, { data }, to: attach, unreadable: unreadable).value
+                }
+            }
+        }
+    #endif
+
     private func add(ext: String, _ load: @escaping @Sendable () -> Data?) {
         AttachMenu.add(ext: ext, load, to: attach, unreadable: unreadable)
     }
@@ -159,7 +161,10 @@ extension AttachMenu {
         static func pasteClipboard(to attach: @escaping Attach) {
             let board = UIPasteboard.general
             for (type, ext) in [(UTType.jpeg, "jpg"), (.png, "png")] {
-                if let data = board.data(forPasteboardType: type.identifier) { return add(ext: ext, { data }, to: attach) }
+                if let data = board.data(forPasteboardType: type.identifier) {
+                    add(ext: ext, { data }, to: attach)
+                    return
+                }
             }
             guard let image = board.image else { return }
             add(ext: "jpg", { image.jpegData(compressionQuality: 0.85) }, to: attach)

@@ -157,6 +157,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case cloudDeleteAccount
     case cloudDevices
     case cloudRevoke(ClientMessage.CloudRevoke)
+    case settingRequest(SettingRequest)
+    case settingResult(SettingResult)
 
     public init(from decoder: any Decoder) throws {
         switch try decoder.container(keyedBy: TypeKey.self).decode(String.self, forKey: .type) {
@@ -317,6 +319,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "cloud.deleteAccount": self = .cloudDeleteAccount
         case "cloud.devices": self = .cloudDevices
         case "cloud.revoke": self = .cloudRevoke(try ClientMessage.CloudRevoke(from: decoder))
+        case "setting.request": self = .settingRequest(try SettingRequest(from: decoder))
+        case "setting.result": self = .settingResult(try SettingResult(from: decoder))
         case let type: throw malformed(decoder, "unknown message type \(type)")
         }
     }
@@ -466,6 +470,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .cloudLogin(let m): try m.encode(to: encoder)
         case .cloudRoute(let m): try m.encode(to: encoder)
         case .cloudRevoke(let m): try m.encode(to: encoder)
+        case .settingRequest(let m): try m.encode(to: encoder)
+        case .settingResult(let m): try m.encode(to: encoder)
         case .cloudStatus, .cloudCancel, .cloudLogout, .cloudMachines, .cloudDeleteAccount, .cloudDevices: break
         }
     }
@@ -629,6 +635,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .cloudDeleteAccount: "cloud.deleteAccount"
         case .cloudDevices: "cloud.devices"
         case .cloudRevoke: "cloud.revoke"
+        case .settingRequest: "setting.request"
+        case .settingResult: "setting.result"
         }
     }
 }

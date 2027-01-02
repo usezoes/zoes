@@ -123,10 +123,16 @@ func ReadLinked(full string, max int, whole bool) (proto.FsRead, error) {
 }
 
 // ReadImage is the preview of the image at the absolute path full, wherever it is; the caller has checked a session's
-// reply embeds it. Any other file is outside_tree.
+// reply embeds it or its prompt attached it. Any other file is outside_tree.
 func ReadImage(full string) (proto.FsRead, error) {
 	if _, image := imageMime(full); !image || !filepath.IsAbs(full) {
 		return proto.FsRead{}, errOutsideTree
+	}
+	// A link named like an image must not show another file.
+	if target, err := filepath.EvalSymlinks(full); err == nil {
+		if _, image := imageMime(target); !image {
+			return proto.FsRead{}, errOutsideTree
+		}
 	}
 	return Read(full, full, 0, false), nil
 }
@@ -152,11 +158,11 @@ func decode(data []byte, cut bool) (string, bool) {
 }
 
 // imageMime is the mime of an image fs.read sends as bytes (preview.rs
-// image_format, less svg, which goes as text).
+// image_format, less svg, which goes as text, and with heic, which the phones upload and draw).
 func imageMime(name string) (string, bool) {
 	m, ok := map[string]string{
 		".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
-		".webp": "image/webp", ".bmp": "image/bmp", ".ico": "image/x-icon",
+		".webp": "image/webp", ".heic": "image/heic", ".bmp": "image/bmp", ".ico": "image/x-icon",
 	}[strings.ToLower(path.Ext(name))]
 	return m, ok
 }

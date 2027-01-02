@@ -13,6 +13,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use theme::*;
 
+/// Too short to feel, yet long enough that a pointer only crossing a chip opens no card.
+const PEEK_DELAY: Duration = Duration::from_millis(80);
+
 /// A GitHub pull request, as a URL names it.
 #[derive(Clone, Debug, PartialEq)]
 struct PrRef {
@@ -180,7 +183,8 @@ impl MarkdownPlugin for PrLinks {
         let hover = HoverCard::new(SharedString::from(format!("pr-peek-{}", link.url)))
             // Above the chip: a PR link mostly sits in the latest reply, just over the composer.
             .anchor(Anchor::BottomLeft)
-            .open_delay(Duration::from_millis(350))
+            .open_delay(PEEK_DELAY)
+            .close_delay(PEEK_DELAY)
             .trigger(chip)
             .content(move |_, _, _| div().id("pr-peek").pb(px(6.)).child(ui::menu_in("pr-peek-in", card::card(&peeks[i], open, url, view))));
         Some(InlineElement::new(hover).with_baseline(baseline))
@@ -199,7 +203,7 @@ mod tests {
 
     fn failing() -> Pr {
         let thread = Thread { id: "t1".into(), comments: vec![Comment { body: "Rename this".into(), ..Comment::default() }], ..Thread::default() };
-        Pr { runs: vec![Check { name: "test".into(), outcome: Outcome::Failed, url: String::new() }], threads: vec![thread], ..Pr::default() }
+        Pr { runs: vec![Check { name: "test".into(), outcome: Outcome::Failed, url: String::new(), job: None }], threads: vec![thread], ..Pr::default() }
     }
 
     #[test]

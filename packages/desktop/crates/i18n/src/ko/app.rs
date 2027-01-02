@@ -14,6 +14,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Go to Activity", "활동으로 이동"),
     ("Go to Board", "보드로 이동"),
     ("Go to Automations", "자동화로 이동"),
+    ("Go to Pull requests", "풀 리퀘스트로 이동"),
     ("New session", "새 세션"),
     ("Sessions", "세션"),
     ("Active sessions", "활성 세션"),

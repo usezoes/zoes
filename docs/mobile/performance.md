@@ -72,7 +72,7 @@ The gains are in what the phone waits on, not frame time. `SLOWLINK=1 swift test
 | 128 kbps | 500 items, 468 KB | never: the 20 s timeout drops the reply | 80 items, 74 KB | 4933 ms |
 | Back out and into the same chat, 256 kbps | | 15130 ms (a new store fetches again) | | 0 ms (the kept store) |
 
-`UIBENCH_CYCLES=n` makes `chat-reopen` push and pop n times, after three idle seconds for a sampler to attach, and the IOSBENCH line then times the frame each push and pop lands in; `UIBENCH_ROOT=home` pushes from the Home screen instead of a bare root. Over 20 cycles (Release, iPhone simulator, 500 items, thread CPU of the main thread):
+`UIBENCH_CYCLES=n` makes `chat-reopen` push and pop n times, after three idle seconds for a sampler to attach, and the IOSBENCH line then times the frame each push and pop lands in; `UIBENCH_ROOT=home` pushes from the phone's root screen instead of a bare root. Over 20 cycles (Release, iPhone simulator, 500 items, thread CPU of the main thread):
 
 | | First push | Later pushes, p50 / max | Pops, p50 / max |
 |---|---|---|---|

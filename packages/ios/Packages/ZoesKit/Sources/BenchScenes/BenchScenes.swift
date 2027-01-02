@@ -295,7 +295,7 @@ public enum BenchScenes {
             marks = ProcessInfo.processInfo.environment["UIBENCH_PREWARM"] != nil ? [60: "prewarm"] : [:]
             for n in 0..<cycles { (marks[180 + n * 92], marks[180 + n * 92 + 46]) = ("push", "pop") }
         }
-        // `UIBENCH_ROOT=home`: pushed from the Home screen, as the app is, so the first push doesn't also pay for first text.
+        // `UIBENCH_ROOT=home`: pushed from the New session screen, as the app is, so the first push doesn't also pay for first text.
         let home = ProcessInfo.processInfo.environment["UIBENCH_ROOT"] == "home"
         return Screen(view: AnyView(BenchStack(host: host, nav: nav, home: home)), updates: updates, marks: marks)
     }

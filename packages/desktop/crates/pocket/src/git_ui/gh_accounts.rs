@@ -106,7 +106,7 @@ impl GhAccounts {
         true
     }
 
-    fn gh(&self, account: Option<String>) -> Gh {
+    pub(crate) fn gh(&self, account: Option<String>) -> Gh {
         Gh { account, tokens: self.tokens.clone() }
     }
 }
@@ -138,6 +138,10 @@ pub(crate) struct Gh {
 }
 
 impl Gh {
+    pub(crate) fn acting(&self, login: &str) -> Gh {
+        Gh { account: Some(login.to_string()), tokens: self.tokens.clone() }
+    }
+
     pub(crate) fn account(&self) -> Option<&str> {
         self.account.as_deref()
     }
@@ -146,11 +150,17 @@ impl Gh {
     pub(crate) fn run(&self, argv: &[impl AsRef<str>], dir: &str, input: &str) -> Result<String, String> {
         let argv: Vec<&str> = argv.iter().map(AsRef::as_ref).collect();
         let Some(account) = &self.account else { return crate::util::run_login(&argv, dir, input) };
-        if hosts::split(dir).0.is_some() {
+        let asking = || {
             let argv = github::as_account(account, &argv);
-            return crate::util::run_login(&argv.iter().map(String::as_str).collect::<Vec<_>>(), dir, input);
+            crate::util::run_login(&argv.iter().map(String::as_str).collect::<Vec<_>>(), dir, input)
+        };
+        if hosts::split(dir).0.is_some() {
+            return asking();
         }
-        let run = || daemon::run_login_env(&argv, dir, input, self.tokens.get(account).map(|t| ("GH_TOKEN".to_string(), t)).into_iter().collect());
+        let run = || match self.tokens.get(account) {
+            Some(token) => daemon::run_login_env(&argv, dir, input, vec![("GH_TOKEN".to_string(), token)]),
+            None => asking(),
+        };
         match run() {
             Err(e) if github::unauthorized(&e) => {
                 self.tokens.forget(account);
@@ -172,21 +182,21 @@ impl Desktop {
     /// How `gh` runs in `dir`: as its project's account, while that's signed in.
     pub(crate) fn gh_in(&self, dir: &str, cx: &App) -> Gh {
         let projects = self.projects(cx);
-        let account = self.project_of(dir, &projects).and_then(|p| self.gh_accounts.chosen(&self.store.repos, p)).map(str::to_string);
-        self.gh_accounts.gh(account)
+        let account = self.project_of(dir, &projects).and_then(|p| self.github.accounts.chosen(&self.store.repos, p)).map(str::to_string);
+        self.github.accounts.gh(account)
     }
 
     /// Compares the accounts' access to the next project with none chosen, off the UI thread.
     pub(crate) fn detect_gh_account(&mut self, cx: &mut Context<Self>) {
-        let Some(project) = self.gh_accounts.due(&self.store.projects, &self.store.repos, Instant::now()) else { return };
-        self.gh_accounts.start(&project, Instant::now());
-        let known = self.gh_accounts.accounts_of(&project).cloned();
-        let (dir, base) = (project.clone(), self.gh_accounts.gh(None));
+        let Some(project) = self.github.accounts.due(&self.store.projects, &self.store.repos, Instant::now()) else { return };
+        self.github.accounts.start(&project, Instant::now());
+        let known = self.github.accounts.accounts_of(&project).cloned();
+        let (dir, base) = (project.clone(), self.github.accounts.gh(None));
         let task = cx.background_executor().spawn(async move {
             let read = known.is_none();
             let signed = known
                 .unwrap_or_else(|| (&github::status(crate::util::run_login(github::VERSION, &dir, ""), crate::util::run_login(github::AUTH, &dir, ""))).into());
-            let accounts: Vec<Gh> = signed.accounts.iter().map(|a| Gh { account: Some(a.clone()), ..base.clone() }).collect();
+            let accounts: Vec<Gh> = signed.accounts.iter().map(|a| base.acting(a)).collect();
             let found = (accounts.len() > 1).then(|| detect(&dir, &accounts, &signed.active)).flatten();
             (read.then_some(signed), found)
         });
@@ -194,10 +204,10 @@ impl Desktop {
             let (signed, found) = task.await;
             this.update(cx, |d, cx| {
                 if let Some(signed) = signed {
-                    d.gh_accounts.read_host(&project, signed);
+                    d.github.accounts.read_host(&project, signed);
                 }
                 let found = found.filter(|_| d.store.projects.contains(&project));
-                if d.gh_accounts.finish(&project, found, &mut d.store.repos) {
+                if d.github.accounts.finish(&project, found, &mut d.store.repos) {
                     d.gh_account_changed(&project, cx);
                 }
                 d.detect_gh_account(cx);
