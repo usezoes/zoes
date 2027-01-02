@@ -5,6 +5,12 @@ import Stores
 import SwiftUI
 import Wire
 
+/// A sheet on what the agent keeps at, opened from the header's menu.
+enum WorkSheet: String, Identifiable {
+    case goal, background
+    var id: Self { self }
+}
+
 @MainActor
 struct ChatScreen: View {
     let store: ChatStore
@@ -25,11 +31,16 @@ struct ChatScreen: View {
     @State private var headerHeight = RowHeight.topBar
     @State private var mapOpen = false
     @State private var details: TurnDetails?
+    @State private var work: WorkSheet?
+    /// The background task to show once its sheet is gone: another can't open over it.
+    @State private var showing: Call?
     /// The composer takes the keyboard once the details are gone: it had it before, or something was put in its draft.
     @State private var refocuses = false
     /// Taps on the transcript, which close the suggest list.
     @State private var outsideTaps = 0
+    @State private var links = TranscriptLinks()
     @FocusState private var focus: Bool
+    @Environment(\.showDrawer) private var showDrawer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
@@ -51,14 +62,16 @@ struct ChatScreen: View {
 
     var body: some View {
         let _ = BodyCount.hit("ChatScreen")
+        let _ = links.update(openLink: openLink, openAgent: openAgent)
         GeometryReader { screen in
             VStack(spacing: 0) {
                 ChatHeader(
                     title: store.summary?.title ?? "Chat", subtitle: ChatTitle.subtitle(store.summary, busy: store.busy, mac: machine),
                     branch: store.summary?.branch, git: git, context: store.summary.flatMap(ContextMeter.context), more: more,
-                    overlay: $overlay)
+                    working: working, overlay: $overlay)
                 .onHeight { headerHeight = $0 }
-                TranscriptView(store: store, openLink: openLink, openAgent: openAgent, showDetails: { present(TurnDetails(id: $0)) }, showCall: reveal(call:), startAt: startAt)
+                TranscriptView(store: store, links: links, showDetails: { present(TurnDetails(id: $0)) }, showCall: reveal(call:), startAt: startAt)
+                    .equatable()
                     .overlay(alignment: .top) { Fade(down: true).frame(height: 20) }
                     .overlay(alignment: .bottom) { Fade(down: false).frame(height: 24) }
                     .simultaneousGesture(
@@ -67,14 +80,10 @@ struct ChatScreen: View {
                             focus = false
                         }
                     )
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 6).onChanged { drag in
-                            if focus && Composer.hidesKeyboard(dragged: drag.translation.height) { focus = false }
-                        }
-                    )
+                    .watchesDrag { if focus && Composer.hidesKeyboard(dragged: $0) { focus = false } }
                     .dismissesOverlay($overlay)
                 ComposerView(
-                    store: store, machine: machine, height: screen.size.height, headerHeight: headerHeight, outsideTaps: outsideTaps, show: show, mapOpen: $mapOpen,
+                    store: store, machine: machine, height: screen.size.height, headerHeight: headerHeight, outsideTaps: outsideTaps, mapOpen: $mapOpen,
                     overlay: $overlay, openLink: openLink, focus: $focus)
             }
             .overlay(alignment: .topTrailing) { topOverlay.padding(.top, headerHeight + Space.xs) }
@@ -82,7 +91,7 @@ struct ChatScreen: View {
         }
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.25, bounce: 0.15), value: overlay)
         .screenBackground()
-        .hidesNavigationBar()
+        .hidesNavigationBar(swipesBack: showDrawer == nil)
         .viewed(store, live: live)
         .onAppear {
             if store.opensTyping { focus = true }
@@ -100,6 +109,18 @@ struct ChatScreen: View {
                 store.refer(text)
                 refocuses = true
                 self.details = nil
+            }
+        }
+        // An ask takes the composer's place, and a sheet would hide it.
+        .onChange(of: store.mode) { _, mode in if mode != .prompt { work = nil } }
+        .sheet(item: $work, onDismiss: showPicked) { work in
+            switch work {
+            case .goal: if let goal = store.summary?.goal { GoalSheet(store: store, goal: goal) }
+            case .background:
+                BackgroundSheet(store: store) {
+                    showing = $0
+                    self.work = nil
+                }
             }
         }
         .confirmationDialog(RewindText.title, isPresented: rewinding, titleVisibility: .visible, presenting: store.rewinding) { preview in
@@ -137,9 +158,24 @@ struct ChatScreen: View {
         Binding(get: { store.rewinding != nil }, set: { if !$0 { store.cancelRewind() } })
     }
 
-    /// A tray's sub-agent opens on its own screen; a command is shown in its reply's details.
-    private func show(_ callId: String) {
-        if store.background.contains(where: { $0.id == callId && $0.agent != nil }) { openAgent(callId) } else { reveal(call: callId) }
+    private func working() -> [ChatMenuItem] {
+        guard store.mode == .prompt else { return [] }
+        var items: [ChatMenuItem] = []
+        if let state = store.summary?.goal.flatMap({ GoalText.state($0.status) }) {
+            items.append(ChatMenuItem(title: "Goal", liveHint: { state }, icon: .target) { work = .goal })
+        }
+        let tasks = store.background.count
+        if tasks > 0 {
+            items.append(ChatMenuItem(title: "Background tasks", liveHint: { "\(tasks) running" }, icon: .layers) { work = .background })
+        }
+        return items
+    }
+
+    /// A sub-agent opens on its own screen; a command is shown in its reply's details.
+    private func showPicked() {
+        guard let call = showing else { return }
+        showing = nil
+        if call.agent != nil { openAgent(call.id) } else { reveal(call: call.id) }
     }
 
     private func reveal(call id: String) {

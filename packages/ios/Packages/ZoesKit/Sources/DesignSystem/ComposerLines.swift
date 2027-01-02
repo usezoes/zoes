@@ -10,6 +10,9 @@ struct ComposerLines: Equatable {
     var above: CGFloat = 0
     /// An iPhone on its side: over the keyboard there's no room for the text and the buttons both.
     var short = false
+    var focused = false
+    /// The draft's last change made it taller.
+    var growing = false
 
     /// A draft this long offers the expanded composer.
     static let expandable = 4
@@ -17,7 +20,7 @@ struct ComposerLines: Equatable {
     var measured: Bool { pitch > 0 && beside > 0 && above > 0 }
 
     /// Judged beside the buttons alone: over them the text is wider, and could fit one line and flip back.
-    var stacks: Bool { !short && rows(beside) > 1 }
+    var stacks: Bool { !short && (focused || rows(beside) > 1) }
 
     var rows: Int { rows(stacks ? above : beside) }
 

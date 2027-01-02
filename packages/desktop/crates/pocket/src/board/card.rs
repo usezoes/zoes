@@ -191,10 +191,16 @@ impl Board {
             .line_height(px(18.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(if slot.col.finished() { meta_ink } else { TEXT })
+            .text_ellipsis()
             .line_clamp(2)
             .child(self.mark_search(&t.title));
-        let agent = props.agent.then(|| agent_mark(&t.provider, self.agent_name(&t.provider)).text_color(meta_ink));
-        let key = self.extra(t).key.clone().filter(|_| props.id).map(|k| div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(meta_ink).child(k));
+        let agent = props.agent.then(|| agent_mark(&t.provider, self.agent_name(&t.provider)).flex_initial().min_w_0().text_color(meta_ink));
+        let key = self
+            .extra(t)
+            .key
+            .clone()
+            .filter(|_| props.id)
+            .map(|k| div().flex_none().max_w(relative(0.5)).truncate().font_family(MONO).text_size(px(11.5)).text_color(meta_ink).child(k));
         let at_cursor = self.selection.cursor.as_ref() == Some(&t.id);
         let menu_id = t.id.clone();
         let open = matches!(&self.menu, Some(Menu::Card { id, .. }) if id == &t.id);
@@ -215,12 +221,11 @@ impl Board {
             .gap(px(6.))
             .children(key)
             .children(self.groups.active().then(|| status_glyph(slot.col, t.status)))
-            .child(div().flex_1())
-            .children(agent)
+            .child(div().flex_1().min_w_0().flex().justify_end().children(agent))
             .child(more);
         // A To do card starts from its menu or ⌘↵; only cards that wait on you carry a button.
         let quick = (slot.col != Col::Todo).then(|| self.ticket_quick(t, slot.col, cx)).flatten();
-        let labels = self.ticket_labels(t);
+        let labels = self.ticket_labels(t).into_iter().map(|tag| tag.max_w_full());
         let project = props.project.then(|| project_mark(self.repo_name(&t.folder)));
         let tail = match self.extra(t).diff {
             Some((added, removed)) => Some(div().flex_none().font_family(MONO).child(ui::meta_diff(added, removed, 11.5)).into_any_element()),

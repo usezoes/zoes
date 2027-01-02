@@ -255,7 +255,9 @@ extension Probe {
             async let cut: Void = store.refresh(project)
             for _ in 0..<10_000 where !changes.loading { await Task.yield() }
             guard changes.loading else { throw Failure("the read was over before it could be cut") }
+            let mark = events.count
             await connection.foregrounded(after: .seconds(600))
+            try await until("the link to be cut") { events[mark...].contains { if case .closed = $0 { true } else { false } } }
             await cut
             try await until("the read after the reconnect") { changes.reads > reads && host.link == .online && !changes.loading }
             if let error = changes.error { throw Failure("still says \"\(error)\"") }

@@ -1,6 +1,7 @@
 import DesignSystem
 import Domain
 import FeaturePairing
+import FeatureSessions
 import FeatureSettings
 import Fixtures
 import Foundation
@@ -67,10 +68,22 @@ public enum AppShellGallery {
     @MainActor
     static var designScenes: [GalleryScene] {
         [
+            GalleryScene("root-phone-home", size: phone) { AnyView(home()) },
+            GalleryScene("root-phone-drawer", size: phone) { AnyView(home(drawer: true)) },
             GalleryScene("d2.1-shell", size: phone) { AnyView(designRoot(offlineFor: 0)) },
             GalleryScene("d1.6", size: phone) { AnyView(designRoot(offlineFor: 10)) },
             GalleryScene("d1.7", size: phone) { AnyView(designRoot(offlineFor: 45)) },
         ]
+    }
+
+    @MainActor
+    static func home(drawer: Bool = false) -> some View {
+        let app = AppModel()
+        for host in SessionsGallery.hosts() { app.add(host, start: false) }
+        let navigator = Navigator()
+        navigator.select(mac: app.hosts[0].id, allMachines: true)
+        navigator.showsDrawer = drawer
+        return KeptRoot(root: RootView(app: app, layout: .phone, navigator: navigator))
     }
 
     @MainActor

@@ -43,6 +43,7 @@ pub(crate) mod transcript;
 pub(crate) mod user_bubble;
 pub(crate) mod workflow;
 mod working;
+pub(crate) use working::format_elapsed;
 
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;

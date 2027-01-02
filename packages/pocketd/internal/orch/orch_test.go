@@ -2665,3 +2665,28 @@ func TestSleepRequiresAnIdleSessionWithNoOutstandingWork(t *testing.T) {
 		t.Fatal("slept with unknown queue state")
 	}
 }
+
+func TestAQueuedTaskKeepsTheAccountItWasGiven(t *testing.T) {
+	st := parentState("working", 0)
+	st.Running = st.Limits.PerMac
+	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "codex", Brief: "fix it", Account: "work"}))
+	if err != nil || d.Delegations[0].Status != TaskQueued {
+		t.Fatalf("%+v %v", d, err)
+	}
+	s := openTest(t)
+	if err := s.Tx(func(tx *Tx) error { return putDelegation(tx, d.Delegations[0]) }); err != nil {
+		t.Fatal(err)
+	}
+	st = parentState("working", 0)
+	if st.Children, err = s.Delegations(`parent_id = 'p'`); err != nil {
+		t.Fatal(err)
+	}
+
+	d, _ = decide(st, Command{Kind: CmdDelegatePump, Session: "p"})
+
+	var p LaunchPayload
+	json.Unmarshal(d.Effects[0].Payload, &p)
+	if p.Account != "work" {
+		t.Fatalf("launched on %q", p.Account)
+	}
+}

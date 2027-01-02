@@ -97,6 +97,8 @@ var (
 	ErrRunning      = errors.New("Sessions are running on this account. Stop them first, then remove it.")
 	ErrRenewRunning = errors.New("Sessions are running on this account. Stop them first, then sign in again.")
 	ErrSignedOut    = errors.New("Sign in to this account before making it the default")
+	ErrNotSignedIn  = errors.New("That account is signed out")
+	ErrAtLimit      = errors.New("That account is at its limit")
 	ErrBuiltIn      = errors.New("The built-in login stays. Sign out instead.")
 	ErrAgyOld       = errors.New("Update agy to " + agyLoginMinimum + " or later to add accounts, sign in to them or sign out")
 )
@@ -152,6 +154,7 @@ type index struct {
 	// AutoSwitch is nil until the user turns switching at a limit off or on again.
 	AutoSwitch  *bool `json:"autoSwitch,omitempty"`
 	ClaudeUsage bool  `json:"claudeUsage,omitempty"`
+	Spread      bool  `json:"spread,omitempty"`
 	// Backups are each agent's backup models, by its id.
 	Backups map[string][]Backup `json:"backups,omitempty"`
 }
@@ -181,6 +184,9 @@ type Store struct {
 	pending      map[string]pending
 	// hits holds the limits accounts refused a turn at, by provider/id, and provider/id/name for a limit of some models only.
 	hits map[string]hit
+	// started is when MostLeft gave out each account, in unix ms, by provider/id.
+	started  map[string][]int64
+	choosing sync.Mutex // one MostLeft at a time
 	// reads is when each account but Claude's was last read, by provider/id.
 	reads   map[string]time.Time
 	reading sync.Mutex // one ReadAll at a time, Claude's aside

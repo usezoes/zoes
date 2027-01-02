@@ -230,6 +230,8 @@ pub(crate) struct AsideFrame {
     pub(crate) head_pad: f32,
     pub(crate) tools: Option<Tools>,
     pub(crate) new_keys: Option<String>,
+    /// The Pull requests page is on screen.
+    pub(crate) pull_requests: bool,
     pub(crate) reduce_motion: bool,
     pub(crate) scratch: Option<ScratchFrame>,
     pub(crate) body: Body,
@@ -255,6 +257,7 @@ pub(crate) enum SidebarEvent {
     TogglePins,
     ToggleGroup(u32),
     NewSession,
+    PullRequests,
     ToggleLane(Lane),
     ToggleScratch,
     NewScratch,
@@ -932,6 +935,12 @@ impl Render for Sidebar {
             .text_color(TEXT)
             .children(keys)
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::NewSession)));
+        let pull_requests = ui::nav_row("aside-pull-requests", "pull-request", "Pull requests", f.pull_requests)
+            .mt(px(1.))
+            .pl(px(3.))
+            .pr(px(10.))
+            .text_color(TEXT)
+            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::PullRequests)));
         let tools = f.tools.as_ref().map(|t| {
             let bell = inbox_button("aside-inbox", 28., t.unseen, t.inbox.is_some(), cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(SidebarEvent::Bell)));
             div()
@@ -998,6 +1007,7 @@ impl Render for Sidebar {
             .flex_col()
             .child(top)
             .child(new_session)
+            .child(pull_requests)
             .children(scratch)
             .child(self.header.clone())
             .child(self.with_jump(body, cx))

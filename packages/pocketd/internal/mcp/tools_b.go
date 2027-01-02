@@ -231,8 +231,11 @@ func threadTransfer(ctx context.Context, c *Call) (any, error) {
 			items = slices.DeleteFunc(slices.Clone(items), func(it proto.Item) bool { return it.Seq > p.SourcePoint })
 		}
 		agent := cmp.Or(p.Target.Agent, src.Provider)
+		if err := p.Target.checkAccount(c, agent, ""); err != nil {
+			return nil, err
+		}
 		native := agent == src.Provider && p.SourcePoint == 0 && (agent == "claude" || agent == "codex")
-		r, err := c.dispatch(orch.NewCommand("", orch.CmdTransferFork, src.ID, orch.TransferPayload{Agent: agent, Model: p.Target.Model, Isolation: p.Isolation, Title: p.Title,
+		r, err := c.dispatch(orch.NewCommand("", orch.CmdTransferFork, src.ID, orch.TransferPayload{Agent: agent, Model: p.Target.Model, Account: p.Target.Account, Isolation: p.Isolation, Title: p.Title,
 			Prompt: p.Prompt, SourcePoint: p.SourcePoint, Context: ContextBlock(src.Title, items, 0), Native: native}))
 		if err != nil {
 			return nil, err

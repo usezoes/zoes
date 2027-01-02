@@ -2,6 +2,7 @@
 #[macro_use]
 mod golden;
 
+pub mod app_settings;
 pub mod automations;
 pub mod browser;
 pub mod catalogs;
@@ -333,6 +334,7 @@ impl Agents {
             | Event::McpActFailed { .. }
             | Event::PortStopped { .. }
             | Event::Browser(_)
+            | Event::Setting(_)
             | Event::SimOpened(_)
             | Event::Setup(_) => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}

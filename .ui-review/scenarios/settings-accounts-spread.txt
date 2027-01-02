@@ -1,0 +1,8 @@
+# Accounts settings: the sessions agents start spread over accounts, switched on.
+fixture sessions
+key cmd-,
+click #settings-section-7
+shot spread-off
+click #accounts-spread-
+wait 600
+shot spread-on

@@ -85,7 +85,7 @@ mod tests {
     fn a_new_folder_is_a_clean_repository_on_main_with_a_head() {
         let root = temp_root("repo");
         let path = create(&root, 0).unwrap();
-        let trees = git::worktrees(&Runner::Local, &path);
+        let trees = git::worktrees(&Runner::Local, &path).unwrap();
         assert_eq!(trees.len(), 1);
         assert!(trees[0].main);
         assert_eq!(trees[0].branch, "main");

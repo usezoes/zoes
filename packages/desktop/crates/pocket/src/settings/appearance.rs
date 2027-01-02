@@ -1,4 +1,6 @@
 use super::catalog::{Look, Off, Setting};
+use super::scripted::{DEFAULT, Known, Scripted, Takes};
+use super::terminal::parse_hex;
 use super::{Settings, SettingsEvent, action, dropdown, row, themes};
 use crate::app_icon;
 use crate::desktop::Desktop;
@@ -12,7 +14,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Mutex;
-use store::{Appearance, DiffColors, Store, SyntaxTheme};
+use store::{AppIcon, Appearance, DiffColors, Store, SyntaxTheme};
 use theme::*;
 
 /// Whether motion is reduced: the user's choice, else macOS's.
@@ -28,6 +30,14 @@ const GLASS: Setting = Setting::custom("glass", "Theme", "Window opacity", glass
     .hint("Lower lets more of the desktop show through the glass")
     .resets(|s| format!("{}%", s.appearance.glass()), |s, d| s.appearance.glass = d.appearance.glass)
     .off(|s| opacity_off(theme::is_dark(), &s.appearance))
+    .scripted(Scripted {
+        get: |s| s.appearance.glass().to_string(),
+        takes: Takes::Number(agents::app_settings::Range { min: Appearance::GLASS.0 as i32, max: Appearance::GLASS.1 as i32, step: 1, unit: "%" }),
+        set: |s, v, _| {
+            s.appearance.glass = v.parse().ok();
+            Ok(())
+        },
+    })
     .effect(apply_glass);
 
 const BACKGROUND: Setting = Setting::custom("background-image", "Theme", "Background image", background_row)
@@ -42,10 +52,29 @@ pub(super) const ROWS: &[Setting] = &[
     themes::CUSTOM,
     Setting::custom("app-icon", "Theme", "App icon", app_icon_row)
         .resets(|s| app_icon::artwork(s.appearance.app_icon).name.into(), |s, d| s.appearance.app_icon = d.appearance.app_icon)
+        .scripted(Scripted {
+            get: |s| icon_key(s.appearance.app_icon),
+            takes: Takes::OneOf(|_| app_icon::ICONS.map(icon_key).into()),
+            set: |s, v, _| {
+                s.appearance.app_icon = app_icon::ICONS.into_iter().find(|i| icon_key(*i) == v).unwrap_or_default();
+                Ok(())
+            },
+        })
         .effect(|d, _| app_icon::apply(d.store.appearance.app_icon)),
     Setting::custom("accent", "Theme", "Accent color", accent_row)
         .hint("Selection, focus rings and primary buttons")
         .resets(accent_name, |s, d| s.appearance.accent = d.appearance.accent)
+        .scripted(Scripted {
+            get: |s| s.appearance.accent.map_or(DEFAULT.into(), |c| format!("#{c:06X}")),
+            takes: Takes::Text,
+            set: |s, v, _| {
+                s.appearance.accent = match v {
+                    DEFAULT => None,
+                    v => Some(parse_hex(v).ok_or(format!("{v:?} isn't a color like #3E8EF7"))?),
+                };
+                Ok(())
+            },
+        })
         .effect(apply_accent),
     GLASS,
     BACKGROUND,
@@ -61,10 +90,12 @@ pub(super) const ROWS: &[Setting] = &[
     .hint(concat!("System follows the ", channel::os_name!(), " accessibility setting"))
     .effect(apply_motion),
     Setting::custom("ui-font", "Fonts", "Interface font", |d, s, cx| font_row(d, s, &UI_FONT, cx))
+        .scripted(Scripted { get: |s| UI_FONT.key(s), takes: Takes::Text, set: |s, v, known| UI_FONT.pick(s, v, known) })
         .resets(|s| UI_FONT.name(s), |s, d| s.appearance.ui_font = d.appearance.ui_font.clone())
         .effect(apply_fonts),
     Setting::custom("code-font", "Fonts", "Code font", |d, s, cx| font_row(d, s, &CODE_FONT, cx))
         .hint("Diffs, the editor and file previews")
+        .scripted(Scripted { get: |s| CODE_FONT.key(s), takes: Takes::Text, set: |s, v, known| CODE_FONT.pick(s, v, known) })
         .resets(|s| CODE_FONT.name(s), |s, d| s.appearance.code_font = d.appearance.code_font.clone())
         .effect(apply_fonts),
     Setting::stepper(
@@ -135,6 +166,19 @@ impl FontMenu {
         (self.get)(s).unwrap_or(t(self.default)).to_string()
     }
 
+    pub fn key(&self, s: &Store) -> String {
+        (self.get)(s).unwrap_or(DEFAULT).to_string()
+    }
+
+    pub fn pick(&self, s: &mut Store, name: &str, known: &Known) -> Result<(), String> {
+        let found = self.choices(known.fonts).into_iter().find(|f| f.eq_ignore_ascii_case(name));
+        if found.is_none() && name != DEFAULT {
+            return Err(format!("{name:?} isn't an installed font this takes"));
+        }
+        (self.set)(s, found);
+        Ok(())
+    }
+
     /// The installed families offered after the default: the curated ones, then the rest, leaving out macOS's hidden faces.
     fn choices(&self, installed: &[String]) -> Vec<String> {
         let shown = |f: &&String| !f.starts_with('.') && f.as_str() != self.default && (self.offers)(f);
@@ -142,6 +186,10 @@ impl FontMenu {
         let rest = installed.iter().filter(shown).filter(|f| !self.curated.contains(&f.as_str())).cloned();
         curated.chain(rest).collect()
     }
+}
+
+fn icon_key(icon: AppIcon) -> String {
+    app_icon::artwork(icon).name.to_lowercase()
 }
 
 /// Whether a family's name says it's monospaced; fonts don't report it without loading each one.

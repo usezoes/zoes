@@ -56,12 +56,16 @@ enum Workspaces {
         return letters.isEmpty ? "?" : letters.uppercased()
     }
 
-    /// "1 needs you": a roll-up's count and the status those sessions have.
+    /// "1 needs you", "2 need you": a roll-up's count and the status those sessions have.
     static func label(_ status: Status, count: Int) -> String? {
-        status.label.map { "\(count) \($0.lowercased())" }
+        word(status, count: count).map { "\(count) \($0)" }
     }
 
-    /// "1 failed, 2 done": how many sessions have each status, for VoiceOver.
+    static func word(_ status: Status, count: Int) -> String? {
+        status == .needsYou && count != 1 ? "need you" : status.label?.lowercased()
+    }
+
+    /// "1 failed, 2 done": how many sessions have each status.
     static func breakdown(_ statuses: [Status]) -> String {
         Sidebar.breakdown(statuses).compactMap { label($0.status, count: $0.count) }.joined(separator: ", ")
     }

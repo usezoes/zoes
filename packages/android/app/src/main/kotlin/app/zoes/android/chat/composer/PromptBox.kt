@@ -50,8 +50,6 @@ import app.zoes.android.design.rememberHaptics
 import app.zoes.chat.Action
 import app.zoes.chat.Adapter
 import app.zoes.chat.AgentMap
-import app.zoes.chat.Background
-import app.zoes.chat.Call
 import app.zoes.chat.CommandKind
 import app.zoes.chat.Composer
 import app.zoes.chat.LocalCommand
@@ -60,7 +58,6 @@ import app.zoes.chat.Pick
 import app.zoes.chat.Queue
 import app.zoes.chat.action
 import app.zoes.chat.commandKind
-import app.zoes.chat.inBackground
 import app.zoes.chat.pick
 import app.zoes.chat.prompt
 import app.zoes.chat.slash
@@ -77,11 +74,11 @@ import app.zoes.stores.uploading
 import app.zoes.wire.Access
 
 /** What opens over the box. */
-private enum class Overlay { MODEL, EFFORT, GOAL, BACKGROUND }
+private enum class Overlay { MODEL, EFFORT }
 
 /** The box a prompt is typed in, with what opens from it. */
 @Composable
-fun PromptBox(host: HostModel, agentId: String, store: ComposerStore, draft: TextFieldState, onShowTask: (Call) -> Unit, onShowAgents: () -> Unit, onNew: (prompt: String) -> Unit) {
+fun PromptBox(host: HostModel, agentId: String, store: ComposerStore, draft: TextFieldState, onShowAgents: () -> Unit, onNew: (prompt: String) -> Unit) {
     val hostState by host.state.collectAsState()
     val chatStore = remember(host, agentId) { host.chat(agentId) }
     val chat by chatStore.state.collectAsState()
@@ -182,9 +179,7 @@ fun PromptBox(host: HostModel, agentId: String, store: ComposerStore, draft: Tex
     LaunchedEffect(expanded) { if (expanded) overlay = null }
     LaunchedEffect(overlay, armed) { if (overlay != null || armed != null) expanded = false }
 
-    val tasks = remember(chat.transcript) { inBackground(chat.transcript) }
     val agents = remember(chat.transcript) { AgentMap.running(spawned(chat.transcript)) }
-    val showsTasks = overlay == Overlay.BACKGROUND && tasks.isNotEmpty()
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(chatStore) {
@@ -201,7 +196,7 @@ fun PromptBox(host: HostModel, agentId: String, store: ComposerStore, draft: Tex
 
     Column {
         AnimatedVisibility(
-            chat.queue.isNotEmpty() || showsTasks,
+            chat.queue.isNotEmpty(),
             enter = fadeIn(Motion.easeOut(200)) + expandVertically(Motion.easeOut(200), expandFrom = Alignment.Top),
             exit = fadeOut(Motion.easeOut(200)) + shrinkVertically(Motion.easeOut(200), shrinkTowards = Alignment.Top),
         ) {
@@ -215,12 +210,6 @@ fun PromptBox(host: HostModel, agentId: String, store: ComposerStore, draft: Tex
                             edit = { key -> chatStore.unqueue(key)?.let { draft.restore(store.takeBack(it)) } },
                             remove = { chatStore.unqueue(it) },
                         ),
-                    )
-                }
-                if (showsTasks) {
-                    BackgroundTray(
-                        tasks, stops = Background.stops(agent?.chatOnly == true, adapter.caps.interrupt, chat.busy, tasks), onStop = chatStore::stopBackground,
-                        onShow = onShowTask, onHide = { overlay = null },
                     )
                 }
             }
@@ -279,10 +268,7 @@ fun PromptBox(host: HostModel, agentId: String, store: ComposerStore, draft: Tex
                     }
                 },
                 attached = {
-                    fun toggle(which: Overlay) { overlay = which.takeIf { overlay != it } }
-                    Chips(
-                        agent?.goal, overlay == Overlay.GOAL, { toggle(Overlay.GOAL) }, tasks.size, showsTasks, { toggle(Overlay.BACKGROUND) }, agents, onShowAgents,
-                    )
+                    if (agents != null) AgentsChip(agents, onShowAgents)
                     if (images.isNotEmpty()) AttachmentStrip(images, locked = armed != null, onDetach = store.images::detach, onRetry = store.images::retry)
                 },
                 trailing = {
@@ -299,15 +285,8 @@ fun PromptBox(host: HostModel, agentId: String, store: ComposerStore, draft: Tex
                 },
             )
             list?.let { SuggestList(it, onPick = ::choose, Modifier.above(room)) }
-            Popup(overlay.takeIf { it != Overlay.BACKGROUND }, room, onDismiss = { overlay = null }) {
+            Popup(overlay, room, onDismiss = { overlay = null }) {
                 when (it) {
-                    Overlay.GOAL -> agent?.goal?.let { goal ->
-                        GoalPopover(goal, adapter.pausesGoal) { verb ->
-                            overlay = null
-                            chatStore.send("/goal $verb")
-                        }
-                    }
-                    Overlay.BACKGROUND -> Unit
                     Overlay.MODEL -> ModelPopover(provider, models, running) { value -> store.set(model = value) }
                     Overlay.EFFORT -> EffortPopover(provider, efforts, agent?.effort?.ifEmpty { null } ?: running?.defaultEffort) { value -> store.set(effort = value) }
                 }

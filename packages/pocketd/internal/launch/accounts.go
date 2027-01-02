@@ -1,6 +1,7 @@
 package launch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -12,14 +13,16 @@ import (
 	"time"
 
 	"pocketd/internal/accounts"
+	"pocketd/internal/daemon"
 	"pocketd/internal/ops"
+	"pocketd/internal/proto"
 	"pocketd/internal/providers"
 	"pocketd/internal/shellenv"
 	"pocketd/internal/worktree"
 )
 
 // Accounts answers an accounts.* op; Key is the provider and ID the account.
-// A switch names its agent in Text; autoswitch is "on" or "off" there.
+// A switch names its agent in Text; autoswitch and spread are "on" or "off" there.
 func (l *Launcher) Accounts(ctx context.Context, m ops.Msg) ops.Msg {
 	s := l.d.Accounts
 	if s == nil {
@@ -56,6 +59,8 @@ func (l *Launcher) Accounts(ctx context.Context, m ops.Msg) ops.Msg {
 		}
 	case "accounts.autoswitch":
 		err = s.SetAutoSwitch(m.Text == "on")
+	case "accounts.spread":
+		err = s.SetSpread(m.Text == "on")
 	case "accounts.backups":
 		if err = validBackups(m.Key, m.Backups[m.Key]); err == nil {
 			err = s.SetBackups(m.Key, m.Backups[m.Key])
@@ -73,8 +78,8 @@ func (l *Launcher) Accounts(ctx context.Context, m ops.Msg) ops.Msg {
 	if err != nil {
 		return ops.Msg{Ev: "error", Error: err.Error()}
 	}
-	auto, claude := s.AutoSwitch(), s.ClaudeUsage()
-	return ops.Msg{Ev: "accounts", Accounts: s.List(l.d.Running), AutoSwitch: &auto, ClaudeUsage: &claude, Backups: s.Backups()}
+	auto, claude, spread := s.AutoSwitch(), s.ClaudeUsage(), s.Spread()
+	return ops.Msg{Ev: "accounts", Accounts: s.List(l.d.Running), AutoSwitch: &auto, ClaudeUsage: &claude, Spread: &spread, Backups: s.Backups()}
 }
 
 // validBackups refuses a list no session of provider could fall back on.
@@ -168,6 +173,59 @@ func (l *Launcher) SessionAccount(provider, account, project string) string {
 		}
 	}
 	return l.pick(provider, "", l.reg.Load().Repos[project].Accounts[provider])
+}
+
+// childAccount is the account a session parent starts goes to when neither it nor its project names one: the one with
+// the most left while the machine spreads them, else parent's own; "" when there is neither.
+func (l *Launcher) childAccount(parent proto.AgentSummary, provider, model string) string {
+	s := l.d.Accounts
+	if s == nil || !accounts.Managed(provider) {
+		return ""
+	}
+	if s.Spread() {
+		l.readAccounts(provider)
+		if id, ok := s.MostLeft(provider, model); ok {
+			return id
+		}
+	}
+	if parent.Provider != provider {
+		return ""
+	}
+	return cmp.Or(parent.Switching, parent.Account, accounts.BuiltIn)
+}
+
+// startable is whether a session could start on account id, at its limit or not.
+func (l *Launcher) startable(provider, id string) bool {
+	err := l.CheckAccount(provider, id, "")
+	return err == nil || errors.Is(err, accounts.ErrAtLimit)
+}
+
+func (l *Launcher) readAccounts(provider string) {
+	ctx, cancel := context.WithTimeout(context.Background(), daemon.LimitRefresh)
+	defer cancel()
+	l.d.Accounts.ReadAll(ctx, provider, "")
+}
+
+// AccountsOf is provider's accounts with their usage, read again where it is old.
+func (l *Launcher) AccountsOf(provider string) []accounts.Account {
+	if l.d.Accounts == nil || !accounts.Managed(provider) {
+		return nil
+	}
+	l.readAccounts(provider)
+	return slices.DeleteFunc(l.d.Accounts.List(l.d.Running), func(a accounts.Account) bool { return a.Provider != provider || a.Pending })
+}
+
+func (l *Launcher) AtLimit(provider, id string) bool {
+	whole, _ := l.d.Accounts.AtLimit(provider, id, "")
+	return whole
+}
+
+// CheckAccount is why a session of provider and model can't run on account id.
+func (l *Launcher) CheckAccount(provider, id, model string) error {
+	if l.d.Accounts == nil {
+		return accounts.ErrUnknown
+	}
+	return l.d.Accounts.Check(provider, id, model)
 }
 
 // signIn opens a Terminal running provider's login for account id, or for a

@@ -1,9 +1,11 @@
 use super::catalog::{Look, Setting};
 use super::dropdown::{dropdown, picks};
 use super::host::service_line;
+use super::scripted::{Scripted, Takes};
 use super::{Settings, SettingsEvent, action, row};
 use crate::desktop::Desktop;
 use crate::updates::Update;
+use agents::app_settings::Range;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use i18n::{t, tf};
@@ -95,7 +97,7 @@ pub(super) const ROWS: &[Setting] = &[
         .effect(|d, cx| d.open_at_login(cx)),
     Setting::switch("resume-agents", "Startup & background", "Resume agents after restart", |s| s.general.resume_agents, |s, on| s.general.resume_agents = on)
         .hint(concat!("Reopens agent sessions when the service or the ", channel::this_machine!(bare), " restarts"))
-        .effect(|d, cx| d.set_host("restore.resumeAgents", d.store.general.resume_agents.to_string(), cx)),
+        .mirrors(|s| ("restore.resumeAgents".into(), s.general.resume_agents.to_string())),
     Setting::switch(
         "restore-layouts",
         "Startup & background",
@@ -146,7 +148,7 @@ pub(super) const ROWS: &[Setting] = &[
         |s, on| s.general.keep_awake = on,
     )
     .hint("Stops idle sleep; the display can still turn off")
-    .effect(|d, cx| d.set_host("awake.enabled", d.store.general.keep_awake.to_string(), cx)),
+    .mirrors(|s| ("awake.enabled".into(), s.general.keep_awake.to_string())),
     Setting::choice(
         "stay-awake",
         "Quitting & sleep",
@@ -158,11 +160,19 @@ pub(super) const ROWS: &[Setting] = &[
     )
     .hint(concat!("Gives you time to read the result before the ", channel::this_machine!(bare), " sleeps"))
     .under(|s| s.general.keep_awake)
-    .effect(|d, cx| d.set_host("awake.lingerMinutes", d.store.general.linger_minutes.to_string(), cx)),
+    .mirrors(|s| ("awake.lingerMinutes".into(), s.general.linger_minutes.to_string())),
     Setting::custom("chat-sleep", "Quitting & sleep", "Sleep idle chats after", Settings::chat_sleep_row)
         .hint("Frees memory on this machine. Send a message to wake the chat.")
         .resets(|s| chat_sleep_label(s.general.chat_sleep_minutes), |s, d| s.general.chat_sleep_minutes = d.general.chat_sleep_minutes)
-        .effect(|d, cx| d.set_host("chat.sleepMinutes", d.store.general.chat_sleep_minutes.to_string(), cx)),
+        .scripted(Scripted {
+            get: |s| s.general.chat_sleep_minutes.to_string(),
+            takes: Takes::Number(Range { min: 0, max: 1440, step: 1, unit: " min" }),
+            set: |s, v, _| {
+                s.general.chat_sleep_minutes = v.parse().unwrap_or_default();
+                Ok(())
+            },
+        })
+        .mirrors(|s| ("chat.sleepMinutes".into(), s.general.chat_sleep_minutes.to_string())),
     Setting::switch("battery-saver", "Performance", "Battery saver", |s| s.general.battery_saver, |s, on| s.general.battery_saver = on)
         .hint("Checks git every 10 s and pull requests every 5 min instead"),
     Setting::stepper(

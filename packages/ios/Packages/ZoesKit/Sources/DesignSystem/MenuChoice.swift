@@ -82,9 +82,46 @@ public struct ModelChoices: View {
 extension View {
     /// How the app's system menus open: from the view they're on as drawn, rows in the order given, icons in the text's color.
     public func opensMenu() -> some View {
-        buttonStyle(.plain).menuIndicator(.hidden).menuOrder(.fixed).tint(Palette.text.color)
+        stillMenuLabel().buttonStyle(.plain).menuIndicator(.hidden).menuOrder(.fixed).tint(Palette.text.color)
+    }
+
+    @ViewBuilder
+    private func stillMenuLabel() -> some View {
+        #if os(iOS)
+            if #available(iOS 26, *) { menuStyle(StillLabelMenuStyle()) } else { self }
+        #else
+            self
+        #endif
     }
 }
+
+#if os(iOS)
+    /// From iOS 26 a closed menu leaves a shadowed plate the shape of its label for over a second. So one menu only draws the
+    /// label, and the one over it that opens is clear, with a plate too small to see.
+    private struct StillLabelMenuStyle: MenuStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            Menu(configuration)
+                .allowsHitTesting(false)
+                // Hiding it from accessibility still leaves its button there, and the two together read as no label.
+                .accessibilityRepresentation { EmptyView() }
+                .overlay { Menu(configuration).buttonStyle(ClearLabel()) }
+        }
+
+        private struct ClearLabel: ButtonStyle {
+            func makeBody(configuration: Configuration) -> some View {
+                Color.clear
+                    .accessibilityRepresentation { configuration.label }
+                    .contentShape(Rectangle())
+                    .contentShape(.contextMenuPreview, Dot())
+            }
+        }
+
+        /// The system ignores a rectangle, or anything under a point, and takes the label's whole frame.
+        private struct Dot: Shape {
+            func path(in rect: CGRect) -> Path { Circle().path(in: CGRect(x: rect.midX - 0.5, y: rect.midY - 0.5, width: 1, height: 1)) }
+        }
+    }
+#endif
 
 @MainActor
 public struct AccessMenu: View {

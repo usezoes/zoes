@@ -9,6 +9,7 @@ import (
 	"pocketd/internal/accounts"
 	"pocketd/internal/config/configtest"
 	"pocketd/internal/daemon"
+	"pocketd/internal/proto"
 )
 
 // Without this, the skills scan would read ~/.antigravity.
@@ -86,5 +87,18 @@ func TestARunningSessionKeepsItsAccountsConfigWhereANewOneWouldMove(t *testing.T
 	}
 	if dir := l.SessionConfigDir("claude", "gone", "/p"); dir != filepath.Join(home, ".claude") {
 		t.Fatalf("one on an account unknown here: %q", dir)
+	}
+}
+
+func TestAnAgentsSessionNeverStartsOnAnotherAccountThanItNamed(t *testing.T) {
+	l := launcher(t, `["/p"]`)
+	twoAccounts(t, l)
+	l.d.Accounts.Hit("claude", "work", accounts.Limit{})
+	s := proto.LaunchSpec{Project: "/p", Provider: "claude", Access: "ask", Account: "work", Checkout: proto.Checkout{Worktree: "/p"}}
+
+	r := l.Create(Who{Owner: true, Parent: &proto.AgentSummary{Provider: "claude"}}, "r1", s, func(string, string) {}, func(Creating) {})
+
+	if r.Err == nil || r.Err.Code != proto.CodeUnknownAccount {
+		t.Fatalf("got %+v", r.Err)
 	}
 }
