@@ -3,11 +3,18 @@ import BoardChat from "../components/BoardChat.astro";
 import CloudMachines from "../components/CloudMachines.astro";
 import ExpandComposer from "../components/ExpandComposer.astro";
 import PullRequests from "../components/PullRequests.astro";
+import SendPullRequest from "../components/SendPullRequest.astro";
 import SessionGroups from "../components/SessionGroups.astro";
 import SidebarStyle from "../components/SidebarStyle.astro";
 import TurnDetails from "../components/TurnDetails.astro";
 
 export const releases = [
+	{
+		version: "0.1.112", date: "2027-01-02",
+		title: "Send a pull request to an agent",
+		summary: "Pick Send to agent on the Pull requests page to start a session with that pull request already linked, then say what you want done. The page now lists only pull requests from the projects in your sidebar, and you can resize the list. On iPhone, the app opens on New session, and dictation shows a live waveform.",
+		Demo: SendPullRequest,
+	},
 	{
 		version: "0.1.111", date: "2027-01-01",
 		title: "Every pull request that needs you",

@@ -1,0 +1,158 @@
+---
+import { gradientSpinner, icon, metaDiff, repoTile } from "../lib/ui.js";
+
+const pulls = [
+	{ number: 128, title: "Keep the last reveal after a restored session", repo: "app-android", ago: "2h ago", author: "sam_s", added: 84, removed: 19, label: "bug", dot: "#e5484d", about: "A restored session cleared its reveal before the terminal had drawn, so the pane flashed empty." },
+	{ number: 77, title: "Sessions reopen where they were scrolled to", repo: "app-ios", ago: "9h ago", author: "rina_s", added: 120, removed: 34, label: "feature", dot: "#30a46c", about: "Keeps each session’s scroll offset with its draft." },
+	{ number: 40, title: "Pricing page copy", repo: "marketing", ago: "yesterday", author: "lena_s", added: 18, removed: 12, label: "copy", dot: "#8e4ec6", about: "Shorter plan names, and a table that fits a phone." },
+];
+---
+<div class="send-pull-request z-ui" role="group" aria-label="Try sending a pull request to an agent">
+	<div class="z-window">
+		<div class="page">
+			<div class="list">
+				{pulls.map(({ number, title, repo, ago, label, dot }, i) => (
+					<button type="button" class="pull" aria-pressed={i === 0} data-number={number} data-repo={repo}>
+						<span class="line dim"><span class="z-grow z-truncate">acme/{repo} #{number}</span><small>{ago}</small></span>
+						<span class="z-truncate">{title}</span>
+						<span class="line"><span class="line open z-grow"><Fragment set:html={icon("pull-request", 12)} />Open</span><small class="label"><i style={`background:${dot}`} />{label}</small></span>
+					</button>
+				))}
+			</div>
+			<div class="side">
+				{pulls.map(({ number, title, author, added, removed, about }, i) => (
+					<div class="detail" hidden={i > 0}>
+						<div class="title">{title} <span class="dim">#{number}</span></div>
+						<div class="line dim">{author}<Fragment set:html={metaDiff(added, removed, 12)} /></div>
+						<button type="button" class="send solid"><Fragment set:html={icon("agent", 14)} />Send to agent</button>
+						<p>{about}</p>
+					</div>
+				))}
+			</div>
+		</div>
+		<form class="session" hidden>
+			<div class="heading">What should we build next?</div>
+			<div class="frame">
+				<div class="line source">
+					{pulls.map(({ repo }, i) => <span class="line repo" hidden={i > 0}><Fragment set:html={repoTile(repo, 16)} />{repo}</span>)}
+					<Fragment set:html={icon("chevron-right", 11, "text-4")} />
+					<span class="line dim"><Fragment set:html={icon("pull-request", 13)} />based off PR <span class="ref" /></span>
+				</div>
+				<div class="box">
+					<div class="line"><span class="ref link" /><input type="text" aria-label="Prompt" placeholder="Describe what you’d like to build…" autocomplete="off" /></div>
+					<div class="line"><span class="line z-grow"><Fragment set:html={icon("claude", 15)} />Claude Code</span><button type="submit" class="z-send" aria-label="Start session" disabled><Fragment set:html={icon("arrow-up", 16)} /></button></div>
+				</div>
+			</div>
+			<button type="button" class="back line"><Fragment set:html={icon("back", 13)} />Back to pull requests</button>
+		</form>
+		<div class="chat" hidden>
+			<div class="bubble"><span class="ref link" /> <span class="prompt" /></div>
+			<div class="line dim" role="status"><Fragment set:html={gradientSpinner()} />Working</div>
+			<button type="button" class="back again line"><Fragment set:html={icon("reload", 13)} />Start over</button>
+		</div>
+	</div>
+</div>
+
+<script>
+	const demo = document.querySelector(".send-pull-request")!;
+	const all = <T extends HTMLElement>(selector: string) => [...demo.querySelectorAll<T>(selector)];
+	const rows = all(".pull");
+	const details = all(".detail");
+	const views = all(".page, .session, .chat");
+	const form = demo.querySelector<HTMLFormElement>(".session")!;
+	const input = form.querySelector("input")!;
+	const start = form.querySelector<HTMLButtonElement>(".z-send")!;
+
+	const show = (name: string) => views.forEach(view => { view.hidden = !view.classList.contains(name); });
+	const sync = () => {
+		start.disabled = !input.value.trim();
+		start.classList.toggle("z-ready", !start.disabled);
+	};
+	const pick = (index: number) => {
+		rows.forEach((row, i) => row.setAttribute("aria-pressed", String(i === index)));
+		details.forEach((detail, i) => { detail.hidden = i !== index; });
+		all(".repo").forEach((repo, i) => { repo.hidden = i !== index; });
+		all(".ref").forEach(ref => { ref.textContent = `#${rows[index].dataset.number}`; });
+	};
+
+	rows.forEach((row, index) => row.addEventListener("click", () => pick(index)));
+	all(".send").forEach(send => send.addEventListener("click", () => {
+		show("session");
+		input.focus({ preventScroll: true });
+	}));
+	input.addEventListener("input", sync);
+	form.addEventListener("submit", event => {
+		event.preventDefault();
+		if (start.disabled) return;
+		demo.querySelector(".prompt")!.textContent = input.value.trim();
+		show("chat");
+		demo.querySelector<HTMLElement>(".again")!.focus({ preventScroll: true });
+	});
+	all(".back").forEach(back => back.addEventListener("click", () => {
+		input.value = "";
+		sync();
+		show("page");
+		demo.querySelector<HTMLElement>(".detail:not([hidden]) .send")!.focus({ preventScroll: true });
+	}));
+	pick(0);
+</script>
+
+<style>
+	.send-pull-request {
+		container-type: inline-size;
+		margin-top: 24px;
+		overflow: hidden;
+		padding: 36px 28px;
+	}
+	[hidden] { display: none !important; }
+	.z-window { height: 292px; max-width: 680px; margin-inline: auto; border-radius: 16px; background: #19171ff5; }
+	button { border: 0; font: inherit; color: var(--z-text); text-align: left; cursor: pointer; }
+	button:focus-visible { outline: 2px solid var(--z-accent); outline-offset: 2px; }
+	.page { display: flex; width: 100%; }
+	.list { flex: none; width: 46%; padding: 10px; border-right: 1px solid var(--z-separator); }
+	.pull { display: grid; gap: 5px; width: 100%; padding: 10px; border-radius: 9px; background: none; line-height: 18px; }
+	.pull:hover { background: var(--z-fill-2); }
+	.pull[aria-pressed="true"] { background: var(--z-fill-4); }
+	.line { display: flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; }
+	.dim, small { color: var(--z-text-3); }
+	small { font-size: 12px; }
+	.open { gap: 5px; color: var(--z-success-text); font-size: 12px; }
+	.label { display: flex; align-items: center; gap: 5px; padding: 0 7px; border-radius: 6px; background: var(--z-fill-2); color: var(--z-text-2); }
+	.label i { width: 7px; height: 7px; border-radius: 50%; }
+	.side { flex: 1; min-width: 0; padding: 20px 18px; }
+	.title { font-size: 16px; line-height: 21px; font-weight: 600; }
+	.title .dim { font-weight: 400; }
+	.detail > .line { margin-top: 10px; gap: 12px; }
+	.solid { display: flex; align-items: center; gap: 7px; height: 34px; margin-top: 16px; padding: 0 14px; border-radius: 9px; background: var(--z-text); color: var(--z-on-text); font-weight: 600; }
+	p { margin: 16px 0 0; color: var(--z-text-2); font-size: 13.5px; line-height: 21px; letter-spacing: 0; }
+	.session { display: flex; flex-direction: column; justify-content: center; width: 100%; max-width: 500px; margin: 0 auto; padding: 0 20px; }
+	.heading { margin-bottom: 16px; font-size: 19px; line-height: 24px; font-weight: 600; text-align: center; }
+	.frame { padding: 4px; border-radius: 18px; background: var(--z-fill-2); box-shadow: inset 0 0 0 1px var(--z-separator); }
+	.source { height: 34px; padding: 0 12px; }
+	.box { padding: 14px 10px 10px 16px; border: 1px solid var(--z-separator-strong); border-radius: 14px; background: #19171f; }
+	.box:focus-within { border-color: var(--z-text-4); }
+	.box .line + .line { margin-top: 16px; }
+	.link { color: #6cb2ff; }
+	input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: var(--z-text); font: 14.5px/22px var(--z-sans); }
+	input::placeholder { color: var(--z-text-4); opacity: 1; }
+	.box .link { font-size: 14.5px; line-height: 22px; }
+	.z-send:disabled { cursor: default; }
+	.z-send.z-ready { color: var(--z-on-text); }
+	.z-send:disabled { color: var(--z-text-4); }
+	.back { width: fit-content; height: 32px; margin-top: 8px; padding: 0 10px; border-radius: 8px; background: none; color: var(--z-text-2); }
+	.back:hover { background: var(--z-fill-2); }
+	.chat { display: flex; flex-direction: column; width: 100%; padding: 24px; }
+	.bubble { align-self: flex-end; max-width: 80%; margin-bottom: 20px; padding: 10px 14px; border-radius: 14px; background: var(--z-fill-3); font-size: 14px; line-height: 21px; overflow-wrap: anywhere; }
+	.again { margin-top: auto; background: var(--z-fill-3); }
+	@container (width < 560px) {
+		.z-window { height: 516px; }
+		.page { flex-direction: column; }
+		.list { width: 100%; border-right: 0; border-bottom: 1px solid var(--z-separator); }
+		.session { padding: 0 12px; }
+		input { font-size: 16px; }
+		input::placeholder { font-size: 14px; }
+	}
+	@media (max-width: 640px) {
+		.send-pull-request { padding: 20px 16px; }
+	}
+</style>

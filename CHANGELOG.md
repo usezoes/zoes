@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.112
+
+- Pull requests follow the projects in your sidebar (#1204): (f57eda7f6)
+- Multiline commands stay within their process row (#1206): (0d456744e)
+- Images in an iPhone chat open over the blurred chat and zoom where you pinch (#1209): (fd1858ada)
+- Dictating on iPhone shows a waveform, and menus close without a stray line (#1198): (062355f42)
+- iPhone reconnects faster and reopens chats without reloading them (#1200): (36324e4ac)
+- Windows can connect to Linux SSH hosts (#1196): (973eb6602)
+- A session on another machine opens its chat right after a restart (#1199): (1c7f499de)
+- Phone chats keep goal and tasks in the menu and pick photos in place (#1203): (c54608ef3)
+- The chat composer drops the dot between the machine and the account (#1202): (669287b69)
+- The iPhone app opens on New session, and sent images can be viewed (#1201): (6ee20845f)
+
 ## 0.1.111
 
 - The Zoes mascot wears pixel sunglasses in light mode (#1194): (f7b2752a3)
