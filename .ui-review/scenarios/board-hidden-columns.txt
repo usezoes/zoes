@@ -3,27 +3,24 @@ env FIXTURE_BOARD=empty CAPTURE_WINDOW=1440x900
 board
 type Fix the flaky parser test
 click #board-add
-# The menu lists Working and Closed, which a click restores, and not the empty Queued and Merged.
-# Hide and restore Working without reserving a column for the menu.
+# Restore Working from the footer of Execution.
 click #board-column-more-2
 click #board-column-hide
-click #board-hidden-columns
-shot board-hidden-menu
-click #board-hidden-2
-move #board-col-2 #board-column-more-2
-# Leaving the hover menu and releasing over the source keeps the ticket in To do.
-hand-hold 410 170 930 -97
-move #board-hidden-1
-move #board-col-0 #ticket-t13
-# The button is highlighted, as Working is, while the held ticket can drop on Queued.
+shot board-hidden-statuses
+click #board-hidden-status-2
+move #board-status-2
+# Leaving the hidden Queued target and releasing over the source keeps the ticket in To do.
+hand-hold #ticket-t13 0 16
+move #board-hidden-status-1
+move #ticket-t13
 shot board-hidden-lifted
 hand-release
-move #board-col-0 #ticket-t13
+move #ticket-t13
 shot board-hidden-cancelled
-# Queued is empty and hidden. A deliberate drop there starts the ticket in the fixture.
-hand-hold 410 170 930 -97
-move #board-hidden-1
+# Dropping on the empty Queued status starts the ticket in the fixture.
+hand-hold #ticket-t13 0 16
+move #board-hidden-status-1
 shot board-hidden-queue
 hand-release
-move #board-col-2 #ticket-t13
+move #ticket-t13
 shot board-hidden-started

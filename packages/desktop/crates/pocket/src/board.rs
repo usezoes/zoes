@@ -42,8 +42,8 @@ pub(crate) use command::Command as BoardCommand;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use logic::{
-    Action, COLS, Col, Columns, Drag, Escape, Field, FilterCat, Filters, Key, Opens, Order, Props, Row, Slot, Surface, Tab, arrange, board_cols, board_key,
-    busy, closed_note, column, drawn_rows, escape, hidden_by, opens, page_ids, rows, tab_count, ticket_key,
+    Action, COLS, Col, Columns, Drag, Escape, Field, FilterCat, Filters, Key, Opens, Order, Phase, PhaseRow, Props, Row, Slot, Surface, Tab, arrange,
+    board_cols, board_key, busy, closed_note, column, drawn_rows, escape, hidden_by, opens, page_ids, phase_rows, rows, tab_count, ticket_key,
 };
 use selection::{Selection, walk};
 use side::{Extra, Pr, Project, Side};
@@ -69,7 +69,7 @@ pub(crate) enum Menu {
     Card { id: String, at: Point<Pixels>, sub: Option<Field> },
     Status { id: String, at: Point<Pixels> },
     Display,
-    HiddenColumns { drag_trigger: Option<Bounds<Pixels>> },
+    HiddenColumns,
     Filter,
     FilterIn(FilterCat),
     FilterVerb(FilterCat),
@@ -189,10 +189,10 @@ pub struct Board {
     counts: [usize; Tab::ALL.len()],
     busy: usize,
     asking: usize,
-    /// The columns drawn, and those listed as hidden.
+    /// The status sections drawn, and those listed as hidden.
     shown: Vec<Col>,
     away: Vec<Col>,
-    /// Columns folded away by hand.
+    /// Status sections hidden or collapsed by hand.
     tucked: [bool; COLS.len()],
     collapsed: [bool; COLS.len()],
     /// The list's sections showing only their heads.
@@ -203,7 +203,8 @@ pub struct Board {
     page: Option<Vec<String>>,
     preview: Option<preview::Preview>,
     launch: launch::Launch,
-    lists: Vec<ListState>,
+    phase_lists: [ListState; Phase::ALL.len()],
+    phase_rows: [Vec<PhaseRow>; Phase::ALL.len()],
     rows: Vec<Row>,
     groups: groups::Groups,
     view_editor: views::ViewEditor,
@@ -278,7 +279,8 @@ impl Board {
             page: None,
             preview: None,
             launch,
-            lists: COLS.iter().map(|_| ListState::new(0, ListAlignment::Top, px(OVERDRAW))).collect(),
+            phase_lists: Phase::ALL.map(|_| ListState::new(0, ListAlignment::Top, px(OVERDRAW))),
+            phase_rows: Default::default(),
             rows: Vec::new(),
             groups: groups::Groups::default(),
             view_editor,
@@ -328,10 +330,14 @@ impl Board {
         self.asking = board.tickets.iter().filter(|t| column(t) == Col::NeedsYou).count();
         (self.shown, self.away) = board_cols(&self.columns, self.tab, self.show_closed, &self.tucked);
         // A ticket's height follows its content, so the lists measure afresh whenever the snapshot changes.
-        for (col, (list, line)) in COLS.into_iter().zip(self.lists.iter().zip(&self.columns)) {
+        for phase in Phase::ALL {
+            let index = phase as usize;
+            let list = &self.phase_lists[index];
             let top = list.logical_scroll_top();
-            list.reset(line.len() + usize::from(col == Col::Queued && !line.is_empty()));
+            let rows = phase_rows(phase, &self.shown, &self.columns, &self.collapsed);
+            list.reset(rows.len());
             list.scroll_to(top);
+            self.phase_rows[index] = rows;
         }
         self.rows = rows(&self.columns, self.tab, self.show_closed, &self.folded, !self.filters.any() && self.filters.query.is_empty());
         self.regroup_display();
@@ -369,9 +375,10 @@ impl Board {
         } else if self.groups.active() {
             self.reveal_grouped(slot);
         } else {
-            self.lists[slot.col as usize].scroll_to_reveal_item(slot.pos);
-            if let Some(ix) = self.shown.iter().position(|c| *c == slot.col) {
-                self.columns_scroll.scroll_to_item(ix);
+            let phase = slot.col.phase() as usize;
+            if let Some(ix) = self.phase_rows[phase].iter().position(|r| *r == PhaseRow::Ticket(slot)) {
+                self.phase_lists[phase].scroll_to_reveal_item(ix);
+                self.columns_scroll.scroll_to_item(phase);
             }
         }
     }
@@ -434,13 +441,11 @@ impl Board {
         } else if self.groups.active() {
             self.wanted_grouped()
         } else {
-            self.shown
+            self.phase_rows
                 .iter()
-                .filter(|&&col| !self.collapsed[col as usize])
-                .flat_map(|&col| {
-                    let line = &self.columns[col as usize];
-                    line[near(&self.lists[col as usize], MIN_CARD_HEIGHT, line.len())].iter().copied()
-                })
+                .zip(&self.phase_lists)
+                .flat_map(|(rows, list)| &rows[near(list, MIN_ROW_HEIGHT, rows.len())])
+                .filter_map(|row| if let PhaseRow::Ticket(slot) = row { Some(slot.index) } else { None })
                 .collect()
         };
         let menu = match &self.menu {

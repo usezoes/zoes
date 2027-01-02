@@ -1,16 +1,16 @@
-# At laptop width all five columns have equal width, including the four empty ones.
+# Empty statuses take one row within the three phases at laptop width.
 fixture sessions
 env FIXTURE_BOARD=empty CAPTURE_WINDOW=1440x900
 board
 type Fix the flaky parser test
 click #board-add
 shot board-compact
-move #board-col-2 #board-column-more-2
-move #board-col-5 #board-column-more-5
-# Drag vertically near the card edge, then deliberately drop on Working.
-hand-pan 485 165 0 150
-move #board-col-0 #ticket-t13
-hand-hold 410 170 220 130
+move #board-status-2
+move #board-status-5
+# Drag vertically out of the card, then deliberately drop on Working.
+hand-pan #ticket-t13 0 150
+hand-hold #ticket-t13 0 16
+move #board-status-2
 shot board-compact-working
 hand-release
 move #form-start

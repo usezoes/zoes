@@ -1,26 +1,26 @@
-# Only t1 in To do and t3 in Queued match. All six columns keep their positions.
+# Only t1 in To do and t3 in Queued match. Both statuses share Planning.
 fixture sessions
 env CAPTURE_WINDOW=1500x900
 board
 click #board-search-field
 type ize
 shot board-drag-before
-# Vertical drags from the right edge must neither queue the ticket nor start it.
-hand-hold 526 170 0 20
+# Vertical drags out of the card do not queue or start it.
+hand-hold #ticket-t1 0 16
 shot board-drag-over-card
 hand-release
-move #board-col-0 #ticket-t1
-hand-hold 526 170 0 150
+hand-hold #ticket-t1 0 150
 shot board-drag-over-space
 hand-release
-move #board-col-0 #ticket-t1
-# Queue it deliberately, then check the empty To do on the left stays put and accepts a drop.
-hand-pan 410 170 220 0
-move #board-col-1 #ticket-t1
-hand-pan 630 170 0 150
-move #board-col-1 #ticket-t1
-hand-hold 630 170 -220 150
+move #ticket-t1
+# Dropping onto the existing Queued ticket puts t1 ahead of it.
+hand-hold #ticket-t1 0 16
+move #ticket-t3
+hand-release
+# It can move back to the To do header even when that section is empty.
+hand-hold #ticket-t1 0 16
+move #board-status-0
 shot board-drag-back
 hand-release
-move #board-col-0 #ticket-t1
+move #ticket-t1
 shot board-drag-after

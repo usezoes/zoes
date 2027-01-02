@@ -17,7 +17,34 @@ pub(crate) enum Col {
 
 pub(crate) const COLS: [Col; 8] = [Col::Todo, Col::Queued, Col::Working, Col::NeedsYou, Col::Done, Col::InReview, Col::Merged, Col::Closed];
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Phase {
+    Planning,
+    Execution,
+    Delivery,
+}
+
+impl Phase {
+    pub(super) const ALL: [Self; 3] = [Self::Planning, Self::Execution, Self::Delivery];
+
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Planning => "Planning",
+            Self::Execution => "Execution",
+            Self::Delivery => "Delivery",
+        }
+    }
+}
+
 impl Col {
+    pub(super) fn phase(self) -> Phase {
+        match self {
+            Self::Todo | Self::Queued => Phase::Planning,
+            Self::Working | Self::NeedsYou => Phase::Execution,
+            Self::Done | Self::InReview | Self::Merged | Self::Closed => Phase::Delivery,
+        }
+    }
+
     /// How pocketd's board.pick names it.
     pub(crate) fn key(self) -> &'static str {
         match self {
@@ -446,9 +473,10 @@ pub(crate) fn board_cols(columns: &Columns, tab: Tab, show_closed: bool, tucked:
     (shown, if tab == Tab::All { away } else { away.into_iter().filter(|c| tucked[*c as usize]).collect() })
 }
 
-/// The hidden columns the menu lists: those a click brings back, and while a ticket from `dragged` is held, those it can drop on.
-pub(crate) fn hidden_cols(away: &[Col], tucked: &[bool; COLS.len()], dragged: Option<Col>) -> Vec<Col> {
-    away.iter().copied().filter(|c| restorable(*c, tucked) || dragged.is_some_and(|from| c.takes(from))).collect()
+/// The phases share the viewport evenly. Only the To do tab is scoped to a single phase.
+pub(super) fn phase_width(viewport_width: f32, tab: Tab) -> f32 {
+    let count = if tab == Tab::Todo { 1. } else { Phase::ALL.len() as f32 };
+    ((viewport_width - 2. * BOARD_PAD_X - (count - 1.) * COL_GAP) / count).floor().max(COL_MIN)
 }
 
 /// Whether a click brings a hidden column back. Queued and Merged come back on their own once they hold a ticket.
@@ -536,16 +564,23 @@ pub(crate) fn escape(on_page: bool, sheet: bool, searching: bool, typing: bool, 
 }
 
 /// A ticket being dragged: the column it left and the one it was last over.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) struct Drag {
-    pub(crate) from: Col,
-    pub(crate) over: Option<Col>,
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct DropTarget {
+    pub(super) col: Col,
+    /// The index in the phase list, or `None` for a hidden status below the list.
+    pub(super) row: Option<usize>,
 }
 
-/// The drag after the pointer moved inside or outside `col`; `None` when nothing changed.
-pub(crate) fn drag_moved(drag: Option<Drag>, from: Col, col: Col, inside: bool) -> Option<Drag> {
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct Drag {
+    pub(super) from: Col,
+    pub(super) over: Option<DropTarget>,
+}
+
+/// The drag after the pointer moved inside or outside this target; `None` when nothing changed.
+pub(super) fn drag_moved(drag: Option<Drag>, from: Col, target: DropTarget, inside: bool) -> Option<Drag> {
     let was = drag.filter(|d| d.from == from).and_then(|d| d.over);
-    let over = if inside { Some(col) } else { was.filter(|c| *c != col) };
+    let over = if inside { Some(target) } else { was.filter(|t| *t != target) };
     (drag.map(|d| d.from) != Some(from) || over != was).then_some(Drag { from, over })
 }
 
@@ -678,6 +713,28 @@ pub(crate) struct Slot {
     pub(crate) col: Col,
     pub(crate) pos: usize,
     pub(crate) index: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum PhaseRow {
+    Head(Col),
+    Ticket(Slot),
+    QueueNote,
+}
+
+pub(super) fn phase_rows(phase: Phase, shown: &[Col], columns: &Columns, collapsed: &[bool; COLS.len()]) -> Vec<PhaseRow> {
+    let mut rows = Vec::new();
+    for col in shown.iter().copied().filter(|col| col.phase() == phase) {
+        rows.push(PhaseRow::Head(col));
+        if !collapsed[col as usize] {
+            let line = &columns[col as usize];
+            rows.extend(line.iter().enumerate().map(|(pos, &index)| PhaseRow::Ticket(Slot { col, pos, index })));
+            if col == Col::Queued && !line.is_empty() {
+                rows.push(PhaseRow::QueueNote);
+            }
+        }
+    }
+    rows
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -1086,12 +1143,15 @@ mod tests {
 
     #[test]
     fn a_drag_tracks_the_column_it_is_over_and_only_changes_when_that_does() {
-        let started = drag_moved(None, Col::Queued, Col::Working, true);
-        assert_eq!(started, Some(Drag { from: Col::Queued, over: Some(Col::Working) }));
-        assert_eq!(drag_moved(started, Col::Queued, Col::Working, true), None);
-        assert_eq!(drag_moved(started, Col::Queued, Col::Todo, false), None);
-        assert_eq!(drag_moved(started, Col::Queued, Col::Working, false), Some(Drag { from: Col::Queued, over: None }));
-        assert_eq!(drag_moved(started, Col::Todo, Col::Todo, true), Some(Drag { from: Col::Todo, over: Some(Col::Todo) }));
+        let working = DropTarget { col: Col::Working, row: Some(0) };
+        let working_card = DropTarget { col: Col::Working, row: Some(1) };
+        let todo = DropTarget { col: Col::Todo, row: Some(0) };
+        let started = drag_moved(None, Col::Queued, working, true);
+        assert_eq!(started, Some(Drag { from: Col::Queued, over: Some(working) }));
+        assert_eq!(drag_moved(started, Col::Queued, working, true), None);
+        assert_eq!(drag_moved(started, Col::Queued, working_card, false), None);
+        assert_eq!(drag_moved(started, Col::Queued, working, false), Some(Drag { from: Col::Queued, over: None }));
+        assert_eq!(drag_moved(started, Col::Todo, todo, true), Some(Drag { from: Col::Todo, over: Some(todo) }));
     }
 
     #[test]
@@ -1431,14 +1491,43 @@ mod tests {
     }
 
     #[test]
-    fn the_hidden_menu_lists_only_columns_a_click_restores_or_the_held_ticket_can_drop_on() {
-        let away = [Col::Queued, Col::Merged, Col::Closed];
-        assert_eq!(hidden_cols(&away, &FOLDED, None), vec![Col::Closed]);
-        assert_eq!(hidden_cols(&away, &FOLDED, Some(Col::Todo)), vec![Col::Queued, Col::Closed]);
-        assert_eq!(hidden_cols(&away, &FOLDED, Some(Col::InReview)), vec![Col::Closed]);
+    fn a_click_restores_manually_hidden_sections_and_closed() {
+        assert!(restorable(Col::Closed, &FOLDED));
+        assert!(!restorable(Col::Queued, &FOLDED));
+        assert!(!restorable(Col::Merged, &FOLDED));
         let mut tucked = FOLDED;
         tucked[Col::Merged as usize] = true;
-        assert_eq!(hidden_cols(&away, &tucked, None), vec![Col::Merged, Col::Closed]);
+        assert!(restorable(Col::Merged, &tucked));
+    }
+
+    #[test]
+    fn status_sections_keep_their_phase_and_order_as_tickets_move() {
+        let mut columns = Columns::default();
+        columns[Col::Working as usize].push(0);
+        let (shown, away) = board_cols(&columns, Tab::All, false, &FOLDED);
+        assert_eq!(away, [Col::Queued, Col::Merged, Col::Closed]);
+        assert_eq!(phase_rows(Phase::Planning, &shown, &columns, &FOLDED), [PhaseRow::Head(Col::Todo)]);
+        assert_eq!(
+            phase_rows(Phase::Execution, &shown, &columns, &FOLDED),
+            [PhaseRow::Head(Col::Working), PhaseRow::Ticket(Slot { col: Col::Working, pos: 0, index: 0 }), PhaseRow::Head(Col::NeedsYou)]
+        );
+        columns[Col::Working as usize].clear();
+        columns[Col::NeedsYou as usize].push(0);
+        assert_eq!(
+            phase_rows(Phase::Execution, &shown, &columns, &FOLDED),
+            [PhaseRow::Head(Col::Working), PhaseRow::Head(Col::NeedsYou), PhaseRow::Ticket(Slot { col: Col::NeedsYou, pos: 0, index: 0 })]
+        );
+        assert_eq!(phase_rows(Phase::Delivery, &shown, &columns, &FOLDED), [PhaseRow::Head(Col::Done), PhaseRow::Head(Col::InReview)]);
+    }
+
+    #[test]
+    fn three_phases_fit_evenly_across_the_board() {
+        for viewport in [744., 1180.] {
+            let used = 3. * phase_width(viewport, Tab::All) + 2. * COL_GAP + 2. * BOARD_PAD_X;
+            assert!((0. ..3.).contains(&(viewport - used)));
+        }
+        assert_eq!(phase_width(744., Tab::Todo), 744. - 2. * BOARD_PAD_X);
+        assert_eq!(phase_width(360., Tab::All), COL_MIN);
     }
 
     #[test]

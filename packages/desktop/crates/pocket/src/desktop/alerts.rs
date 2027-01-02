@@ -21,10 +21,13 @@ pub(crate) fn answer_row(scope: &str, id: &str) -> [(Stateful<Div>, Decision); 2
     [
         (ui::quick_button(button("deny"), None, i18n::t("Deny")), Decision::Deny),
         (
-            ui::quick_button(button("allow"), None, i18n::t("Allow once"))
-                .bg(theme::PRIMARY)
-                .text_color(theme::ON_PRIMARY)
-                .hover(|s| s.bg(theme::PRIMARY).opacity(0.9)),
+            ui::button(button("allow"), ui::Variant::Primary, None, i18n::t("Allow once"))
+                .h(px(20.))
+                .px(px(7.))
+                .rounded(px(6.))
+                .text_size(px(11.5))
+                .font_weight(FontWeight::MEDIUM)
+                .hover(|s| s.opacity(0.9)),
             Decision::Allow,
         ),
     ]

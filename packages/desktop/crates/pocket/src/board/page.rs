@@ -1,6 +1,6 @@
 use super::Board;
-use super::logic::{BOARD_PAD_X, Body, COL_GAP, body, column_width};
-use super::{Layout, Menu};
+use super::Layout;
+use super::logic::{Body, body};
 use crate::desktop::chrome::Overlay;
 use crate::desktop::{Desktop, caption};
 use crate::lightbox::Gallery as _;
@@ -27,9 +27,6 @@ impl Render for Board {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !cx.has_active_drag() {
             self.drag = None;
-            if matches!(self.menu, Some(Menu::HiddenColumns { drag_trigger: Some(_) })) {
-                self.menu = None;
-            }
         }
         if crate::util::language_changed(&mut self.placeholder_locale) {
             for (input, english) in [(&self.search, "Search tickets"), (&self.filter_search, "Add filter…")] {
@@ -68,24 +65,7 @@ impl Render for Board {
                     })))
                     .into_any_element(),
                 Body::Columns if self.groups.active() => self.board_group_columns(self.board_width(window), cx).into_any_element(),
-                Body::Columns => {
-                    let folds: Vec<_> = self.shown.iter().map(|&col| self.collapsed[col as usize]).collect();
-                    let width = column_width(self.board_width(window), &folds);
-                    let columns: Vec<_> = self.shown.iter().map(|&col| self.board_column(col, width, cx)).collect();
-                    div()
-                        .id("board-columns")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_x_scroll()
-                        .track_scroll(&self.columns_scroll)
-                        .px(px(BOARD_PAD_X))
-                        .pt(px(2.))
-                        .pb(px(16.))
-                        .flex()
-                        .gap(px(COL_GAP))
-                        .children(columns)
-                        .into_any_element()
-                }
+                Body::Columns => self.board_status_columns(self.board_width(window), window, cx).into_any_element(),
                 Body::List => self.board_list(cx).into_any_element(),
                 Body::Filtered => self.filtered_out(cx).into_any_element(),
             }
