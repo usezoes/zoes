@@ -1,5 +1,5 @@
-use super::card::DragTicket;
-use super::logic::{Choice, Col, FOLDED_COL_W, Slot, Tab, col_note, drag_moved, drop_note, set_away};
+use super::card::{CARD_GAP, DragTicket, placeholder};
+use super::logic::{Choice, Col, Drag, FOLDED_COL_W, Slot, Spot, Tab, cards_passed, col_note, drop_note, set_away};
 use super::parts::{col_heading, status_glyph};
 use super::{Board, BoardEvent, Menu};
 use agents::tickets::Status;
@@ -74,17 +74,14 @@ impl Board {
             return self.folded_column(col, cx);
         }
         let column = self.open_column(col, width, cx);
-        let lifted = self.drag.map(|d| d.from);
-        let message = self.drag.filter(|d| d.over == Some(col)).and_then(|d| drop_note(d.from, col)).map(|(ok, text)| drop_message(ok, text));
+        let refuses = self.drag.as_ref().is_some_and(|d| matches!(drop_note(d.from, col), Some((false, _))));
+        let over = self.drag.as_ref().filter(|d| d.is_over(col));
+        let message = over.and_then(|d| drop_note(d.from, col)).map(|(ok, text)| drop_message(ok, text));
         column
             .relative()
-            .when_some(lifted, |d, from| match drop_note(from, col) {
-                Some((true, _)) => d.shadow(vec![ui::ring(ACCENT_RING, 1.)]),
-                Some((false, _)) => d.opacity(0.55),
-                None => d,
-            })
+            .when(refuses, |d| d.opacity(0.55))
             .drag_over::<DragTicket>(move |s, d, _, _| match drop_note(d.from, col) {
-                Some((true, _)) => s.bg(Hsla::from(SURFACE_SOLID).blend(ACCENT_TINT.into())).shadow(vec![ui::ring(TEXT_3, 1.5)]),
+                Some((true, _)) => s.bg(FILL_2),
                 Some((false, _)) => s
                     .opacity(1.)
                     .bg(Hsla::from(SURFACE_SOLID).blend(Hsla::from(FAILED).opacity(0.1)))
@@ -96,16 +93,41 @@ impl Board {
                 let inside = e.bounds.contains(&e.event.position)
                     && this.columns_scroll.bounds().contains(&e.event.position)
                     && !matches!(this.menu, Some(Menu::HiddenColumns { .. }));
-                if let Some(drag) = drag_moved(this.drag, e.drag(cx).from, col, inside) {
-                    this.drag = Some(drag);
+                let Some(drag) = &this.drag else { return };
+                let spot = match inside.then(|| this.cards_passed(col, drag, e.event.position.y.into())) {
+                    Some(None) => return,
+                    Some(Some(near)) => Some(Spot { col, near }),
+                    None => None,
+                };
+                if this.drag.as_mut().is_some_and(|d| d.moved(col, spot)) {
                     cx.notify();
                 }
             }))
             .on_drop(cx.listener(move |this, d: &DragTicket, _, cx| {
-                this.drag = None;
-                this.drop_ticket(&d.id, d.from, col, None, cx)
+                let lands = this.drag.take().and_then(|drag| drag.lands_at(&this.tickets.tickets, &this.columns, this.order));
+                let Some((_, row)) = lands.filter(|(over, _)| *over == col) else { return };
+                let before = this.columns[col as usize].get(row).map(|&i| this.tickets.tickets[i].id.clone());
+                this.drop_ticket(&d.id, d.from, col, before.as_deref(), cx)
             }))
             .children(message)
+    }
+
+    /// How many of `col`'s other cards the held one has passed with the pointer at `y`; `None` until the column is measured.
+    fn cards_passed(&self, col: Col, drag: &Drag, y: f32) -> Option<usize> {
+        let (line, list) = (&self.columns[col as usize], &self.lists[col as usize]);
+        if line.is_empty() {
+            return Some(0);
+        }
+        let other = |ix: &usize| self.tickets.tickets[line[*ix]].id != drag.id;
+        let held = drag.height + CARD_GAP;
+        let first = list.logical_scroll_top().item_ix.min(line.len() - 1);
+        let top = list.bounds_for_item(first)?.top().into();
+        let heights = (first..line.len()).filter(other).map_while(|ix| {
+            let below_last = ix + 1 == line.len() && drag.drawn == Some((col, line.len()));
+            let parted = drag.drawn == Some((col, ix)) || below_last;
+            Some(f32::from(list.bounds_for_item(ix)?.size.height) - if parted { held } else { 0. })
+        });
+        Some((0..first).filter(other).count() + cards_passed(top, heights, held, y - drag.grab + held / 2.))
     }
 
     fn folded_column(&self, col: Col, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -137,13 +159,23 @@ impl Board {
 
     fn open_column(&self, col: Col, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let compact = width < 264.;
-        let empty = self.columns[col as usize].is_empty().then(|| empty_hint(col.hint()).when(compact, |d| d.px(px(8.)).py(px(8.))));
+        let held = self.drag.as_ref().and_then(|d| d.drawn.filter(|(over, _)| *over == col).map(|(_, at)| (at, d.height)));
+        let count = self.columns[col as usize].len();
+        let lands_alone = held.filter(|_| count == 0).map(|(_, height)| placeholder(height).pt(px(2.)));
+        let empty = (count == 0 && held.is_none()).then(|| empty_hint(col.hint()).when(compact, |d| d.px(px(8.)).py(px(8.))));
         let cards = list(
             self.lists[col as usize].clone(),
             cx.processor(move |this, ix, _, cx| {
                 let index = this.columns[col as usize].get(ix).copied();
                 if let Some(index) = index {
-                    return this.ticket_card(Slot { col, pos: ix, index }, cx);
+                    let card = this.ticket_card(Slot { col, pos: ix, index }, cx);
+                    let Some((at, height)) = held else { return card };
+                    return div()
+                        .w_full()
+                        .children((at == ix).then(|| placeholder(height)))
+                        .child(card)
+                        .children((at == count && ix + 1 == count).then(|| placeholder(height)))
+                        .into_any_element();
                 }
                 div()
                     .px(px(14.))
@@ -169,6 +201,7 @@ impl Board {
             .bg(FILL_1)
             .child(self.column_head(col, compact, cx))
             .children(empty)
+            .children(lands_alone)
             .child(cards)
     }
 }

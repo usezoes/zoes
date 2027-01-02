@@ -48,7 +48,7 @@ impl Board {
             return None;
         }
         let grouped = self.groups.active();
-        let dragged = self.drag.map(|d| d.from);
+        let dragged = self.drag.as_ref().map(|d| d.from);
         let cols = hidden_cols(&self.away, &self.tucked, dragged);
         let takes_drop = dragged.is_some_and(|from| cols.iter().any(|c| c.takes(from)));
         let count = if grouped { self.hidden_group_count() } else { cols.len() };

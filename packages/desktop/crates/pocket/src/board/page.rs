@@ -31,6 +31,9 @@ impl Render for Board {
                 self.menu = None;
             }
         }
+        if let Some(drag) = &mut self.drag {
+            drag.drawn = drag.lands_at(&self.tickets.tickets, &self.columns, self.order);
+        }
         if crate::util::language_changed(&mut self.placeholder_locale) {
             for (input, english) in [(&self.search, "Search tickets"), (&self.filter_search, "Add filter…")] {
                 input.update(cx, |s, cx| s.set_placeholder(i18n::t(english), window, cx));
