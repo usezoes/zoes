@@ -455,6 +455,10 @@ impl LineItem {
     }
 }
 
+/// About how much text [`TextWrapper::set_wrap_width`] wraps in one pass. Smaller parts repeat the
+/// setup of a pass more often.
+const WRAP_PART_BYTES: usize = 16 * 1024;
+
 /// Summary of a subtree of [`LineItem`]s, maintained incrementally by the [`SumTree`].
 #[derive(Debug, Clone)]
 pub(crate) struct LineSummary {
@@ -572,9 +576,11 @@ pub(crate) struct TextWrapper {
     /// Raised by a width change that moves some line's breaks; see [`LineItem::generation`].
     /// It cannot wrap in practice: that takes four billion such changes.
     generation: u32,
-    /// The leading lines as [`Self::rows_at`] last wrapped them, and the width, for
-    /// [`Self::set_wrap_width`] to take. Cleared when anything else they were wrapped with changes.
+    /// The leading lines as [`Self::rows_at`] last wrapped them, and the width, for its next call
+    /// and [`Self::set_wrap_width`]. Cleared when anything else they were wrapped with changes.
     counted: Option<(Pixels, Vec<LineItem>)>,
+    /// Kept because shaping it is most of what setting up a wrap costs; `None` until first needed.
+    tab_stop: Option<Pixels>,
     /// Whether the font measures printable ASCII by lookup; `None` until first needed.
     monospace: Option<Option<Rc<MonospaceWidths>>>,
     scratch: WrapScratch,
@@ -602,6 +608,7 @@ impl TextWrapper {
             version: 0,
             generation: 0,
             counted: None,
+            tab_stop: None,
             monospace: None,
             scratch: WrapScratch::default(),
             char_widths: CharWidths::default(),
@@ -729,7 +736,13 @@ impl TextWrapper {
         {
             self.take_counted_lines(lines);
         }
-        self.wrap_stale_rows(0..self.lines_count(), None, cx);
+        // In parts, because what a pass shapes is freed only when it ends.
+        let mut row = 0;
+        while let Some(first) = self.next_stale_row(row) {
+            let part_end = self.text.line_start_offset(first) + WRAP_PART_BYTES;
+            let last = self.text.offset_to_point(part_end.min(self.text.len())).row;
+            row = self.wrap_stale_rows(first..last + 1, None, cx);
+        }
     }
 
     fn take_counted_lines(&mut self, mut lines: Vec<LineItem>) {
@@ -750,6 +763,14 @@ impl TextWrapper {
     pub(crate) fn rows_at(&mut self, wrap_width: Pixels, max_rows: usize, cx: &mut App) -> usize {
         if self.wrap_width == Some(wrap_width) {
             return self.len().min(max_rows);
+        }
+        if let Some((width, lines)) = &self.counted
+            && *width == wrap_width
+        {
+            let rows = lines.iter().map(LineItem::lines_len).sum::<usize>();
+            if rows >= max_rows || lines.len() == self.lines_count() {
+                return rows.min(max_rows);
+            }
         }
         // An unwrapped line's range holds every width, having measured none.
         let wrapped = self.wrap_width.is_some();
@@ -781,20 +802,24 @@ impl TextWrapper {
         }
         // `with_wrap_line` looks for a monospace font only while the text wraps.
         let drawn_at = self.wrap_width.replace(wrap_width);
+        let counted_before = self.counted.take();
         let counted = self.with_wrap_line(Reuse::Measurements, cx, |this, wrap_line| {
             let mut counted = Vec::new();
+            let mut lines_before = counted_before.iter().flat_map(|(_, lines)| lines);
             for (line, (line_start, line_str)) in this.lines.iter().zip(LinesFrom::new(&text, 0)) {
-                let line = if keeps_breaks(line) {
-                    line.clone()
-                } else {
-                    Self::wrap_line_item(
+                let line_before = lines_before
+                    .next()
+                    .filter(|line| line.valid_widths.contains(wrap_width));
+                let line = match line_before.or_else(|| keeps_breaks(line).then_some(line)) {
+                    Some(line) => line.clone(),
+                    None => Self::wrap_line_item(
                         Some(wrap_width),
                         this.wrapping_indent,
                         &line_str,
                         line_start,
                         this.generation,
                         wrap_line,
-                    )
+                    ),
                 };
                 rows += line.lines_len();
                 counted.push(line);
@@ -992,6 +1017,7 @@ impl TextWrapper {
         }
 
         self.tab_size = tab_size;
+        self.tab_stop = None;
         self.char_widths.clear();
         self.update_all(&self.text.clone(), cx);
         true
@@ -1009,6 +1035,7 @@ impl TextWrapper {
 
         self.font = font;
         self.font_size = font_size;
+        self.tab_stop = None;
         self.monospace = None;
         self.char_widths.clear();
         self.update_all(&self.text.clone(), cx);
@@ -1147,7 +1174,9 @@ impl TextWrapper {
         let font = self.font.clone();
         let font_size = self.font_size;
         let wrapping_indent = self.wrapping_indent;
-        let tab_stop = tab_stop_width(&text_system, &font, font_size, self.tab_size);
+        let tab_stop = *self
+            .tab_stop
+            .get_or_insert_with(|| tab_stop_width(&text_system, &font, font_size, self.tab_size));
         let layout = |text: &str| {
             text_system.layout_line(
                 text,
