@@ -132,6 +132,7 @@ public actor DaemonConnection {
     private var route: DirectRoute?
     private var lan: LanRoute?
     private var dialedLan = false
+    private var dialedOn: [Subnet] = []
     private var wrongKeyGeneration: Int?
     private var dialedWith: AccessToken?
     private var refresher: Task<Void, Never>?
@@ -369,7 +370,8 @@ public actor DaemonConnection {
         dialedAt = .now
         dialedLan = false
         if let direct = config.direct { return dialDirect(direct) }
-        if let lan, let address = lan.current(on: config.subnets()), let url = URL(string: "wss://\(address)") {
+        dialedOn = config.subnets()
+        if let lan, let address = lan.current(on: dialedOn), let url = URL(string: "wss://\(address)") {
             dialedLan = true
             let generation = begin(timeout: config.lanTimeout)
             return open(url, pinnedTLS(lan.pin, generation), headers: [], generation)
@@ -647,7 +649,7 @@ public actor DaemonConnection {
             self.route = route
         }
         if !isOnline, dialedLan {
-            lan?.failed()
+            lan?.failed(on: dialedOn)
             step = .next
         } else {
             lan?.restart(afresh: !isOnline && hasRoute)

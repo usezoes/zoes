@@ -109,6 +109,8 @@ public final class ChatStore: HostStore {
     @ObservationIgnored var heldAtDrop: Int?
     /// A reply can land after the link it came on dropped, so it says nothing of what was missed since.
     @ObservationIgnored private var drops = 0
+    /// Nor does a reply to what was asked before the conversation started over say anything of the new one.
+    @ObservationIgnored private var restarts = 0
     /// What's held is all there is up to now: a page landed on this connection, and every item since streams in.
     @ObservationIgnored var current = false
     /// The cached page the chat opened on, until pocketd's own takes its place.
@@ -348,6 +350,7 @@ public final class ChatStore: HostStore {
             olderFailed = false
             heldAtDrop = nil
             current = false
+            restarts += 1
             restored = nil
             cache?.remove(agentId)
             fetch()
@@ -542,14 +545,14 @@ public final class ChatStore: HostStore {
     func fetch(retrying: Bool = false) {
         let after = heldAtDrop ?? items.last?.seq
         let since = loaded && after != 0 ? items.first.map { max($0.seq - 1, 0) } : nil
-        let asked = drops
+        let asked = drops, began = restarts
         loadFailed = false
         fetching += 1
         let ask = ClientMessage.AgentTimeline(agentId: agentId, sinceSeq: since, limit: since == nil ? Self.firstPage : Self.page)
         request(.agentTimeline(ask), timeout: Self.patience) { [weak self] reply in
             guard let self else { return }
             fetching -= 1
-            if case .agentTimeline(let t) = reply {
+            if case .agentTimeline(let t) = reply, restarts == began {
                 if drops == asked { heldAtDrop = nil }
                 if t.items.isEmpty, since != nil {
                     // None of what's held is left, and `hasOlder` only says the ask had a start.

@@ -13,9 +13,9 @@ struct LanRouteTests {
     func sameSubnetFirst() {
         var lan = LanRoute(addresses: ["10.0.0.4:4517", "192.168.1.20:4517", "192.168.1.30:4517"], pin: "k")
         #expect(lan.current(on: [home]) == "192.168.1.20:4517")
-        lan.failed()
+        lan.failed(on: [home])
         #expect(lan.current(on: [home]) == "192.168.1.30:4517")
-        lan.failed()
+        lan.failed(on: [home])
         #expect(lan.current(on: [home]) == nil)
         lan.restart()
         #expect(lan.current(on: [home]) == "192.168.1.20:4517")
@@ -33,7 +33,7 @@ struct LanRouteTests {
     func silentNetwork() {
         let named = LanRoute(addresses: ["192.168.1.20:4517"], pin: "k")
         var tried = named
-        tried.failed()
+        tried.failed(on: [home])
         var lan = named.learning(from: tried, unanswered: [home])
         #expect(lan.current(on: [home]) == nil)
         #expect(lan.current(on: [home, loopback]) == "192.168.1.20:4517", "another network")
@@ -48,6 +48,8 @@ struct LanRouteTests {
         #expect(back.current(on: [home]) == nil)
         back.moved(to: [])
         #expect(back.current(on: [home]) != nil, "leaving and coming back gets a new try")
+        #expect(named.learning(from: tried, unanswered: [loopback]).current(on: [loopback, home]) != nil)
+        #expect(named.learning(from: tried, unanswered: [home, loopback]).current(on: [home, loopback]) != nil, "moved before the Mac answered elsewhere")
         lan.restart(afresh: true)
         #expect(lan.current(on: [home]) == "192.168.1.20:4517")
     }

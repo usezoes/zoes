@@ -5,7 +5,9 @@ import Darwin
 public struct LanRoute: Hashable, Sendable {
     public private(set) var addresses: [String]
     public private(set) var pin: String
+    /// How many addresses failed on `triedOn`.
     private var next = 0
+    private var triedOn: [Subnet]?
     /// The subnets where no address answered though the Mac was up, as on another network numbered like the Mac's.
     private var silentOn: [Subnet]?
 
@@ -26,11 +28,13 @@ public struct LanRoute: Hashable, Sendable {
     public func current(on subnets: [Subnet]) -> String? {
         guard subnets != silentOn else { return nil }
         let near = addresses.filter { address in Self.ipv4(address).map { ip in subnets.contains { $0.contains(ip) } } ?? false }
+        let next = subnets == triedOn ? next : 0
         return next < near.count ? near[next] : nil
     }
 
-    public mutating func failed() {
-        next += 1
+    public mutating func failed(on subnets: [Subnet]) {
+        next = subnets == triedOn ? next + 1 : 1
+        triedOn = subnets
     }
 
     /// `afresh` also tries again where no address answered, as the Mac is out of reach elsewhere too.
@@ -49,7 +53,7 @@ public struct LanRoute: Hashable, Sendable {
     func learning(from old: LanRoute?, unanswered subnets: [Subnet]?) -> LanRoute {
         guard let old, let subnets, old.addresses == addresses, old.pin == pin else { return self }
         var route = self
-        if old.next > 0 || old.silentOn == subnets { route.silentOn = subnets }
+        if old.next > 0 && old.triedOn == subnets || old.silentOn == subnets { route.silentOn = subnets }
         return route
     }
 

@@ -256,6 +256,7 @@ extension Probe {
             for _ in 0..<10_000 where !changes.loading { await Task.yield() }
             guard changes.loading else { throw Failure("the read was over before it could be cut") }
             await connection.foregrounded(after: .seconds(600))
+            guard await !connection.isOnline else { throw Failure("the link wasn't cut") }
             await cut
             try await until("the read after the reconnect") { changes.reads > reads && host.link == .online && !changes.loading }
             if let error = changes.error { throw Failure("still says \"\(error)\"") }
