@@ -1,8 +1,10 @@
+use crate::terminal_view::grid::Line;
 use crate::terminal_view::pane::TerminalPane;
 use crate::terminal_view::surface::{self, Metrics};
 use gpui_kit::*;
 use term::{CURSOR_BAR, CURSOR_UNDERLINE, Frame};
 use theme::{ON_TEXT, TERM_CURSOR, TEXT};
+use unicode_width::UnicodeWidthChar;
 
 /// How a pane draws its caret this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,8 +36,8 @@ pub fn blinks(frame_blink: bool, reduce_motion: bool, window_active: bool) -> bo
 /// Draws the caret, or the IME's uncommitted text in its place even while the program hides the caret, at cell `at` of a grid of `rows` rows.
 /// The focused pane also records the caret's cell so the IME can place its candidate window there.
 pub fn overlay(view: Option<Entity<TerminalPane>>, at: (u16, u16), rows: u16, c: Option<Cursor>, preedit: Option<String>, m: &Metrics) -> impl IntoElement {
-    let (fnt, font_size, line) = (m.font.clone(), m.size, m.line);
-    let cell_font = fnt.clone();
+    let (m, line) = (m.clone(), m.line);
+    let (cell_font, font_size) = (m.font.clone(), m.size);
     canvas(
         move |_, window, _| surface::cell_width(window, &cell_font, font_size),
         move |bounds, cell, window, cx| {
@@ -49,14 +51,15 @@ pub fn overlay(view: Option<Entity<TerminalPane>>, at: (u16, u16), rows: u16, c:
             if let Some(text) = preedit {
                 let run = TextRun {
                     len: text.len(),
-                    font: fnt,
+                    font: m.font.clone(),
                     color: TEXT.into(),
                     background_color: Some(ON_TEXT.into()),
                     underline: Some(UnderlineStyle { thickness: px(1.), color: None, wavy: false }),
                     strikethrough: None,
                 };
-                let shaped = window.text_system().shape_line(text.into(), px(font_size), &[run], None);
-                shaped.paint(origin, px(line), TextAlign::Left, None, window, cx).ok();
+                let mut line = Line::default();
+                text.chars().for_each(|c| line.push(c, c.width().unwrap_or(0) as u16));
+                line.paint(&[run], origin, cell, &m, window, cx);
                 return;
             }
             let Some(c) = c else { return };

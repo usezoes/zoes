@@ -49,6 +49,7 @@ impl Cell {
     }
 }
 
+pub const WIDE: u8 = 1;
 pub const WIDE_SPACER_TAIL: u8 = 2;
 
 pub const CURSOR_BAR: u8 = 0;

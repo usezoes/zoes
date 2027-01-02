@@ -1,6 +1,7 @@
+use super::grid::Line;
 use super::pane::{PaneEvent, TerminalPane};
 use gpui_kit::*;
-use term::{Cell, Frame, Pointer, WIDE_SPACER_TAIL};
+use term::{Cell, Frame, Pointer, WIDE, WIDE_SPACER_TAIL};
 use theme::{ON_TEXT, SELECTION, SYMBOLS, TEXT};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -186,13 +187,13 @@ fn color([r, g, b]: [u8; 3]) -> Hsla {
 }
 
 /// Paints with the card's ink and paper where the program leaves colors at their defaults.
-pub fn screen(f: &Frame, cells: &[Cell], m: &Metrics) -> Div {
+pub fn screen(f: &Frame, cells: &[Cell], m: &Metrics) -> impl IntoElement + use<> {
     let ink: Hsla = TEXT.into();
     let paper: Hsla = ON_TEXT.into();
     let base = m.font.clone();
     let mut rows = Vec::new();
     for row in cells.chunks(f.cols.max(1) as usize) {
-        let mut text = String::new();
+        let mut line = Line::default();
         let mut runs: Vec<TextRun> = Vec::new();
         for c in row {
             if c.wide == WIDE_SPACER_TAIL {
@@ -213,7 +214,7 @@ pub fn screen(f: &Frame, cells: &[Cell], m: &Metrics) -> Div {
             if c.selected == 1 {
                 bg = Some(SELECTION.into());
             }
-            text.push(ch);
+            line.push(ch, if c.wide == WIDE { 2 } else { 1 });
             let mut fnt = if is_icon(ch) { font(SYMBOLS) } else { base.clone() };
             if c.bold == 1 {
                 fnt.weight = FontWeight::SEMIBOLD;
@@ -238,9 +239,20 @@ pub fn screen(f: &Frame, cells: &[Cell], m: &Metrics) -> Div {
                 _ => runs.push(run),
             }
         }
-        rows.push(div().h(px(m.line)).flex_none().whitespace_nowrap().child(StyledText::new(text).with_runs(runs)));
+        rows.push((line, runs));
     }
-    div().size_full().flex().flex_col().justify_center().children(rows)
+    let (m, row_count) = (m.clone(), f.rows);
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, cx| {
+            let Some(cell) = cell_width(window, &m.font, m.size) else { return };
+            let top = grid_top(bounds, row_count, m.line);
+            for (i, (line, runs)) in rows.into_iter().enumerate() {
+                line.paint(&runs, point(bounds.origin.x, top + px(i as f32 * m.line)), cell, &m, window, cx);
+            }
+        },
+    )
+    .size_full()
 }
 
 #[cfg(test)]
