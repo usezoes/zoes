@@ -255,13 +255,13 @@ struct ComposerView: View {
                 .font(ChatFont.bubble)
                 .textFieldStyle(.plain)
                 .focused(focus)
-                .disabled(store.armed)
+                .disabled(store.armed || sendingVoice)
                 #if os(iOS)
                     .pastesImages(attach)
                 #endif
                 .onChange(of: store.draft.text) { _, _ in
                     #if os(iOS)
-                        if voice.active, store.draft.text != editedDraft { voice.cancel() }
+                        if voice.active, !voice.sending, store.draft.text != editedDraft { voice.cancel() }
                     #endif
                     store.drafted(cursor: cursor)
                     store.suggest.selected = shownRows?.lead ?? 0
@@ -603,6 +603,14 @@ struct ComposerView: View {
         #endif
     }
 
+    private var sendingVoice: Bool {
+        #if os(iOS)
+            voice.sending
+        #else
+            false
+        #endif
+    }
+
     private var dictating: Bool {
         #if os(iOS)
             voice.active
@@ -654,7 +662,11 @@ struct ComposerView: View {
             let edit = DictationInsertion(text, from: from, to: cursor)
             editedDraft = nil
             voice.mic(holdDraft: { store.awaitsWords = $0 }) { words, send in
-                guard store.draft.text == (editedDraft ?? text) else { return }
+                guard store.draft.text == (editedDraft ?? text) else {
+                    // A retried or queued message can still land in the draft after Send.
+                    if send { store.draft.text = Queue.editing(store.draft.text, words) }
+                    return
+                }
                 let target = editedDraft.map { DictationInsertion($0, to: cursor) } ?? edit
                 let result = target.inserting(words)
                 store.draft.text = result.text
