@@ -33,6 +33,7 @@ public struct Drawer<Side: View, Content: View>: View {
     @State private var over: DrawerSurface
     /// In `initialVelocity`'s unit: fractions of the distance left, per second.
     @State private var thrown: CGFloat = 0
+    @State private var slide = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(isOpen: Binding<Bool>, enabled: Bool = true, @ViewBuilder side: () -> Side, @ViewBuilder content: () -> Content) {
@@ -64,7 +65,8 @@ public struct Drawer<Side: View, Content: View>: View {
                 }
                 content
                     .environment(\.drawerSurface, over)
-                    .overlay { if progress > 0 { shade } }
+                    // Always there: put in as the slide starts, it would show where the slide ends.
+                    .overlay { shade }
                     .offset(x: reduceMotion ? 0 : progress * width)
             }
             .background((mounted ? Palette.drawer : Palette.bg).color.ignoresSafeArea())
@@ -93,12 +95,13 @@ public struct Drawer<Side: View, Content: View>: View {
         ZStack {
             Palette.scrim.color.opacity(min(1, progress))
             if !reduceMotion {
-                LeftCorners(radius: 40).fill(Palette.drawer.color, style: FillStyle(eoFill: true))
+                LeftCorners(progress: progress).fill(Palette.drawer.color, style: FillStyle(eoFill: true))
             }
         }
         .ignoresSafeArea()
         .contentShape(Rectangle())
         .onTapGesture { isOpen = false }
+        .allowsHitTesting(progress > 0)
         .accessibilityHidden(true)
     }
 
@@ -122,10 +125,12 @@ public struct Drawer<Side: View, Content: View>: View {
     private func animate(open: Bool, velocity: CGFloat) {
         let motion: Animation = reduceMotion ? .easeOut(duration: 0.2) : .interpolatingSpring(duration: open ? 0.4 : 0.32, bounce: 0, initialVelocity: velocity)
         over.moving = !open
+        slide += 1
+        let current = slide
         withAnimation(motion, completionCriteria: .logicallyComplete) {
             progress = open ? 1 : 0
         } completion: {
-            guard !isOpen, dragStart == nil else { return }
+            guard !isOpen, dragStart == nil, slide == current else { return }
             mounted = false
             over.moving = false
         }
@@ -140,7 +145,14 @@ public struct Drawer<Side: View, Content: View>: View {
 
 /// What a rounded left edge leaves out of a square one. Drawn over the content, as clipping it would redraw every screen off screen.
 private struct LeftCorners: Shape {
-    let radius: CGFloat
+    var progress: CGFloat
+
+    private var radius: CGFloat { 40 * min(1, progress * 8) }
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
 
     func path(in rect: CGRect) -> Path {
         var path = Path(CGRect(x: rect.minX, y: rect.minY, width: radius, height: rect.height))

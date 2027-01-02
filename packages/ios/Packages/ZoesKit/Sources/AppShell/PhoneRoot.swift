@@ -64,7 +64,7 @@ private struct PhoneDrawer: View {
         HomeDrawer(
             host: navigator.homeHost(in: app), all: navigator.allMachines ? app.sessionHosts : nil, current: navigator.sessionsPath.last, folds: $folds,
             open: { route in
-                unanimated { if launch?.rootStarts(route) == true { navigator.showStart() } else { navigator.openFromDrawer(route, in: app) } }
+                unanimated { if launch?.takeOnRoot(route) == true { navigator.showStart() } else { navigator.openFromDrawer(route, in: app) } }
             },
             start: startSession)
     }

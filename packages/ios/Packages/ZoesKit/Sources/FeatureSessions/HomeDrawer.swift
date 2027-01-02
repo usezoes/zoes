@@ -8,6 +8,7 @@ public struct DrawerFolds {
     var shut: Set<HomeSection.Key> = []
     /// Quiet projects shown with their sessions, and projects showing their old ones.
     var opened: Set<HomeSection.Key> = []
+    var showsQuiet = false
 
     public init() {}
 }
@@ -91,8 +92,8 @@ public struct HomeDrawer: View {
                     sessions(group)
                 }
             }
-            if !list.quiet.isEmpty { title("Quiet") }
-            ForEach(list.quiet) { group in
+            if !list.quiet.isEmpty { quietTitle }
+            ForEach(folds.showsQuiet ? list.quiet : []) { group in
                 if let project = group.project {
                     let shut = !folds.opened.contains(group.id)
                     projectRow(group, project, machines, shut: shut) { folds.opened.toggle(group.id) }
@@ -146,6 +147,23 @@ public struct HomeDrawer: View {
             .padding(.bottom, Space.xs)
     }
 
+    private var quietTitle: some View {
+        Button { folds.showsQuiet.toggle() } label: {
+            HStack(spacing: Space.xs) {
+                Text("Quiet").font(Typography.groupHeader)
+                SidebarChevron(open: folds.showsQuiet)
+            }
+            .foregroundStyle(Palette.text2.color)
+            .padding(.horizontal, Space.section)
+            .frame(maxWidth: .infinity, minHeight: HitTarget.minimum, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityValue(folds.showsQuiet ? "Shown" : "Hidden")
+        .padding(.top, Space.s)
+    }
+
     private func note(_ text: String) -> some View {
         Text(text).font(Typography.footnote).foregroundStyle(Palette.text3.color).padding(.leading, 56).frame(minHeight: 32)
     }
@@ -193,6 +211,12 @@ public struct HomeDrawer: View {
         ForEach(rows) { row in
             DrawerSessionRow(session: row.session, place: row.source.places.places[row.session.id], selected: row.id == current) { open(row.id) }
                 .stale(row.source.host)
+                // Rows outside a List have no swipe actions.
+                .contextMenu {
+                    Button("Close Session", systemImage: Icon.trash.systemName, role: .destructive) { action = .close(row.session, on: row.source.host) }
+                        // The app's tint would color the icon, which the role leaves alone.
+                        .tint(.red)
+                }
         }
     }
 

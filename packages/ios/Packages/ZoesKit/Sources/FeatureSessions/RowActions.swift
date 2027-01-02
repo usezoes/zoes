@@ -29,6 +29,11 @@ enum RowAction: Identifiable, Hashable {
         case .rename, .newLocal: false
         }
     }
+
+    @MainActor
+    static func close(_ session: SessionModel, on host: HostModel) -> RowAction {
+        .close(machine: host.id, sessionId: session.id, title: SessionText.title(session.summary), tree: host.emptied(closing: session.id))
+    }
 }
 
 /// The asks behind row menus and swipes: a name for a rename, a confirm before deleting or closing, and what went wrong.
@@ -263,9 +268,9 @@ struct SessionActions: ViewModifier {
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 // Not the destructive role, which takes the row away before the dialog has asked.
                 Button {
-                    action = .close(machine: host.id, sessionId: session.id, title: SessionText.title(session.summary), tree: host.emptied(closing: session.id))
+                    action = .close(session, on: host)
                 } label: {
-                    Image(systemName: "xmark").accessibilityLabel("Close")
+                    Image(systemName: Icon.trash.systemName).accessibilityLabel("Close")
                 }
                     .tint(Palette.redBar.color)
             }

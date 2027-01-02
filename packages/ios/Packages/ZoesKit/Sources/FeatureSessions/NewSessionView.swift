@@ -221,6 +221,11 @@ struct NewSessionView: View {
         .onChange(of: workspace.loaded, initial: true) { _, _ in fillOnceLoaded() }
         .onChange(of: followedId, initial: true) { _, id in follow(id) }
         .onChange(of: hosts.map(ObjectIdentifier.init), initial: true) { _, _ in replaceLostHost() }
+        .onChange(of: root == nil ? nil : launch?.pendingPick, initial: true) { _, route in
+            guard case .newSession(let mac, let project?, _, _) = route else { return }
+            launch?.pendingPick = nil
+            if let host = hosts.first(where: { $0.mac == mac }) { pick(project: project, on: host) }
+        }
     }
 
     private var followedId: String? {
@@ -452,6 +457,12 @@ struct NewSessionView: View {
         var last = LastSetup(from: defaults)
         last.keep(draft, on: host.id, accessPicked: form.accessPicked, canMakeLocal: workspace.canManage)
         last.save(to: defaults)
+    }
+
+    func pick(project: String, on host: HostModel) {
+        pick(host: host)
+        form.wantedProject = nil
+        pick { $0.pick(project: project) }
     }
 
     func pick(host new: HostModel) {

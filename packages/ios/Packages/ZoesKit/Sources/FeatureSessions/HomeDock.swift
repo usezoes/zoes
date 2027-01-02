@@ -100,6 +100,8 @@ struct StartButton: View {
     private func drawn(offline: Bool) -> some View {
         Button(action: tapped) {
             Icon.newSession.image(size: 21).font(.system(size: 19, weight: .medium))
+                // The symbol sits low and to the right in its own frame.
+                .offset(x: -2 / 3, y: -4 / 3)
                 .foregroundStyle(Palette.textInverse.color)
                 .frame(minWidth: 50, minHeight: 50)
                 .background(Palette.text.color, in: Capsule())

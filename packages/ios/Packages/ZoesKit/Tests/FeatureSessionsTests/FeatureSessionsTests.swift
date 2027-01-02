@@ -766,6 +766,28 @@ struct NewSessionProjectTests {
         #expect(start(on: host, launch).draft.prompt.isEmpty)
     }
 
+    @Test("a new session in a project from the drawer is the first screen's own, with what was typed there, and leaves a start alone")
+    func rootTakesProject() {
+        let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
+        var hello = Sample.hello
+        hello.serverId = "studio"
+        let studio = HostModel.offline(hello: hello, messages: Sample.snapshot)
+        let launch = SessionLaunch()
+        let view = start(on: host, launch)
+        view.draft.prompt = "Fix it"
+        let route = Route.newSession(mac: studio.mac, project: Sample.projects[1].path)
+        let id = launch.rootId
+        #expect(launch.takeOnRoot(route) && launch.pendingPick == route && launch.rootId == id)
+        view.pick(project: Sample.projects[1].path, on: studio)
+        #expect(view.host === studio && view.draft.project == Sample.projects[1].path && view.draft.prompt == "Fix it")
+
+        #expect(!launch.takeOnRoot(.newSession(mac: host.mac, project: Sample.projects[0].path, place: "/p")))
+        #expect(!launch.takeOnRoot(.chat(mac: host.mac, agentId: "a")))
+        view.form.requestId = "r"
+        #expect(launch.takeOnRoot(.starting(mac: host.mac, requestId: "r")) && launch.rootStarting)
+        #expect(launch.takeOnRoot(route) && !launch.rootStarting && launch.rootId != id)
+    }
+
     @Test("unfolding to the iPad's layout hands it the first screen's draft, and nothing when that is empty")
     func rootToPad() throws {
         let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
