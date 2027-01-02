@@ -460,12 +460,6 @@ func (d *Daemon) finish(h *hint, reason string) {
 	}
 	d.mu.Unlock()
 	if reason == "" && h.pr != nil {
-		if !h.moved {
-			// pocketd stopped during the move.
-			if note := h.pr.takeUnsaid(); note != "" {
-				d.moves(h.pr, note)
-			}
-		}
 		h.pr.asked(h.from)
 		// A switch picked while the agent was settling waits for it.
 		go d.betweenTurns(h.pr)

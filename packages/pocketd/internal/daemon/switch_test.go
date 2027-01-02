@@ -525,6 +525,14 @@ func TestRoomIsWhenTheFirstOfTheBackupsHasItWithNoneFree(t *testing.T) {
 	if at, err := s.d.Room("a-1", false); err != nil || !at.Equal(soon) {
 		t.Fatalf("%v, %v", at, err)
 	}
+	// The user has it try now, with every backup still full.
+	if sent, err := s.d.Route(t.Context(), "a-1", "go on", func() {}); sent || err != nil {
+		t.Fatalf("sent %v, %v", sent, err)
+	}
+	s.pr.stream = &stream{limit: accounts.Limit{Model: "opus", ResetsAt: later.UnixMilli()}}
+	if at, err := s.d.Room("a-1", true); err != nil || !at.Equal(soon) {
+		t.Fatalf("after another try: %v, %v", at, err)
+	}
 }
 
 func TestAnAgentThatWaitsForItsLimitIsMovedOnlyByRoomAndSentNothing(t *testing.T) {

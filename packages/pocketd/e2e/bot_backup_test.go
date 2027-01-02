@@ -36,6 +36,13 @@ func (h *Harness) codexFull(on bool) {
 
 var onCodex = accounts.Backup{Provider: "codex", Model: "gpt-5"}
 
+// wentOn waits until agent, whose chat is thread's, has answered the stopped turn on provider.
+func (h *Harness) wentOn(o *Phone, agent, thread, provider string) {
+	h.t.Helper()
+	h.waits(40*time.Second, "the stopped turn to go on", func() bool { return said(o.chat(thread), bots.GoesOn) > 0 })
+	h.runsOn(o, agent, provider)
+}
+
 // runsOn waits until agent rests on provider.
 func (h *Harness) runsOn(o *Phone, agent, provider string) {
 	h.t.Helper()
@@ -90,7 +97,7 @@ func TestABotAtItsLimitGoesOnWithItsBackupAndComesBackAfterTheReset(t *testing.T
 	reset := h.full("", "five_hour", 30*time.Second)
 
 	o.bot("send", map[string]any{"messageId": "w0", "text": "fix the login"})
-	h.runsOn(o, chat, "codex")
+	h.wentOn(o, chat, "", "codex")
 	if b := h.bots().Bots[0]; b.Provider != "claude" || b.LimitedUntil != 0 {
 		t.Fatalf("the bot is %+v", b)
 	}
@@ -177,7 +184,7 @@ func TestAThreadAtItsLimitGoesOnWithTheBackupAndComesBack(t *testing.T) {
 	reset := h.full("", "five_hour", 20*time.Second)
 
 	o.bot("send", map[string]any{"messageId": "w0", "threadId": h.bots().Threads[0].ID, "text": "fix it"})
-	h.runsOn(o, th.ID, "codex")
+	h.wentOn(o, th.ID, h.bots().Threads[0].ID, "codex")
 	talk := o.chat(h.bots().Threads[0].ID)
 	if len(moves(talk)) != 1 || said(talk, bots.GoesOn) != 1 || h.bots().Threads[0].LimitedUntil != 0 {
 		t.Fatalf("the thread says %+v", talk)
@@ -259,9 +266,13 @@ func TestARestartWhileABotGoesToItsBackupNeitherLosesNorRepeatsTheTurn(t *testin
 			time.Sleep(2 * time.Second)
 			s, _ := o.summary(chat)
 			// The fake keeps what it is asked and its echo.
-			asked := strings.Count(codexPrompts(t, h), bots.GoesOn)
+			prompts := codexPrompts(t, h)
+			asked := strings.Count(prompts, bots.GoesOn)
 			if s.Provider != "codex" || asked != 2 || said(o.chat(""), bots.GoesOn) != 1 || len(moves(o.chat(""))) != 1 {
 				t.Fatalf("on %s, asked %d times, and the chat says %+v", s.Provider, asked/2, o.chat(""))
+			}
+			if n := strings.Count(prompts, "Previous chat history follows"); n != 2 || !strings.Contains(prompts, "echo: hello there") {
+				t.Fatalf("it was told %d times what was said before: %s", n/2, prompts)
 			}
 		})
 	}
@@ -305,6 +316,36 @@ func TestAModelPickedForABotOnItsBackupIsWhatItComesBackTo(t *testing.T) {
 	}
 }
 
+func TestABotOnItsBackupComesBackToTheDefaultPickedMeanwhileAndNotToARefusedEdit(t *testing.T) {
+	for name, c := range map[string]struct {
+		edit map[string]any
+		back string
+	}{
+		"the default":    {map[string]any{"model": ""}, "fake-model"},
+		"a refused edit": {map[string]any{"model": "sonnet", "name": ""}, "opus"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := Start(t, atItsLimit(t), withCodex)
+			o := h.Owner(proto.CapBots)
+			chat := startBot(o, map[string]any{"project": h.Repo, "model": "opus"})
+			botSays(o, chat, "hello there")
+			h.backups(onCodex)
+			reset := h.full("", "five_hour", 20*time.Second)
+			o.bot("send", map[string]any{"messageId": "w0", "text": "fix the login"})
+			h.wentOn(o, chat, "", "codex")
+
+			c.edit["botId"] = h.bots().Bots[0].ID
+			botVerb(o, "update", c.edit)
+			time.Sleep(time.Until(reset.Add(50 * time.Millisecond)))
+			h.hasRoom("")
+			botSays(o, chat, "back home")
+			if s, _ := o.summary(chat); s.Provider != "claude" || !strings.Contains(s.Model, c.back) {
+				t.Fatalf("it runs on %+v", s)
+			}
+		})
+	}
+}
+
 func TestABotWhoseBackupCantStartWaitsForTheReset(t *testing.T) {
 	h := Start(t, atItsLimit(t), withCodex)
 	o := h.Owner(proto.CapBots)
@@ -335,7 +376,7 @@ func TestACodexBotAtItsLimitGoesOnWithClaude(t *testing.T) {
 	h.codexFull(true)
 
 	o.bot("send", map[string]any{"messageId": "w0", "text": "fix the login"})
-	h.runsOn(o, chat, "claude")
+	h.wentOn(o, chat, "", "claude")
 	if n := said(o.chat(""), bots.GoesOn); n != 1 {
 		t.Fatalf("the stopped turn went on %d times", n)
 	}

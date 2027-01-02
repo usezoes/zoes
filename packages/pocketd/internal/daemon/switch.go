@@ -234,10 +234,7 @@ func (d *Daemon) Route(ctx context.Context, id, text string, start func()) (sent
 	if to, ok := choose(pr.provider, account, s.Model); ok {
 		d.moveNow(pr, to)
 	} else if full {
-		var moved bool
-		if moved, sent, err = d.toBackup(ctx, pr, text, start); waits && !moved {
-			d.strand(id)
-		}
+		_, sent, err = d.toBackup(ctx, pr, text, start)
 	}
 	return sent, err
 }

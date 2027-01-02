@@ -23,7 +23,7 @@ impl Scope {
         }
     }
 
-    pub(super) fn of(host: &Host) -> Self {
+    pub(crate) fn of(host: &Host) -> Self {
         host.clone().map_or(Scope::ThisMac, Scope::Machine)
     }
 

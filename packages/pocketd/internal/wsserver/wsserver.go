@@ -144,7 +144,7 @@ type Server struct {
 	Bots       *bots.Bots
 	makingBots makings
 	// Picked is Daemon.Picked.
-	Picked func(agent, provider, model, effort string)
+	Picked func(agent, provider string, model, effort *string)
 
 	// Setup serves the project-setup.v1 verbs; nil serves none.
 	Setup *projectsetup.Manager

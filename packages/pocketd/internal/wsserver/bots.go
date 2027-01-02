@@ -488,7 +488,6 @@ func (s *Server) updateBot(id string, e proto.BotEdit) error {
 	if err := launch.ValidSwitch(provider, p.Model, p.Effort); err != nil {
 		return &orch.Failure{Code: proto.CodeBotInvalid, Message: err.Error()}
 	}
-	model, effort := p.Model, p.Effort
 	if a, err := s.Agents.Get(b.AgentID); err == nil {
 		if a.Provider() != provider {
 			p.Model, p.Effort = "", ""
@@ -499,10 +498,13 @@ func (s *Server) updateBot(id string, e proto.BotEdit) error {
 			}
 		}
 	}
-	if s.Picked != nil {
-		s.Picked(b.AgentID, provider, model, effort)
+	if err := s.Bots.Update(id, e); err != nil {
+		return err
 	}
-	return s.Bots.Update(id, e)
+	if s.Picked != nil {
+		s.Picked(b.AgentID, provider, e.Model, e.Effort)
+	}
+	return nil
 }
 
 // deleteBot closes the bot's sessions and drops the rest of it. A thread's worktree with uncommitted work stays.

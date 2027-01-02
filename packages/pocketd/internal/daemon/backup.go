@@ -78,7 +78,7 @@ func (d *Daemon) toBackup(ctx context.Context, pr *presence, text string, start 
 	account := storeAccount(s.Account)
 	whole, own := d.Accounts.AtLimit(pr.provider, account, s.Model)
 	left := d.leaving(pr, own && !whole)
-	at := d.Accounts.Standing(pr.provider, "", s.Model).FreeAt
+	at, failed := d.Accounts.Standing(pr.provider, "", s.Model).FreeAt, false
 	for _, b := range d.Accounts.Backups()[left.Provider] {
 		note := "Left " + modelName(pr.provider, s.Model) + " at its limit" + resets(at) + ". Continuing on " + modelName(b.Provider, b.Model) + "."
 		if b.Provider == pr.provider {
@@ -96,9 +96,13 @@ func (d *Daemon) toBackup(ctx context.Context, pr *presence, text string, start 
 			return true, sent, err
 		}
 		log.Printf("backup %s: %s %s: %v", s.ID, b.Provider, b.Model, err)
+		failed = true
 		if pr = d.presenceOf(s.ID); pr == nil {
 			return false, false, err
 		}
+	}
+	if failed {
+		d.strand(s.ID)
 	}
 	return false, false, nil
 }
@@ -114,12 +118,12 @@ func (d *Daemon) roomFor(provider, account, model string) (string, bool) {
 // runOn puts pr on another model of its own agent, on account.
 func (d *Daemon) runOn(pr *presence, account, model, effort string, left *state.Left) error {
 	s, want := pr.a.Summary(), summaryAccount(account)
-	// No setting takes an effort back to the model's own.
+	// No setting takes a model or an effort back to the default.
 	// One that fails may have changed the model already; a restart sets both.
-	if s.Account == want && (effort != "" || s.Effort == "") && pr.a.Driver().Settings(model, effort) == nil {
+	if s.Account == want && model != "" && (effort != "" || s.Effort == "") && pr.a.Driver().Settings(model, effort) == nil {
 		pr.mu.Lock()
 		// Another model since is the user's pick.
-		if model == "" || pr.launch.Model == model {
+		if pr.launch.Model == model {
 			pr.left = left
 		}
 		pr.mu.Unlock()
@@ -144,7 +148,7 @@ func (d *Daemon) backupsOf(pr *presence) []accounts.Backup {
 	return d.Accounts.Backups()[cmp.Or(d.Left(pr.a.ID()), pr.provider)]
 }
 
-// strand notes that no backup took agent id, so that Room offers it none the next time.
+// strand notes that no backup could start for agent id, so that Room offers it none the next time.
 func (d *Daemon) strand(id string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -228,9 +232,9 @@ func (d *Daemon) Left(id string) string {
 	return pr.left.Provider
 }
 
-// Picked has agent id, while it is on a backup, return to what the user picked since: provider's model and effort, ""
+// Picked has agent id, while it is on a backup, return to what the user picked since: provider's model and effort, nil
 // leaving one as it was. Another provider than the one it left ends the return.
-func (d *Daemon) Picked(id, provider, model, effort string) {
+func (d *Daemon) Picked(id, provider string, model, effort *string) {
 	pr := d.presenceOf(id)
 	if pr == nil {
 		return
@@ -245,14 +249,19 @@ func (d *Daemon) Picked(id, provider, model, effort string) {
 		return
 	}
 	left := *pr.left
-	left.Model, left.Effort = cmp.Or(model, left.Model), cmp.Or(effort, left.Effort)
+	if model != nil {
+		left.Model = *model
+	}
+	if effort != nil {
+		left.Effort = *effort
+	}
 	pr.left = &left
 }
 
 // moves says in pr's chat which model it goes on with.
 func (d *Daemon) moves(pr *presence, note string) {
 	if live := d.presenceOf(pr.a.ID()); live != nil {
-		live.takeUnsaid()
+		live.told()
 	}
 	pr.a.Record(timeline.Event{Kind: "notice", Text: note})
 	if d.Moved != nil {
@@ -314,11 +323,16 @@ func (d *Daemon) goBack(ctx context.Context, pr *presence, l state.Left, text st
 // handOver sends text to another agent with the conversation, as the user's
 // own handoff does. sent is whether the message may have reached it.
 func (d *Daemon) handOver(ctx context.Context, pr *presence, to state.Launch, provider string, left *state.Left, text, note string, start func()) (sent bool, err error) {
-	leaves := *left
-	leaves.Unsaid = note
+	leaves, s := *left, pr.a.Summary()
 	for try := 0; ; try++ {
 		p, _, err := d.prepareContext(pr, provider, to.Model)
 		if err == nil {
+			leaves.Untold = &state.Untold{Note: note, FromProvider: s.Provider, From: cmp.Or(s.Model, s.Provider), Limit: p.Limit}
+			if p.Resume {
+				e := terminalEntry(pr.t.Info())
+				pr.save(&e)
+				leaves.Untold.After = e.Previous[provider].After
+			}
 			err = d.transferContext(ctx, pr, proto.ChatHandoff{Provider: provider, Model: to.Model, Revision: p.Revision, Context: p.Context}, text, func() {
 				sent = true
 				d.moves(pr, note)
@@ -359,18 +373,36 @@ func (d *Daemon) unstick(pr *presence) {
 	}
 }
 
-// takeUnsaid is the move pr's chat is still to say, once; "" for none.
-func (pr *presence) takeUnsaid() string {
+// untold is text with the conversation ahead of it, when pocketd stopped before the agent that took over was sent it.
+// told, called once it is sent, says the move.
+func (d *Daemon) untold(pr *presence, text string) (sent string, told func()) {
+	u, now := pr.owed(), pr.a.Summary()
+	if u == nil {
+		return text, func() {}
+	}
+	p, _ := pr.a.Timeline.Context(u.After, u.Limit)
+	sent = timeline.ContextPrompt(p.Context, text)
+	pr.a.ExpectContext(sent, text, proto.ContextChange{FromProvider: u.FromProvider, ToProvider: now.Provider, From: u.From, To: cmp.Or(now.Model, now.Provider), Resume: u.After > 0, Bytes: len(p.Context)})
+	return sent, func() { d.moves(pr, u.Note) }
+}
+
+func (pr *presence) owed() *state.Untold {
 	pr.mu.Lock()
 	defer pr.mu.Unlock()
-	if pr.left == nil || pr.left.Unsaid == "" {
-		return ""
+	if pr.left == nil {
+		return nil
 	}
-	left := *pr.left
-	left.Unsaid = ""
-	note := pr.left.Unsaid
-	pr.left = &left
-	return note
+	return pr.left.Untold
+}
+
+func (pr *presence) told() {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+	if pr.left != nil && pr.left.Untold != nil {
+		left := *pr.left
+		left.Untold = nil
+		pr.left = &left
+	}
 }
 
 func (pr *presence) leave(l *state.Left) {
