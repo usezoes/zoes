@@ -71,7 +71,7 @@ pub(super) struct Choice {
 
 pub(super) fn choices(kind: Kind, list: &Listing) -> Vec<Choice> {
     let plain = |filter| Choice { filter, color: None };
-    match kind {
+    let mut options: Vec<_> = match kind {
         Kind::State => {
             [Filter::State(PrState::Open), Filter::Draft, Filter::State(PrState::Merged), Filter::State(PrState::Closed)].into_iter().map(plain).collect()
         }
@@ -86,7 +86,13 @@ pub(super) fn choices(kind: Kind, list: &Listing) -> Vec<Choice> {
             .into_iter()
             .map(|(name, color)| Choice { filter: Filter::Label(name), color: Some(color) })
             .collect(),
+    };
+    for term in &list.terms {
+        if !term.not && Kind::of(&term.filter) == Some(kind) && !options.iter().any(|o| o.filter == term.filter) {
+            options.push(plain(term.filter.clone()));
+        }
     }
+    options
 }
 
 #[cfg(test)]
@@ -120,6 +126,21 @@ mod tests {
     fn authors_are_listed_by_login() {
         let got = labels(choices(Kind::Person, &list(&["a/b", "a/c"])));
         assert_eq!(got, ["p0", "p1"]);
+    }
+
+    #[test]
+    fn a_reload_keeps_missing_selections_available_to_remove_individually() {
+        let mut l = list(&["a/b"]);
+        let author = Filter::Author(Who::Login("p0".into()));
+        l.terms = vec![author.clone().into(), Filter::Label("bug".into()).into()];
+        assert_eq!(labels(choices(Kind::Person, &l)), ["p0"]);
+        l.take(vec![("me".into(), Some(Found::default()))], 0);
+        assert_eq!(labels(choices(Kind::Person, &l)), ["p0"]);
+        let mut options = choices(Kind::Label, &l);
+        assert_eq!(options.len(), 1);
+        l.terms = git::triage::toggle(&l.terms, options.remove(0).filter);
+        assert_eq!(l.terms, [author.into()]);
+        assert!(choices(Kind::Label, &l).is_empty());
     }
 
     #[test]
