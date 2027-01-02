@@ -127,6 +127,7 @@ For `cmd/pocketd/serve.go:serve`, the check compares only its shutdown and the l
 | `internal/orch/engine.go:apply`, `internal/orch/engine.go:session` | Record a session's parent, archiving and first row, not its conversation or lines |
 | `internal/orch/saved.go:Import` | The JSON import |
 | `internal/orch/store.go:Prune` | Deletes sessions closed long ago |
+| `internal/orch/store.go:Unbot`, `internal/orch/store.go:UnbotSession` | Write only which bot a closed session was for |
 | `cmd/pocketd/handoff.go:handoffCheck` | The dry run only reads |
 | `internal/claude/transcript.go:MapLine` | Its `hooked` is another field: a Stop hook kept Claude going |
 

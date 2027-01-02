@@ -71,7 +71,14 @@ impl Room<'_> {
         let query = query.to_lowercase();
         let own = OWN.iter().filter(|(command, name, ..)| self.has(*command) && name.contains(&query));
         let mut rows: Vec<Slash> = own
-            .map(|(command, name, hint, does)| Slash { name: (*name).into(), hint: (*hint).into(), description: (*does).into(), kind: Kind::Bot(*command) })
+            .map(|(command, name, hint, does)| Slash {
+                name: (*name).into(),
+                hint: (*hint).into(),
+                description: (*does).into(),
+                kind: Kind::Bot(*command),
+                scope: String::new(),
+                path: String::new(),
+            })
             .collect();
         if let Room::Bot { provider, .. } = self {
             let sent = menu(for_provider(provider), listed, &query).into_iter().filter(|r| r.kind == Kind::Send);

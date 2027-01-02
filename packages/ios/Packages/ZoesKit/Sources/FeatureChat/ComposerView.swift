@@ -465,7 +465,7 @@ struct ComposerView: View {
     private var input: some View {
         let placeholder = cancelVoice != nil && !dictating ? "" : Composer.placeholder(working: store.busy, stopping: store.stopping, canQueue: caps.sendWhileWorking)
         if #available(iOS 26, macOS 26, *) {
-            DraftEditor(text: $store.draft.text, caret: $caret, placeholder: placeholder)
+            DraftEditor(text: editorText, caret: $caret, placeholder: placeholder, selectedFrom: $selectedFrom)
         } else {
             #if os(iOS)
                 TextField(placeholder, text: editorText, selection: $selection, axis: .vertical)

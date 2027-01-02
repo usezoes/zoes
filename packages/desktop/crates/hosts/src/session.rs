@@ -234,9 +234,9 @@ fn tag_delegation(host: &str, d: &mut agents::delegations::Delegation) {
 fn tag_automation(host: &str, a: &mut Automation) {
     a.id = tag(host, &a.id);
     a.folder = crate::place(host, &a.folder);
-    for session in [&mut a.created_by, &mut a.bound] {
-        if !session.is_empty() {
-            *session = tag(host, session);
+    for id in [&mut a.created_by, &mut a.bound, &mut a.bot_id, &mut a.group_id] {
+        if !id.is_empty() {
+            *id = tag(host, id);
         }
     }
 }
@@ -328,13 +328,6 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
             }
         }
         Event::Bot(ev) => tag_bot(host, ev),
-        // Only its bots' show here; the Automations page is this Mac's.
-        Event::Automations { automations, runs } => {
-            automations.retain(agents::automations::Automation::of_bots);
-            runs.retain(|r| automations.iter().any(|a| a.id == r.automation_id));
-            automations.iter_mut().flat_map(|a| [&mut a.bot_id, &mut a.group_id]).filter(|id| !id.is_empty()).for_each(t);
-            runs.iter_mut().filter(|r| !r.agent_id.is_empty()).for_each(|r| t(&mut r.agent_id));
-        }
         // Kept under the host, whose Ports panel places each `cwd` itself.
         Event::Ports(_) => {}
         Event::WorktreeInspected { request, .. } => t(request),
@@ -371,7 +364,6 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::PairCode { .. }
         | Event::Paired(_)
         | Event::PairFailed(_)
-        | Event::AutomationError(_)
         | Event::Board { .. }
         | Event::BoardError(_)
         | Event::BoardMutation { .. }
@@ -971,6 +963,9 @@ mod tests {
             model: String::new(),
             effort: String::new(),
             time_zone: String::new(),
+            bot_id: String::new(),
+            group_id: String::new(),
+            check: None,
         };
         assert!(out.automation_save(draft(None, "//devbox/home/me/app")));
         assert!(out.automation_save(draft(Some("devbox/au1"), "//devbox/home/me/app")));

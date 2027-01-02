@@ -8,9 +8,10 @@ struct DraftEditor: View {
     @Binding var text: String
     @Binding var caret: Int?
     let placeholder: String
+    var selectedFrom: Binding<Int?> = .constant(nil)
 
     var body: some View {
-        PromptEditor(text: $text, caret: $caret)
+        PromptEditor(text: $text, caret: $caret, selectedFrom: selectedFrom)
             .padding(.vertical, -PromptEditor.inset)
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {

@@ -1265,38 +1265,6 @@ func TestCuttingTheTimelineDropsItsItemsFromTheSeqOn(t *testing.T) {
 	}
 }
 
-func TestSleepChecksTheLiveChatAgainWhenReplacingItsDriver(t *testing.T) {
-	for name, change := range map[string]func(*Agent){
-		"terminal":                func(a *Agent) { a.SetChatOnly(false) },
-		"no conversation":         func(a *Agent) { a.SetConversation("") },
-		"unattached":              func(a *Agent) { a.SetAttached(false) },
-		"starting":                func(a *Agent) { a.Prompted() },
-		"working":                 func(a *Agent) { a.Working() },
-		"ask":                     func(a *Agent) { a.NeedsYou() },
-		"switch":                  func(a *Agent) { a.SetSwitching("other") },
-		"goal":                    func(a *Agent) { a.SetGoal(proto.Goal{Status: "active"}) },
-		"remote control":          func(a *Agent) { a.ReattachDriver(fakeDriver{}, "https://example.com") },
-		"enabling remote control": func(a *Agent) { a.remoteMu.Lock() },
-		"background shell": func(a *Agent) {
-			a.Record(timeline.Event{Kind: "tool_start", Name: "Bash", ToolUseID: "b"})
-			a.Record(timeline.Event{Kind: "tool_background", ToolUseID: "b", TaskID: "task"})
-		},
-	} {
-		r := NewRegistry(hub.New())
-		a := r.Restore(Restored{ID: "a", ChatOnly: true, Conversation: "c"}, fakeDriver{})
-		change(a)
-		if a.TrySleep(a.Summary(), fakeDriver{}) {
-			t.Errorf("slept with %s", name)
-		}
-	}
-	a := NewRegistry(hub.New()).Restore(Restored{ID: "a", ChatOnly: true, Conversation: "c"}, fakeDriver{})
-	s := a.Summary()
-	a.SetAccess("edits")
-	if a.TrySleep(s, fakeDriver{}) || !a.TrySleep(a.Summary(), fakeDriver{}) {
-		t.Fatal("only the current launch can sleep")
-	}
-}
-
 func TestAnAnswerReadAfterItsTurnEndedIsInTheRecap(t *testing.T) {
 	a := NewRegistry(hub.New()).Add("a1", "/w", "claude", fakeDriver{})
 	a.Record(timeline.Event{Kind: "user", Text: "fix it"})
@@ -1335,5 +1303,37 @@ func TestATurnHeldForACommandThatDidNotMoveEndsOnceItIsLetGo(t *testing.T) {
 	}
 	if a.Unhold("t2"); state(a.Summary()) != "done" {
 		t.Fatalf("with none held: %q", state(a.Summary()))
+	}
+}
+
+func TestSleepChecksTheLiveChatAgainWhenReplacingItsDriver(t *testing.T) {
+	for name, change := range map[string]func(*Agent){
+		"terminal":                func(a *Agent) { a.SetChatOnly(false) },
+		"no conversation":         func(a *Agent) { a.SetConversation("") },
+		"unattached":              func(a *Agent) { a.SetAttached(false) },
+		"starting":                func(a *Agent) { a.Prompted() },
+		"working":                 func(a *Agent) { a.Working() },
+		"ask":                     func(a *Agent) { a.NeedsYou() },
+		"switch":                  func(a *Agent) { a.SetSwitching("other") },
+		"goal":                    func(a *Agent) { a.SetGoal(proto.Goal{Status: "active"}) },
+		"remote control":          func(a *Agent) { a.ReattachDriver(fakeDriver{}, "https://example.com") },
+		"enabling remote control": func(a *Agent) { a.remoteMu.Lock() },
+		"background shell": func(a *Agent) {
+			a.Record(timeline.Event{Kind: "tool_start", Name: "Bash", ToolUseID: "b"})
+			a.Record(timeline.Event{Kind: "tool_background", ToolUseID: "b", TaskID: "task"})
+		},
+	} {
+		r := NewRegistry(hub.New())
+		a := r.Restore(Restored{ID: "a", ChatOnly: true, Conversation: "c"}, fakeDriver{})
+		change(a)
+		if a.TrySleep(a.Summary(), fakeDriver{}) {
+			t.Errorf("slept with %s", name)
+		}
+	}
+	a := NewRegistry(hub.New()).Restore(Restored{ID: "a", ChatOnly: true, Conversation: "c"}, fakeDriver{})
+	s := a.Summary()
+	a.SetAccess("edits")
+	if a.TrySleep(s, fakeDriver{}) || !a.TrySleep(a.Summary(), fakeDriver{}) {
+		t.Fatal("only the current launch can sleep")
 	}
 }

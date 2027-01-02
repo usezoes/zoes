@@ -460,7 +460,7 @@ func serve(sock, handed string) error {
 		o.saved(f)
 		o.settleAsked(db)
 	}
-	ws := &wsserver.Server{Browser: o.tools.Browser, Orch: o.engine, Checkpoints: o.checkpoints, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Models: o.host.AgentModels, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Bots: botStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
+	ws := &wsserver.Server{Browser: o.tools.Browser, AppSettings: o.tools.AppSettings, Orch: o.engine, Checkpoints: o.checkpoints, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Models: o.host.AgentModels, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Bots: botStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
 	o.host.NewBot, o.host.EditBot = ws.MakeBot, ws.ChangeBot
 	policy := machinepolicy.New(db, d.Broker)
 	ws.MachinePolicy, o.host.Policy = policy, policy
@@ -588,9 +588,6 @@ func serve(sock, handed string) error {
 			return run.ID, nil
 		},
 		Run: autos.Run,
-	}
-	if url := os.Getenv("POCKETD_USAGE_URL"); url != "" {
-		accounts.ClaudeUsageURL, accounts.CodexUsageURL = url, url
 	}
 	if every, err := time.ParseDuration(os.Getenv("POCKETD_EVENTS_EVERY")); err == nil {
 		botStore.Happenings.Every = every
@@ -724,6 +721,9 @@ func serve(sock, handed string) error {
 	}()
 	go writer.Run(ctx)
 	go d.SleepIdle(ctx, settings.ChatSleep, func(e state.Terminal, sleep func()) {
+		if botStore.WaitsIn(e.AgentID) {
+			return
+		}
 		if _, fail := launch.Resume(e, settings.AgentArgs(e.Provider)); fail != nil {
 			return
 		}

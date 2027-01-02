@@ -17,8 +17,7 @@ impl Desktop {
         };
         let hint = if self.away(&g.id).is_some() { i18n::tf("Write to {} for later", &[&self.group_name(g)]) } else { hint };
         let working = self.talk_busy(&g.id);
-        let agent = self.agents.bots.get(&g.lead).map(|b| b.provider.clone()).unwrap_or_default();
-        let pill = self.message_box(&g.id, MessageBox { hint, working, model: None, link: MD_LINK.into(), agent }, window, cx);
+        let pill = self.message_box(&g.id, MessageBox { hint, working, model: None, link: MD_LINK.into() }, window, cx);
         let whole = self.takes_names(&g.id, div().w_full().max_w(px(WIDE)).mx_auto(), window, cx);
         div().flex_none().w_full().px(px(EDGE)).pb(px(14.)).child(whole.flex().flex_col().children(self.tray(&g.id, &self.group_name(g), cx)).child(pill))
     }

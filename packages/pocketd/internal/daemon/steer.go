@@ -333,8 +333,8 @@ func (d *Daemon) notRead(id string, lost []agent.Steer) {
 	}
 }
 
-// handOver has the next start of h's agent, which ended while it was sent them, send rest. It is false when there is none.
-func (d *Daemon) handOver(h *hint, rest []agent.Steer) bool {
+// keepUnheard has the next start of h's agent, which ended while it was sent them, send rest. It is false when there is none.
+func (d *Daemon) keepUnheard(h *hint, rest []agent.Steer) bool {
 	for until := time.Now().Add(turnShows); time.Now().Before(until); time.Sleep(50 * time.Millisecond) {
 		d.mu.Lock()
 		next := d.restoring[h.saved.TerminalID]

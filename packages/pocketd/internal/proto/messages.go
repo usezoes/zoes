@@ -12,11 +12,11 @@ import (
 
 type ClientMessage struct {
 	BrowserResult   json.RawMessage
-	SettingOp       string
-	SettingResult   *SettingResult
 	Bot             *BotVerb
 	Group           *GroupVerb
 	Folder          *FolderVerb
+	SettingOp       string
+	SettingResult   *SettingResult
 	DirectLink      *DirectLinkConfig
 	MachinePolicy   *MachinePolicy
 	MachineTasks    *MachineTasks
@@ -405,6 +405,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			break
 		}
 		if decode := folderVerbs[m.Type]; decode != nil {
+			ok = decode(f, &m)
+			break
+		}
+		if decode := settingVerbs[m.Type]; decode != nil {
 			ok = decode(f, &m)
 			break
 		}

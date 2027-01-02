@@ -156,7 +156,10 @@ impl Composer {
                 move |_, window, cx| prompt.update(cx, |s, cx| s.focus(window, cx))
             })
             .child(ui::eased_height("composer-over", div().children(cards).children(attached)).rising())
-            .child(prompt_text().child(ui::eased_height("composer-field", div().child(textarea).child(marks_overlay(prompt)))))
+            .child(prompt_text().child(ui::eased_height(
+                "composer-field",
+                crate::chat::composer::voice::hinted(div().child(textarea).child(marks_overlay(prompt.clone())), hint, prompt.read(cx).value().is_empty()),
+            )))
             .child(bar)
     }
 

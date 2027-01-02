@@ -486,7 +486,7 @@ impl Desktop {
                 return Some(s.server_rows(&t.key, &t.provider, None, query));
             }
             if let Some((at, query)) = word(&text, cursor, '/') {
-                let listed = s.commands.get(&t.key).map_or(&[][..], Vec::as_slice);
+                let listed = s.commands(&t.key);
                 let rows = match p {
                     Prompt::Bot(input) => self.room_at(input).filter(|_| starts_draft(&text, at)).map_or(Vec::new(), |room| room.menu(listed, query)),
                     _ => offered(p, &t.provider, listed, &text, at, query),
@@ -855,6 +855,11 @@ fn list_view(
                 r(i).child(div().flex_none().max_w_full().truncate().font_family(code_font()).child(marked(format!("/{}", c.name), &[query.to_lowercase()])))
                     .when(!hint.is_empty(), |r| r.child(div().min_w_0().truncate().font_family(code_font()).text_size(px(12.)).text_color(TEXT_3).child(hint)))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_3).child(does))
+                    .when_some(scope_label(&c.scope), |r, label| r.child(div().flex_none().text_size(px(11.)).text_color(TEXT_3).child(i18n::t(label))))
+                    .when(!c.path.is_empty(), |r| {
+                        let path = c.path.clone();
+                        r.tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
+                    })
             })
             .collect(),
         Rows::Files { query, paths, .. } => window(selected, paths.len())

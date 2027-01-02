@@ -46,9 +46,9 @@ pub(crate) fn megabytes(bytes: u64) -> u64 {
 }
 
 /// `draw`n from how far a download is, moving by itself.
-pub(crate) fn moving(id: &'static str, gauge: Gauge, draw: fn(Div, &Gauge) -> Div) -> ui::OwnView {
+pub(crate) fn moving(id: &'static str, gauge: Gauge, draw: impl Fn(Div, &Gauge) -> Div + Clone + 'static) -> ui::OwnView {
     ui::own_view(SharedString::from(format!("{id}:{}", gauge.key)), move || {
-        let gauge = gauge.clone();
+        let (gauge, draw) = (gauge.clone(), draw.clone());
         div().with_animation(id, Animation::new(Duration::from_secs(1)).repeat_synced().with_max_fps(8.), move |d, _| draw(d, &gauge)).into_any_element()
     })
 }

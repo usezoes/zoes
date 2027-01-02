@@ -277,7 +277,7 @@ impl Desktop {
                 }
                 body.extend(was.as_ref().and_then(|a| self.automation_runs(&a.id, cx)).map(|r| field("Last runs", r).into_any_element()));
                 body.extend(failed(error));
-                let extra = was.as_ref().map(|a| self.automation_actions(&of, &a.id, cx));
+                let extra = was.as_ref().map(|a| self.automation_actions(&a.id, cx));
                 body.push(footer(extra, self.dialog_buttons(if was.is_some() { "Save" } else { "Turn on" }, ui::Variant::Primary, cx)));
                 ui::modal(if was.is_some() { "Edit automation" } else { "New automation" }, WIDE, 90., self.dialog_close(cx), body)
             }
@@ -380,13 +380,11 @@ impl Desktop {
         }
     }
 
-    fn automation_actions(&self, of: &str, id: &str, cx: &mut Context<Self>) -> Div {
+    fn automation_actions(&self, id: &str, cx: &mut Context<Self>) -> Div {
         let act = |run: bool| {
-            let (of, id) = (of.to_string(), id.to_string());
+            let id = id.to_string();
             move |this: &mut Self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>| {
-                if let Some(outbox) = this.outbox.of_agent(&of) {
-                    if run { outbox.automation_run(&id) } else { outbox.automation_delete(&id) }
-                }
+                _ = if run { this.outbox.automation_run(&id) } else { this.outbox.automation_delete(&id) };
                 this.close_overlay(window, cx);
             }
         };

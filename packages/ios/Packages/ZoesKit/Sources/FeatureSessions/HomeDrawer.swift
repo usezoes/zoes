@@ -28,6 +28,7 @@ public struct HomeDrawer: View {
     @State private var query: String
     @State private var newWorktree: WorktreeProject?
     @State private var action: RowAction?
+    @Environment(\.launchHosts) private var launchHosts
 
     public init(host: HostModel?, all: [HostModel]?, current: Route? = nil, folds: Binding<DrawerFolds>, query: String = "", open: @escaping (Route) -> Void, start: @escaping () -> Void) {
         self.host = host.flatMap { $0.reachability(at: .now).isFinal ? nil : $0 }
@@ -75,6 +76,7 @@ public struct HomeDrawer: View {
                     .padding(.vertical, Space.xxl)
             }
         } else {
+            bots
             automations(machines)
             header(bare: bare)
             if bare {
@@ -101,6 +103,19 @@ public struct HomeDrawer: View {
                         if group.quiet.isEmpty { note("No sessions") }
                     }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var bots: some View {
+        let rows = launchHosts.flatMap(\.bots.rows)
+        if !rows.isEmpty {
+            DrawerRow("Bots", tap: { open(.bots) }) {
+                Image(systemName: "face.smiling").font(.system(size: 17))
+            } trailing: {
+                let count = rows.count { $0.needsYou || $0.unread }
+                if count > 0 { SidebarCount(count) }
             }
         }
     }

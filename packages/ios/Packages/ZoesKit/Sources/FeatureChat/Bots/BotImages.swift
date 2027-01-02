@@ -59,6 +59,11 @@ struct BotImages: View {
     }
 }
 
+extension EnvironmentValues {
+    /// Images a gallery draws without a machine to read them from, by path.
+    @Entry public var botImages: [String: Data] = [:]
+}
+
 @MainActor
 private struct BotImage: View {
     let context: BotContext
@@ -67,7 +72,7 @@ private struct BotImage: View {
     var width: CGFloat?
     @State private var image: CGImage?
     @State private var missing = false
-    @Environment(\.promptImages) private var samples
+    @Environment(\.botImages) private var samples
     @Environment(\.imageViewing) private var viewing
 
     var body: some View {
@@ -112,7 +117,7 @@ struct BotThumb: View {
     let path: String
     let side: CGFloat
     @State private var image: CGImage?
-    @Environment(\.promptImages) private var samples
+    @Environment(\.botImages) private var samples
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)

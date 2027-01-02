@@ -53,6 +53,7 @@ impl Language {
             Language::System => system.into_iter().next().unwrap_or("en"),
             Language::English => "en",
             Language::ChineseSimplified => "zh-Hans",
+            Language::Korean => "ko",
         }
     }
 }

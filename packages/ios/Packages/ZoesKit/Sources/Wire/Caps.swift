@@ -58,7 +58,7 @@ public enum Caps {
     /// Everything the phone speaks, sent in every hello.
     public static let phone: [String] = [
         pair, scopes, host, registry, summaryV2, launch, restore, open, names, automations, locals, fork, accounts,
-        subagents, settings, commands, access, terminal, workspace, git, gh, fs, push, compare, ghState, front, models, machines, board, sim, checkpoint, bots,
+        subagents, settings, commands, skills, access, terminal, workspace, git, gh, fs, push, compare, ghState, front, models, machines, board, sim, checkpoint, bots,
     ]
 }
 

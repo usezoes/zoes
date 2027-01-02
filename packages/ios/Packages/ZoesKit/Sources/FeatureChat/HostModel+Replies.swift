@@ -9,13 +9,14 @@ extension HostModel {
     /// A reply's images: of files in the session's folder, or anywhere else pocketd lets the reply show.
     func replyImages(cwd: String, agentId: String) -> RepoImages {
         let files = files
-        // Two hosts may hold the same path.
-        return RepoImages(scope: mac + "\u{0}" + cwd) { source in
+        return RepoImages(scope: [mac, Self.machine(of: agentId), cwd].joined(separator: "\u{0}"), online: link == .online) { source in
             let source = source.removingPercentEncoding ?? source
-            guard let path = FileText.linked(source, from: "", tree: cwd) else { return await files.image(tree: cwd, path: source, agentId: agentId) }
-            return await files.image(tree: cwd, path: path)
+            return await files.image(tree: cwd, path: FileText.linked(source, from: "", tree: cwd) ?? source, agentId: agentId)
         }
     }
+
+    /// Two machines may hold the same path; a session on another one is named `machine/id`.
+    static func machine(of agentId: String) -> String { agentId.split(separator: "/").dropLast().joined(separator: "/") }
 
     /// HTML opens in Preview on iOS, by `page`. Other file links and links to a line open in Files.
     func follow(

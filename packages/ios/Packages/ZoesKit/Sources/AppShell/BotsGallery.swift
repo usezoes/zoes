@@ -58,7 +58,7 @@ public enum BotsGallery {
             host.git.take(SampleBots.changes)
             navigator.sessionsPath = path
         }
-        .environment(\.promptImages, picture.map { [SampleBots.image: $0] } ?? [:])
+        .environment(\.botImages, picture.map { [SampleBots.image: $0] } ?? [:])
     }
 
     private static let picture: Data? = {

@@ -32,15 +32,3 @@ public struct BotListRow: Hashable, Sendable, Identifiable {
 
     public var needsYou: Bool { act == .asking }
 }
-
-/// What the way in to the bots says of them all.
-public func botsLine(_ rows: [BotListRow]) -> String {
-    let needs = rows.filter(\.needsYou), unread = rows.filter(\.unread), works = rows.filter(\.works)
-    func said(_ rows: [BotListRow], _ one: String, _ more: String) -> String {
-        rows.count <= 2 ? "\(joinedNames(rows.map(\.name))) \(rows.count == 1 ? one : more)" : "\(rows.count) \(more)"
-    }
-    if !needs.isEmpty { return said(needs, "needs you", "need you") }
-    if !unread.isEmpty { return said(unread, "has news", "have news") }
-    if !works.isEmpty { return said(works, "is working", "are working") }
-    return joinedNames(rows.map(\.name))
-}

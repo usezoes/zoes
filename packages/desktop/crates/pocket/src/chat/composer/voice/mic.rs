@@ -13,7 +13,8 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 use theme::*;
 
-const SIZE: f32 = 32.;
+/// How wide the mic is in a box with room for it.
+pub(crate) const SIZE: f32 = 32.;
 
 impl Pill {
     /// Names the view that draws it, which keeps the first content it was given.
@@ -83,10 +84,10 @@ fn content(pill: Pill, still: bool) -> AnyElement {
 
 type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
-fn round(id: ElementId, tip: String, press: Press) -> Stateful<Div> {
+fn round(id: ElementId, side: f32, tip: String, press: Press) -> Stateful<Div> {
     div()
         .id(id)
-        .size(px(SIZE))
+        .size(px(side))
         .relative()
         .flex_none()
         .flex()
@@ -119,14 +120,15 @@ fn pill(id: ElementId, pill: Pill, still: bool, press: impl Fn(&ClickEvent, &mut
         .child(ui::own_view(("voice-pill", pill.key(still)), move || content(pill, still)))
 }
 
-fn ring(d: Div, gauge: &Gauge, color: Token) -> Div {
+fn ring(d: Div, side: f32, gauge: &Gauge, color: Token) -> Div {
     let part = gauge.part();
-    d.size(px(SIZE)).child(donut(vec![(part, color.into()), (1. - part, transparent_black())], transparent_black(), 2.))
+    d.size(px(side)).child(donut(vec![(part, color.into()), (1. - part, transparent_black())], transparent_black(), 2.))
 }
 
-/// `voice` is `host`'s own, passed in because the chat box draws this while `host` is being updated.
-pub(crate) fn control(host: &Entity<ComposerState>, c: &ComposerState, target: Target, id: ElementId, still: bool, cx: &App) -> Option<AnyElement> {
+/// `voice` is `host`'s own, passed in because the chat box draws this while `host` is being updated. The mic is `side` wide.
+pub(crate) fn control(host: &Entity<ComposerState>, c: &ComposerState, target: Target, id: ElementId, side: f32, still: bool, cx: &App) -> Option<AnyElement> {
     let speech = c.mic.speech.read(cx);
+    let glyph_side = if side < SIZE { 16. } else { 18. };
     let (begin, of) = (host.clone(), target.clone());
     let press: Press = Box::new(move |_, window, cx| begin.update(cx, |this, cx| this.press_mic(of.clone(), window, cx)));
     match c.voice.show(&target) {
@@ -136,7 +138,7 @@ pub(crate) fn control(host: &Entity<ComposerState>, c: &ComposerState, target: T
             let label = tf("Start talking \u{b7} {} MB", &[&megabytes(speech.first_cost(lang)).to_string()]);
             let button = div()
                 .id(id)
-                .h(px(SIZE))
+                .h(px(side))
                 .pl(px(9.))
                 .pr(px(13.))
                 .flex_none()
@@ -179,19 +181,17 @@ pub(crate) fn control(host: &Entity<ComposerState>, c: &ComposerState, target: T
                     t("Dictate").into()
                 };
                 let glyph = if c.mic.came { "check" } else { "mic" };
-                return Some(round(id, tip, press).child(icon(glyph, 18., TEXT)).into_any_element());
+                return Some(round(id, side, tip, press).child(icon(glyph, glyph_side, TEXT)).into_any_element());
             };
             let gauge = speech.shelf().gauge(lang);
             let stopped = speech.shelf().stopped().is_some();
             let cancel = c.mic.speech.clone();
             let tip = if stopped { t("Dictate and resume the download").into() } else { tf("Dictate while {} downloads", &[t(dictation::packs::name(lang))]) };
-            let mic = round(id, tip, press)
-                .child(moving(
-                    if stopped { "voice-ring-stopped" } else { "voice-ring" },
-                    gauge.clone(),
-                    if stopped { |d, g| ring(d, g, DANGER) } else { |d, g| ring(d, g, ACCENT) },
-                ))
-                .child(div().absolute().inset_0().flex().items_center().justify_center().child(icon("mic", 18., TEXT)));
+            let mic = round(id, side, tip, press)
+                .child(moving(if stopped { "voice-ring-stopped" } else { "voice-ring" }, gauge.clone(), move |d, g| {
+                    ring(d, side, g, if stopped { DANGER } else { ACCENT })
+                }))
+                .child(div().absolute().inset_0().flex().items_center().justify_center().child(icon("mic", glyph_side, TEXT)));
             let percent = moving("voice-percent", gauge, |d, g| d.child(format!("{}%", (g.part() * 100.) as u32)));
             let row = div()
                 .flex_none()

@@ -62,7 +62,7 @@ func (d *Daemon) limitHit(pr *presence) {
 		return
 	}
 	// Before the refresh, which a move may outlast: the account is the one that refused.
-	d.Accounts.Hit(pr.provider, storeAccount(pr.a.Summary().Account))
+	d.Accounts.Hit(pr.provider, storeAccount(pr.a.Summary().Account), pr.limit())
 	if pr.typed || d.Resume == nil || !d.Accounts.AutoSwitch() || d.Waits != nil && d.Waits(pr.a.ID()) {
 		return
 	}
@@ -106,21 +106,29 @@ func (d *Daemon) Room(id string, refused bool) (time.Time, error) {
 	if d.Accounts == nil {
 		return time.Time{}, nil
 	}
-	own := storeAccount(pr.a.Summary().Account)
+	s := pr.a.Summary()
+	own := storeAccount(s.Account)
+	if !d.knowsLimits(pr) {
+		// The account it is listed on isn't the one that refused.
+		if at := pr.limit().ResetsAt; refused && at > time.Now().UnixMilli() {
+			return time.UnixMilli(at), nil
+		} else if refused {
+			return time.Now().Add(accounts.UnknownReset), nil
+		}
+		return time.Time{}, nil
+	}
 	if refused {
-		d.Accounts.Hit(pr.provider, own)
+		d.Accounts.Hit(pr.provider, own, pr.limit())
 	} else {
 		d.Accounts.Unhit(pr.provider, own)
 	}
-	ctx, cancel := context.WithTimeout(pr.ctx, LimitRefresh)
-	d.Accounts.Refresh(ctx, "")
-	cancel()
+	d.readAccounts(pr.ctx, pr)
 	moves := !pr.typed && d.Resume != nil && d.Accounts.AutoSwitch()
-	until := d.Accounts.FreeAt(pr.provider, own, moves)
+	until := d.Accounts.FreeAt(pr.provider, own, s.Model, moves)
 	if until.IsZero() || !moves {
 		return until, nil
 	}
-	best, ok := d.Accounts.Best(pr.provider, own)
+	best, ok := d.Accounts.Best(pr.provider, own, s.Model)
 	if !ok {
 		return until, nil
 	}
@@ -134,6 +142,120 @@ func (d *Daemon) Room(id string, refused bool) (time.Time, error) {
 		}
 	}
 	return time.Time{}, errNotMoved
+}
+
+// knowsLimits is whether pr's limits are those of the account it is listed on.
+func (d *Daemon) knowsLimits(pr *presence) bool {
+	return d.Accounts != nil && (pr.provider != providers.Claude.ID || d.canReportClaudeUsage(pr.env))
+}
+
+// KeepAccount has agent id, launched on an account the user named, stay there until its limit.
+func (d *Daemon) KeepAccount(id string) {
+	if pr := d.presenceOf(id); pr != nil {
+		pr.mu.Lock()
+		pr.picked = true
+		pr.mu.Unlock()
+	}
+}
+
+// readAccounts reads what an account choice for pr depends on.
+func (d *Daemon) readAccounts(ctx context.Context, pr *presence) {
+	ctx, cancel := context.WithTimeout(ctx, LimitRefresh)
+	defer cancel()
+	d.Accounts.ReadAll(ctx, pr.provider, storeAccount(pr.a.Summary().Account))
+}
+
+// Route puts agent id, about to be sent text, where its next turn should run:
+// back on the model it left at a limit, on another account when its own is
+// near one, or on a backup. It returns once the agent takes prompts again; an
+// agent that can't move stays. sent is whether text went to another agent,
+// which start, when given, is called before.
+func (d *Daemon) Route(ctx context.Context, id, text string, start func()) (sent bool, err error) {
+	pr := d.presenceOf(id)
+	if pr == nil {
+		return false, nil
+	}
+	pr.mu.Lock()
+	pr.woken = start == nil
+	pr.mu.Unlock()
+	if pr.typed || d.Resume == nil || !d.knowsLimits(pr) || !d.between(pr) {
+		return false, nil
+	}
+	if _, _, ok := slashCommand(text); ok {
+		start = nil
+	}
+	pr.mu.Lock()
+	picked, left := pr.picked, pr.left
+	pr.stuck = false
+	pr.mu.Unlock()
+	if left != nil && due(*left, d.Accounts.Standing(left.Provider, left.Account, left.Model), time.Now().UnixMilli()) {
+		if back, sent, err := d.goBack(ctx, pr, *left, text, start); back {
+			return sent, err
+		}
+		if pr = d.presenceOf(id); pr == nil {
+			return false, nil
+		}
+	}
+	if !d.Accounts.AutoSwitch() {
+		return false, nil
+	}
+	s := pr.a.Summary()
+	account := storeAccount(s.Account)
+	u := d.Accounts.UsageOf(pr.provider, account)
+	full := u.Limited() || u.ModelFull(s.Model)
+	if !full && (picked || !u.Near()) {
+		return false, nil
+	}
+	d.readAccounts(ctx, pr)
+	choose := d.Accounts.Roomy
+	if full {
+		choose = d.Accounts.Best
+	}
+	if to, ok := choose(pr.provider, account, s.Model); ok {
+		d.moveNow(pr, to)
+	} else if full {
+		_, sent, err = d.toBackup(ctx, pr, text, start)
+	}
+	return sent, err
+}
+
+// between is whether pr can restart before its next turn with nothing lost:
+// background work would end with its process.
+func (d *Daemon) between(pr *presence) bool {
+	s := pr.a.Summary()
+	return d.settled(pr) && restartable(s) && s.Switching == "" && !s.Compacting && len(pr.a.Timeline.Lasting()) == 0 && d.resumable(pr)
+}
+
+// moveNow moves pr to account id and waits until it has settled there.
+func (d *Daemon) moveNow(pr *presence, id string) {
+	want := summaryAccount(id)
+	if err := d.replaceNow(pr, func(e *state.Terminal) {
+		d.shareHistory(pr, *e)
+		e.Account, e.AccountPicked = want, false
+	}, func(s proto.AgentSummary) bool { return movable(s, want) }); err != nil {
+		log.Printf("switch %s: on %s: %v", pr.a.ID(), id, err)
+	}
+}
+
+// replaceNow restarts pr as edit leaves it and waits until it has settled, or is back as it was.
+func (d *Daemon) replaceNow(pr *presence, edit func(*state.Terminal), ok func(proto.AgentSummary) bool) error {
+	source := terminalEntry(pr.t.Info())
+	pr.save(&source)
+	if !d.restart(pr, edit, ok, "") {
+		return errors.New("Couldn't restart the agent")
+	}
+	err := d.settleContext(pr)
+	if err == nil {
+		return nil
+	}
+	old := pr
+	if current := d.presenceOf(source.AgentID); current != nil {
+		old = current
+	}
+	if d.restartSaved(old, source, func(s proto.AgentSummary) bool { return !midTurn(s.Status) }, "", true) {
+		d.settleContext(pr)
+	}
+	return err
 }
 
 // switchPending moves pr to the account it is switching to, once it is
@@ -265,7 +387,10 @@ func (d *Daemon) restartSaved(pr *presence, e state.Terminal, ok func(proto.Agen
 	if !ok(pr.a.Summary()) {
 		return false
 	}
-	h := &hint{a: pr.a, from: pr, saved: e, started: time.Now(), moved: true, resend: resend}
+	pr.mu.Lock()
+	woken := pr.woken
+	pr.mu.Unlock()
+	h := &hint{a: pr.a, from: pr, saved: e, started: time.Now(), moved: true, resend: resend, woken: woken}
 	d.mu.Lock()
 	current, old := d.present[info.ID], d.restoring[info.ID]
 	failed := recovering && old != nil && old.over && old.a == pr.a && (current == nil || current.a == pr.a)
@@ -316,7 +441,7 @@ func (d *Daemon) moved(h *hint) {
 		if err := resend(h.a, m); err != nil {
 			log.Printf("agent %s: sending a message again: %v", h.a.ID(), err)
 			rest, lost := tried(unheard[i:])
-			if !errors.Is(err, agent.ErrResuming) || len(rest) > 0 && !d.handOver(h, rest) {
+			if !errors.Is(err, agent.ErrResuming) || len(rest) > 0 && !d.keepUnheard(h, rest) {
 				rest, lost = nil, unheard[i:]
 			}
 			d.notRead(h.a.ID(), lost)

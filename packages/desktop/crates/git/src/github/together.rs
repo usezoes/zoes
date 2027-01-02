@@ -125,7 +125,7 @@ mod tests {
         let got = result(&answer(node(), json!([{ "number": 7 }])), 2);
         let pr = got[0].as_ref().unwrap();
         assert_eq!((pr.number, pr.state, pr.author.as_str(), pr.commits[0].author.as_str()), (7, PrState::Open, "rina", "rina"));
-        assert_eq!(pr.checks, Checks { passed: 1, failed: 1, pending: 1 });
+        assert_eq!(pr.checks, Checks { passed: 1, failed: 1, pending: 1, skipped: 0 });
         assert_eq!((pr.reviews.as_slice(), pr.requested.as_slice()), (&[("tom".into(), Review::Approved)][..], &["kai".to_string(), "acme/core".into()][..]));
         assert_eq!((pr.notes.len(), pr.threads[0].comments[0].body.as_str(), pr.labels[0].color), (1, "Why?", 0xff0000));
         assert!(got[1].is_none(), "a branch with none by its name is asked about on its own");

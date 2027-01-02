@@ -23,6 +23,7 @@ chrono.workspace = true
 iana-time-zone.workspace = true
 daemon.workspace = true
 emojis = "0.9"
+dictation.workspace = true
 futures.workspace = true
 git.workspace = true
 gpui-kit.workspace = true

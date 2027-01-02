@@ -143,6 +143,15 @@ pub(crate) struct Gh {
 }
 
 impl Gh {
+    pub(crate) fn acting(&self, login: &str) -> Gh {
+        Gh { account: Some(login.to_string()), tokens: self.tokens.clone() }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn account(&self) -> Option<&str> {
+        self.account.as_deref()
+    }
+
     /// Runs `argv` in `dir` with `input` on stdin; a token GitHub refuses is asked of `gh` again once.
     pub(crate) fn run(&self, argv: &[impl AsRef<str>], dir: &str, input: &str) -> Result<String, String> {
         let argv: Vec<&str> = argv.iter().map(AsRef::as_ref).collect();
@@ -178,18 +187,18 @@ fn detect(dir: &str, accounts: &[Gh], active: &str) -> Option<String> {
 impl Desktop {
     /// How `gh` runs in `dir`: as its project's account, while that's signed in.
     pub(crate) fn gh_in(&self, dir: &str, cx: &App) -> Gh {
-        self.gh_accounts.gh(self.account_in(dir, cx).map(str::to_string))
+        self.github.accounts.gh(self.account_in(dir, cx).map(str::to_string))
     }
 
     /// The account chosen for the project `dir` is in.
     fn account_in(&self, dir: &str, cx: &App) -> Option<&str> {
         let projects = self.projects(cx);
-        self.project_of(dir, &projects).and_then(|p| self.gh_accounts.chosen(&self.store.repos, p))
+        self.project_of(dir, &projects).and_then(|p| self.github.accounts.chosen(&self.store.repos, p))
     }
 
     /// The account `gh` acts as in `dir`, once that is known.
     pub(crate) fn known_login(&self, dir: &str, cx: &App) -> Option<String> {
-        self.gh_accounts.acting(dir, self.account_in(dir, cx)).map(str::to_string)
+        self.github.accounts.acting(dir, self.account_in(dir, cx)).map(str::to_string)
     }
 
     /// Compares the accounts' access to the next project with none chosen, off the UI thread.

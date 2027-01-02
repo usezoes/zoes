@@ -42,8 +42,8 @@ page_list! {
     OpenActivity => Activity, "Activity", "radar", |_| true;
     OpenBoard => Board, "Board", "blocks", Agents::board_offered;
     OpenAutomations => Automations, "Automations", "bolt", Agents::automations_offered;
-    OpenPullRequests => PullRequests, "Pull requests", "pull-request", |_| true;
     OpenBots => Bots, "Bots", "bot", Agents::bots_offered;
+    OpenPullRequests => PullRequests, "Pull requests", "pull-request", |_| true;
 }
 
 /// The page an action named `action` goes to.
@@ -143,7 +143,12 @@ mod tests {
         let mut a = Agents::default();
         a.apply(Event::Connected { scopes: vec![], caps: vec!["board.v1".into(), "automations.v1".into()], version: String::new() });
         a.apply(Event::Bot(agents::bots::BotEvent::List { bots: vec![], threads: vec![] }));
-        assert_eq!(screens(&a), [Screen::Sessions, Screen::Activity, Screen::Board, Screen::Automations, Screen::Bots]);
+        assert_eq!(screens(&a), [Screen::Sessions, Screen::Activity, Screen::Board, Screen::Automations, Screen::Bots, Screen::PullRequests]);
+    }
+
+    #[test]
+    fn pull_requests_has_its_own_row_and_no_button_on_the_rail() {
+        assert_eq!(on_rail(&Agents::default()).map(|p| p.screen).collect::<Vec<_>>(), [Screen::Sessions, Screen::Activity]);
     }
 
     #[test]

@@ -67,6 +67,7 @@ private struct HostedChat: View {
         .toast($toast)
         .simulator($simulator, toast: $toast) { simulated($0) }
         .environment(\.repoImages, cwd.map { host.replyImages(cwd: $0, agentId: agentId) })
+        .environment(\.promptImages, cwd.map(promptImages))
         .environment(\.pageText, cwd.map(pageText))
         .environment(\.imageViewing, ImageViewing(namespace: images) { viewed = $0 })
         .viewing($viewed, in: images)
@@ -98,6 +99,13 @@ private struct HostedChat: View {
             store.openedNewSession()
             let at = ask.cwd.flatMap(host.workspace.place(of:))
             open(.newSession(mac: mac, project: at?.project, place: at?.tree, prompt: ask.prompt))
+        }
+    }
+
+    private func promptImages(_ cwd: String) -> PromptImages {
+        let (files, agentId) = (host.files, self.agentId)
+        return PromptImages(scope: [mac, HostModel.machine(of: agentId)].joined(separator: "\u{0}"), online: host.link == .online) { path in
+            await files.image(tree: cwd, path: path, agentId: agentId)
         }
     }
 

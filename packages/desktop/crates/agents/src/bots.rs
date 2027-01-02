@@ -1397,6 +1397,6 @@ mod tests {
         assert_eq!(a.bots.automations("b1").map(|a| a.id.as_str()).collect::<Vec<_>>(), ["bots"]);
         assert_eq!(a.bots.automations("g1").map(|a| a.id.as_str()).collect::<Vec<_>>(), ["crews"]);
         a.apply_from(Some("devbox"), Event::Automations { automations: vec![auto("theirs", ""), auto("far", "devbox/b2")], runs: vec![] });
-        assert_eq!((a.automations.items.len(), a.bots.automations("devbox/b2").count()), (1, 1));
+        assert_eq!((a.automations.items.len(), a.bots.automations("devbox/b2").count()), (2, 1));
     }
 }

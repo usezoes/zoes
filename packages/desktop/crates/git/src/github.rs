@@ -232,13 +232,13 @@ pub fn merge_argv(pr: impl Display, method: Method) -> Vec<String> {
     vec!["gh".into(), "pr".into(), "merge".into(), pr.to_string(), flag.into()]
 }
 
-/// Approves PR `number`, which GitHub refuses from whoever opened it.
-pub fn approve_argv(number: u32) -> Vec<String> {
-    vec!["gh".into(), "pr".into(), "review".into(), number.to_string(), "--approve".into()]
+/// GitHub refuses it from whoever opened the PR.
+pub fn approve_argv(pr: impl Display) -> Vec<String> {
+    vec!["gh".into(), "pr".into(), "review".into(), pr.to_string(), "--approve".into()]
 }
 
-pub fn ready_argv(number: u32) -> Vec<String> {
-    vec!["gh".into(), "pr".into(), "ready".into(), number.to_string()]
+pub fn ready_argv(pr: impl Display) -> Vec<String> {
+    vec!["gh".into(), "pr".into(), "ready".into(), pr.to_string()]
 }
 
 const THREAD_FIELDS: &str = "id isResolved isOutdated path line originalLine startLine diffSide comments(first:50){nodes{id url author{login} body createdAt diffHunk pullRequestReview{id}}}";
@@ -263,7 +263,21 @@ fn threads_query(flag: &str, owner: &str, name: &str, number: u32) -> Vec<String
     let query = format!(
         "query=query($owner:String!,$name:String!,$number:Int!){{repository(owner:$owner,name:$name){{pullRequest(number:$number){{reviewThreads(first:100){{nodes{{{THREAD_FIELDS}}}}}}}}}}}"
     );
-    ["gh", "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", &number, "-f", &query].map(String::from).to_vec()
+    ["gh", "api", "graphql", flag, owner, flag, name, "-F", &number, "-f", &query].map(String::from).to_vec()
+}
+
+/// Everything shown about the PR `which`, a number in the repo `gh` runs in or a URL, which [`view_result`] reads.
+pub fn view_argv(which: &str) -> Vec<String> {
+    ["gh", "pr", "view", which, "--json", VIEW_FIELDS].map(String::from).to_vec()
+}
+
+pub fn diff_argv(url: &str) -> Vec<String> {
+    ["gh", "pr", "diff", url, "--color", "never"].map(String::from).to_vec()
+}
+
+/// Asks for changes on the PR at `url`, saying what in a body read from stdin.
+pub fn request_changes_argv(url: &str) -> Vec<String> {
+    ["gh", "pr", "review", url, "--request-changes", "--body-file", "-"].map(String::from).to_vec()
 }
 
 pub fn reply_argv(thread: &str, body: &str) -> Vec<String> {
@@ -592,11 +606,6 @@ pub fn view(run: impl Fn(&[String]) -> Result<String, String>) -> Result<Option<
     view_result(run(&view_argv(&number.to_string())))
 }
 
-/// Reads the PR `which`, a number in the repo `gh` runs in or a URL.
-pub fn view_argv(which: &str) -> [String; 6] {
-    ["gh", "pr", "view", which, "--json", VIEW_FIELDS].map(String::from)
-}
-
 /// Reads what `gh pr view` returned through `daemon::run_login`: `Ok(None)` only when `gh` found no PR for the branch.
 pub fn view_result(out: Result<String, String>) -> Result<Option<Pr>, GhProblem> {
     match out {
@@ -610,11 +619,7 @@ pub fn view_result(out: Result<String, String>) -> Result<Option<Pr>, GhProblem>
 }
 
 fn parse(v: &Value) -> Option<Pr> {
-    let state = match v["state"].as_str()? {
-        "MERGED" => PrState::Merged,
-        "CLOSED" => PrState::Closed,
-        _ => PrState::Open,
-    };
+    let state = state(v["state"].as_str()?);
     let runs = runs(&v["statusCheckRollup"]);
     Some(Pr {
         number: u32::try_from(v["number"].as_u64()?).ok()?,

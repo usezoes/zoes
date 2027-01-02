@@ -302,6 +302,9 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 		t.Close()
 		return Result{TerminalID: id, Err: fail("bot_unavailable", "It was deleted before it started")}
 	}
+	if r.Err == nil && s.Account != "" && s.Account == picked {
+		l.d.KeepAccount(r.AgentID)
+	}
 	if r.Err == nil && s.Prompt != "" && Chat(s) {
 		if a, err := l.d.Agents.Get(r.AgentID); err == nil {
 			if l.Checkpoint != nil {

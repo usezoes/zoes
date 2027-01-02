@@ -276,7 +276,9 @@ impl Agents {
                     self.bots.drop_from(host);
                 }
                 self.bots.relinked(host);
-                if source.is_none() {
+                if let Some(host) = source {
+                    self.down.remove(host);
+                } else {
                     self.host_links = None;
                     self.host = None;
                     self.scopes = scopes;

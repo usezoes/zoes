@@ -121,7 +121,8 @@
 // FIXTURE_LONG_REPLY=1 answers a prompt starting "Explain" with a reply taller than the pane, streamed over 9s.
 // FIXTURE_CLOUD=in|out|failed|kicked: signed in (default), signed out, signed out after a failed sign-in, or signed out by another device at 09:12.
 // The "agents" and "agents-chat" scenarios' pocketd says all ten agents are installed; any other names none, as one older than the eight new ones.
-import { appendFileSync, copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, constants, copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createConnection, createServer, type Socket } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { PDFS } from "./pdfs";
@@ -1850,7 +1851,7 @@ if (process.env.FIXTURE_HOST_AGENTS) {
         if (f.type === "hello") {
           if (process.env.FIXTURE_HOST_BROWSER && f.caps?.includes("browser.v1")) setTimeout(() => driveFromHost(ws as unknown as Ws), 500);
           devboxSockets.add(ws as unknown as Ws);
-          ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "devbox", hostname: "devbox", protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "access.v1", "workspace.v1", ...(BOX ? ["bots.v3"] : []), ...(ONE_SIDEBAR ? ["project-setup.v1"] : []), ...(process.env.FIXTURE_HOST_BROWSER && f.caps?.includes("browser.v1") ? ["browser.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_HOST_LOCALS ? ["locals.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+          ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "devbox", hostname: "devbox", protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "access.v1", "workspace.v1", ...(BOX ? ["bots.v3"] : []), ...(ONE_SIDEBAR ? ["project-setup.v1"] : []), ...(process.env.FIXTURE_HOST_BROWSER && f.caps?.includes("browser.v1") ? ["browser.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_HOST_LOCALS ? ["locals.v1"] : []), ...(HOST_AUTOMATIONS ? ["automations.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
           ws.send(JSON.stringify({ type: "agent.list", agents }));
           if (BOX) hostHello().forEach((m) => ws.send(JSON.stringify(m)));
           if (ONE_SIDEBAR) ws.send(JSON.stringify({ type: "agent.providers", providers: ["claude", "codex", "pi"].map(id => ({ id, available: true })) }));

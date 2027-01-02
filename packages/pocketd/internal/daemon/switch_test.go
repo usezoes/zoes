@@ -481,8 +481,8 @@ func TestWithSwitchingAtALimitOffTheAgentStays(t *testing.T) {
 }
 
 func TestAnAgentThatWaitsForItsLimitIsMovedOnlyByRoomAndSentNothing(t *testing.T) {
-	usageOf(t, 30)
 	s := onBuiltIn(t)
+	s.reportUsage(t, 50, 30)
 	s.d.Waits = func(id string) bool { return id == s.pr.a.ID() }
 	asks := asking(s, settleOn(fakeAgent(t, "claude"), s.work, "--resume", "c1"))
 	appendLine(t, s.transcript, limitLine)
@@ -515,18 +515,13 @@ func TestAnAgentThatWaitsForItsLimitIsMovedOnlyByRoomAndSentNothing(t *testing.T
 
 func TestRoomIsWhenTheFirstAccountHasItWhichWithSwitchingOffIsTheAgentsOwn(t *testing.T) {
 	soon, later := time.Now().Add(time.Hour).Truncate(time.Second), time.Now().Add(3*time.Hour).Truncate(time.Second)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		at := later
-		if r.Header.Get("Authorization") == "Bearer tok-work" {
-			at = soon
-		}
-		fmt.Fprintf(w, `{"five_hour":{"utilization":100,"resets_at":%q},"seven_day":{"utilization":5}}`, at.UTC().Format(time.RFC3339))
-	}))
-	t.Cleanup(srv.Close)
-	old := accounts.ClaudeUsageURL
-	accounts.ClaudeUsageURL = srv.URL
-	t.Cleanup(func() { accounts.ClaudeUsageURL = old })
 	s := onBuiltIn(t)
+	if err := s.d.Accounts.SetClaudeUsage(true); err != nil {
+		t.Fatal(err)
+	}
+	for id, at := range map[string]time.Time{accounts.BuiltIn: later, "work": soon} {
+		s.d.Accounts.Reporter("claude", id)(accounts.Usage{Session: &accounts.Window{Percent: 100, ResetsAt: at.UnixMilli()}})
+	}
 	if got, err := s.d.Room(s.pr.a.ID(), true); err != nil || !got.Equal(soon) {
 		t.Fatalf("%v, %v", got, err)
 	}

@@ -31,7 +31,6 @@ struct HomeView: View {
     /// The list shows, connected or not: it was live here, or the user asked for what was saved.
     @State private var showsSaved = false
     @Environment(\.projectFace) private var face
-    @Environment(\.launchHosts) private var launchHosts
 
     init(host: HostModel, mac: String, only: Scope? = nil, open: ((Route) -> Void)? = nil, machines: [HostModel]? = nil) {
         self.host = host
@@ -89,7 +88,6 @@ struct HomeView: View {
                     ConnectionBanner(host: machine).padding(.horizontal, Space.l).padding(.top, Space.m).bareRow()
                 }
             }
-            if only == nil, !sidebar, query.isEmpty, let open { BotsEntry(hosts: launchHosts, open: open).bareRow() }
             content(sources)
             Color.clear.frame(height: Space.xl).bareRow()
         }

@@ -38,8 +38,10 @@ type stream struct {
 	messages int // messages claude has streamed, to name each block it drafts
 	// Servers whose sign-in went to a browser with no callback to claude, as a claude.ai
 	// connector's does; claude learns it finished only on a reconnect.
-	signIns  map[string]bool
-	steering steering
+	signIns     map[string]bool
+	steering    steering
+	reportUsage func(accounts.Usage)
+	limit       accounts.Limit // what claude said it reached, until a turn goes through
 }
 
 func newStream() *stream {

@@ -65,7 +65,7 @@ impl Desktop {
             _ if check_waits(a, access) => Some(("needs your OK", WAITING)),
             _ => None,
         };
-        let (open, id, key, on) = ((of.to_string(), a.id.clone()), a.id.clone(), of.to_string(), a.enabled);
+        let (open, id, on) = ((of.to_string(), a.id.clone()), a.id.clone(), a.enabled);
         let when = div()
             .flex()
             .gap(px(4.))
@@ -97,9 +97,7 @@ impl Desktop {
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_automation_dialog(&open.0, Some(&open.1), window, cx)));
         let switch = div().id(("bot-auto-switch", i)).px(px(12.)).py(px(9.)).cursor_pointer().child(ui::toggle(("bot-auto-toggle", i), on)).on_click(
             cx.listener(move |this, _: &ClickEvent, _, cx| {
-                if let Some(outbox) = this.outbox.of_agent(&key) {
-                    outbox.automation_enable(&id, !on);
-                }
+                this.outbox.automation_enable(&id, !on);
                 cx.notify();
             }),
         );
@@ -129,7 +127,7 @@ impl Desktop {
         let schedule = when.schedule(&fields.time.read(cx).value());
         let zoned = matches!(schedule, Schedule::Days { .. });
         let draft = AutomationDraft {
-            id: was.map(|a| a.id.clone()),
+            id: was.map(|a| hosts::session::untag(&a.id).1.to_string()),
             name: if name.is_empty() { fallback_name(&prompt) } else { name },
             prompt,
             provider,

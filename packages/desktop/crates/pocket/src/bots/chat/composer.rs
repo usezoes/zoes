@@ -39,8 +39,6 @@ pub(in crate::bots) struct MessageBox {
     pub(in crate::bots) model: Option<Div>,
     /// What an address is written in.
     pub(in crate::bots) link: Hsla,
-    /// The agent whose own voice dictation uses when it has one.
-    pub(in crate::bots) agent: String,
 }
 
 /// Whether `text` needs more than one line `room` wide, so that it gets the box's whole width over the controls. `None`
@@ -118,13 +116,13 @@ impl Desktop {
         let input = self.talk(chat, window, cx).input.read(cx).focus_handle(cx);
         let model = thread.is_empty().then(|| div().my(px(-1.)).child(self.bot_model_pill(bot, input, cx)));
         let working = self.talk_busy(chat);
-        let pill = self.message_box(chat, MessageBox { hint, working, model, link: Looks::of(bot).link(), agent: bot.provider.clone() }, window, cx);
+        let pill = self.message_box(chat, MessageBox { hint, working, model, link: Looks::of(bot).link() }, window, cx);
         let holds = div().w_full().flex().flex_col().children(self.tray(chat, &bot.name, cx)).child(pill);
         div().flex_none().w_full().px(px(10.)).pb(px(10.)).child(self.takes_names(chat, holds, window, cx))
     }
 
     pub(in crate::bots) fn message_box(&mut self, chat: &str, holds: MessageBox, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let MessageBox { hint, working, model, link, agent } = holds;
+        let MessageBox { hint, working, model, link } = holds;
         let shut = self.agents.observe_only();
         let own = chat.to_string();
         let attach = (!shut).then(|| {
@@ -135,7 +133,7 @@ impl Desktop {
                 .child(icon("plus", 16., TEXT_2))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.attach_to_talk(&own, window, cx)))
         });
-        let over = self.attached(chat, cx);
+        let mut over = self.attached(chat, cx);
         let talk = self.talk(chat, window, cx);
         let hint = if talk.attached.reply.is_some() { i18n::t("Reply…").to_string() } else { hint };
         if talk.hint != hint {
@@ -170,10 +168,11 @@ impl Desktop {
         let typing = input.read(cx).focus_handle(cx).is_focused(window);
         let target = Target::Prompt(input.clone());
         let host = &self.chats.composer;
-        let dictates = host.read(cx).voice.owns(&target);
-        let to = voice::Recipient { agent, account: String::new(), project: String::new() };
-        let mic =
-            (!shut).then(|| voice::control(host, &host.read(cx).voice, target, to, format!("talk-mic-{chat}").into(), SIDE, cx.reduce_motion())).flatten();
+        let dictation = host.read(cx);
+        let dictates = dictation.voice.owns(&target);
+        let notes = [voice::card(host, dictation, &target, cx), voice::hint(host, dictation, &target, cx)];
+        over.extend(notes.into_iter().flatten().map(|row| row.px(px(10.)).pb(px(4.)).into_any_element()));
+        let mic = (!shut).then(|| voice::control(host, dictation, target.clone(), format!("talk-mic-{chat}").into(), SIDE, cx.reduce_motion(), cx)).flatten();
         let stops = working && empty && !dictates;
         let off = shut || dictates;
         let own = chat.to_string();
@@ -200,6 +199,7 @@ impl Desktop {
         let corner = || div().absolute().bottom(px(PAD));
         let pill = pill.children(handoff).child(over).child(field).child(under);
         let pill = pill.child(corner().left(px(PAD)).children(attach)).child(corner().right(px(PAD)).child(after));
+        let pill = voice::folds(pill, host, host.read(cx), &target);
         self.talk_commands(chat, pill, cx)
     }
 

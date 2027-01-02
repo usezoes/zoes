@@ -3,8 +3,8 @@
 
 mod activity;
 mod app;
-mod dictation;
 mod bots;
+mod dictation;
 mod inbox_board;
 mod pull_requests;
 mod settings;

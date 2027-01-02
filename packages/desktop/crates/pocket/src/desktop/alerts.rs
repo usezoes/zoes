@@ -727,7 +727,8 @@ pub(crate) fn upgrade_toast(prev: Option<&Host>, next: &Host) -> Option<String> 
 #[cfg(test)]
 mod tests {
     use super::{
-        ALLOW, Alerts, DENY, HOLD, MOVE, Notice, body, bot_wants, exited_terminal, gone, group_wants, stop_failed, turn_changed, upgrade_toast, wants_banner,
+        ALLOW, Alerts, DENY, HOLD, MOVE, Notice, body, bot_wants, claude_replied, exited_terminal, gone, group_wants, stop_failed, turn_changed, upgrade_toast,
+        wants_banner,
     };
     use crate::status::Status;
     use agents::bots::{Bot, BotEvent, Thread};

@@ -210,9 +210,12 @@ func (d *Daemon) retryCapture() {
 }
 
 // LoginEnv is pocketd's own environment until the first capture lands.
-func (d *Daemon) LoginEnv() []string { return withClaudeToken(d.shellEnv(), d.ClaudeTokenFile()) }
+func (d *Daemon) LoginEnv() []string {
+	return d.withClaudeToken(d.ShellLoginEnv())
+}
 
-func (d *Daemon) shellEnv() []string {
+// ShellLoginEnv excludes the login injected into a sandbox for agent turns.
+func (d *Daemon) ShellLoginEnv() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.env != nil {
@@ -223,7 +226,7 @@ func (d *Daemon) shellEnv() []string {
 
 // UserEnv is the user's own shell environment, with nothing of Zoes' in it.
 func (d *Daemon) UserEnv() []string {
-	return slices.DeleteFunc(slices.Clone(d.shellEnv()), func(kv string) bool {
+	return slices.DeleteFunc(slices.Clone(d.ShellLoginEnv()), func(kv string) bool {
 		return strings.HasPrefix(kv, "ZOES_") || strings.HasPrefix(kv, "ANYWHERE_")
 	})
 }

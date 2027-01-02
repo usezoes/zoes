@@ -11,7 +11,7 @@ public enum Icon: String, CaseIterable, Hashable, Sendable {
     case appearance, shieldCheck, shieldBolt, lock, cpu, gauge, target, layers
     case queue, map, automation, copy, quote, trash, discard, folder
     case eye, filter, external, newSession, question, hand, list, tree
-    case offline, play, check, phone, thought
+    case offline, play, check, phone, thought, menu
     case reply, passed, thread, bolt, clock
 
     public var systemName: String {
@@ -96,6 +96,7 @@ public enum Icon: String, CaseIterable, Hashable, Sendable {
         case .thread: "bubble.left"
         case .bolt: "bolt"
         case .clock: "clock"
+        case .menu: "line.3.horizontal"
         }
     }
 

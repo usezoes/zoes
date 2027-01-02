@@ -602,7 +602,7 @@ mod tests {
 
     #[test]
     fn a_listed_pr_says_only_its_state_or_its_worst_check() {
-        let with = |state, draft, failed, pending, passed| Pr { state, draft, checks: Checks { passed, failed, pending }, ..pr(1) };
+        let with = |state, draft, failed, pending, passed| Pr { state, draft, checks: Checks { passed, failed, pending, skipped: 0 }, ..pr(1) };
         let said = |p: Pr| outcome(&p).map(|(ink, said)| (ink == TEXT_3, said));
         assert_eq!(said(with(PrState::Open, false, 1, 1, 2)), Some((false, "1 failed".into())));
         assert_eq!(said(with(PrState::Open, false, 0, 2, 1)), Some((false, "2 pending".into())));

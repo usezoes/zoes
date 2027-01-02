@@ -54,11 +54,15 @@ type presence struct {
 	asks       map[string]int // open permission requests by permissionKey
 	moved      []string       // calls moved to the background for a message
 	launch     state.Launch
-	hooked     bool   // a SessionStart came; a restored Agent has its Conversation before that
-	reported   bool   // an OSC 7501 report came: status is theirs, not the hooks'
-	heard      int    // reports and prompts so far, so a Stop hook can tell none followed it
-	typed      bool   // the user started it in a shell: Pocket never restarts it
-	again      bool   // it is to start again once it is between turns
+	hooked     bool // a SessionStart came; a restored Agent has its Conversation before that
+	reported   bool // an OSC 7501 report came: status is theirs, not the hooks'
+	heard      int  // reports and prompts so far, so a Stop hook can tell none followed it
+	typed      bool // the user started it in a shell: Pocket never restarts it
+	again      bool // it is to start again once it is between turns
+	picked     bool // the user picked its account
+	left       *state.Left
+	stuck      bool   // its turn ended at a limit, with no account to move to
+	woken      bool   // an agent or an automation sent its last message, which can't go to another agent
 	resend     string // what it is sent once it switches at its account's limit
 	drafted    bool   // Claude's input may hold text the user typed
 	stashed    bool   // Claude holds a draft put aside with Ctrl+S
@@ -231,7 +235,13 @@ func (d *Daemon) cleared(pr *presence) {
 func (d *Daemon) turnEnded(pr *presence, failed bool) {
 	pr.a.TurnEnded(failed)
 	d.place(pr)
-	go d.betweenTurns(pr)
+	if !failed {
+		pr.kept()
+	}
+	go func() {
+		d.unstick(pr)
+		d.betweenTurns(pr)
+	}()
 }
 
 // StopSettle is how long Claude has to mark a stop in its transcript.

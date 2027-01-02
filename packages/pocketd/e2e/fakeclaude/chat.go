@@ -39,13 +39,12 @@ import (
 //	at <server> <tool> <json>  ask to call the tool of another server there, then reply its result
 //	mcp-hang <tool> <json>  call a Zoes tool, then stay in the turn until interrupted
 //	put-file <path> <text>  write text to path under its cwd, as an Edit would, then reply "wrote <path>"
-//	cd <dir>     change folder, as a cd in its Bash tool does: later turns report it, the transcript stays where it was
 //	soul         reply what --append-system-prompt-file holds
 //	note         reply what Zoes put ahead of this prompt, which every command goes without
+//	cd <dir>     change folder, as a cd in its Bash tool does: later turns report it, the transcript stays where it was
 //	history      reply the prompts the conversation holds before this one, as "echo: a | b"
 //
-// Like claude, a bogus model fails each turn rather than the start. While $HOME/limited exists, each turn ends at the
-// account's usage limit.
+// Like claude, a bogus model fails each turn rather than the start.
 type sentPrompt struct{ text, id string }
 
 type chatter struct {
@@ -91,11 +90,6 @@ func chat() {
 	}
 }
 
-func atLimit() bool {
-	_, err := os.Stat(filepath.Join(os.Getenv("HOME"), "limited"))
-	return err == nil
-}
-
 func note(format string, a ...any) { fmt.Fprintf(os.Stderr, format+"\n", a...) }
 
 // took tells that p is read.
@@ -114,13 +108,14 @@ func (c *chatter) read() {
 			Type      string `json:"type"`
 			RequestID string `json:"request_id"`
 			Request   struct {
-				Subtype  string         `json:"subtype"`
-				TaskID   string         `json:"task_id"`
-				Model    string         `json:"model"`
-				Mode     string         `json:"mode"`
-				Settings map[string]any `json:"settings"`
-				Enabled  bool           `json:"enabled"`
-				Tool     string         `json:"tool_use_id"`
+				Subtype       string         `json:"subtype"`
+				SkipBehaviors bool           `json:"skip_behaviors"`
+				TaskID        string         `json:"task_id"`
+				Model         string         `json:"model"`
+				Mode          string         `json:"mode"`
+				Settings      map[string]any `json:"settings"`
+				Enabled       bool           `json:"enabled"`
+				Tool          string         `json:"tool_use_id"`
 			} `json:"request"`
 			Response map[string]any `json:"response"`
 			Message  struct {
@@ -266,12 +261,6 @@ func (c *chatter) turn(p sentPrompt) {
 		c.s.write(a)
 		c.send(map[string]any{"type": "assistant", "message": a["message"], "session_id": c.s.id})
 		failed = true
-	case atLimit():
-		a := assistant(map[string]any{"type": "text", "text": "You've hit your session limit · resets 3am"})
-		a["isApiErrorMessage"], a["error"] = true, "rate_limit"
-		c.s.write(a)
-		c.send(map[string]any{"type": "assistant", "message": a["message"], "error": "rate_limit", "session_id": c.s.id})
-		failed = true
 	case text == "/compact":
 		c.send(map[string]any{"type": "system", "subtype": "status", "status": "compacting"})
 		time.Sleep(300 * time.Millisecond)
@@ -319,14 +308,14 @@ func (c *chatter) turn(p sentPrompt) {
 		os.MkdirAll(filepath.Dir(filepath.Join(c.s.cwd, path)), 0o755)
 		os.WriteFile(filepath.Join(c.s.cwd, path), []byte(body+"\n"), 0o644)
 		c.reply(model, "wrote "+path)
-	case strings.HasPrefix(text, "cd "):
-		c.s.cwd = filepath.Join(c.s.cwd, strings.TrimPrefix(text, "cd "))
-		c.reply(model, text)
 	case text == "soul":
 		soul, _ := os.ReadFile(argAfter("--append-system-prompt-file"))
 		c.reply(model, string(soul))
 	case text == "note":
 		c.reply(model, cmp.Or(told, "no note"))
+	case strings.HasPrefix(text, "cd "):
+		c.s.cwd = filepath.Join(c.s.cwd, strings.TrimPrefix(text, "cd "))
+		c.reply(model, text)
 	case text == "history":
 		c.reply(model, strings.Join(history, " | "))
 	case strings.HasPrefix(text, "mcp "):
@@ -421,7 +410,7 @@ func (c *chatter) limited(model string) bool {
 	a["isApiErrorMessage"], a["error"] = true, "rate_limit"
 	a["message"].(map[string]any)["model"] = "<synthetic>"
 	c.s.write(a)
-	c.send(map[string]any{"type": "assistant", "message": a["message"], "session_id": c.s.id})
+	c.send(map[string]any{"type": "assistant", "message": a["message"], "error": "rate_limit", "session_id": c.s.id})
 	note("at a limit: %s", kind)
 	return true
 }

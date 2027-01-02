@@ -53,6 +53,7 @@ type hint struct {
 	moved     bool          // a switch restarted the agent on another account; it stayed listed throughout
 	resend    string        // the prompt a moved agent sends once it settles
 	unheard   []agent.Steer // what the agent that ended had yet to read
+	woken     bool          // the presence it replaces was
 
 	wrongSession  bool // the provider could not resume the saved conversation
 	providerReady chan struct{}

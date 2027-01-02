@@ -318,21 +318,6 @@ struct BotOutboxTests {
     }
 }
 
-@Suite("The way in to the bots")
-struct BotsLineTests {
-    private func row(_ name: String, needs: Bool = false, unread: Bool = false, works: Bool = false) -> BotListRow {
-        BotListRow(place: .bot(name), name: name, looks: [], at: 0, line: needs ? .need(1) : .said(""), unread: unread, waits: 0, works: works)
-    }
-
-    @Test("it says who needs the user before who has news, who works, and who there is")
-    func says() {
-        #expect(botsLine([row("A", works: true), row("B", unread: true), row("C", needs: true)]) == "C needs you")
-        #expect(botsLine([row("A", works: true), row("B", unread: true), row("C", unread: true)]) == "B and C have news")
-        #expect(botsLine([row("A", works: true), row("B", works: true), row("C", works: true)]) == "3 are working")
-        #expect(botsLine([row("A"), row("B")]) == "A and B")
-    }
-}
-
 @Suite("Bubbles and what a group does")
 struct BotNearTests {
     @Test("bubbles of one author close up, but a question to pick from stands apart from what follows")
